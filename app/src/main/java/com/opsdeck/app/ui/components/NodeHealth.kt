@@ -1,0 +1,258 @@
+package com.opsdeck.app.ui.components
+
+import com.opsdeck.app.model.FleetHealthMonitor
+import com.opsdeck.app.model.FleetNode
+import com.opsdeck.app.model.MetricSample
+import com.opsdeck.app.model.RealNetworkProbeEngine
+import com.opsdeck.app.model.SshConnectionManager
+import java.util.Locale
+
+/** Health thresholds shared by tiles, cards and beats (alerts use the same values in FleetHealthMonitor). */
+object HealthThresholds {
+    const val CPU_WARN = FleetHealthMonitor.CPU_WARNING_PERCENT
+    const val CPU_CRIT = FleetHealthMonitor.CPU_CRITICAL_PERCENT
+    const val MEM_WARN = 85.0
+    const val MEM_CRIT = 95.0
+    const val DISK_WARN = FleetHealthMonitor.DISK_WARNING_PERCENT.toDouble()
+    const val DISK_CRIT = FleetHealthMonitor.DISK_CRITICAL_PERCENT.toDouble()
+    const val TEMP_WARN = FleetHealthMonitor.TEMP_WARNING_C
+    const val TEMP_CRIT = FleetHealthMonitor.TEMP_CRITICAL_C
+    const val PING_WARN = 150.0
+    const val PING_CRIT = 400.0
+}
+
+private val UPTIME_UNITS = mapOf(
+    "year" to "y",
+    "month" to "mo",
+    "week" to "w",
+    "day" to "d",
+    "hour" to "h",
+    "minute" to "m"
+)
+private val UPTIME_PART_REGEX = Regex("""(\d+)\s*(year|month|week|day|hour|minute)s?""")
+
+enum class SshState(val label: String, val level: StatusLevel) {
+    CONNECTED("SSH OK", StatusLevel.OK),
+    TCP_ONLY("SSH auth failed", StatusLevel.WARNING),
+    OFFLINE("Unreachable", StatusLevel.CRITICAL),
+    UNPROBED("Not probed", StatusLevel.UNKNOWN)
+}
+
+/** Live pooled SSH session state for a single node ("SSH Connected", "SSH Reusing Session", "SSH Disconnected"). */
+fun FleetNode.liveSshSessionStatus(st: SshConnectionManager.ServerStatus?): Pair<String, StatusLevel> {
+    return when {
+        st?.state == SshConnectionManager.State.CONNECTED && st.reuseCount > 0 ->
+            "SSH Reusing Session (${st.reuseCount}×)" to StatusLevel.OK
+        st?.state == SshConnectionManager.State.CONNECTED ->
+            "SSH Connected" to StatusLevel.OK
+        st?.state == SshConnectionManager.State.AUTH_LOCKED ->
+            "SSH Auth Paused" to StatusLevel.CRITICAL
+        st?.state == SshConnectionManager.State.BACKOFF ->
+            "SSH Backoff" to StatusLevel.WARNING
+        else ->
+            "SSH Disconnected" to StatusLevel.UNKNOWN
+    }
+}
+
+val FleetNode.isOnline: Boolean get() = status.equals("online", ignoreCase = true)
+val FleetNode.isUnprobed: Boolean get() = status.equals("unprobed", ignoreCase = true)
+
+/** Returns true only when [nodes] is non-empty and every node has `status == "unprobed"`. */
+fun shouldShowFirstProbeBanner(nodes: List<FleetNode>): Boolean =
+    nodes.isNotEmpty() && nodes.all { it.isUnprobed }
+
+fun FleetNode.sshState(): SshState = when {
+    isUnprobed -> SshState.UNPROBED
+    !isOnline -> SshState.OFFLINE
+    networkSpeed.vpnStatus.contains("SSH Telemetry Verified", ignoreCase = true) -> SshState.CONNECTED
+    else -> SshState.TCP_ONLY
+}
+
+private fun Float?.percentOrUnknown(): Double = this?.let { it * 100.0 } ?: -1.0
+
+fun FleetNode.cpuLevel(): StatusLevel =
+    StatusLevel.forValue(resources.cpuFraction.percentOrUnknown(), HealthThresholds.CPU_WARN, HealthThresholds.CPU_CRIT)
+
+fun FleetNode.memLevel(): StatusLevel =
+    StatusLevel.forValue(resources.memoryUsedFraction.percentOrUnknown(), HealthThresholds.MEM_WARN, HealthThresholds.MEM_CRIT)
+
+fun FleetNode.diskLevel(): StatusLevel =
+    StatusLevel.forValue(resources.diskUsedFraction.percentOrUnknown(), HealthThresholds.DISK_WARN, HealthThresholds.DISK_CRIT)
+
+fun FleetNode.tempLevel(): StatusLevel =
+    StatusLevel.forValue(resources.temperatureC, HealthThresholds.TEMP_WARN, HealthThresholds.TEMP_CRIT)
+
+fun FleetNode.pingLevel(): StatusLevel {
+    val ping = networkSpeed.pingMs
+    if (ping <= 0 || !RealNetworkProbeEngine.validatePingSanity(this, ping.toLong(), networkSpeed.lastMeasuredRoute)) {
+        return if (networkSpeed.lastMeasuredRoute.contains("Suspicious", ignoreCase = true)) {
+            StatusLevel.WARNING
+        } else {
+            StatusLevel.UNKNOWN
+        }
+    }
+    return StatusLevel.forValue(ping.toDouble(), HealthThresholds.PING_WARN, HealthThresholds.PING_CRIT)
+}
+
+/** Overall node health: offline is critical; otherwise the worst of its resource and service signals. */
+fun FleetNode.healthLevel(): StatusLevel {
+    if (isUnprobed) return StatusLevel.UNKNOWN
+    if (!isOnline) return StatusLevel.CRITICAL
+    return StatusLevel.worstOf(
+        listOf(
+            StatusLevel.OK,
+            cpuLevel(),
+            memLevel(),
+            diskLevel(),
+            tempLevel(),
+            if (sshState() == SshState.TCP_ONLY) StatusLevel.WARNING else StatusLevel.OK,
+            if (resources.failedServicesCount > 0) StatusLevel.WARNING else StatusLevel.OK
+        )
+    )
+}
+
+fun FleetNode.healthLabel(): String = when (healthLevel()) {
+    StatusLevel.OK -> "Healthy"
+    StatusLevel.WARNING -> "Degraded"
+    StatusLevel.CRITICAL -> if (!isOnline) "Offline" else "Critical"
+    StatusLevel.UNKNOWN -> "Not probed"
+}
+
+fun MetricSample.level(): StatusLevel {
+    if (!online) return StatusLevel.CRITICAL
+    return StatusLevel.worstOf(
+        listOf(
+            StatusLevel.OK,
+            StatusLevel.forValue(cpuPercent.toDouble(), HealthThresholds.CPU_WARN, HealthThresholds.CPU_CRIT),
+            StatusLevel.forValue(memPercent.toDouble(), HealthThresholds.MEM_WARN, HealthThresholds.MEM_CRIT),
+            StatusLevel.forValue(diskPercent.toDouble(), HealthThresholds.DISK_WARN, HealthThresholds.DISK_CRIT)
+        )
+    )
+}
+
+/** Bytes/s to a human bit-rate ("12.4 Mbps"), the unit operators compare against link speeds. */
+fun formatBitRate(bytesPerSec: Long): String {
+    if (bytesPerSec < 0) return "--"
+    val bits = bytesPerSec * 8.0
+    return when {
+        bits >= 1_000_000_000 -> String.format(Locale.US, "%.2f Gbps", bits / 1_000_000_000)
+        bits >= 1_000_000 -> String.format(Locale.US, "%.1f Mbps", bits / 1_000_000)
+        bits >= 1_000 -> String.format(Locale.US, "%.0f kbps", bits / 1_000)
+        else -> String.format(Locale.US, "%.0f bps", bits)
+    }
+}
+
+fun formatPercent(fraction: Float?): String = fraction?.let { "${(it * 100).toInt()}" } ?: "--"
+
+/** "3 weeks, 2 days, 4 hours" -> "3w 2d"; keeps the two most significant units so it fits in a card row. */
+fun compactUptime(uptime: String): String {
+    val parts = UPTIME_PART_REGEX.findAll(uptime).map { match ->
+        val (value, unit) = match.destructured
+        value + (UPTIME_UNITS[unit] ?: unit)
+    }.take(2).toList()
+    return if (parts.isEmpty()) uptime else parts.joinToString(" ")
+}
+
+fun formatRelativeTime(timestampMs: Long, nowMs: Long = System.currentTimeMillis()): String {
+    if (timestampMs <= 0L) return "never"
+    val seconds = ((nowMs - timestampMs) / 1000).coerceAtLeast(0)
+    return when {
+        seconds < 5 -> "just now"
+        seconds < 60 -> "${seconds}s ago"
+        seconds < 3600 -> "${seconds / 60}m ago"
+        seconds < 86_400 -> "${seconds / 3600}h ago"
+        else -> "${seconds / 86_400}d ago"
+    }
+}
+
+/** Formats "Last Updated: X minutes ago" for the maintenance-first dashboard status header. */
+fun formatLastUpdatedText(timestampMs: Long, nowMs: Long = System.currentTimeMillis()): String {
+    if (timestampMs <= 0L) return "Last Updated: never"
+    val seconds = ((nowMs - timestampMs) / 1000).coerceAtLeast(0)
+    val age = when {
+        seconds < 10 -> "just now"
+        seconds < 60 -> "< 1 min ago"
+        seconds < 120 -> "1 minute ago"
+        seconds < 3600 -> "${seconds / 60} minutes ago"
+        seconds < 7200 -> "1 hour ago"
+        seconds < 86_400 -> "${seconds / 3600} hours ago"
+        else -> "${seconds / 86_400} days ago"
+    }
+    return "Last Updated: $age"
+}
+
+/** Fleet-wide roll-up for the dashboard; values are null when no node has reported that metric yet. */
+data class FleetSummary(
+    val total: Int,
+    val online: Int,
+    val offline: Int,
+    val unprobed: Int,
+    val avgCpuFraction: Float?,
+    val avgMemFraction: Float?,
+    val maxDiskFraction: Float?,
+    val maxDiskHost: String?,
+    val rxBytesPerSec: Long?,
+    val txBytesPerSec: Long?,
+    val maxTempC: Double?,
+    val maxTempHost: String?,
+    val avgPingMs: Int?,
+    val minPingHost: String?,
+    val minPingMs: Int?,
+    val sshConnected: Int,
+    val containersRunning: Int,
+    val containersTotal: Int,
+    val failedUnits: Int,
+    val failedUnitsHosts: List<String> = emptyList(),
+    val maxFailedSshLogins: Int,
+    val rebootPending: Int,
+    val dnsMatched: Int,
+    val dnsTotal: Int = 0,
+    val lastProbeMs: Long
+)
+
+fun summarizeFleet(nodes: List<FleetNode>): FleetSummary {
+    val online = nodes.filter { it.isOnline }
+    val cpu = online.mapNotNull { it.resources.cpuFraction }
+    val mem = online.mapNotNull { it.resources.memoryUsedFraction }
+    val disk = online.mapNotNull { node -> node.resources.diskUsedFraction?.let { node to it } }.maxByOrNull { it.second }
+    val temp = online.filter { it.resources.temperatureC > 0 }.maxByOrNull { it.resources.temperatureC }
+    val pingNodes = online.filter {
+        it.networkSpeed.pingMs > 0 &&
+            RealNetworkProbeEngine.validatePingSanity(it, it.networkSpeed.pingMs.toLong(), it.networkSpeed.lastMeasuredRoute)
+    }
+    val fastestPingNode = pingNodes.minByOrNull { it.networkSpeed.pingMs }
+    val rx = online.map { it.resources.netRxBytesPerSec }.filter { it >= 0 }
+    val tx = online.map { it.resources.netTxBytesPerSec }.filter { it >= 0 }
+    val containers = online.flatMap { it.containers }
+    return FleetSummary(
+        total = nodes.size,
+        online = online.size,
+        offline = nodes.count { !it.isOnline && !it.isUnprobed },
+        unprobed = nodes.count { it.isUnprobed },
+        avgCpuFraction = cpu.takeIf { it.isNotEmpty() }?.average()?.toFloat(),
+        avgMemFraction = mem.takeIf { it.isNotEmpty() }?.average()?.toFloat(),
+        maxDiskFraction = disk?.second,
+        maxDiskHost = disk?.first?.hostname,
+        rxBytesPerSec = rx.takeIf { it.isNotEmpty() }?.sum(),
+        txBytesPerSec = tx.takeIf { it.isNotEmpty() }?.sum(),
+        maxTempC = temp?.resources?.temperatureC,
+        maxTempHost = temp?.hostname,
+        avgPingMs = pingNodes.takeIf { it.isNotEmpty() }?.map { it.networkSpeed.pingMs }?.average()?.toInt(),
+        minPingHost = fastestPingNode?.hostname,
+        minPingMs = fastestPingNode?.networkSpeed?.pingMs,
+        sshConnected = nodes.count { it.sshState() == SshState.CONNECTED },
+        containersRunning = containers.count { it.status.contains("Up", ignoreCase = true) || it.status.contains("running", ignoreCase = true) },
+        containersTotal = containers.size,
+        // A node that reports failed units runs systemd, whatever its capability profile says;
+        // matches FleetHealthMonitor so this card and the triage queue agree
+        failedUnits = online.sumOf { it.resources.failedServicesCount.coerceAtLeast(0) },
+        failedUnitsHosts = online
+            .filter { it.resources.failedServicesCount > 0 }
+            .map { it.hostname },
+        maxFailedSshLogins = online.maxOfOrNull { it.resources.failedSshLogins } ?: 0,
+        rebootPending = online.count { it.resources.rebootRequired },
+        dnsMatched = nodes.count { it.cloudflareDns.record.isNotBlank() && it.cloudflareDns.isVerifiedMatch },
+        dnsTotal = nodes.count { it.cloudflareDns.record.isNotBlank() },
+        lastProbeMs = nodes.maxOfOrNull { it.resources.probedAtMs } ?: 0L
+    )
+}

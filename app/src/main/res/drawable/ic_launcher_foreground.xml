@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Outer shield -->
+    <path
+        android:fillColor="#0F172A"
+        android:strokeColor="#38BDF8"
+        android:strokeWidth="3.5"
+        android:strokeLineJoin="round"
+        android:pathData="M54,23L79,32V52C79,68 68,80 54,85C40,80 29,68 29,52V32L54,23Z" />
+    <!-- Top server rack unit -->
+    <path
+        android:fillColor="#1E293B"
+        android:strokeColor="#38BDF8"
+        android:strokeWidth="2"
+        android:pathData="M38,40h32v10h-32z" />
+    <!-- Bottom server rack unit -->
+    <path
+        android:fillColor="#1E293B"
+        android:strokeColor="#10B981"
+        android:strokeWidth="2"
+        android:pathData="M38,54h32v10h-32z" />
+    <!-- Status LED dots -->
+    <path
+        android:fillColor="#10B981"
+        android:pathData="M43,45a2,2 0 1,0 4,0a2,2 0 1,0 -4,0z" />
+    <path
+        android:fillColor="#38BDF8"
+        android:pathData="M43,59a2,2 0 1,0 4,0a2,2 0 1,0 -4,0z" />
+    <!-- Bottom node link accent -->
+    <path
+        android:fillColor="#10B981"
+        android:pathData="M52,69h4v8h-4z" />
+</vector>

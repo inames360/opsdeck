@@ -1,0 +1,108 @@
+package com.opsdeck.app.vpn
+
+import com.opsdeck.app.model.Base64Compat
+import com.opsdeck.app.model.HttpTransport
+import com.opsdeck.app.model.SafeLog
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.util.UUID
+
+/**
+ * Multi-protocol VPN subscription & bulk URI importer supporting:
+ * - Plain-text single or multi-line `vless://`, `vmess://`, `trojan://`, `ss://` lists
+ * - Standard Base64-encoded Xray/v2ray subscription payloads
+ * - Remote HTTP/HTTPS subscription URLs with 1 MB safety cap
+ */
+object VpnSubscriptionImporter {
+    private val WHITESPACE_REGEX = Regex("\\s+")
+
+    private const val TAG = "VpnSubImport"
+    private const val MAX_BODY_BYTES = 1_048_576 // 1 MB safety cap
+    internal const val MAX_IMPORT_PROFILES = 200
+    private val SUPPORTED_PREFIXES = listOf("vless://", "vmess://", "trojan://", "ss://")
+
+    fun parseSubscriptionPayload(rawPayload: String): List<VpnProfile> {
+        val trimmed = rawPayload.trim()
+        if (trimmed.isEmpty()) return emptyList()
+
+        val directLines = extractValidUris(trimmed)
+        val uris = if (directLines.isNotEmpty()) {
+            directLines
+        } else {
+            val decoded = runCatching { Base64Compat.decodeToString(trimmed.replace(WHITESPACE_REGEX, "")) }.getOrDefault("")
+            extractValidUris(decoded)
+        }
+
+        val seenKeys = HashSet<String>()
+        val result = ArrayList<VpnProfile>(minOf(uris.size, MAX_IMPORT_PROFILES))
+        for (uri in uris) {
+            if (result.size >= MAX_IMPORT_PROFILES) break
+            val parsed = XrayConfigBuilder.parseProxyUri(uri) ?: continue
+            val canonicalKey = canonicalProfileKey(parsed)
+            if (!seenKeys.add(canonicalKey)) continue
+            val displayName = parsed.remark.ifBlank { "${parsed.address}:${parsed.port}" }
+            val draft = VpnProfile(
+                id = UUID.randomUUID().toString(),
+                name = displayName,
+                vlessUri = uri
+            )
+            result.add(draft.copy(countryCode = VpnServerSwitchEngine.inferCountryCode(draft)))
+        }
+        return result
+    }
+
+    /**
+     * Canonical deduplication identity (`protocol|host|port|credential|network|security`) ignoring
+     * volatile `#remark` fragments so subscription refreshes never duplicate existing servers or
+     * overwrite per-profile CDN/routing/AdBlock overrides.
+     */
+    fun canonicalProfileKey(rawUri: String): String {
+        val parsed = XrayConfigBuilder.parseProxyUri(rawUri)
+        return if (parsed != null) canonicalProfileKey(parsed) else rawUri.substringBefore('#').trim()
+    }
+
+    internal fun canonicalProfileKey(parsed: ParsedVlessConfig): String =
+        "${parsed.protocol.lowercase()}|${parsed.address.trim().lowercase()}|${parsed.port}|${parsed.uuid.trim()}|${parsed.network.lowercase()}|${parsed.security.lowercase()}"
+
+    private fun extractValidUris(text: String): List<String> =
+        text.lines()
+            .map { it.trim() }
+            .filter { line ->
+                line.isNotEmpty() && SUPPORTED_PREFIXES.any { prefix -> line.startsWith(prefix, ignoreCase = true) }
+            }
+
+    suspend fun fetchSubscriptionUrl(rawUrl: String): Result<List<VpnProfile>> = withContext(Dispatchers.IO) {
+        val cleanUrl = rawUrl.trim()
+        if (!cleanUrl.startsWith("https://", ignoreCase = true) && !cleanUrl.startsWith("http://", ignoreCase = true)) {
+            return@withContext Result.failure(IllegalArgumentException("Subscription URL must start with http:// or https://"))
+        }
+        try {
+            val resp = HttpTransport.executeSuspend(
+                method = "GET",
+                url = cleanUrl,
+                headers = mapOf("User-Agent" to "v2rayNG/1.10"),
+                connectTimeoutMs = 10_000,
+                readTimeoutMs = 15_000,
+                maxResponseBytes = MAX_BODY_BYTES
+            )
+            if (!resp.isSuccessful) {
+                val msg = "HTTP ${resp.code} from subscription server"
+                SafeLog.w(TAG, msg)
+                return@withContext Result.failure(IllegalStateException(msg))
+            }
+            val profiles = parseSubscriptionPayload(resp.body)
+            if (profiles.isEmpty()) {
+                Result.failure(IllegalStateException("No valid vless/vmess/trojan/ss links found in subscription"))
+            } else {
+                SafeLog.i(TAG, "Fetched ${profiles.size} profile(s) from subscription URL")
+                Result.success(profiles)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            SafeLog.w(TAG, "fetchSubscriptionUrl", e)
+            Result.failure(e)
+        }
+    }
+}

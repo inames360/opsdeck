@@ -1,0 +1,131 @@
+package com.opsdeck.app.vpn
+
+/**
+ * Pure pieces of [OpsDeckVpnService]'s tunnel start, split out in 1.0.0-rc.6 so the service file keeps
+ * lifecycle orchestration only: the Xray-core config for one start, and the runtime snapshots it publishes.
+ */
+internal object VpnCoreLaunchSupport {
+
+    /** What the status surfaces show about one tunnel session, shared by its CONNECTING, CONNECTED and ERROR snapshots. */
+    data class SessionLabels(
+        val profileName: String,
+        val profileId: String,
+        val routingMode: VpnRoutingMode,
+        val adBlockOn: Boolean,
+        val adBlockDomainCount: Int,
+        val lowPower: Boolean,
+        val perAppSummary: String
+    )
+
+    /** Builds the Xray-core JSON for one start: Block Ad Only, Proxy Only, or a full TUN tunnel. */
+    fun buildCoreConfigJson(
+        isAdBlockOnly: Boolean,
+        isProxyOnly: Boolean,
+        profile: VpnProfile,
+        settings: VpnSettings,
+        routingMode: VpnRoutingMode,
+        adBlockOn: Boolean,
+        hasGeositeDat: Boolean,
+        adBlock: VpnServiceRuntimeSupport.AdBlockRuntimeInputs,
+        localProxy: OpsDeckVpnService.LocalHttpProxyEndpoint
+    ): String = if (isAdBlockOnly) {
+        XrayConfigBuilder.buildAdBlockOnlyConfigJson(
+            useAdBlockDns = settings.useAdBlockDns,
+            customBlockedDomains = settings.customBlockedDomains,
+            filterListDomains = adBlock.cachedFilterDomains,
+            includeGeositeAds = hasGeositeDat && adBlock.anyAdBlockListEnabled,
+            includeDefaultDomains = adBlock.hkAdFreeEnabled,
+            lowPowerMode = settings.lowPowerBatteryMode,
+            tunMtu = settings.tunMtu
+        )
+    } else {
+        XrayConfigBuilder.buildXrayConfigJson(
+            vlessUri = profile.vlessUri,
+            routingMode = routingMode,
+            adBlockEnabled = adBlockOn,
+            useAdBlockDns = settings.useAdBlockDns,
+            customBlockedDomains = settings.customBlockedDomains,
+            filterListDomains = adBlock.cachedFilterDomains,
+            includeGeositeAds = adBlockOn && hasGeositeDat && adBlock.anyAdBlockListEnabled,
+            includeDefaultDomains = adBlock.hkAdFreeEnabled,
+            lowPowerMode = settings.lowPowerBatteryMode,
+            enableTunInbound = !isProxyOnly,
+            hasGeoData = hasGeositeDat,
+            tunMtu = settings.tunMtu,
+            cdnAddressOverride = profile.cdnAddressOverride,
+            cdnPortOverride = profile.cdnPortOverride,
+            localHttpProxyPort = localProxy.port,
+            localHttpProxyUser = localProxy.username,
+            localHttpProxyPassword = localProxy.password,
+            localSocksProxyPort = VpnServiceRuntimeSupport.selectLocalSocksPort(isProxyOnly)
+        )
+    }
+
+    /** CONNECTING snapshot published before the core starts. */
+    fun connectingSnapshot(labels: SessionLabels): VpnRuntimeSnapshot =
+        labelled(labels, VpnConnectionState.CONNECTING, "Starting Xray-core (${labels.profileName})…")
+
+    /** ERROR snapshot that keeps the session labels (core missing, core start failed). */
+    fun errorSnapshot(labels: SessionLabels, statusMessage: String): VpnRuntimeSnapshot =
+        labelled(labels, VpnConnectionState.ERROR, statusMessage)
+
+    /** ERROR snapshot that names only the profile (bad link, tunnel exception). */
+    fun profileErrorSnapshot(profile: VpnProfile, statusMessage: String): VpnRuntimeSnapshot =
+        VpnRuntimeSnapshot(
+            state = VpnConnectionState.ERROR,
+            activeProfileName = profile.name,
+            activeProfileId = profile.id,
+            statusMessage = statusMessage,
+            coreVersion = XrayCoreBridge.coreVersion()
+        )
+
+    /** Status line shown while connected, e.g. "Connected · Global · AdBlock ON". */
+    fun connectedStatusMessage(
+        isAdBlockOnly: Boolean,
+        isProxyOnly: Boolean,
+        routingMode: VpnRoutingMode,
+        adBlockOn: Boolean,
+        lowPower: Boolean
+    ): String = if (isAdBlockOnly) {
+        "Block Ad Only · Direct internet (no VPN proxy)"
+    } else buildString {
+        append(if (isProxyOnly) "Proxy Only (:10808/:10809) · " else "Connected · ")
+        append(routingMode.label)
+        if (adBlockOn) append(" · AdBlock ON")
+        if (lowPower) append(" · Low Power")
+    }
+
+    /** CONNECTED snapshot for a tunnel session that just started. */
+    fun connectedSnapshot(
+        labels: SessionLabels,
+        statusMessage: String,
+        nowMs: Long,
+        initialMeasuredDelay: Long,
+        switchRule: VpnServerSwitchRule,
+        switchReason: String,
+        isAdBlockOnly: Boolean,
+        sessionId: Long
+    ): VpnRuntimeSnapshot = labelled(labels, VpnConnectionState.CONNECTED, statusMessage).copy(
+        connectedSinceMs = nowMs,
+        lastDelayMs = if (initialMeasuredDelay > 0L) initialMeasuredDelay else -1L,
+        switchRule = switchRule,
+        lastSwitchReason = switchReason,
+        lastAutoCheckMs = if (initialMeasuredDelay != -1L) nowMs else 0L,
+        health = if (isAdBlockOnly) VpnHealth.OK else VpnHealth.VERIFYING,
+        sessionId = sessionId
+    )
+
+    private fun labelled(labels: SessionLabels, state: VpnConnectionState, statusMessage: String) =
+        VpnRuntimeSnapshot(
+            state = state,
+            activeProfileName = labels.profileName,
+            activeProfileId = labels.profileId,
+            routingMode = labels.routingMode,
+            adBlockEnabled = labels.adBlockOn,
+            adBlockDomainCount = labels.adBlockDomainCount,
+            lowPowerBatteryMode = labels.lowPower,
+            perAppSummary = labels.perAppSummary,
+            statusMessage = statusMessage,
+            coreVersion = XrayCoreBridge.coreVersion()
+        )
+}

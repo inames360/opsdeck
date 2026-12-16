@@ -1,0 +1,379 @@
+package com.opsdeck.app.ui.vpn
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Block
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.opsdeck.app.ui.components.AppCard
+import com.opsdeck.app.ui.theme.AppColors
+import com.opsdeck.app.ui.theme.AppTextStyles
+import com.opsdeck.app.vpn.AdBlockListManager
+import com.opsdeck.app.vpn.VpnSettings
+
+fun LazyListScope.vpnAdBlockSectionItems(
+    settings: VpnSettings,
+    enabledAdBlockSet: Set<String>,
+    cachedCountsByListId: Map<String, Int>,
+    cachedEligibleByListId: Map<String, Int> = emptyMap(),
+    listErrorsById: Map<String, String> = emptyMap(),
+    isUpdatingLists: Boolean,
+    customListUrlInput: String,
+    onCustomListUrlInputChange: (String) -> Unit,
+    customDomainInput: String,
+    onCustomDomainInputChange: (String) -> Unit,
+    isAdBlockOnlyRunning: Boolean = false,
+    onToggleBlockAdOnly: (Boolean) -> Unit = {},
+    onToggleAdBlock: (Boolean) -> Unit,
+    onToggleAdBlockDns: (Boolean) -> Unit,
+    onUpdateListsClick: () -> Unit,
+    onToggleBuiltinList: (listId: String, checked: Boolean) -> Unit,
+    onAddCustomListUrl: () -> Unit,
+    onRemoveCustomListUrl: (String) -> Unit,
+    onAddCustomDomain: () -> Unit,
+    onRemoveCustomDomain: (String) -> Unit
+) {
+    item(key = "vpn_adblock_header") {
+        AppCard {
+            Row(
+                modifier = Modifier.fillMaxWidth().toggleable(value = settings.adBlockEnabled, role = Role.Switch, onValueChange = onToggleAdBlock),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(Icons.Default.Block, contentDescription = null, tint = AppColors.primary, modifier = Modifier.size(18.dp))
+                    Column {
+                        Text("AdBlock & Filter Lists", style = MaterialTheme.typography.titleMedium, color = AppColors.textPrimary)
+                        Text(
+                            text = "Xray blackhole + bundled geosite ads + EasyList filters",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = AppColors.textSecondary
+                        )
+                    }
+                }
+                Switch(checked = settings.adBlockEnabled, onCheckedChange = null)
+            }
+
+            Spacer(Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Block Ad Only (No VPN)", style = MaterialTheme.typography.bodyMedium, color = AppColors.textPrimary)
+                    Text(
+                        text = if (isAdBlockOnlyRunning) {
+                            "Active · Blocking ads locally with direct internet"
+                        } else {
+                            "Filter ads on-device without routing traffic through a remote VPN server"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (isAdBlockOnlyRunning) AppColors.success else AppColors.textSecondary
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                Button(
+                    onClick = { onToggleBlockAdOnly(!isAdBlockOnlyRunning) },
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (isAdBlockOnlyRunning) AppColors.success else AppColors.primary,
+                        contentColor = AppColors.onStatus
+                    )
+                ) {
+                    Text(
+                        text = if (isAdBlockOnlyRunning) "Block Ad Only: ON" else "Block Ad Only",
+                        fontSize = 11.sp
+                    )
+                }
+            }
+
+            if (settings.usesAdBlockLists()) {
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth().toggleable(value = settings.useAdBlockDns, role = Role.Switch, onValueChange = onToggleAdBlockDns),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Ad-blocking DNS (ControlD 76.76.2.2)", style = MaterialTheme.typography.bodyMedium, color = AppColors.textPrimary)
+                        Text("Extra DNS-level ad & tracker filtering", style = MaterialTheme.typography.bodySmall, color = AppColors.textSecondary)
+                    }
+                    Switch(checked = settings.useAdBlockDns, onCheckedChange = null)
+                }
+
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth().toggleable(value = AdBlockListManager.LIST_GLOBAL_AD_FREE in enabledAdBlockSet, role = Role.Switch, onValueChange = { checked -> onToggleBuiltinList(AdBlockListManager.LIST_GLOBAL_AD_FREE, checked) }),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Global Ad-Free · ${AdBlockListManager.BUILTIN_GLOBAL_AD_DOMAINS.size} domains",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = AppColors.textPrimary
+                        )
+                        Text(
+                            text = "Google/Meta & international mobile ad SDKs (offline)",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = AppColors.textSecondary
+                        )
+                    }
+                    Switch(checked = AdBlockListManager.LIST_GLOBAL_AD_FREE in enabledAdBlockSet, onCheckedChange = null)
+                }
+
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth().toggleable(value = AdBlockListManager.LIST_CN_AD_FREE in enabledAdBlockSet, role = Role.Switch, onValueChange = { checked -> onToggleBuiltinList(AdBlockListManager.LIST_CN_AD_FREE, checked) }),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "CN Apps Ad-Free · ${AdBlockListManager.BUILTIN_CN_AD_DOMAINS.size} domains",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = AppColors.textPrimary
+                        )
+                        Text(
+                            text = "ByteDance, Tencent, Baidu, Alibaba, Kuaishou & CN SDKs (offline)",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = AppColors.textSecondary
+                        )
+                    }
+                    Switch(checked = AdBlockListManager.LIST_CN_AD_FREE in enabledAdBlockSet, onCheckedChange = null)
+                }
+
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    val hasRemoteSelected = settings.customAdBlockListUrls.any { it.isNotBlank() } ||
+                        AdBlockListManager.BUILTIN_LISTS.any { it.id in enabledAdBlockSet && it.url.isNotBlank() }
+                    val isStale = hasRemoteSelected && AdBlockListManager.isStale(settings.adBlockLastUpdatedMs)
+                    val subtitle = if (!hasRemoteSelected) {
+                        "Offline lists active · no remote lists selected"
+                    } else {
+                        "${AdBlockListManager.formatFreshnessLabel(settings.adBlockLastUpdatedMs)} · Auto-updates on Wi-Fi every 3d"
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Filter lists (${settings.enabledAdBlockListIds.size + settings.customAdBlockListUrls.size} selected)",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = AppColors.textPrimary
+                        )
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (isStale) AppColors.warning else AppColors.textSecondary
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = onUpdateListsClick,
+                        enabled = !isUpdatingLists,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                    ) {
+                        if (isUpdatingLists) {
+                            CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+                            Spacer(Modifier.width(6.dp))
+                            Text("Updating…", fontSize = 11.sp)
+                        } else {
+                            Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(14.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Update lists", fontSize = 11.sp)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (settings.usesAdBlockLists()) {
+        val downloadableLists = AdBlockListManager.BUILTIN_LISTS.filter {
+            it.id != AdBlockListManager.LIST_GLOBAL_AD_FREE && it.id != AdBlockListManager.LIST_CN_AD_FREE
+        }
+        items(items = downloadableLists, key = { "adblock_list_${it.id}" }, contentType = { "adblock_list" }) { filterList ->
+            val isChecked = filterList.id in enabledAdBlockSet
+            val cachedCount = cachedCountsByListId[filterList.id] ?: 0
+            val eligibleCount = cachedEligibleByListId[filterList.id] ?: cachedCount
+            val countSuffix = when {
+                cachedCount <= 0 -> ""
+                eligibleCount > cachedCount -> " · kept $cachedCount of $eligibleCount"
+                else -> " · $cachedCount domains"
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .toggleable(
+                        value = isChecked,
+                        role = Role.Checkbox,
+                        onValueChange = { checked -> onToggleBuiltinList(filterList.id, checked) }
+                    ),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Checkbox(checked = isChecked, onCheckedChange = null)
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "${filterList.name}$countSuffix",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = AppColors.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    val listError = listErrorsById[filterList.id]
+                    Text(
+                        text = if (!listError.isNullOrBlank()) "Error: $listError" else filterList.description,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (!listError.isNullOrBlank()) AppColors.danger else AppColors.textSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+
+        item(key = "adblock_custom_inputs") {
+            AppCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = customListUrlInput,
+                        onValueChange = onCustomListUrlInputChange,
+                        modifier = Modifier.weight(1f),
+                        singleLine = true,
+                        label = { Text("Add custom list URL", fontSize = 12.sp) },
+                        placeholder = { Text("https://.../list.txt", fontSize = 11.sp) }
+                    )
+                    OutlinedButton(
+                        onClick = onAddCustomListUrl,
+                        enabled = AdBlockListManager.isValidRemoteListUrl(customListUrlInput)
+                    ) {
+                        Text("Add")
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = customDomainInput,
+                        onValueChange = onCustomDomainInputChange,
+                        modifier = Modifier.weight(1f),
+                        singleLine = true,
+                        label = { Text("Block single domain", fontSize = 12.sp) },
+                        placeholder = { Text("ads.example.com", fontSize = 11.sp) },
+                        isError = customDomainInput.isNotBlank() && AdBlockListManager.normalizeCustomDomain(customDomainInput) == null
+                    )
+                    OutlinedButton(
+                        onClick = onAddCustomDomain,
+                        enabled = AdBlockListManager.normalizeCustomDomain(customDomainInput) != null
+                    ) {
+                        Text("Block")
+                    }
+                }
+            }
+        }
+
+        if (settings.customAdBlockListUrls.isNotEmpty()) {
+            items(items = settings.customAdBlockListUrls, key = { "adblock_url_$it" }) { url ->
+                val customId = AdBlockListManager.customListId(url)
+                val customCount = cachedCountsByListId[customId] ?: 0
+                val customError = listErrorsById[customId]
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = url,
+                            style = AppTextStyles.mono,
+                            color = AppColors.textSecondary,
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = when {
+                                !customError.isNullOrBlank() -> "Error: $customError"
+                                customCount > 0 -> "$customCount domains"
+                                else -> "Not downloaded yet"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (!customError.isNullOrBlank()) AppColors.danger else AppColors.textSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    IconButton(onClick = { onRemoveCustomListUrl(url) }) {
+                        Icon(Icons.Default.Close, contentDescription = "Remove list", tint = AppColors.danger, modifier = Modifier.size(16.dp))
+                    }
+                }
+            }
+        }
+
+        if (settings.customBlockedDomains.isNotEmpty()) {
+            items(items = settings.customBlockedDomains, key = { "adblock_dom_$it" }) { domain ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        domain,
+                        style = AppTextStyles.mono,
+                        color = AppColors.textSecondary,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(onClick = { onRemoveCustomDomain(domain) }) {
+                        Icon(Icons.Default.Close, contentDescription = "Unblock $domain", tint = AppColors.danger, modifier = Modifier.size(16.dp))
+                    }
+                }
+            }
+        }
+    }
+}

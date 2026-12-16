@@ -1,0 +1,387 @@
+package com.opsdeck.app.vpn
+
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+
+/**
+ * Pure, testable 6-rule VPN server selection & real end-to-end proxy latency probing engine.
+ *
+ * Unlike ICMP/TCP pings to a VPS IP, every delay measured here dials through the actual Xray-core
+ * proxy outbound (VLESS/VMess/Trojan/SS + TLS/REALITY) to a real HTTP 204 endpoint
+ * (`https://cp.cloudflare.com/generate_204`) via `Libv2ray.measureOutboundDelay`.
+ */
+object VpnServerSwitchEngine {
+
+    const val DEFAULT_PROBE_URL = "https://cp.cloudflare.com/generate_204"
+    const val FALLBACK_PROBE_URL = "https://connectivitycheck.gstatic.com/generate_204"
+    const val DELAY_UNTESTED = -1L
+    const val DELAY_UNREACHABLE = -2L
+    private const val SINGLE_PROBE_TIMEOUT_MS = 16_000L
+    private const val MAX_CONCURRENT_PROBES = 2
+
+    @Volatile
+    var lastProbeError: String = ""
+        private set
+
+    data class SwitchDecision(
+        val targetProfile: VpnProfile?,
+        val shouldSwitch: Boolean,
+        val reason: String,
+        val measuredDelaysMs: Map<String, Long> = emptyMap()
+    )
+
+    /**
+     * Normalized country code of a profile: the explicit `profile.countryCode` field, else the first flag emoji
+     * (regional-indicator pair) in `profile.name`, else "OTHER". Hostnames are never used to guess a country.
+     */
+    @Suppress("USELESS_ELVIS")
+    fun inferCountryCode(profile: VpnProfile): String {
+        val explicit = (profile.countryCode ?: "").trim().uppercase()
+        if (explicit.length in 2..3 && explicit.all { it.isLetter() }) return explicit
+        return flagEmojiCountry(profile.name ?: "") ?: "OTHER"
+    }
+
+    private const val REGIONAL_INDICATOR_A = 0x1F1E6
+
+    /** Decodes the first flag emoji (two regional-indicator symbols) in [text] into its ISO 3166 code. */
+    internal fun flagEmojiCountry(text: String): String? {
+        val cps = text.codePoints().toArray()
+        for (i in 0 until cps.size - 1) {
+            val a = cps[i] - REGIONAL_INDICATOR_A
+            val b = cps[i + 1] - REGIONAL_INDICATOR_A
+            if (a in 0..25 && b in 0..25) return "${'A' + a}${'A' + b}"
+        }
+        return null
+    }
+
+    /** "DE" -> flag emoji + code; non-ISO codes get a globe. */
+    fun countryDisplayLabel(code: String): String {
+        val upper = code.uppercase()
+        if (upper.length != 2 || !upper.all { it in 'A'..'Z' }) return "\uD83C\uDF10 $upper"
+        val flag = upper.map { String(Character.toChars(REGIONAL_INDICATOR_A + (it - 'A'))) }.joinToString("")
+        return "$flag $upper"
+    }
+
+    /** Returns the distinct ordered list of countries present in [profiles]. */
+    fun availableCountries(profiles: List<VpnProfile>): List<String> =
+        profiles.map { inferCountryCode(it) }.distinct()
+
+    fun isSyncedProfile(profile: VpnProfile): Boolean =
+        XrayConfigBuilder.parseProxyUri(profile.vlessUri) != null
+
+    /**
+     * Probes real end-to-end proxy latency for [profiles] with bounded concurrency (`MAX_CONCURRENT_PROBES = 3`)
+     * so mobile RAM/CPU stay lean. Returns `profileId -> realDelayMs` (`>0` ms or [DELAY_UNREACHABLE]).
+     */
+    suspend fun probeProfilesRealDelay(
+        profiles: List<VpnProfile>,
+        testUrl: String = DEFAULT_PROBE_URL,
+        activeConnectedProfileId: String? = null,
+        probeFn: (VpnProfile) -> Long = { p -> defaultOutboundProbe(p, testUrl, activeConnectedProfileId) }
+    ): Map<String, Long> = withContext(Dispatchers.IO) {
+        val synced = profiles.filter { isSyncedProfile(it) }
+        if (synced.isEmpty()) return@withContext emptyMap()
+        lastProbeError = ""
+        val semaphore = Semaphore(MAX_CONCURRENT_PROBES)
+        val results = coroutineScope {
+            synced.map { profile ->
+                async {
+                    semaphore.withPermit {
+                        val ms = try {
+                            withTimeoutOrNull(SINGLE_PROBE_TIMEOUT_MS) {
+                                probeFn(profile)
+                            } ?: run {
+                                lastProbeError = "Timed out after ${SINGLE_PROBE_TIMEOUT_MS / 1000}s"
+                                DELAY_UNREACHABLE
+                            }
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (t: Throwable) {
+                            lastProbeError = t.message?.trim().orEmpty().ifEmpty { t.javaClass.simpleName }
+                            DELAY_UNREACHABLE
+                        }
+                        profile.id to (if (ms > 0L) ms else DELAY_UNREACHABLE)
+                    }
+                }
+            }.awaitAll().toMap()
+        }
+        val ok = results.values.count { it > 0L }
+        if (ok == 0) {
+            com.opsdeck.app.model.SafeLog.e(
+                "VpnSwitch",
+                "Real MS probe failed (0/${synced.size} reachable)${if (lastProbeError.isNotBlank()) ": $lastProbeError" else ""}"
+            )
+        } else {
+            com.opsdeck.app.model.SafeLog.i("VpnSwitch", "Real MS probe: $ok/${synced.size} reachable")
+        }
+        results
+    }
+
+    fun defaultOutboundProbe(
+        profile: VpnProfile,
+        testUrl: String = DEFAULT_PROBE_URL,
+        activeConnectedProfileId: String? = null
+    ): Long {
+        val primaryUrl = testUrl.ifBlank { DEFAULT_PROBE_URL }
+        // If this profile is currently connected, measure directly over the active CoreController first
+        if (activeConnectedProfileId != null && profile.id == activeConnectedProfileId && XrayCoreBridge.isRunning()) {
+            val coreGen = XrayCoreBridge.currentGeneration()
+            val liveMs = XrayCoreBridge.measureDelay(primaryUrl, expectedGeneration = coreGen)
+            if (liveMs > 0L) return liveMs
+            val liveFallback = XrayCoreBridge.measureDelay(FALLBACK_PROBE_URL, expectedGeneration = coreGen)
+            if (liveFallback > 0L) return liveFallback
+        }
+        // Fast TCP pre-check (2.5s) so intermittently powered-off servers fail fast instead of blocking 16s
+        val endpoint = XrayConfigBuilder.resolveProbeEndpoint(profile.vlessUri, profile.cdnAddressOverride, profile.cdnPortOverride) ?: run {
+            lastProbeError = "Invalid proxy URI for ${profile.name}"
+            return DELAY_UNREACHABLE
+        }
+        val tcpReachable = try {
+            java.net.Socket().use { sock ->
+                sock.connect(java.net.InetSocketAddress(endpoint.first, endpoint.second), 2_500)
+                true
+            }
+        } catch (t: Throwable) {
+            lastProbeError = "${profile.name} offline (${t.message?.take(60) ?: "TCP unreachable"})"
+            false
+        }
+        if (!tcpReachable) return DELAY_UNREACHABLE
+
+        val probeConfig = XrayConfigBuilder.buildProbeConfigJson(profile.vlessUri, resolvedAddressOverride = endpoint.first, cdnAddressOverride = profile.cdnAddressOverride, cdnPortOverride = profile.cdnPortOverride) ?: run {
+            lastProbeError = "Invalid proxy URI for ${profile.name}"
+            return DELAY_UNREACHABLE
+        }
+        val (ms, err) = XrayCoreBridge.measureOutboundRealDelayDetailed(probeConfig, primaryUrl)
+        if (ms > 0L) return ms
+        val primaryTimedOut = err?.let {
+            it.contains("timed out", ignoreCase = true) ||
+                it.contains("i/o timeout", ignoreCase = true) ||
+                it.contains("context deadline", ignoreCase = true)
+        } ?: false
+        if (primaryTimedOut) {
+            // A timed-out primary probe means the outbound is unresponsive; probing the fallback URL
+            // would just block for another full timeout.
+            lastProbeError = err.orEmpty()
+        } else if (primaryUrl != FALLBACK_PROBE_URL) {
+            val (fallbackMs, fallbackErr) = XrayCoreBridge.measureOutboundRealDelayDetailed(probeConfig, FALLBACK_PROBE_URL)
+            if (fallbackMs > 0L) return fallbackMs
+            if (!fallbackErr.isNullOrBlank()) lastProbeError = fallbackErr
+        } else if (!err.isNullOrBlank()) {
+            lastProbeError = err.orEmpty()
+        }
+        return DELAY_UNREACHABLE
+    }
+
+    /**
+     * Pure deterministic decision function implementing all 6 VPN server switching rules.
+     *
+     * @param settings Current user VPN settings (contains rule, preferredCountryCode, hysteresisMarginMs, profiles).
+     * @param currentProfileId Currently connected (or requested) profile ID.
+     * @param measuredDelaysMs Map of `profileId -> realDelayMs` (`>0` = reachable, `<=0` = unreachable/failed).
+     */
+    fun evaluateSwitchRule(
+        settings: VpnSettings,
+        currentProfileId: String?,
+        measuredDelaysMs: Map<String, Long>
+    ): SwitchDecision {
+        val synced = settings.profiles.filter { isSyncedProfile(it) }
+        if (synced.isEmpty()) {
+            return SwitchDecision(
+                targetProfile = settings.activeProfile,
+                shouldSwitch = false,
+                reason = "No synced VPN servers available",
+                measuredDelaysMs = measuredDelaysMs
+            )
+        }
+
+        val current = synced.find { it.id == currentProfileId }
+            ?: synced.find { it.id == settings.activeProfileId }
+        val currentDelay = current?.let { measuredDelaysMs[it.id] ?: DELAY_UNTESTED } ?: DELAY_UNTESTED
+        val isCurrentHealthy = current != null && currentDelay > 0L
+
+        fun fastestOf(candidates: List<VpnProfile>): Pair<VpnProfile, Long>? =
+            candidates
+                .mapNotNull { p ->
+                    val d = measuredDelaysMs[p.id] ?: DELAY_UNTESTED
+                    if (d > 0L) p to d else null
+                }
+                .minByOrNull { it.second }
+
+        val targetCountry = settings.preferredCountryCode.trim().uppercase()
+        val countryProfiles = synced.filter { inferCountryCode(it) == targetCountry }
+
+        return when (settings.switchRule) {
+            VpnServerSwitchRule.AUTO_BEST_MS -> {
+                val best = fastestOf(synced)
+                if (best == null) {
+                    SwitchDecision(
+                        targetProfile = current ?: synced.first(),
+                        shouldSwitch = false,
+                        reason = "All servers unreachable during real-ms probe",
+                        measuredDelaysMs = measuredDelaysMs
+                    )
+                } else {
+                    val switched = current?.id != best.first.id
+                    SwitchDecision(
+                        targetProfile = best.first,
+                        shouldSwitch = switched,
+                        reason = if (switched) {
+                            "Auto Best MS: ${best.first.name} (${best.second} ms)"
+                        } else {
+                            "Already on fastest server (${best.second} ms)"
+                        },
+                        measuredDelaysMs = measuredDelaysMs
+                    )
+                }
+            }
+
+            VpnServerSwitchRule.COUNTRY_BEST -> {
+                val bestInCountry = fastestOf(countryProfiles)
+                if (bestInCountry != null) {
+                    val switched = current?.id != bestInCountry.first.id
+                    SwitchDecision(
+                        targetProfile = bestInCountry.first,
+                        shouldSwitch = switched,
+                        reason = if (switched) {
+                            "Country Best ($targetCountry): ${bestInCountry.first.name} (${bestInCountry.second} ms)"
+                        } else {
+                            "Already on fastest $targetCountry server (${bestInCountry.second} ms)"
+                        },
+                        measuredDelaysMs = measuredDelaysMs
+                    )
+                } else {
+                    val fallbackInCountry = current?.takeIf { inferCountryCode(it) == targetCountry }
+                        ?: countryProfiles.firstOrNull()
+                    SwitchDecision(
+                        targetProfile = fallbackInCountry,
+                        shouldSwitch = fallbackInCountry != null && current?.id != fallbackInCountry.id,
+                        reason = if (countryProfiles.isEmpty()) {
+                            "No synced servers found in $targetCountry"
+                        } else {
+                            "All $targetCountry servers unreachable (staying in $targetCountry)"
+                        },
+                        measuredDelaysMs = measuredDelaysMs
+                    )
+                }
+            }
+
+            VpnServerSwitchRule.MANUAL_FAILOVER -> {
+                if (isCurrentHealthy) {
+                    SwitchDecision(
+                        targetProfile = current,
+                        shouldSwitch = false,
+                        reason = "Manual server healthy ($currentDelay ms)",
+                        measuredDelaysMs = measuredDelaysMs
+                    )
+                } else {
+                    val bestBackup = fastestOf(synced.filter { it.id != current?.id })
+                    if (bestBackup != null) {
+                        SwitchDecision(
+                            targetProfile = bestBackup.first,
+                            shouldSwitch = true,
+                            reason = "Manual server unreachable → failed over to ${bestBackup.first.name} (${bestBackup.second} ms)",
+                            measuredDelaysMs = measuredDelaysMs
+                        )
+                    } else {
+                        SwitchDecision(
+                            targetProfile = current ?: synced.first(),
+                            shouldSwitch = false,
+                            reason = "Manual server unreachable and no healthy backup found",
+                            measuredDelaysMs = measuredDelaysMs
+                        )
+                    }
+                }
+            }
+
+            VpnServerSwitchRule.MANUAL_STRICT -> {
+                val locked = current ?: synced.first()
+                SwitchDecision(
+                    targetProfile = locked,
+                    shouldSwitch = false,
+                    reason = "Manual Strict Lock: staying on ${locked.name}",
+                    measuredDelaysMs = measuredDelaysMs
+                )
+            }
+
+            VpnServerSwitchRule.COUNTRY_FALLBACK_GLOBAL -> {
+                val bestInCountry = fastestOf(countryProfiles)
+                if (bestInCountry != null) {
+                    val switched = current?.id != bestInCountry.first.id
+                    SwitchDecision(
+                        targetProfile = bestInCountry.first,
+                        shouldSwitch = switched,
+                        reason = if (switched) {
+                            "Country ($targetCountry) best: ${bestInCountry.first.name} (${bestInCountry.second} ms)"
+                        } else {
+                            "Already on fastest $targetCountry server (${bestInCountry.second} ms)"
+                        },
+                        measuredDelaysMs = measuredDelaysMs
+                    )
+                } else {
+                    val bestGlobal = fastestOf(synced)
+                    if (bestGlobal != null) {
+                        val switched = current?.id != bestGlobal.first.id
+                        SwitchDecision(
+                            targetProfile = bestGlobal.first,
+                            shouldSwitch = switched,
+                            reason = "$targetCountry unavailable → global fallback ${bestGlobal.first.name} (${bestGlobal.second} ms)",
+                            measuredDelaysMs = measuredDelaysMs
+                        )
+                    } else {
+                        SwitchDecision(
+                            targetProfile = current ?: synced.first(),
+                            shouldSwitch = false,
+                            reason = "$targetCountry and global backups unreachable",
+                            measuredDelaysMs = measuredDelaysMs
+                        )
+                    }
+                }
+            }
+
+            VpnServerSwitchRule.SMART_STICKY -> {
+                val margin = settings.hysteresisMarginMs.coerceAtLeast(10)
+                val best = fastestOf(synced)
+                if (!isCurrentHealthy) {
+                    if (best != null) {
+                        val switched = current?.id != best.first.id
+                        SwitchDecision(
+                            targetProfile = best.first,
+                            shouldSwitch = switched,
+                            reason = "Smart Sticky failover: ${best.first.name} (${best.second} ms)",
+                            measuredDelaysMs = measuredDelaysMs
+                        )
+                    } else {
+                        SwitchDecision(
+                            targetProfile = current ?: synced.first(),
+                            shouldSwitch = false,
+                            reason = "Smart Sticky: no reachable servers found",
+                            measuredDelaysMs = measuredDelaysMs
+                        )
+                    }
+                } else if (best != null && best.first.id != current.id && (currentDelay - best.second) >= margin) {
+                    val gain = currentDelay - best.second
+                    SwitchDecision(
+                        targetProfile = best.first,
+                        shouldSwitch = true,
+                        reason = "Smart Sticky: ${best.first.name} is ${gain} ms faster (${best.second} vs $currentDelay ms)",
+                        measuredDelaysMs = measuredDelaysMs
+                    )
+                } else {
+                    SwitchDecision(
+                        targetProfile = current,
+                        shouldSwitch = false,
+                        reason = "Smart Sticky: staying on ${current?.name} ($currentDelay ms, within ${margin} ms threshold)",
+                        measuredDelaysMs = measuredDelaysMs
+                    )
+                }
+            }
+        }
+    }
+}

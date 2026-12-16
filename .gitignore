@@ -1,0 +1,47 @@
+# Gradle
+.gradle/
+build/
+**/build/
+.gradle_build_outputs/
+.kotlin/
+
+# Build artifacts & archives
+*.apk
+*.zip
+
+# IntelliJ / Android Studio
+.idea/
+*.iml
+*.iws
+*.ipr
+.navigation/
+
+# Local configuration
+local.properties
+
+# OS generated
+.DS_Store
+Thumbs.db
+.vs/
+.vscode/
+
+# Local keystore signing credentials & private data (never commit to public repository)
+app/src/private/
+app/libs/libv2ray.aar
+/private/
+*.pem
+*-key
+*.key
+my-config*.json
+opsdeck-config*.json
+# ...but the published JSON schema is part of the docs
+!docs/schema/*.schema.json
+# keystore files only (core.ignorecase on Windows: a bare 'keystore*' also hid KeystoreEncryptedPrefs.kt)
+keystore.properties
+*.jks
+*.keystore
+keystore*.jks
+keystore*.keystore
+release-keystore*.jks
+release-keystore*.properties
+!keystore.properties.example

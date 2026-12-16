@@ -1,0 +1,506 @@
+{
+  "format": "opsdeck-config",
+  "schemaVersion": 2,
+  "minReaderVersion": 1,
+  "appVersion": "test-fixture",
+  "exportedAt": "2026-01-01T00:00:00Z",
+  "sections": {
+    "fleet.nodes": {
+      "version": 1,
+      "data": {
+        "items": [
+          {
+            "uuid": "00000000-0000-4000-8000-000000000001",
+            "hostname": "alpha",
+            "builtIn": true,
+            "tailscaleIp": "100.64.1.1",
+            "publicIp": "198.51.100.10",
+            "privateIp": "",
+            "region": "eu-frankfurt-1",
+            "architecture": "x86_64",
+            "kernel": "6.8.0-generic",
+            "roles": [
+              "vless-xhttp-cf-node"
+            ],
+            "sshPort": 22,
+            "sshUser": "admin",
+            "provider": "oracle-cloud",
+            "sshAuthMode": "global",
+            "notes": "",
+            "oci": {
+              "shape": "",
+              "availabilityDomain": "",
+              "bandwidthGbps": -1.0,
+              "freeTier": false
+            }
+          },
+          {
+            "uuid": "00000000-0000-4000-8000-000000000002",
+            "hostname": "bravo",
+            "builtIn": true,
+            "tailscaleIp": "100.64.1.2",
+            "publicIp": "198.51.100.11",
+            "privateIp": "",
+            "region": "eu-frankfurt-1",
+            "architecture": "x86_64",
+            "kernel": "6.8.0-generic",
+            "roles": [
+              "vless-xhttp-cf-node",
+              "tailscale-derp-relay"
+            ],
+            "sshPort": 22,
+            "sshUser": "admin",
+            "provider": "oracle-cloud",
+            "sshAuthMode": "global",
+            "notes": "",
+            "oci": {
+              "shape": "",
+              "availabilityDomain": "",
+              "bandwidthGbps": -1.0,
+              "freeTier": false
+            }
+          },
+          {
+            "uuid": "00000000-0000-4000-8000-000000000003",
+            "hostname": "charlie",
+            "builtIn": true,
+            "tailscaleIp": "100.64.1.3",
+            "publicIp": "198.51.100.12",
+            "privateIp": "",
+            "region": "eu-frankfurt-1",
+            "architecture": "aarch64",
+            "kernel": "6.8.0-generic",
+            "roles": [
+              "vless-reality-docker-xray",
+              "ollama-ai-host"
+            ],
+            "sshPort": 2222,
+            "sshUser": "admin",
+            "provider": "oracle-cloud",
+            "sshAuthMode": "global",
+            "notes": "",
+            "oci": {
+              "shape": "",
+              "availabilityDomain": "",
+              "bandwidthGbps": -1.0,
+              "freeTier": false
+            }
+          },
+          {
+            "uuid": "00000000-0000-4000-8000-000000000004",
+            "hostname": "delta",
+            "builtIn": true,
+            "tailscaleIp": "100.64.1.4",
+            "publicIp": "198.51.100.13",
+            "privateIp": "",
+            "region": "europe-west4",
+            "architecture": "x86_64",
+            "kernel": "6.8.0-generic",
+            "roles": [
+              "vless-reality-node",
+              "tailscale-exit-node"
+            ],
+            "sshPort": 22,
+            "sshUser": "admin",
+            "provider": "gcp-e2-micro",
+            "sshAuthMode": "global",
+            "notes": "",
+            "oci": {
+              "shape": "",
+              "availabilityDomain": "",
+              "bandwidthGbps": -1.0,
+              "freeTier": false
+            }
+          },
+          {
+            "uuid": "00000000-0000-4000-8000-000000000005",
+            "hostname": "golf",
+            "builtIn": true,
+            "tailscaleIp": "100.64.3.1",
+            "publicIp": "198.51.100.16",
+            "privateIp": "",
+            "region": "uk-london-1",
+            "architecture": "aarch64",
+            "kernel": "6.8.0-generic",
+            "roles": [
+              "vless-reality-docker-xray",
+              "litellm-gateway"
+            ],
+            "sshPort": 2222,
+            "sshUser": "admin",
+            "provider": "oracle-cloud",
+            "sshAuthMode": "global",
+            "notes": "",
+            "oci": {
+              "shape": "",
+              "availabilityDomain": "",
+              "bandwidthGbps": -1.0,
+              "freeTier": false
+            }
+          }
+        ],
+        "tailscaleIpFixups": [],
+        "tailscalePort22FallbackHosts": [],
+        "routingProbeHostname": "charlie",
+        "defaultSshUser": "admin",
+        "defaultSshPort": 22
+      }
+    },
+    "fleet.dns": {
+      "version": 1,
+      "data": {
+        "provider": "cloudflare",
+        "domain": "example.net",
+        "zoneId": "0123456789abcdef0123456789abcdef",
+        "records": [
+          {
+            "hostname": "alpha",
+            "record": "alpha.example.net",
+            "dnsIp": "198.51.100.10",
+            "proxied": true,
+            "ttl": 1,
+            "status": "match"
+          },
+          {
+            "hostname": "bravo",
+            "record": "bravo.example.net",
+            "dnsIp": "198.51.100.11",
+            "proxied": false,
+            "ttl": 1,
+            "status": "match"
+          },
+          {
+            "hostname": "charlie",
+            "record": "charlie.example.net",
+            "dnsIp": "198.51.100.12",
+            "proxied": true,
+            "ttl": 1,
+            "status": "match"
+          },
+          {
+            "hostname": "delta",
+            "record": "delta.example.net",
+            "dnsIp": "198.51.100.13",
+            "proxied": false,
+            "ttl": 1,
+            "status": "match"
+          },
+          {
+            "hostname": "golf",
+            "record": "golf.example.net",
+            "dnsIp": "198.51.100.16",
+            "proxied": false,
+            "ttl": 1,
+            "status": "match"
+          }
+        ]
+      }
+    },
+    "aiGateway": {
+      "version": 1,
+      "data": {
+        "liteLlm": {
+          "hostname": "golf",
+          "port": 4000,
+          "fallbackHosts": [
+            "100.64.3.1",
+            "198.51.100.16"
+          ]
+        },
+        "ollama": {
+          "hostname": "charlie",
+          "port": 11434,
+          "fallbackHosts": [
+            "100.64.1.3",
+            "198.51.100.12"
+          ]
+        },
+        "monitoredModels": [
+          "example-chat-model",
+          "example-local-model"
+        ],
+        "sslTargetDomains": [
+          "alpha.example.net",
+          "bravo.example.net",
+          "charlie.example.net",
+          "delta.example.net",
+          "golf.example.net"
+        ]
+      }
+    },
+    "portForwardPresets": {
+      "version": 1,
+      "data": {
+        "rules": [
+          {
+            "label": "LiteLLM Gateway",
+            "remoteHost": "127.0.0.1",
+            "remotePort": 4000,
+            "scheme": "http",
+            "hostnames": [],
+            "roleKeywords": [
+              "litellm"
+            ],
+            "fallbackOnly": false
+          },
+          {
+            "label": "Ollama API",
+            "remoteHost": "127.0.0.1",
+            "remotePort": 11434,
+            "scheme": "http",
+            "hostnames": [],
+            "roleKeywords": [
+              "ollama"
+            ],
+            "fallbackOnly": false
+          },
+          {
+            "label": "Web UI",
+            "remoteHost": "127.0.0.1",
+            "remotePort": 8080,
+            "scheme": "http",
+            "hostnames": [],
+            "roleKeywords": [],
+            "fallbackOnly": true
+          }
+        ]
+      }
+    },
+    "regionRules": {
+      "version": 1,
+      "data": {
+        "detect": [
+          {
+            "region": "eu-frankfurt-1",
+            "ipPrefixes": [
+              "100.64.1."
+            ],
+            "nameContains": []
+          },
+          {
+            "region": "uk-london-1",
+            "ipPrefixes": [
+              "100.64.3."
+            ],
+            "nameContains": []
+          }
+        ],
+        "defaultRegion": "custom-region",
+        "regions": [
+          {
+            "code": "eu-frankfurt-1",
+            "displayName": "🇩🇪 DE Frankfurt",
+            "shortCode": "DE",
+            "ociRegion": "eu-frankfurt-1"
+          },
+          {
+            "code": "europe-west4",
+            "displayName": "🇳🇱 NL (GCP)",
+            "shortCode": "NL",
+            "ociRegion": ""
+          },
+          {
+            "code": "uk-london-1",
+            "displayName": "🇬🇧 UK London",
+            "shortCode": "UK",
+            "ociRegion": "uk-london-1"
+          }
+        ],
+        "triageOrder": [
+          "DE",
+          "NL",
+          "UK"
+        ],
+        "triagePrefixes": [],
+        "triageDefaultShortCode": "DE",
+        "domainHostAliases": {}
+      }
+    },
+    "ssh.settings": {
+      "version": 1,
+      "data": {
+        "routingMode": "dual",
+        "idleTimeoutMinutes": 30,
+        "hasGlobalPrivateKey": false,
+        "hasGlobalPassword": false
+      }
+    },
+    "ssh.snippets": {
+      "version": 1,
+      "data": {
+        "items": [
+          {
+            "uuid": "00000000-0000-4000-8000-000000000101",
+            "id": "sample_docker_ps",
+            "name": "Docker Containers",
+            "command": "docker ps",
+            "description": "List running Docker containers",
+            "isDestructive": false
+          },
+          {
+            "uuid": "00000000-0000-4000-8000-000000000102",
+            "id": "sample_sys_health",
+            "name": "System Resources",
+            "command": "uptime && free -h && df -h /",
+            "description": "Load, memory and root disk",
+            "isDestructive": false
+          }
+        ]
+      }
+    },
+    "ssh.bookmarks": {
+      "version": 1,
+      "data": {
+        "items": [
+          {
+            "uuid": "00000000-0000-4000-8000-000000000103",
+            "user": "admin",
+            "host": "203.0.113.20",
+            "port": 22
+          }
+        ]
+      }
+    },
+    "ssh.startupCommands": {
+      "version": 1,
+      "data": {
+        "commands": {}
+      }
+    },
+    "ssh.hostOverrides": {
+      "version": 1,
+      "data": {
+        "items": []
+      }
+    },
+    "ssh.knownHosts": {
+      "version": 1,
+      "data": {
+        "strictHostKeyChecking": false,
+        "entries": []
+      }
+    },
+    "vpn": {
+      "version": 1,
+      "data": {
+        "profiles": [
+          {
+            "uuid": "00000000-0000-4000-8000-000000000201",
+            "id": "node_delta",
+            "name": "🇳🇱 NL · delta (REALITY)",
+            "nodeHostname": "delta",
+            "routingModeOverride": "GLOBAL_NO_ROUTING",
+            "countryCode": "NL",
+            "cdnAddressOverride": "",
+            "cdnPortOverride": 0,
+            "endpoint": "vless://198.51.100.13:443"
+          },
+          {
+            "uuid": "00000000-0000-4000-8000-000000000202",
+            "id": "node_alpha",
+            "name": "🇩🇪 DE · alpha (XHTTP)",
+            "nodeHostname": "alpha",
+            "countryCode": "DE",
+            "cdnAddressOverride": "",
+            "cdnPortOverride": 0,
+            "endpoint": "vless://alpha.example.net:443"
+          },
+          {
+            "uuid": "00000000-0000-4000-8000-000000000203",
+            "id": "node_charlie",
+            "name": "🇩🇪 DE · charlie (REALITY)",
+            "nodeHostname": "charlie",
+            "countryCode": "DE",
+            "cdnAddressOverride": "",
+            "cdnPortOverride": 0,
+            "endpoint": "vless://198.51.100.12:443"
+          },
+          {
+            "uuid": "00000000-0000-4000-8000-000000000204",
+            "id": "node_golf",
+            "name": "🇬🇧 UK · golf (REALITY)",
+            "nodeHostname": "golf",
+            "countryCode": "GB",
+            "cdnAddressOverride": "",
+            "cdnPortOverride": 0,
+            "endpoint": "vless://198.51.100.16:443"
+          }
+        ],
+        "activeProfileId": "node_delta",
+        "settings": {}
+      }
+    },
+    "cloudReIp": {
+      "version": 1,
+      "data": {
+        "ociAccounts": [
+          {
+            "key": "eu-frankfurt-1",
+            "region": "eu-frankfurt-1",
+            "tenancyOcid": "ocid1.tenancy.oc1..aaaaaaaaexample000000000000000000000000000000000000000000001",
+            "userOcid": "ocid1.user.oc1..aaaaaaaaexample000000000000000000000000000000000000000000002",
+            "fingerprint": "00:11:22:33:44:55:66:77:88:99:aa:bb:cc:dd:ee:ff",
+            "compartmentOcid": ""
+          }
+        ],
+        "gcp": {
+          "zone": "europe-west4-a",
+          "instanceName": "delta",
+          "accessConfigName": "External NAT",
+          "nodeHostnames": [
+            "delta"
+          ],
+          "nodeRegions": [
+            "europe-west4"
+          ]
+        }
+      }
+    },
+    "tailscale": {
+      "version": 1,
+      "data": {
+        "tailnet": "-",
+        "oauthClientId": ""
+      }
+    },
+    "security": {
+      "version": 1,
+      "data": {
+        "lockEnabled": true,
+        "autoLockTimeoutSeconds": 120
+      }
+    },
+    "sync": {
+      "version": 1,
+      "data": {
+        "periodicSyncEnabled": false,
+        "intervalMinutes": 15,
+        "wifiOnly": false,
+        "backgroundNotificationsEnabled": true
+      }
+    },
+    "ui": {
+      "version": 1,
+      "data": {
+        "themeMode": "SYSTEM",
+        "liveRefreshSeconds": 0,
+        "terminalFontSizeSp": 12
+      }
+    }
+  },
+  "extensions": {},
+  "secrets": {
+    "encoding": "plaintext",
+    "data": {
+      "vpn": {
+        "profileUris": {
+          "node_delta": "vless://00000000-0000-4000-8000-0000000000d4@198.51.100.13:443?encryption=none&flow=xtls-rprx-vision&security=reality&sni=www.example.com&fp=chrome&pbk=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA&sid=0123abcd&type=tcp&headerType=none#delta-reality",
+          "node_alpha": "vless://00000000-0000-4000-8000-0000000000a1@alpha.example.net:443?encryption=none&security=tls&sni=alpha.example.net&type=xhttp&host=alpha.example.net&path=/xhttp#alpha-xhttp",
+          "node_charlie": "vless://00000000-0000-4000-8000-0000000000c3@198.51.100.12:443?encryption=none&flow=xtls-rprx-vision&security=reality&sni=www.example.org&fp=firefox&pbk=BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB&sid=4567cdef&type=tcp&headerType=none#charlie-reality",
+          "node_golf": "vless://00000000-0000-4000-8000-0000000000f7@198.51.100.16:443?encryption=none&flow=xtls-rprx-vision&security=reality&sni=www.example.org&fp=chrome&pbk=CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC&sid=89abcdef&type=tcp&headerType=none#golf-reality"
+        }
+      }
+    }
+  },
+  "checksum": "sha256:4eec6fa03e0305e69d21bbb2abbed43ca9c390a9408a49e38d2d08595c0ae6f7"
+}

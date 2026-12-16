@@ -1,0 +1,150 @@
+package com.opsdeck.app.vpn
+
+/**
+ * Pure-JVM policy helpers for VPN traffic health, post-connect verification and auto-check gating.
+ * Kept free of Android types so it can be unit tested directly.
+ */
+internal object VpnHealthPolicy {
+
+    /** What the service does when the post-connect probe through the live core fails. */
+    enum class DegradedAction {
+        /** Manual Strict Lock: never switch; release the dead tunnel and surface ERROR. */
+        STOP_WITH_ERROR,
+        /** Failover-capable rules: mark DEGRADED and run the evaluate/switch path immediately. */
+        FORCE_FAILOVER_CHECK
+    }
+
+    /** What one iteration of the auto-switch loop should do. */
+    enum class AutoCheckGate {
+        /** Nothing due. */
+        SKIP,
+        /** Probe the active tunnel only and update health; never switch (Manual Strict Lock). */
+        LIVE_ONLY,
+        /** Probe the active tunnel; run the full evaluate/switch path only if it is unreachable. */
+        QUICK_THEN_FULL,
+        /** Run the full evaluate/switch path now. */
+        FULL
+    }
+
+    fun healthForProbe(delayMs: Long): VpnHealth =
+        if (delayMs > 0L) VpnHealth.OK else VpnHealth.DEGRADED
+
+    fun actionOnDegraded(rule: VpnServerSwitchRule): DegradedAction =
+        if (rule == VpnServerSwitchRule.MANUAL_STRICT) DegradedAction.STOP_WITH_ERROR
+        else DegradedAction.FORCE_FAILOVER_CHECK
+
+    /** Manual Strict keeps its historic quick 450 ms verify; other rules give the core ~2 s to settle. */
+    fun postConnectProbeDelayMs(rule: VpnServerSwitchRule): Long =
+        if (rule == VpnServerSwitchRule.MANUAL_STRICT) 450L else 2_000L
+
+    /**
+     * After an automatic server switch, event-driven checks (failed probe/ping, network change) only verify the live
+     * tunnel for this long instead of switching again, so a probe that fails for a structural reason (e.g. a probe
+     * URL the core routes to block) can't make the service hop between servers every few seconds.
+     */
+    const val SWITCH_COOLDOWN_MS = 120_000L
+
+    /**
+     * Decides whether the auto-switch loop runs a check now.
+     * - [forced] (failed post-connect probe / failed manual Ping) and [networkChanged]
+     *   (underlying transport lost or regained) bypass the interval and the check mode.
+     * - Otherwise the user's interval / On-Drop / Never setting applies.
+     */
+    fun gateAutoCheck(
+        rule: VpnServerSwitchRule,
+        mode: VpnAutoCheckInterval,
+        forced: Boolean,
+        networkChanged: Boolean,
+        coreStopped: Boolean,
+        nowMs: Long,
+        lastCheckAtMs: Long,
+        intervalMs: Long,
+        lastAutoSwitchAtMs: Long = 0L
+    ): AutoCheckGate {
+        if (!rule.usesPeriodicCheck) {
+            return if (forced || networkChanged) AutoCheckGate.LIVE_ONLY else AutoCheckGate.SKIP
+        }
+        val inSwitchCooldown = lastAutoSwitchAtMs > 0L && nowMs - lastAutoSwitchAtMs in 0L until SWITCH_COOLDOWN_MS
+        if (inSwitchCooldown && !coreStopped) {
+            return if (forced || networkChanged || (!mode.isNever && !mode.isOnDisconnectOnly && (nowMs < lastCheckAtMs || nowMs - lastCheckAtMs >= intervalMs))) {
+                AutoCheckGate.LIVE_ONLY
+            } else {
+                AutoCheckGate.SKIP
+            }
+        }
+        if (forced) return AutoCheckGate.FULL
+        if (networkChanged) return AutoCheckGate.QUICK_THEN_FULL
+        if (mode.isNever) return AutoCheckGate.SKIP
+        if (mode.isOnDisconnectOnly) return if (coreStopped) AutoCheckGate.FULL else AutoCheckGate.SKIP
+        return if (nowMs < lastCheckAtMs || nowMs - lastCheckAtMs >= intervalMs) AutoCheckGate.FULL else AutoCheckGate.SKIP
+    }
+
+    /**
+     * Computes how long [VpnAutoSwitchCoordinator] should wait on `wakeSignal` before the next
+     * periodic health check, or `null` to wait purely event-driven (zero timer wakeups) when
+     * periodic checks are disabled (Manual Lock or Auto-Check = Never).
+     *
+     * Never affects forced checks or network-drop failover, which bypass this wait entirely.
+     */
+    fun computeNextAutoSwitchSleepMs(
+        rule: VpnServerSwitchRule,
+        mode: VpnAutoCheckInterval,
+        intervalMinutes: Int,
+        nowMs: Long,
+        lastCheckAtMs: Long,
+        isScreenInteractive: Boolean,
+        isPowerSaveOrDoze: Boolean = false
+    ): Long? {
+        if (!rule.usesPeriodicCheck || mode.isNever) return null
+        if (mode.isOnDisconnectOnly) {
+            return if (isScreenInteractive) 90_000L else 300_000L
+        }
+        val intervalMs = intervalMinutes.coerceAtLeast(1) * 60_000L
+        val remaining = (lastCheckAtMs + intervalMs) - nowMs
+        val floorMs = when {
+            !isScreenInteractive && isPowerSaveOrDoze -> 300_000L
+            !isScreenInteractive -> 120_000L
+            else -> 30_000L
+        }
+        return remaining.coerceIn(floorMs, maxOf(floorMs, intervalMs))
+    }
+
+    /** AdBlock-only mode has no proxy outbound, so proxy failover probes are skipped. */
+    fun shouldSkipProxyFailover(profileId: String?, isAdBlockOnly: Boolean = false): Boolean =
+        isAdBlockOnly || profileId == OpsDeckVpnService.PROFILE_ID_ADBLOCK_ONLY
+
+    /** Backoff delay (capped at 5 min) after consecutive all-servers-unreachable probe rounds. */
+    fun allDownBackoffMs(consecutiveAllDown: Int): Long =
+        (15_000L shl consecutiveAllDown.coerceIn(0, 4)).coerceAtMost(300_000L)
+
+    /** True when a loop/job started for [sessionId] may still write into [current]. */
+    fun isSameLiveSession(current: VpnRuntimeSnapshot, sessionId: Long): Boolean =
+        current.state == VpnConnectionState.CONNECTED && current.sessionId == sessionId
+
+    /** In-app hero title for a given state/health. */
+    fun heroTitle(state: VpnConnectionState, health: VpnHealth): String = when (state) {
+        VpnConnectionState.CONNECTED -> when (health) {
+            VpnHealth.DEGRADED -> "Connected · No Traffic"
+            VpnHealth.VERIFYING -> "Verifying…"
+            VpnHealth.OK -> "Protected"
+            VpnHealth.UNKNOWN -> "Connected"
+        }
+        VpnConnectionState.CONNECTING -> "Connecting…"
+        VpnConnectionState.ERROR -> "Error"
+        VpnConnectionState.DISCONNECTED -> "Not Connected"
+    }
+
+    /** Home-screen widget title while CONNECTED. */
+    fun widgetConnectedTitle(health: VpnHealth): String = when (health) {
+        VpnHealth.DEGRADED -> "VPN Connected · No traffic"
+        VpnHealth.VERIFYING -> "VPN Verifying…"
+        VpnHealth.OK, VpnHealth.UNKNOWN -> "VPN Protected"
+    }
+
+    /** Optional suffix appended to compact CONNECTED subtitles (QS tile). */
+    fun connectedHealthSuffix(health: VpnHealth): String? = when (health) {
+        VpnHealth.DEGRADED -> "No traffic"
+        VpnHealth.VERIFYING -> "Verifying…"
+        VpnHealth.OK, VpnHealth.UNKNOWN -> null
+    }
+}

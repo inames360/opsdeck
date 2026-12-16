@@ -1,0 +1,228 @@
+package com.opsdeck.app.vpn
+
+import android.app.NotificationManager
+import android.content.Context
+import android.net.TrafficStats
+import android.os.PowerManager
+import android.os.Process
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+
+/**
+ * Coordinates live VPN traffic sampling, screen-off zero-CPU suspension,
+ * Xray-core unexpected-exit watchdog recovery, and rate-limited SystemUI notification updates.
+ *
+ * Extracted from [OpsDeckVpnService] to keep the Android VpnService focused on TUN lifecycle.
+ */
+internal class VpnTrafficMonitor(
+    context: Context,
+    private val scope: CoroutineScope,
+    private val screenInteractiveFlow: MutableStateFlow<Boolean>,
+    private val hasScreenStateReceiver: () -> Boolean,
+    private val isLiveSession: (Long) -> Boolean,
+    private val updateSessionState: (Long, (VpnRuntimeSnapshot) -> VpnRuntimeSnapshot) -> Boolean,
+    private val onWatchdogRecover: (profileId: String) -> Unit
+) {
+    private val appContext: Context = context.applicationContext ?: context
+
+    @Volatile
+    private var coreWatchdogRecoveries: Int = 0
+
+    @Volatile
+    private var lastCoreWatchdogRecoveryMs: Long = 0L
+
+    fun resetWatchdogCounters() {
+        coreWatchdogRecoveries = 0
+        lastCoreWatchdogRecoveryMs = 0L
+    }
+
+    fun start(
+        sessionId: Long,
+        profileId: String,
+        profileName: String,
+        routingMode: VpnRoutingMode,
+        adBlockOn: Boolean,
+        perAppSummary: String,
+        lowPower: Boolean,
+        updateNotification: Boolean = true
+    ): Job = scope.launch {
+        val uid = Process.myUid()
+        val pm = appContext.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        val nm = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+        val tracker = VpnTrafficTracker(
+            initialUidRx = TrafficStats.getUidRxBytes(uid),
+            initialUidTx = TrafficStats.getUidTxBytes(uid),
+            initialTotRx = TrafficStats.getTotalRxBytes(),
+            initialTotTx = TrafficStats.getTotalTxBytes(),
+            initialTimeMs = monotonicNowMs()
+        )
+        var lastNotifLine = ""
+        var lastNotifPushMs = 0L
+        var consecutiveCoreDownTicks = 0
+        var consecutiveIdleTicks = 0
+        var lastHadNonZeroRates = true
+
+        while (isActive && isLiveSession(sessionId)) {
+            // Truly suspend with 0 CPU wakeups while screen is off (resumes immediately on ACTION_SCREEN_ON)
+            if (pm != null && !pm.isInteractive) {
+                if (hasScreenStateReceiver()) {
+                    screenInteractiveFlow.value = false
+                    // Re-check after setting false to close any race window with ACTION_SCREEN_ON
+                    if (!pm.isInteractive) {
+                        screenInteractiveFlow.first { it }
+                    } else {
+                        screenInteractiveFlow.value = true
+                    }
+                } else {
+                    delay(10_000L)
+                }
+                if (!isActive || !isLiveSession(sessionId)) break
+                consecutiveIdleTicks = 0
+                // Drain Xray's reset-on-read counters into the totals (not the rate) before the next sample
+                val pending = XrayCoreBridge.queryOutboundTrafficStats()
+                tracker.absorbIntoTotalsOnly(
+                    proxyRxDelta = pending.proxyRxBytes,
+                    proxyTxDelta = pending.proxyTxBytes,
+                    directRxDelta = pending.directRxBytes,
+                    directTxDelta = pending.directTxBytes
+                )
+                tracker.resetBaseline(
+                    uidRx = TrafficStats.getUidRxBytes(uid),
+                    uidTx = TrafficStats.getUidTxBytes(uid),
+                    totRx = TrafficStats.getTotalRxBytes(),
+                    totTx = TrafficStats.getTotalTxBytes(),
+                    nowMs = monotonicNowMs()
+                )
+                continue
+            }
+
+            val sampleIntervalMs = computeSampleIntervalMs(
+                lowPower = lowPower,
+                isPowerSaveMode = pm?.isPowerSaveMode == true,
+                consecutiveIdleTicks = consecutiveIdleTicks
+            )
+            delay(sampleIntervalMs)
+            if (!isActive || !isLiveSession(sessionId)) break
+
+            // Dead Xray-core watchdog (zero extra wakeups): auto-recover if core stopped unexpectedly
+            if (!XrayCoreBridge.isRunning()) {
+                consecutiveCoreDownTicks++
+                val nowWatchdog = monotonicNowMs()
+                if (consecutiveCoreDownTicks >= 2 &&
+                    coreWatchdogRecoveries < 3 &&
+                    isCooldownElapsed(lastCoreWatchdogRecoveryMs, nowWatchdog, 60_000L)
+                ) {
+                    coreWatchdogRecoveries++
+                    lastCoreWatchdogRecoveryMs = nowWatchdog
+                    com.opsdeck.app.model.SafeLog.w(
+                        TAG,
+                        "Xray core stopped unexpectedly — auto-recovering ($profileName, attempt $coreWatchdogRecoveries/3)"
+                    )
+                    VpnEventTimeline.record(
+                        kind = VpnEventKind.WATCHDOG,
+                        profileName = profileName,
+                        detail = "Core stopped unexpectedly — auto-recovering ($coreWatchdogRecoveries/3)"
+                    )
+                    onWatchdogRecover(profileId)
+                    break
+                }
+            } else {
+                consecutiveCoreDownTicks = 0
+            }
+
+            val xrayStats = XrayCoreBridge.queryOutboundTrafficStats()
+            val sample = tracker.recordSample(
+                nowUidRx = TrafficStats.getUidRxBytes(uid),
+                nowUidTx = TrafficStats.getUidTxBytes(uid),
+                nowTotRx = TrafficStats.getTotalRxBytes(),
+                nowTotTx = TrafficStats.getTotalTxBytes(),
+                xrayProxyRxDelta = xrayStats.proxyRxBytes,
+                xrayProxyTxDelta = xrayStats.proxyTxBytes,
+                xrayDirectRxDelta = xrayStats.directRxBytes,
+                xrayDirectTxDelta = xrayStats.directTxBytes,
+                nowMs = monotonicNowMs()
+            )
+
+            val hasTraffic = sample.proxyRxBytesPerSec > 0L || sample.proxyTxBytesPerSec > 0L ||
+                sample.directRxBytesPerSec > 0L || sample.directTxBytesPerSec > 0L
+            if (hasTraffic) {
+                consecutiveIdleTicks = 0
+            } else {
+                consecutiveIdleTicks = (consecutiveIdleTicks + 1).coerceAtMost(100)
+            }
+            // Skip redundant StateFlow snapshot allocation and NotificationManager payload work on steady 0 B/s ticks
+            if (!hasTraffic && !lastHadNonZeroRates && lastNotifLine.isNotEmpty()) {
+                continue
+            }
+            lastHadNonZeroRates = hasTraffic
+
+            val applied = updateSessionState(sessionId) {
+                it.copy(
+                    proxyRxBytesPerSec = sample.proxyRxBytesPerSec,
+                    proxyTxBytesPerSec = sample.proxyTxBytesPerSec,
+                    directRxBytesPerSec = sample.directRxBytesPerSec,
+                    directTxBytesPerSec = sample.directTxBytesPerSec,
+                    proxyTotalRxBytes = sample.proxyTotalRxBytes,
+                    proxyTotalTxBytes = sample.proxyTotalTxBytes,
+                    directTotalRxBytes = sample.directTotalRxBytes,
+                    directTotalTxBytes = sample.directTotalTxBytes
+                )
+            }
+            if (!applied) break
+
+            val payload = VpnServiceRuntimeSupport.buildTrafficNotificationPayload(
+                sample = sample,
+                routingMode = routingMode,
+                perAppSummary = perAppSummary,
+                adBlockOn = adBlockOn
+            )
+            val nowNotifMs = monotonicNowMs()
+            // Cap SystemUI NotificationManager Binder IPC to >=10s intervals while keeping in-app StateFlow live
+            if (updateNotification && payload.notifKey != lastNotifLine && nm != null &&
+                isCooldownElapsed(lastNotifPushMs, nowNotifMs, 10_000L)
+            ) {
+                lastNotifLine = payload.notifKey
+                lastNotifPushMs = nowNotifMs
+                runCatching {
+                    nm.notify(
+                        VpnNotificationFactory.NOTIFICATION_ID,
+                        VpnNotificationFactory.build(
+                            context = appContext,
+                            title = profileName,
+                            subText = payload.subMeta,
+                            contentText = payload.compactLine,
+                            inboxLines = payload.inboxLines
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    companion object {
+        private const val TAG = "OpsDeckVpnService"
+
+        internal fun monotonicNowMs(): Long = System.nanoTime() / 1_000_000L
+
+        internal fun isCooldownElapsed(lastMonoMs: Long, nowMonoMs: Long, cooldownMs: Long): Boolean =
+            lastMonoMs <= 0L || (nowMonoMs - lastMonoMs) >= cooldownMs
+
+        internal fun computeSampleIntervalMs(
+            lowPower: Boolean,
+            isPowerSaveMode: Boolean,
+            consecutiveIdleTicks: Int
+        ): Long {
+            val eco = lowPower || isPowerSaveMode
+            return if (consecutiveIdleTicks >= 3) {
+                if (eco) 15_000L else 10_000L
+            } else {
+                if (eco) 5_000L else 3_000L
+            }
+        }
+    }
+}

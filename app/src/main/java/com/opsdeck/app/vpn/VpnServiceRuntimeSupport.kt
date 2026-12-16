@@ -1,0 +1,365 @@
+package com.opsdeck.app.vpn
+
+import android.content.Context
+import android.app.Service
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.net.VpnService
+import androidx.core.content.edit
+import android.os.Build
+import com.opsdeck.app.model.SafeLog
+import java.io.File
+import java.util.Locale
+import kotlinx.coroutines.delay
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.security.SecureRandom
+
+/**
+ * Pure runtime helpers extracted from [OpsDeckVpnService] to keep the Android [android.net.VpnService]
+ * class focused on tunnel lifecycle orchestration while keeping geo-asset extraction and byte/rate
+ * formatting independently testable.
+ */
+object VpnServiceRuntimeSupport {
+    private const val TAG = "OpsDeckVpnService"
+    private val GEO_ASSETS = listOf("geoip.dat", "geosite.dat")
+    private const val RUNTIME_PREFS = "opsdeck_vpn_runtime"
+    private const val KEY_USER_WANTS_VPN = "user_wants_vpn"
+
+    /** Set on every user/system start, cleared on an explicit stop or revoke; drives the sticky restart. */
+    internal fun setUserWantsVpn(context: Context, on: Boolean) {
+        context.getSharedPreferences(RUNTIME_PREFS, Context.MODE_PRIVATE).edit { putBoolean(KEY_USER_WANTS_VPN, on) }
+    }
+
+    internal fun userWantsVpn(context: Context): Boolean =
+        context.getSharedPreferences(RUNTIME_PREFS, Context.MODE_PRIVATE).getBoolean(KEY_USER_WANTS_VPN, false)
+
+    /**
+     * Action for onStartCommand. A null intent is Android restarting the sticky service after it killed
+     * the process: reconnect (saved profile and mode) only if the user still wants the VPN on.
+     */
+    internal fun resolveStartAction(intentAction: String?, intentIsNull: Boolean, userWantsVpn: Boolean): String? =
+        if (intentIsNull) (if (userWantsVpn) VpnService.SERVICE_INTERFACE else null) else intentAction
+
+    /**
+     * Copies bundled `geoip.dat` and `geosite.dat` from `libv2ray.aar` APK assets into `filesDir` once
+     * so Xray-core always finds them at `xray.location.asset` without relying on `mobasset`.
+     */
+    fun ensureGeoAssetsExtracted(context: Context, filesDir: File) {
+        val appCtx = context.applicationContext ?: context
+        // Re-copy after an app update so a newer bundled geosite (ads list) replaces the first-install copy.
+        val installStamp = runCatching {
+            @Suppress("DEPRECATION")
+            appCtx.packageManager.getPackageInfo(appCtx.packageName, 0).lastUpdateTime.toString()
+        }.getOrDefault("")
+        val stampFile = File(filesDir, "geo_assets.stamp")
+        val stale = installStamp.isNotEmpty() && runCatching { stampFile.readText() }.getOrDefault("") != installStamp
+        var allCopied = true
+        GEO_ASSETS.forEach { assetName ->
+            val outFile = File(filesDir, assetName)
+            if (!stale && outFile.exists() && outFile.length() > 0L) return@forEach
+            runCatching {
+                filesDir.mkdirs()
+                val tmpFile = File.createTempFile(assetName, ".tmp", filesDir)
+                try {
+                    appCtx.assets.open(assetName).use { input ->
+                        tmpFile.outputStream().use { output ->
+                            input.copyTo(output, bufferSize = 32 * 1024)
+                        }
+                    }
+                    if (tmpFile.length() > 0L && !tmpFile.renameTo(outFile)) {
+                        tmpFile.copyTo(outFile, overwrite = true)
+                    }
+                } finally {
+                    if (tmpFile.exists()) tmpFile.delete()
+                }
+            }.onFailure { err ->
+                allCopied = false
+                SafeLog.w(TAG, "Geo asset $assetName not copied: ${err.message}")
+            }
+        }
+        if (stale && allCopied) runCatching { stampFile.writeText(installStamp) }
+    }
+
+    fun formatRate(bytesPerSec: Long): String = "${formatBytes(bytesPerSec)}/s"
+
+    fun formatCompactRate(bytesPerSec: Long): String = "${formatCompactBytes(bytesPerSec)}/s"
+
+    fun formatCompactBytes(bytes: Long): String {
+        val b = bytes.coerceAtLeast(0L)
+        return when {
+            b >= 1_073_741_824L -> String.format(Locale.US, "%.1fGB", b / 1_073_741_824.0)
+            b >= 1_048_576L -> String.format(Locale.US, "%.1fMB", b / 1_048_576.0)
+            b >= 1_024L -> String.format(Locale.US, "%.0fKB", b / 1_024.0)
+            else -> "${b}B"
+        }
+    }
+
+    fun formatBytes(bytes: Long): String {
+        val b = bytes.coerceAtLeast(0L)
+        return when {
+            b >= 1_073_741_824L -> String.format(Locale.US, "%.1f GB", b / 1_073_741_824.0)
+            b >= 1_048_576L -> String.format(Locale.US, "%.1f MB", b / 1_048_576.0)
+            b >= 1_024L -> String.format(Locale.US, "%.0f KB", b / 1_024.0)
+            else -> "$b B"
+        }
+    }
+
+    /** Proxy Only keeps the documented :10808; in TUN mode fall back to a free port if another app holds it. */
+    internal fun selectLocalSocksPort(isProxyOnly: Boolean): Int {
+        if (isProxyOnly) return 10808
+        val loopback = InetAddress.getByName("127.0.0.1")
+        return runCatching { ServerSocket(10808, 1, loopback).use { 10808 } }
+            .getOrElse { runCatching { ServerSocket(0, 1, loopback).use { it.localPort } }.getOrDefault(10808) }
+    }
+
+    internal fun selectLocalHttpProxyEndpoint(isProxyOnly: Boolean): OpsDeckVpnService.LocalHttpProxyEndpoint {
+        if (isProxyOnly) return OpsDeckVpnService.LocalHttpProxyEndpoint(port = 10809)
+        val loopback = InetAddress.getByName("127.0.0.1")
+        val port = runCatching {
+            ServerSocket(10809, 1, loopback).use { 10809 }
+        }.getOrElse {
+            runCatching {
+                ServerSocket(0, 1, loopback).use { it.localPort }
+            }.getOrDefault(10809)
+        }
+        val secretBytes = ByteArray(12)
+        SecureRandom().nextBytes(secretBytes)
+        val password = secretBytes.joinToString("") { "%02x".format(it) }
+        return OpsDeckVpnService.LocalHttpProxyEndpoint(port = port, username = "sbx", password = password)
+    }
+
+    internal suspend fun probePostConnectDelay(
+        testUrl: String,
+        rule: VpnServerSwitchRule,
+        coreGeneration: Long? = null,
+        isStillLive: () -> Boolean
+    ): Long {
+        delay(VpnHealthPolicy.postConnectProbeDelayMs(rule))
+        if (!isStillLive()) return -1L
+        var delayMs = XrayCoreBridge.measureDelay(testUrl, expectedGeneration = coreGeneration)
+        if (delayMs <= 0L) {
+            delay(800L)
+            if (!isStillLive()) return -1L
+            val fallbackUrl = if (testUrl == VpnServerSwitchEngine.FALLBACK_PROBE_URL) {
+                VpnServerSwitchEngine.DEFAULT_PROBE_URL
+            } else {
+                VpnServerSwitchEngine.FALLBACK_PROBE_URL
+            }
+            delayMs = XrayCoreBridge.measureDelay(fallbackUrl, expectedGeneration = coreGeneration)
+        }
+        return delayMs
+    }
+
+    internal data class InitialProfileResolution(
+        val profile: VpnProfile?,
+        val switchReason: String,
+        val initialMeasuredDelay: Long,
+        val persistActiveProfileId: String? = null
+    )
+
+    /**
+     * Resolves the initial VPN profile to connect for [startTunnel] using cached latencies and the active
+     * [VpnServerSwitchRule], preserving untested user selections for failover/sticky rules.
+     */
+    internal fun resolveInitialProfile(
+        settings: VpnSettings,
+        requestedProfileId: String?,
+        isAdBlockOnly: Boolean,
+        honorSwitchRule: Boolean,
+        switchReason: String
+    ): InitialProfileResolution {
+        if (isAdBlockOnly) {
+            return InitialProfileResolution(
+                profile = VpnProfile(id = OpsDeckVpnService.PROFILE_ID_ADBLOCK_ONLY, name = "Block Ad Only", vlessUri = ""),
+                switchReason = switchReason,
+                initialMeasuredDelay = -1L
+            )
+        }
+        var profile = settings.profiles.find { it.id == requestedProfileId } ?: settings.activeProfile
+        var resolvedReason = switchReason
+        var initialMeasuredDelay = -1L
+        var persistId: String? = null
+
+        val currentUntested = profile != null &&
+            profile.lastRealDelayMs == VpnServerSwitchEngine.DELAY_UNTESTED &&
+            XrayConfigBuilder.parseProxyUri(profile.vlessUri) != null
+        val keepUntestedSelection = currentUntested && (
+            settings.switchRule == VpnServerSwitchRule.MANUAL_FAILOVER ||
+                settings.switchRule == VpnServerSwitchRule.SMART_STICKY
+            )
+        if (honorSwitchRule && settings.switchRule != VpnServerSwitchRule.MANUAL_STRICT && !keepUntestedSelection) {
+            val syncedProfiles = settings.profiles.filter { VpnServerSwitchEngine.isSyncedProfile(it) }
+            val cachedDelays = syncedProfiles.associate { it.id to it.lastRealDelayMs }
+            if (cachedDelays.values.any { it > 0L }) {
+                val decision = VpnServerSwitchEngine.evaluateSwitchRule(
+                    settings = settings,
+                    currentProfileId = profile?.id,
+                    measuredDelaysMs = cachedDelays
+                )
+                val chosen = decision.targetProfile ?: profile
+                if (chosen != null) {
+                    profile = chosen
+                    resolvedReason = decision.reason
+                    initialMeasuredDelay = chosen.lastRealDelayMs
+                    if (settings.activeProfileId != chosen.id) persistId = chosen.id
+                }
+            } else if (settings.switchRule.usesCountry) {
+                val targetCountry = settings.preferredCountryCode.trim().uppercase()
+                val countryMatch = syncedProfiles.firstOrNull {
+                    VpnServerSwitchEngine.inferCountryCode(it) == targetCountry
+                }
+                if (countryMatch != null && countryMatch.id != profile?.id) {
+                    profile = countryMatch
+                    resolvedReason = "Country ($targetCountry): ${countryMatch.name}"
+                    persistId = countryMatch.id
+                }
+            }
+        }
+        if (honorSwitchRule &&
+            settings.switchRule != VpnServerSwitchRule.MANUAL_STRICT &&
+            (profile == null || !VpnServerSwitchEngine.isSyncedProfile(profile))
+        ) {
+            val fallback = settings.profiles.firstOrNull { VpnServerSwitchEngine.isSyncedProfile(it) }
+            if (fallback != null && fallback.id != profile?.id) {
+                profile = fallback
+                resolvedReason = "Auto-selected synced server: ${fallback.name}"
+                persistId = fallback.id
+            }
+        }
+        return InitialProfileResolution(
+            profile = profile,
+            switchReason = resolvedReason,
+            initialMeasuredDelay = initialMeasuredDelay,
+            persistActiveProfileId = persistId
+        )
+    }
+
+    internal data class TrafficNotificationPayload(
+        val notifKey: String,
+        val compactLine: String,
+        val subMeta: String,
+        val inboxLines: List<String>
+    )
+
+    internal fun buildTrafficNotificationPayload(
+        sample: VpnTrafficTracker.TrafficSample,
+        routingMode: VpnRoutingMode,
+        perAppSummary: String,
+        adBlockOn: Boolean
+    ): TrafficNotificationPayload {
+        val pDown = formatCompactRate(sample.proxyRxBytesPerSec)
+        val pUp = formatCompactRate(sample.proxyTxBytesPerSec)
+        val dDown = formatCompactRate(sample.directRxBytesPerSec)
+        val dUp = formatCompactRate(sample.directTxBytesPerSec)
+        val pTot = formatCompactBytes(sample.proxyTotalRxBytes + sample.proxyTotalTxBytes)
+        val dTot = formatCompactBytes(sample.directTotalRxBytes + sample.directTotalTxBytes)
+        val compactLine = "Proxy ↓$pDown ↑$pUp · Direct ↓$dDown ↑$dUp"
+        val shortRoute = VpnNotificationFactory.shortRoutingLabel(routingMode)
+        val shortApps = perAppSummary.replace(" app(s)", "")
+        val subMeta = buildString {
+            append(shortRoute)
+            append(" · ")
+            append(shortApps)
+            if (adBlockOn) append(" · AdBlock")
+        }
+        return TrafficNotificationPayload(
+            notifKey = "$compactLine|$pTot|$dTot",
+            compactLine = compactLine,
+            subMeta = subMeta,
+            inboxLines = listOf(
+                "Proxy   ↓$pDown  ↑$pUp  ·  $pTot",
+                "Direct  ↓$dDown  ↑$dUp  ·  $dTot"
+            )
+        )
+    }
+
+    internal fun launchStartVpn(context: Context, profileId: String?, honorSwitchRule: Boolean) {
+        val intent = Intent(context, OpsDeckVpnService::class.java).apply {
+            action = OpsDeckVpnService.ACTION_START
+            if (profileId != null) putExtra(OpsDeckVpnService.EXTRA_PROFILE_ID, profileId)
+            putExtra(OpsDeckVpnService.EXTRA_HONOR_SWITCH_RULE, honorSwitchRule)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            context.startForegroundService(intent)
+        } else {
+            context.startService(intent)
+        }
+    }
+
+    internal fun launchStopVpn(context: Context, onFallbackDisconnected: () -> Unit) {
+        val intent = Intent(context, OpsDeckVpnService::class.java).apply {
+            action = OpsDeckVpnService.ACTION_STOP
+        }
+        runCatching { context.startService(intent) }.onFailure {
+            XrayCoreBridge.stop()
+            onFallbackDisconnected()
+        }
+    }
+
+    internal fun applyMeasuredDelaySnapshot(
+        current: VpnRuntimeSnapshot,
+        delayMs: Long
+    ): Pair<VpnRuntimeSnapshot, Boolean> = if (current.state == VpnConnectionState.CONNECTED) {
+        val health = VpnHealthPolicy.healthForProbe(delayMs)
+        current.copy(lastDelayMs = delayMs, health = health) to (health == VpnHealth.DEGRADED)
+    } else {
+        current.copy(lastDelayMs = delayMs) to false
+    }
+
+    internal fun promoteToForeground(
+        service: Service,
+        profileName: String,
+        routingMode: VpnRoutingMode,
+        adBlockOn: Boolean,
+        lowPower: Boolean
+    ) {
+        VpnNotificationFactory.ensureChannel(service)
+        val notification = VpnNotificationFactory.buildForegroundNotification(
+            context = service,
+            profileName = profileName,
+            routingMode = routingMode,
+            adBlockOn = adBlockOn,
+            lowPower = lowPower
+        )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            service.startForeground(VpnNotificationFactory.NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        } else {
+            service.startForeground(VpnNotificationFactory.NOTIFICATION_ID, notification)
+        }
+    }
+
+    internal fun disconnectedSnapshot(statusMessage: String): VpnRuntimeSnapshot =
+        VpnRuntimeSnapshot(
+            state = VpnConnectionState.DISCONNECTED,
+            statusMessage = statusMessage,
+            coreVersion = XrayCoreBridge.coreVersion()
+        )
+
+    internal data class AdBlockRuntimeInputs(
+        val cachedFilterDomains: List<String>,
+        val hkAdFreeEnabled: Boolean,
+        val anyAdBlockListEnabled: Boolean,
+        val totalDomainCount: Int
+    )
+
+    internal fun resolveAdBlockRuntimeInputs(
+        context: Context,
+        settings: VpnSettings,
+        adBlockOn: Boolean
+    ): AdBlockRuntimeInputs {
+        if (!adBlockOn) return AdBlockRuntimeInputs(emptyList(), false, false, 0)
+        val cachedFilterDomains = AdBlockListManager.loadCachedDomains(
+            context = context.applicationContext ?: context,
+            enabledListIds = settings.enabledAdBlockListIds,
+            customUrls = settings.customAdBlockListUrls
+        )
+        val hkAdFreeEnabled = AdBlockListManager.LIST_GLOBAL_AD_FREE in settings.enabledAdBlockListIds
+        val anyAdBlockListEnabled = settings.enabledAdBlockListIds.isNotEmpty() || settings.customAdBlockListUrls.isNotEmpty()
+        val merged = LinkedHashSet<String>()
+        if (hkAdFreeEnabled) merged.addAll(XrayConfigBuilder.DEFAULT_ADBLOCK_DOMAINS)
+        merged.addAll(cachedFilterDomains)
+        merged.addAll(settings.customBlockedDomains)
+        return AdBlockRuntimeInputs(cachedFilterDomains, hkAdFreeEnabled, anyAdBlockListEnabled, merged.size)
+    }
+}

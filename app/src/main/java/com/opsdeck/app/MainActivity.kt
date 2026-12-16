@@ -1,0 +1,77 @@
+package com.opsdeck.app
+
+import android.graphics.Color
+import android.content.pm.ApplicationInfo
+import android.os.Bundle
+import android.os.StrictMode
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.fragment.app.FragmentActivity
+import com.opsdeck.app.model.SshEngine
+import com.opsdeck.app.ui.MainScreen
+import com.opsdeck.app.ui.theme.OpsDeckTheme
+import com.opsdeck.app.ui.theme.ThemeMode
+
+class MainActivity : FragmentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        if ((applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
+            StrictMode.setVmPolicy(
+                StrictMode.VmPolicy.Builder()
+                    .detectLeakedClosableObjects()
+                    .detectLeakedSqlLiteObjects()
+                    .penaltyLog()
+                    .build()
+            )
+        }
+        com.opsdeck.app.model.SafeLog.init(applicationContext)
+        com.opsdeck.app.model.SshRuntimeContext.ensureInitialized(applicationContext)
+        enableEdgeToEdge()
+        val container = com.opsdeck.app.model.AppContainer.get(applicationContext)
+        // First launch of a fresh install: import the flavor's bundled seed-config.json before any screen reads data
+        com.opsdeck.app.config.BuiltInSeed.ensureApplied(applicationContext)
+        val prefs = container.securityPreferences
+        setContent {
+            var themeMode by remember { mutableStateOf(ThemeMode.fromStored(prefs.themeMode)) }
+            val darkTheme = when (themeMode) {
+                ThemeMode.SYSTEM -> isSystemInDarkTheme()
+                ThemeMode.LIGHT -> false
+                ThemeMode.DARK -> true
+            }
+            // Keep status/navigation bar icons legible when the in-app theme differs from the system theme
+            DisposableEffect(darkTheme) {
+                enableEdgeToEdge(
+                    statusBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { darkTheme },
+                    navigationBarStyle = SystemBarStyle.auto(LIGHT_NAV_SCRIM, DARK_NAV_SCRIM) { darkTheme }
+                )
+                onDispose {}
+            }
+            OpsDeckTheme(themeMode = themeMode) {
+                MainScreen(
+                    themeMode = themeMode,
+                    onThemeModeChange = {
+                        themeMode = it
+                        prefs.themeMode = it.name
+                    }
+                )
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        SshEngine.onAppForegrounded()
+    }
+
+    private companion object {
+        val LIGHT_NAV_SCRIM = Color.argb(0xE6, 0xFF, 0xFF, 0xFF)
+        val DARK_NAV_SCRIM = Color.argb(0x80, 0x1B, 0x1B, 0x1B)
+    }
+}

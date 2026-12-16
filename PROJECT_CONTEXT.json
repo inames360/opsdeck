@@ -1,0 +1,150 @@
+{
+  "project_name": "OpsDeck",
+  "version": "1.0.0-rc.9",
+  "version_code": 10000109,
+  "version_control": {
+    "scheme": "MAJOR.MINOR.PATCH-(pre|rc).N; versionCode = major*10_000_000 + minor*100_000 + patch*1_000 + stage*100 + N (stage 0 = pre, 1 = rc, 2 = final)",
+    "current": "1.0.0-rc.9",
+    "next": "1.0.0-rc.10 for fixes found in testing, then 1.0.0 (versionCode 10_000_200)",
+    "branching": "Commit straight to main; no feature branches or pull requests unless the owner asks.",
+    "sync_files": [
+      "app/build.gradle.kts",
+      "README.md",
+      "ARCHITECTURE.md",
+      "CHANGELOG.md",
+      "PROJECT_CONTEXT.json",
+      "docs/config-format.md"
+    ]
+  },
+  "license": "GPL-3.0",
+  "description": "Open-source native Android app for self-hosters: SSH/SFTP terminal, server-fleet monitoring and alerts, cloud re-IP and DNS tools, Tailscale API/ACL tools, AI-gateway health checks, and a built-in Xray-core VPN client.",
+  "data_model": "No infrastructure data is compiled in and the public build bundles no sample data. Nodes, credentials, VPN profiles, cloud accounts and rules come from a user-imported opsdeck-config JSON file (docs/config-format.md) or are added in the app. A fresh public install starts empty and shows the import onboarding.",
+  "application_id": "com.opsdeck.app",
+  "flavors": {
+    "public": "Published build; bundles no seed.",
+    "private": "Local-only flavor (app/src/private, gitignored) that may bundle its own seed-config.json asset, imported on first launch by BuiltInSeed."
+  },
+  "platform": {
+    "min_sdk": 24,
+    "target_sdk": 35,
+    "compile_sdk": 35,
+    "jvm_target": 17,
+    "ui": "Jetpack Compose (Material 3), single activity"
+  },
+  "modules": {
+    "app": "Android app: UI (ui/), engines and storage (model/), config import/export (config/), Xray VPN service (vpn/), WorkManager jobs (work/).",
+    "core/common": "Pure-Kotlin config format, migrations, canonical JSON, checksum and secrets codec. Also SftpResult and the CoreLog hook.",
+    "core/ssh": "Pure-Kotlin SSH routing policy, command catalog and command log fingerprint.",
+    "core/vpn": "Pure-Kotlin Xray config builders, proxy URI codec and routing modes."
+  },
+  "features": [
+    "SSH terminal (JSch session pooling, TOFU host-key pinning, per-host startup commands) and SFTP browser/editor",
+    "Fleet monitoring: delta /proc telemetry over SSH, metrics history, generic thresholds, incident triage, TLS expiry checks, background sync",
+    "Capability-filtered maintenance actions (systemd, Docker, Xray, Tailscale, firewall, certbot, Ollama/LiteLLM) and network benchmarks",
+    "Cloud re-IP for OCI and GCP with Cloudflare DNS updates; Tailscale API/ACL editor",
+    "AI gateway monitoring for user-configured LiteLLM and Ollama backends",
+    "Xray-core VPN: VLESS (REALITY, XHTTP), VMess, Trojan, Shadowsocks; AdBlock with public filter lists; per-app routing; failover; Quick Settings tile and widget",
+    "Versioned opsdeck-config import/export with dry-run preview, per-section Merge/Replace/Skip, atomic apply and optional AES-256-GCM secrets"
+  ],
+  "quality_gates": [
+    ":app:verifyQualityGate (no '!!' in main sources, no GlobalScope/runBlocking, max 900 lines per main Kotlin file)",
+    ":core:common, :core:ssh and :core:vpn testDebugUnitTest and :app:testPublicDebugUnitTest (JVM tests use the synthetic fixture app/src/test/resources/test-catalog.json)",
+    ":app:lintPublicDebug",
+    "gitleaks with .gitleaks.toml"
+  ],
+  "docs": [
+    "README.md",
+    "ARCHITECTURE.md",
+    "CHANGELOG.md",
+    "CONTRIBUTING.md",
+    "SECURITY.md",
+    "THIRD_PARTY_NOTICES.md",
+    "docs/config-format.md",
+    "docs/schema/opsdeck-config.schema.json"
+  ],
+  "release_stage": "public release candidate (privacy and hygiene audit done 2026-12-13; feature complete)",
+  "completed_features": [
+    "PTY leases separate from channel accounting; PTY recovery login budget",
+    "Known-hosts-only credential reload keeps terminal tabs open",
+    "Terminal output parsed off the main thread; config changes do not lock or background the app",
+    "Fleet state (nodes, AI, TLS, benchmarks) owned by FleetViewModel StateFlow and restored from disk after process death",
+    "TunnelRouter single mode decision; make-before-break VPN reconnects",
+    "VPN transport regain/handoff detection in VpnTransportHandoffTracker",
+    "CoreContracts gateways used by FleetViewModel, MetricsViewModel, ConfigViewModel, NodeDetailViewModel, MaintenanceViewModel, IncidentQuickFixRunner and VpnTunnelSheet",
+    "VPN + AdBlock: Android Private DNS (Automatic) can no longer bypass the ad filter over DNS-over-TLS; AdBlock Only uses the same low-power connection policy as the VPN modes (pre.99)",
+    "VPN restarts after Android kills the service while the user still wants it on; tabs, the active tab and each tab's host are restored after process death; logs mask host names; AdBlock covers per-profile overrides, Private DNS to plain resolvers, QUIC in AdBlock Only and geosite in the DNS sinkhole (rc.1)",
+    "TUN connections (VPN and AdBlock Only) use a 30-minute idle timeout so Google FCM and chat push channels are not cut between heartbeats (rc.2)",
+    "UI/UX audit: confirmations before closing terminal tabs, switching a connected tab, disconnecting SSH, removing host keys, reloading the firewall, clearing saved hosts and latency history, and leaving unsaved ACL edits; whole-row toggles and 48dp targets for TalkBack; empty states for the server list and app search (rc.3)",
+    "rc.4 audit fixes: VPN service stays foreground after connect and stops on core failure; app lock fails closed and needs a non-default PIN; AdBlock per-list failure memory; SSH sessions kept on non-SSH imports; command text kept out of logs; sensitive clips auto-cleared",
+    "rc.5 architecture step 1: ui/ reaches SSH and fleet data only through AppContainer gateways (FleetRepositoryGateway, SshSessionGateway) or pure helpers (SshCommands, FleetNodeSupport); Rc5UiEngineBoundaryTest enforces it",
+    "rc.6 architecture step 2: split files near the 900-line gate (VpnCoreLaunchSupport, SshPoolSlot, DashboardHealthCards, MetricsScreenParts, ActionsHostPickerBar, VpnProfileEditorFields); Rc6FileSplitTest holds the new ceilings",
+    "rc.7 architecture step 3: SFTP write, upload, mkdir, rename and delete return their own SftpResult; the global SshEngine.lastWriteError is gone; Rc7SftpPerCallErrorTest enforces it",
+    "rc.8 architecture step 4: new Gradle modules :core:ssh (SshRoutingPolicy, SshCommandCatalog, CommandLogFingerprint) and :core:vpn (XrayConfigBuilder, XrayOutboundBuilder, ProxyUriCodec, VpnRoutingMode), both free of Android and app types, with their own unit tests; Rc8CoreModulesTest enforces the boundary",
+    "rc.9 public repo safety: CI and release workflows run on GitHub-hosted ubuntu-latest runners; the release workflow builds no private APK and refuses one in dist/; app lock turns on at once with a saved custom PIN, reading the PIN state no longer writes settings, and an unreadable PIN with no screen lock offers a button to set one up (Rc9PublicCiSafetyTest, Rc9AppLockTest)"
+  ],
+  "known_issues": [
+    "Idle SSH sweep runs only while MainScreen is composed",
+    "After process death, terminal tabs come back and reconnect saved fleet hosts, but shell history and scrollback are gone; ad-hoc hosts need Connect again because their password was only in memory",
+    "A failed automatic VPN restart or server switch turns the VPN off without a notification",
+    "OpsDeckVpnService.onDestroy tears the tunnel down on the main thread without the tunnel mutex",
+    "AdBlock hosts entries use domain: (subdomains too) rather than full:; changing it needs a cache format bump",
+    "No per-user AdBlock allowlist",
+    "Device behaviour on Android 15-17 (Doze, background limits, task removal, sticky VPN restart) is not covered by CI; it needs on-device checks",
+    "Push delivery through the VPN also depends on the proxy server's own idle timeout (Xray server default 300 s); OpsDeck cannot change it"
+  ],
+  "technical_debt": [
+    "Some Compose components still call SshEngine / FleetDataRepository directly instead of AppContainer gateways",
+    "FleetViewModel still calls FleetDataRepository for AI/TLS caches, DNS sync, custom-node storage and live refresh (no gateway exists for these)",
+    "SshConnectionManager.kt and OpsDeckVpnService.kt (896 lines) are close to the 900-line limit"
+  ],
+  "project_health": {
+    "score": 8.6,
+    "scale": "0-10",
+    "updated": "2026-12-13",
+    "basis": "Quality gate, unit tests, lint, gitleaks and the public-data scan in CI; privacy audit found no infrastructure data in files or history; device lifecycle checks still open"
+  },
+  "release_audit": {
+    "date": "2026-12-13",
+    "scope": "Repository hygiene, privacy, security and public-release audit of every tracked file and the full git history (6 commits, 1 tag).",
+    "changes_made": [
+      "Replaced 5 realistic VLESS UUIDs, 2 REALITY public keys, 3 REALITY short IDs and one REALITY SNI in unit tests with placeholders",
+      "Replaced two non-documentation sample IPv4 addresses with RFC 5737 addresses in tests, a KDoc and the quick-connect placeholder; removed them from the scanner allow-list",
+      "PublicDataScanner / PublicReleaseScanTest now reject real-looking UUIDs in vless/vmess/trojan/ss URIs",
+      "SafeLog (logcat, persistent error log, diagnostic exports) masks IPv4 addresses to the first octet via LogRedactor.redactForLog",
+      "SECURITY.md: fixed the Keystore fallback description (fail-closed), removed the sample-seed claim, documented log redaction, the TLS inspection exception and third-party services",
+      "Contributor guide no longer says the public flavor ships a seed; smoke-test.ps1 defaults to the public flavor; removed an unused Log import and a stale ip-api.com comment"
+    ],
+    "risks_found": [
+      "Realistic proxy credentials (VLESS UUIDs, REALITY keys and short IDs) in test sources",
+      "Non-RFC 5737 sample IPs in tests and UI text",
+      "Logs and diagnostic exports kept full IPv4 addresses (server, LAN, tailnet)",
+      "SECURITY.md described a plaintext Keystore fallback and a sample seed that no longer exist",
+      "The initial commit's author and committer email is a personal address",
+      "Test fixtures keep a five-node fleet shape (providers, regions, which node runs LiteLLM/Ollama) with placeholder names and addresses"
+    ],
+    "risks_fixed": [
+      "Initial commit email replaced with a GitHub noreply address by a history rewrite and force-push of main (owner approved 2026-12-13); the release workflow re-created the OpsDeck-pre tag",
+      "Realistic proxy credentials in tests",
+      "Non-RFC 5737 sample IPs",
+      "IPv4 addresses in logs and diagnostic exports",
+      "Stale security and contributor documentation",
+      "Host names in logs and diagnostic exports (rc.1)",
+      "versionCode scheme overflow: moved to major*10_000_000 + minor*100_000 + patch*1_000 + stage*100 + N (rc.1)"
+    ],
+    "verified_clean": [
+      "No real public IPv4, personal domain, OCID, Cloudflare zone, GCP project, tailnet name, token, key or keystore in tracked files or in any commit",
+      "Public flavor bundles no seed, inventory, VPN profile, SSH credential or catalog data (CI checks the APK with scripts/check-apk.sh and PublicReleaseScanTest)",
+      "Config export is secret-free by default; plaintext-secret export is reachable only from tests and private-seed tooling",
+      "Keystore failure blocks new secret writes instead of storing plaintext",
+      "No debug endpoints, test routes or developer domains in VPN/Xray/AdBlock defaults; cleartext only to localhost",
+      "No analytics, crash-reporting or telemetry SDK; allowBackup=false and data extraction excludes everything",
+      "Exported components: launcher activity, QS tile (system permission), boot receiver, widget provider; the widget toggle receiver is not exported"
+    ],
+    "release_status": "Public release candidate; repository is still private on GitHub.",
+    "outstanding_issues": [
+      "Confirm the OPSDECK_DENYLIST Actions secret is set; without it the exact-value deny-list scan is inactive in CI",
+      "Legacy migrations kept on purpose for existing installs: plaintext PIN to PBKDF2 hash, EncryptedSharedPreferences to NonSecretSettingsStore, SharedPreferences CSV to SQLite metrics",
+      "GitHub Actions moved to Node 24 releases (checkout v5, setup-java v5, cache v5, upload-artifact v6, setup-android v4, setup-gradle v5, gitleaks-action v3); watch the first runs"
+    ]
+  }
+}

@@ -1,0 +1,32 @@
+{
+  "format": "opsdeck-config",
+  "schemaVersion": 1,
+  "minReaderVersion": 1,
+  "appVersion": "0.9.0-draft",
+  "exportedAt": "2026-11-01T00:00:00Z",
+  "sections": {
+    "fleet.nodes": {
+      "version": 1,
+      "data": {
+        "items": [
+          { "hostname": "alpha", "builtIn": true, "publicIp": "203.0.113.10", "tailscaleIp": "100.64.0.10", "region": "eu-region", "sshPort": 2222, "sshUser": "admin", "roles": ["web"], "futureField": "keep-me" },
+          { "uuid": "0f8fad5b-d9cb-469f-a165-70867728950e", "hostname": "beta", "publicIp": "198.51.100.20", "sshPort": 22, "sshUser": "root" }
+        ]
+      }
+    },
+    "ssh.snippets": {
+      "version": 1,
+      "data": { "items": [ { "id": "custom_1700000000000", "name": "Disk", "command": "df -h" } ] }
+    },
+    "ssh.bookmarks": {
+      "version": 1,
+      "data": { "items": [ { "user": "root", "host": "203.0.113.7", "port": 22 } ] }
+    },
+    "vpn": {
+      "version": 1,
+      "data": { "profiles": [ { "id": "node_alpha", "name": "Alpha", "nodeHostname": "alpha" } ], "activeProfileId": "node_alpha", "settings": {} }
+    },
+    "ui": { "version": 1, "data": { "themeMode": "DARK" } }
+  },
+  "extensions": { "org.example.tool": { "note": "opaque" } }
+}

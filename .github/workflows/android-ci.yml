@@ -1,0 +1,129 @@
+name: Android CI (public flavor)
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+concurrency:
+  group: android-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+  secrets-scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 0
+      - name: gitleaks
+        uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_ENABLE_UPLOAD_ARTIFACT: false
+
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      # Optional personal deny-list (one value per line); used by PublicReleaseScanTest and check-apk.sh, never printed
+      OPSDECK_DENYLIST: ${{ secrets.OPSDECK_DENYLIST }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+
+      # Matches gradle/gradle-daemon-jvm.properties (toolchainVersion=25, any vendor)
+      - name: Set up JDK 25
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - name: Set up Android SDK 35
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          packages: 'platforms;android-35 build-tools;35.0.0'
+
+      - name: Setup Gradle & Cache
+        uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
+        with:
+          cache-disabled: true
+
+      # scripts/fetch-libv2ray.sh fetches directly without GHA cache
+      - name: Cache libv2ray.aar (Xray-core)
+        if: false
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: app/libs/libv2ray.aar
+          key: libv2ray-aar-v26.11.9-cdfef1462182
+
+      - name: Ensure libv2ray.aar
+        run: chmod +x scripts/fetch-libv2ray.sh && scripts/fetch-libv2ray.sh
+
+      - name: Make scripts executable
+        run: chmod +x ./gradlew scripts/check-apk.sh
+
+      # Optional private-fork seed verification (skipped in standalone public repo)
+      - name: Verify optional private seed
+        if: hashFiles('app/src/private/assets/seed-config.json') != ''
+        run: ./gradlew :app:testPrivateDebugUnitTest --tests '*PrivateSeedVerification*' --no-daemon --stacktrace
+
+      # Build APKs first so PublicReleaseScanTest also scans the packaged output
+      - name: Assemble public debug + R8 release (unsigned)
+        run: ./gradlew :app:assemblePublicDebug :app:assemblePublicRelease --no-daemon --stacktrace
+
+      - name: R8 ran (mapping file present)
+        run: test -s app/build/outputs/mapping/publicRelease/mapping.txt
+
+      - name: Unit tests & androidTest compile (core modules + public flavor)
+        run: ./gradlew :core:common:testDebugUnitTest :core:ssh:testDebugUnitTest :core:vpn:testDebugUnitTest :app:compilePublicDebugAndroidTestKotlin :app:testPublicDebugUnitTest --no-daemon --stacktrace
+
+      - name: Quality gate (0 !!, 0 GlobalScope/runBlocking, <=900 LOC)
+        run: ./gradlew :app:verifyQualityGate --no-daemon --stacktrace
+
+      - name: Android Lint (public flavor)
+        run: ./gradlew :app:lintPublicDebug --no-daemon --stacktrace
+
+      - name: APK must not contain private-flavor data
+        run: scripts/check-apk.sh app/build/outputs/apk/public/debug/*.apk app/build/outputs/apk/public/release/*.apk
+
+      - name: Upload test & lint reports
+        if: failure()
+        continue-on-error: true
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: opsdeck-test-and-lint-reports
+          path: |
+            app/build/reports/tests/
+            core/common/build/reports/tests/
+            core/ssh/build/reports/tests/
+            core/vpn/build/reports/tests/
+            app/build/reports/lint-results-*.html
+          retention-days: 1
+
+      - name: Upload public debug APK
+        continue-on-error: true
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: opsdeck-public-debug-apk
+          path: app/build/outputs/apk/public/debug/*universal*.apk
+          retention-days: 1
+
+      - name: Prune older CI artifacts (keep latest run only)
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set +e
+          gh api --paginate "repos/${{ github.repository }}/actions/artifacts?per_page=100" \
+            --jq ".artifacts[] | select(.workflow_run.id != ${{ github.run_id }} and .expired == false) | .id" \
+          | while read -r art_id; do
+              [ -n "$art_id" ] && gh api -X DELETE "repos/${{ github.repository }}/actions/artifacts/${art_id}" >/dev/null 2>&1 || true
+            done

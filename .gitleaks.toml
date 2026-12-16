@@ -1,0 +1,18 @@
+# gitleaks configuration (picked up automatically by gitleaks-action).
+# Default rules; the allowlist covers only reviewed false positives (no real key material).
+title = "OpsDeck"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Local-only private flavor dir, PEM header constants, placeholder test keys, CI cache keys"
+regexTarget = "line"
+paths = [
+  '''(^|/)app/src/private/''',
+  '''(^|/)app/src/test/java/com/opsdeck/app/model/(CloudIpRotatorTest|HostSshOverrideTest|HighRoiFeaturesTest)\.kt$''',
+]
+regexes = [
+  '''val pkcs[18]Start = "-----BEGIN (RSA )?PRIVATE KEY-----"''',
+  '''key: libv2ray-aar-v[0-9.]+-[0-9a-f]+''',
+]

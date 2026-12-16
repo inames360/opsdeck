@@ -1,0 +1,202 @@
+# Changelog
+
+All notable changes to OpsDeck are documented here. Versions follow `MAJOR.MINOR.PATCH-pre.N` or
+`MAJOR.MINOR.PATCH-rc.N`. From 1.0.0-rc.1, `versionCode = major*10_000_000 + minor*100_000 + patch*1_000 +
+stage*100 + N` (stage 0 = pre, 1 = rc, 2 = final). Pre-releases up to 1.0.0-pre.99 used
+`major*1_000_000 + minor*10_000 + patch*100 + N`, which had no room after pre.99.
+
+## 1.0.0-rc.9 (versionCode 10000109) — 2026-12-16 — RELEASE CANDIDATE
+Fixes before the repository goes public. Not checked on a device.
+- CI: workflows run on GitHub-hosted `ubuntu-latest` runners (no self-hosted runner), so pushes and pull requests
+  from forks run safely in GitHub's sandbox.
+- Release: the rolling `OpsDeck-pre` workflow no longer builds or uploads a private-flavor APK, and it stops
+  before publishing if any private file lands in `dist/`.
+- App lock: turning the lock on with a saved custom PIN applies at once instead of asking for a new PIN again.
+- App lock: reading the PIN state no longer writes settings. The custom-PIN marker for installs from before rc.4
+  is written once when the app starts.
+- App lock: when the PIN data can't be read and the phone has no screen lock, the lock screen offers a
+  "Set up screen lock" button and checks again when you come back, so the app can be unlocked without a restart.
+- New `Rc9PublicCiSafetyTest` and `Rc9AppLockTest`.
+
+## 1.0.0-rc.8 (versionCode 10000108) — 2026-12-16 — RELEASE CANDIDATE
+Architecture step 4 of 4. No new features and no behaviour change. Not checked on a device.
+- Two new Gradle library modules, both free of Android and app types:
+  - `:core:ssh`: `SshRoutingPolicy` (now works on plain host, IP and port values; the `FleetNode` versions stay in
+    the app), `SshCommandCatalog` and `CommandLogFingerprint`.
+  - `:core:vpn`: `XrayConfigBuilder`, `XrayOutboundBuilder`, `ProxyUriCodec`, `ParsedVlessConfig` and `VpnRoutingMode`.
+- `SshCommandCatalog.extractXrayVlessUri` takes the fleet DNS domain as an argument instead of reading the app
+  catalog itself.
+- New `CoreLog` hook in `:core:common`; the app routes it to `SafeLog`, so core debug logs keep the same redaction.
+- Each new module has its own unit tests (`CoreSshModuleTest`, `CoreVpnModuleTest`), and CI and the release build
+  run them. `Rc8CoreModulesTest` fails the build if a core module gains an Android or app-only reference.
+- `verifyQualityGate` now scans `:core:common`, `:core:ssh` and `:core:vpn` as well as the app.
+
+## 1.0.0-rc.7 (versionCode 10000107) — 2026-12-16 — RELEASE CANDIDATE
+Architecture step 3 of 4. No new features. Not checked on a device.
+- SFTP write, upload, new folder, rename and delete now return their failure reason with the call itself
+  (`SftpResult`). The global `SshEngine.lastWriteError` is removed, so two file operations running at the same
+  time can no longer show each other's error text.
+- An empty error from the remote command now falls back to the plain message (for example "Rename failed for …")
+  instead of showing a blank error.
+- New `Rc7SftpPerCallErrorTest`; the SFTP write integration test now checks the returned result.
+
+## 1.0.0-rc.6 (versionCode 10000106) — 2026-12-16 — RELEASE CANDIDATE
+Architecture step 2 of 4. No new features and no behaviour change. Not checked on a device.
+- Files close to the 900-line quality gate were split. The largest main Kotlin file is now 832 lines.
+  - `OpsDeckVpnService` (894 → 823): core config JSON, status message and snapshot building moved to
+    `vpn/VpnCoreLaunchSupport`.
+  - `SshConnectionManager` (894 → 813): the pool slot is now `model/SshPoolSlot` with its own touch,
+    detach, lockout and backoff helpers.
+  - `DashboardScreen` (854 → 564): health cards moved to `DashboardHealthCards.kt`.
+  - `MetricsScreen` (865 → 542): traffic, benchmark and traceroute parts moved to `MetricsScreenParts.kt`.
+  - `ActionsScreen` (881 → 774): the host picker bar moved to `ActionsHostPickerBar.kt`.
+  - `VpnProfileEditorDialog` (842 → 771): editor field state, parse and URI building moved to
+    `VpnProfileEditorFields`.
+- New `Rc6FileSplitTest` keeps the split files under their new line ceilings and checks the moved helpers.
+
+## 1.0.0-rc.5 (versionCode 10000105) — 2026-12-16 — RELEASE CANDIDATE
+Architecture step 1 of 4. No new features and no behaviour change.
+- Screens, sheets and ViewModels under `ui/` no longer call `SshEngine`, `FleetDataRepository` or the
+  `SshConnectionManager` session actions directly. They use two new `AppContainer` gateways,
+  `FleetRepositoryGateway` (`fleetRepository`) and `SshSessionGateway` (`sshSession`), or the pure helpers
+  `SshCommands` and `FleetNodeSupport` (`UiGateways.kt`). The default gateways only delegate to the old engines.
+- `liveSshSessionStatus()` now takes the session status as a parameter, so it reads no global state.
+- New `Rc5UiEngineBoundaryTest`: fails the build if a direct engine call comes back under `ui/`, and checks that
+  an incident quick fix runs through injected fake gateways.
+- Not checked on a device: covered by Robolectric and JVM tests only.
+
+## 1.0.0-rc.4 (versionCode 10000104) — 2026-12-15 — RELEASE CANDIDATE
+Fixes from the rc.3 code audit (Sprint 1). No new features.
+- VPN: a successful connect keeps the VPN service in the foreground again. Proxy Only no longer stops right after
+  showing Connected, and the notification and sticky restart come back for the TUN modes. If Xray-core refuses to
+  start, the service now stops instead of showing "Connected" and no longer retries the failing start after Android
+  restarts it. The live speed notification is removed when the VPN stops.
+- VPN battery: the "all servers down" back-off no longer blocks fleet sync and AI checks; with no network (or during
+  the switch cooldown) the health check waits a full interval instead of waking every 30 s; the first speed reading
+  after the screen turns on no longer shows a huge fake rate.
+- App lock: it never falls back to the default PIN 1234 when the stored PIN can't be read. Instead it asks for
+  fingerprint, face or the device screen lock and then for a new PIN. Turning the lock on now asks for a new PIN
+  first (not 1234); Cancel leaves the lock off. If the lock still uses 1234, OpsDeck asks for a new PIN after unlock.
+- AdBlock: a list that keeps failing (404, too large, unreachable) no longer re-downloads every list on each launch.
+  It is retried after 12 h, on Wi-Fi only, within the power-saver and 48 h freshness rules, and retries fetch only
+  the lists that failed.
+- Import: only SSH, host-key and server-list sections close open SSH sessions, terminals and port forwards.
+  `tunnelMode`, `defaultRoutingMode`, `perAppMode` and `switchRule` accept any letter case; unknown values show an
+  import warning. An out-of-range `tunMtu` becomes 1400. Changing Low power mode by import reschedules fleet sync.
+- Privacy: logs show a short fingerprint of remote commands, never the command text or the file-upload payload.
+  Copied keys, tokens and proxy links are cleared from the clipboard after 45 s if still there. The SSH private key
+  can no longer be copied.
+- Build: Gradle heap 6 GB and a 4 GB Kotlin daemon, so the Kotlin compile no longer runs out of memory.
+- Not checked on a device: covered by Robolectric and JVM tests only.
+
+## 1.0.0-rc.3 (versionCode 10000103) — 2026-12-13 — RELEASE CANDIDATE
+UI and UX audit. No new features; VPN, AdBlock and security behaviour unchanged.
+- Asks first before: closing a connected terminal tab, switching a connected tab to another host, Disconnect SSH on
+  Home, removing a saved host key, reloading the firewall (it can lock you out), Clear all saved hosts, clearing
+  VPN latency history, and closing the Tailscale ACL editor with unsaved edits.
+- Terminal: autocorrect and auto-capitals are off in the command, startup and SSH target fields. Send and the CTRL
+  keys are disabled until a session is connected. Clearer labels ("Full screen", "Exit", "Startup", "Next pane").
+  Chips inside the terminal keep the dark terminal colours in light theme. Long tab names are shortened in the middle.
+- Home: the title matches the Home tab. SSH, Files, Logs and Reboot quick actions are disabled until you add a server.
+  Node rows show just the latency. Tappable status chips are 48dp and say what they open.
+- Servers: an empty list now shows "No servers yet" with an Add server button. "Add host" and "Add Node" are now
+  "Add server".
+- VPN: the Home VPN button shows "Cancel" while connecting, says so when VPN permission is denied, and its hint
+  matches the button (Setup vs Connect). Switch rows (AdBlock lists, Low power, notification, boot) and app and
+  filter-list rows toggle from the whole row. App search shows "No apps match the search." Long blocked domains no
+  longer push the remove button off screen.
+- Settings: empty secrets show "Not set" and cannot be copied. The export secrets switch and import section checkboxes
+  toggle from the whole row. Changing the routing mode says it closes open SSH sessions. The ACL editor is disabled
+  until Tailscale credentials are saved, and its status no longer says "Synced" before the policy has loaded.
+- Lock screen: the fingerprint key and its hint only show when the device has biometrics set up; the keypad is
+  disabled during lockout.
+- Alerts: the sheet is called "Alerts" and "Mute" is "Mute permanently". Copy in container logs is disabled when
+  there is nothing to copy; Ping all is disabled with no servers.
+- Not checked on a device: this build has no emulator in CI, so the changes are covered by Robolectric and
+  source tests only.
+
+## 1.0.0-rc.2 (versionCode 10000102) — 2026-12-13 — RELEASE CANDIDATE
+Notification fix. No new screens.
+- VPN and AdBlock Only: idle connections now stay open for 30 minutes instead of 3 (Low power mode) or 5 (Xray's
+  default). Google's push channel (FCM) and chat apps keep one quiet connection open and send a heartbeat only
+  every few minutes, so the shorter timeout cut it and notifications arrived late until Android reconnected.
+- Checked: no built-in AdBlock rule and none of the AWAvenue, EasyList China or StevenBlack lists block Google's
+  push domains; the QUIC and Private DNS rules do not touch FCM (TCP port 5228).
+
+## 1.0.0-rc.1 (versionCode 10000101) — 2026-12-13 — RELEASE CANDIDATE
+Stabilization before 1.0. No new screens.
+- VPN: when Android kills the VPN service, it now restarts and reconnects if you still had the VPN on. Disconnect
+  and revoking VPN permission stop that. If Android refuses to restart it in the foreground, the VPN stops and the
+  status says why.
+- VPN: only the primary network is passed to Android as the VPN's underlying network, so the VPN no longer shows as
+  metered while you are on Wi-Fi.
+- VPN: with Manual Lock on, the first health check right after connecting no longer shuts the VPN down when the phone
+  has no network yet.
+- VPN: tapping Disconnect while the VPN is still starting now stops it.
+- VPN: the watchdog no longer restarts a tunnel that was replaced or stopped in the meantime.
+- VPN: the local SOCKS port moves to a free port when 10808 is taken (proxy-only mode keeps 10808), and the TUN
+  address moved to 172.19.0.1/30 so it no longer clashes with common 10.0.0.x networks.
+- VPN: geo data files are re-copied after an app update; the status widget and Quick Settings tile refresh when the
+  app starts.
+- AdBlock: lists are downloaded on first use instead of waiting for the next scheduled refresh; a profile with AdBlock
+  forced on gets the lists even with the global switch off.
+- AdBlock: Private DNS (DNS-over-TLS) to the plain resolvers is also blocked when AdBlock runs without AdBlock DNS;
+  AdBlock Only blocks QUIC; geosite ad domains are added to the DNS sinkhole when geo data is present.
+- AdBlock: bundled and custom lists fill the domain cap before remote built-in lists; `::` hosts lines are parsed;
+  a download cut at the size limit counts as failed; downloads run two at a time; a partly failed refresh is retried;
+  the VPN offers to reconnect after the lists change; custom lists show their domain count or download error.
+- Terminal: open tabs, the active tab and each tab's host survive Android killing the app. Fleet hosts that were
+  connected reconnect when you open the terminal; ad-hoc hosts are re-selected and need Connect.
+- Logs and diagnostic exports replace fully qualified host names with a short hash tag (`h1a2b.io`).
+- CI: GitHub Actions moved to their Node 24 releases ahead of the Node 20 removal.
+
+## Public-release audit (2026-12-13, included in 1.0.0-rc.1)
+Privacy and repository hygiene. No new features or screens.
+- Tests: realistic VLESS UUIDs, REALITY keys and short IDs replaced with placeholders; sample IPs moved to RFC 5737.
+- The public-data scan now rejects real-looking UUIDs in proxy share links.
+- Logs, the in-app error log and diagnostic exports cut IPv4 addresses to the first octet (`198.x.x.x`).
+- SECURITY.md describes the fail-closed Keystore fallback, log redaction, the certificate-inspection exception and the
+  third-party services the app contacts.
+
+## 1.0.0-pre.99 (versionCode 1000099) — 2026-12-12 — PRE-RELEASE
+VPN + AdBlock and battery. No new features or screens.
+- AdBlock: with Android Private DNS on "Automatic" (the default), Android upgraded DNS to DNS-over-TLS on port 853
+  to the ad-blocking resolvers, so OpsDeck's DNS sinkhole and filter lists never saw those lookups. VPN + AdBlock
+  and AdBlock Only now block port 853 to those two resolvers only, and Android falls back to plain DNS, which
+  Xray filters. A Private DNS hostname you set yourself is not affected.
+- Battery: AdBlock Only now uses the same low-power connection policy as the VPN modes (180 s idle timeout,
+  short half-close timeouts, 512 KB buffers) when Low power mode is on.
+- The TUN DNS servers and the Xray DNS servers now come from one shared list (`XrayConfigBuilder.tunDnsServers`).
+
+## 1.0.0-pre.98 (versionCode 1000098) — 2026-12-12 — PRE-RELEASE
+Release hardening. No new features or screens.
+- Terminal: running shells hold a PTY lease separate from channel counts, so telemetry teardown, transport
+  handoff and idle sweeps no longer evict a live terminal. PTY recovery has its own login budget (6 per
+  5 minutes) and never puts the host into backoff.
+- Terminal: pinning a new host key (TOFU) no longer closes every open terminal tab; only a key or password
+  change does.
+- Terminal: output is parsed off the main thread; a locale, font or density change no longer locks the app or
+  drops SSH sessions.
+- Fleet: nodes, AI gateway status, TLS certificates and benchmark results are owned by `FleetViewModel` as one
+  `StateFlow`; results that finish during a screen recreation are no longer lost, and process death restores
+  cached data without SSH traffic.
+- VPN: transport regain and Wi-Fi/cellular handoff detection moved into `VpnTransportHandoffTracker` (unit-tested).
+- Fleet, incident quick fixes and the VPN sheet use the `AppContainer` gateways instead of calling engines directly.
+- VPN: one `TunnelRouter` decides VPN Only / AdBlock Only / VPN + AdBlock for every start (app, Home card, tile,
+  widget, boot, Always-on). Block Ad Only no longer switches on the VPN's AdBlock setting, Always-on restores
+  Block Ad Only, and reconnects keep the old TUN until the new one is up so traffic never leaves the tunnel.
+- Home: read-only Tailscale card (status, tailnet, IPv4/IPv6, exit node, peers online when a Tailscale API token
+  is configured). OpsDeck does not control Tailscale.
+
+## 1.0.0-pre.97 (versionCode 1000097) — 2026-12-11 — PRE-RELEASE
+- The public build ships without sample data: a fresh install starts empty and offers config import.
+- Removed deployment-specific quick actions, NAS-specific handling and legacy import formats.
+- Generic region and timeout handling (regions come only from your config; one RTT floor and memory threshold for all nodes).
+
+## 1.0.0-pre.96 (versionCode 1000096) — 2026-12-09 — PRE-RELEASE
+- **Initial OpsDeck baseline** (`com.opsdeck.app`): Android fleet operations console — SSH terminal & SFTP,
+  fleet health monitoring with alerts, cloud re-IP helpers (OCI / GCP / Cloudflare DNS), and a built-in
+  Xray-core VPN (VLESS REALITY / XHTTP / VMess, AdBlock, per-app routing, auto-failover, Quick Settings tile).
+- Versioned `opsdeck-config` JSON import/export with optional encrypted secrets.
+- Quality gate (`:app:verifyQualityGate`), unit tests, Android Lint and gitleaks run in CI; signed APKs are
+  attached to rolling pre-releases.

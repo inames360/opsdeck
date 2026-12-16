@@ -1,0 +1,326 @@
+package com.opsdeck.app.model
+
+import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.AnnotatedString
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicInteger
+
+/**
+ * Interactive PTY terminal session controller extracted from [SshEngine].
+ *
+ * Each instance binds to an independent [sessionId] in [SshEngine] so up to 3 concurrent
+ * live PTY terminal tabs can stay connected simultaneously without interrupting each other.
+ * All Compose snapshot mutations are dispatched onto [mainDispatcher] while ANSI buffer
+ * updates stay guarded by [emulatorLock] on [ioDispatcher].
+ */
+class PersistentTerminalSession(
+    val sessionId: String = SshEngine.DEFAULT_SHELL_SESSION_ID,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val mainDispatcher: CoroutineDispatcher = Dispatchers.Main.immediate
+) {
+    private val scope = CoroutineScope(SupervisorJob() + ioDispatcher)
+    private val uiScope = CoroutineScope(SupervisorJob() + mainDispatcher)
+    private val emulatorLock = Any()
+
+    val emulator = TerminalEmulator(80, 24)
+    var terminalText by mutableStateOf(AnnotatedString(""))
+        internal set
+    /** Cursor row of the last rendered frame; the terminal view scrolls this line into view. */
+    var cursorRow by mutableIntStateOf(0)
+        private set
+    var isConnected by mutableStateOf(false)
+        internal set
+    var isConnecting by mutableStateOf(false)
+        internal set
+    var isReconnecting by mutableStateOf(false)
+        internal set
+    var statusText by mutableStateOf("SSH Disconnected")
+        internal set
+    var connectedHostname by mutableStateOf<String?>(null)
+        internal set
+    /** Active target node (including ad-hoc SSH servers not in the saved fleet list). */
+    var activeTargetNode by mutableStateOf<FleetNode?>(null)
+        internal set
+    var selectedGridPreset by mutableStateOf("80×24")
+    val commandHistory = mutableStateListOf<String>()
+    val recentAdHocNodes = mutableStateListOf<FleetNode>()
+
+    @Volatile
+    private var activeJob: Job? = null
+    private val sessionGen = AtomicInteger(0)
+    @Volatile
+    private var lastFramePublishNs: Long = 0L
+    private var trailingFrameJob: Job? = null
+
+    /** Marks the tab disconnected on the main thread (Compose state must not be written from IO threads). */
+    internal fun markDisconnectedOnUi() {
+        val apply = {
+            isConnected = false
+            isConnecting = false
+            isReconnecting = false
+            statusText = "SSH Disconnected"
+        }
+        val onMain = runCatching { android.os.Looper.myLooper() == android.os.Looper.getMainLooper() }.getOrDefault(false)
+        if (onMain) apply() else runOnUi(apply)
+    }
+
+    private fun runOnUi(block: () -> Unit) {
+        try {
+            uiScope.launch { block() }
+        } catch (_: IllegalStateException) {
+            // Pure-JVM unit tests without an Android Main looper fall back to direct execution.
+            block()
+        }
+    }
+
+    private fun publishFrameLocked(resetCoalesceWindow: Boolean = false) {
+        trailingFrameJob?.cancel()
+        trailingFrameJob = null
+        lastFramePublishNs = if (resetCoalesceWindow) 0L else System.nanoTime()
+        val rendered = emulator.render()
+        val row = emulator.cursorRow
+        runOnUi {
+            terminalText = rendered
+            cursorRow = row
+        }
+    }
+
+    fun hydrateAdHocBookmarks(bookmarks: List<FleetNode>) {
+        if (bookmarks.isEmpty()) return
+        runOnUi {
+            bookmarks.forEach { node ->
+                val exists = recentAdHocNodes.any {
+                    it.hostname.equals(node.hostname, ignoreCase = true) &&
+                        it.sshUser.equals(node.sshUser, ignoreCase = true) &&
+                        it.sshPort == node.sshPort
+                }
+                if (!exists && recentAdHocNodes.size < MAX_RECENT_AD_HOC) {
+                    recentAdHocNodes.add(node)
+                }
+            }
+        }
+    }
+
+    fun rememberAdHocTarget(node: FleetNode) {
+        if (node.provider != SshQuickConnectTarget.AD_HOC_PROVIDER) return
+        runOnUi {
+            recentAdHocNodes.removeAll {
+                it.hostname.equals(node.hostname, ignoreCase = true) &&
+                    it.sshUser.equals(node.sshUser, ignoreCase = true) &&
+                    it.sshPort == node.sshPort
+            }
+            recentAdHocNodes.add(0, node)
+            while (recentAdHocNodes.size > MAX_RECENT_AD_HOC) {
+                recentAdHocNodes.removeAt(recentAdHocNodes.lastIndex)
+            }
+        }
+    }
+
+    fun removeAdHocTarget(node: FleetNode) {
+        val isActiveTarget =
+            activeTargetNode?.let {
+                it.hostname.equals(node.hostname, ignoreCase = true) &&
+                    it.sshUser.equals(node.sshUser, ignoreCase = true) &&
+                    it.sshPort == node.sshPort
+            } == true || connectedHostname.equals(node.hostname, ignoreCase = true)
+
+        SshEngine.clearAdHocPassword(node.hostname)
+        if (isActiveTarget) {
+            disconnect("ad_hoc_host_removed")
+        }
+        runOnUi {
+            recentAdHocNodes.removeAll {
+                it.hostname.equals(node.hostname, ignoreCase = true) &&
+                    it.sshUser.equals(node.sshUser, ignoreCase = true) &&
+                    it.sshPort == node.sshPort
+            }
+            if (isActiveTarget) {
+                activeTargetNode = null
+                connectedHostname = null
+            }
+        }
+    }
+
+    fun clearAdHocTargets() {
+        val currentAdHoc = recentAdHocNodes.toList()
+        val activeIsAdHoc = activeTargetNode?.provider == SshQuickConnectTarget.AD_HOC_PROVIDER
+        currentAdHoc.forEach { SshEngine.clearAdHocPassword(it.hostname) }
+        if (activeIsAdHoc) {
+            disconnect("ad_hoc_hosts_cleared")
+        }
+        runOnUi {
+            recentAdHocNodes.clear()
+            if (activeIsAdHoc) {
+                activeTargetNode = null
+                connectedHostname = null
+            }
+        }
+    }
+
+    fun appendOutput(chunk: String) {
+        if (chunk.isEmpty()) return
+        synchronized(emulatorLock) {
+            emulator.append(chunk)
+            val nowNs = System.nanoTime()
+            val elapsedNs = nowNs - lastFramePublishNs
+            if (lastFramePublishNs == 0L || elapsedNs >= FRAME_INTERVAL_NS) {
+                publishFrameLocked(resetCoalesceWindow = false)
+            } else if (trailingFrameJob?.isActive != true) {
+                val remainingMs = ((FRAME_INTERVAL_NS - elapsedNs) / 1_000_000L).coerceIn(1L, 16L)
+                trailingFrameJob = scope.launch {
+                    kotlinx.coroutines.delay(remainingMs)
+                    synchronized(emulatorLock) {
+                        publishFrameLocked(resetCoalesceWindow = false)
+                    }
+                }
+            }
+        }
+    }
+
+    fun clearScreen() {
+        synchronized(emulatorLock) {
+            emulator.clear()
+            publishFrameLocked(resetCoalesceWindow = true)
+        }
+    }
+
+    fun resizeGrid(presetLabel: String, cols: Int, rows: Int) {
+        runOnUi { selectedGridPreset = presetLabel }
+        synchronized(emulatorLock) {
+            emulator.resize(cols, rows)
+            publishFrameLocked(resetCoalesceWindow = true)
+        }
+        scope.launch {
+            SshEngine.resizePty(cols, rows, sessionId)
+        }
+    }
+
+    fun connect(target: FleetNode, context: Context?, clearBuffer: Boolean = false) {
+        val appCtx = context?.applicationContext ?: context
+        val previous = activeJob
+        val previousHost = connectedHostname
+        val isSwitchingHost = previousHost != null && !previousHost.equals(target.hostname, ignoreCase = true)
+        if (isSwitchingHost) {
+            SshConnectionManager.log("PTY_DISCONNECTED", "tab=$sessionId host=$previousHost reason=server_switched_to_${target.hostname}")
+        }
+        SshEngine.restoredTabHosts.remove(sessionId)
+        SshEngine.slotFor(sessionId).manualShellDisconnect.set(true)
+        previous?.cancel()
+        SshEngine.closeShellInternal(clearQueue = isSwitchingHost, sessionId = sessionId)
+        val gen = sessionGen.incrementAndGet()
+        runOnUi {
+            connectedHostname = target.hostname
+            activeTargetNode = target
+            isConnected = false
+            isConnecting = true
+            isReconnecting = false
+            statusText = "SSH Connecting…"
+        }
+        rememberAdHocTarget(target)
+        synchronized(emulatorLock) {
+            if (clearBuffer || isSwitchingHost || terminalText.text.isBlank()) {
+                emulator.clear()
+            }
+            emulator.append("[Opening PTY SSH channel to ${target.hostname} (${target.formattedSshCommand})...]\r\n")
+            publishFrameLocked()
+        }
+
+        activeJob = scope.launch {
+            previous?.join()
+            if (gen != sessionGen.get()) return@launch
+            SshEngine.startInteractiveShell(
+                node = target,
+                context = appCtx,
+                autoReconnect = true,
+                onStatusChange = { status, reconnecting ->
+                    if (gen == sessionGen.get()) {
+                        runOnUi {
+                            if (gen == sessionGen.get()) {
+                                statusText = status
+                                isReconnecting = reconnecting
+                                if (reconnecting) {
+                                    isConnected = false
+                                    isConnecting = false
+                                }
+                            }
+                        }
+                    }
+                },
+                onStateChange = { connected ->
+                    if (gen == sessionGen.get()) {
+                        runOnUi {
+                            if (gen == sessionGen.get()) {
+                                isConnected = connected
+                                isConnecting = false
+                                if (connected) {
+                                    isReconnecting = false
+                                    statusText = "SSH Connected"
+                                } else if (!isReconnecting) {
+                                    statusText = "SSH Disconnected"
+                                }
+                            }
+                        }
+                    }
+                },
+                onOutput = { chunk ->
+                    if (gen == sessionGen.get() && chunk.isNotEmpty()) {
+                        appendOutput(chunk)
+                    }
+                },
+                sessionId = sessionId
+            )
+        }
+    }
+
+    fun disconnect(reason: String = "user_disconnect") {
+        // The in-memory ad-hoc password is kept so Connect / reconnect works again; it is dropped when the tab closes
+        // (and no other tab uses that host) or when the host is removed from the recent list.
+        sessionGen.incrementAndGet()
+        SshEngine.restoredTabHosts.remove(sessionId)
+        SshEngine.slotFor(sessionId).manualShellDisconnect.set(true)
+        synchronized(emulatorLock) {
+            trailingFrameJob?.cancel()
+            trailingFrameJob = null
+        }
+        activeJob?.cancel()
+        activeJob = null
+        SshEngine.closeShell(reason, sessionId)
+        runOnUi {
+            isConnected = false
+            isConnecting = false
+            isReconnecting = false
+            statusText = "SSH Disconnected"
+        }
+    }
+
+    /** Permanently tears down this terminal tab and cancels its IO and UI coroutine scopes. */
+    fun close(reason: String = "tab_closed") {
+        val host = connectedHostname ?: activeTargetNode?.hostname
+        disconnect(reason)
+        if (host != null && SshEngine.terminalTabs.none { other ->
+                other !== this && (other.connectedHostname.equals(host, ignoreCase = true) ||
+                    other.activeTargetNode?.hostname.equals(host, ignoreCase = true))
+            }
+        ) {
+            SshEngine.clearAdHocPassword(host)
+        }
+        scope.cancel()
+        uiScope.cancel()
+    }
+
+    private companion object {
+        const val FRAME_INTERVAL_NS = 16_000_000L // ~60fps frame coalescing
+        const val MAX_RECENT_AD_HOC = 12
+    }
+}

@@ -1,0 +1,121 @@
+package com.opsdeck.app.work
+
+import android.content.Context
+import androidx.work.CoroutineWorker
+import androidx.work.WorkerParameters
+import com.opsdeck.app.model.AppContainer
+import com.opsdeck.app.model.SafeLog
+import com.opsdeck.app.vpn.AdBlockListAttempts
+import com.opsdeck.app.vpn.AdBlockListManager
+import kotlinx.coroutines.CancellationException
+
+/**
+ * Battery-friendly periodic worker that keeps enabled downloadable AdBlock filter lists
+ * fresh in the background (Wi-Fi unmetered + battery-not-low only, every 72h).
+ * Skips immediately with zero network traffic when AdBlock is disabled or lists were
+ * updated within the last 48 hours.
+ */
+class AdBlockRefreshWorker(
+    appContext: Context,
+    params: WorkerParameters
+) : CoroutineWorker(appContext, params) {
+
+    override suspend fun doWork(): Result {
+        val prefs = AppContainer.get(applicationContext).securityPreferences
+        val settings = prefs.loadVpnSettings()
+        if (!settings.usesAdBlockLists()) {
+            return Result.success()
+        }
+
+        val nowMs = System.currentTimeMillis()
+        val enabledIds = settings.enabledAdBlockListIds
+        val customUrls = settings.customAdBlockListUrls
+        val onlyMissing = inputData.getBoolean(KEY_ONLY_MISSING, false)
+        // Missing = no cache and not failed in the last 12 h. Only a list that was never attempted (fresh install, newly
+        // ticked, new custom URL) skips the power-save and freshness gates, like an outdated cache format.
+        val missingIds = AdBlockListManager.missingRemoteListIds(applicationContext, enabledIds, customUrls, nowMs)
+        val attempts = AdBlockListAttempts.read(applicationContext)
+        val brandNewMissing = missingIds.any { AdBlockListAttempts.isNeverAttempted(attempts[it]) }
+        val cacheFormatOutdated = !onlyMissing &&
+            AdBlockListManager.hasOutdatedCacheFormat(applicationContext, enabledIds, customUrls)
+        if (onlyMissing && missingIds.isEmpty() && runAttemptCount == 0) {
+            return Result.success()
+        }
+        val bypassGates = cacheFormatOutdated || brandNewMissing
+        val pm = applicationContext.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
+        if (!bypassGates && pm?.isPowerSaveMode == true) {
+            return Result.success()
+        }
+        if (!bypassGates &&
+            settings.adBlockLastUpdatedMs > 0L &&
+            (nowMs - settings.adBlockLastUpdatedMs) < AdBlockListManager.AUTO_REFRESH_MIN_AGE_MS
+        ) {
+            return Result.success()
+        }
+
+        // Only run network downloads if at least one remote list (downloadable builtin or custom URL) is enabled
+        val hasRemoteLists = settings.customAdBlockListUrls.any { it.isNotBlank() } ||
+            AdBlockListManager.BUILTIN_LISTS.any { it.id in settings.enabledAdBlockListIds && it.url.isNotBlank() }
+        if (!hasRemoteLists) {
+            return Result.success()
+        }
+
+        // A retry downloads only the lists that failed; the missing-list run only the missing ones
+        val failedIds = if (runAttemptCount > 0) {
+            AdBlockListManager.failedRemoteListIds(applicationContext, enabledIds, customUrls).toSet()
+        } else emptySet()
+        val onlyListIds: Set<String>? = when {
+            failedIds.isNotEmpty() -> failedIds
+            onlyMissing -> missingIds.toSet()
+            else -> null
+        }
+        if (onlyListIds != null && onlyListIds.isEmpty()) return Result.success()
+
+        return try {
+            val summary = AdBlockListManager.updateEnabledLists(
+                context = applicationContext,
+                enabledListIds = enabledIds,
+                customUrls = customUrls,
+                onlyListIds = onlyListIds
+            )
+            val remoteResults = summary.results.filter { r ->
+                AdBlockListManager.BUILTIN_LISTS.find { it.id == r.listId }?.url?.isNotBlank() != false
+            }
+            val succeeded = remoteResults.count { it.success }
+            if (succeeded in 1 until remoteResults.size && runAttemptCount < 3) {
+                // Some lists failed: retry soon with backoff rather than marking everything fresh for 48h+.
+                SafeLog.w(TAG, "AdBlock auto-refresh partial ($succeeded/${remoteResults.size}); retrying")
+                Result.retry()
+            } else if (succeeded > 0) {
+                // A partial run (retry / missing lists) marks the lists fresh only once every enabled list is cached
+                if (onlyListIds == null ||
+                    AdBlockListManager.uncachedRemoteListIds(applicationContext, enabledIds, customUrls).isEmpty()
+                ) {
+                    val latest = prefs.loadVpnSettings()
+                    prefs.saveVpnSettings(latest.copy(adBlockLastUpdatedMs = summary.updatedAtMs))
+                }
+                SafeLog.i(
+                    TAG,
+                    "Auto-refreshed $succeeded/${remoteResults.size} AdBlock list(s) (${summary.totalUniqueDomains} unique domains)"
+                )
+                Result.success()
+            } else {
+                SafeLog.w(TAG, "AdBlock auto-refresh failed for all ${remoteResults.size} remote list(s)")
+                if (runAttemptCount >= 3) Result.failure() else Result.retry()
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            SafeLog.w(TAG, "AdBlock auto-refresh error: ${e.message}", e)
+            if (runAttemptCount >= 3) Result.failure() else Result.retry()
+        }
+    }
+
+    companion object {
+        private const val TAG = "AdBlockRefreshWorker"
+        const val UNIQUE_WORK_NAME = "OpsDeckAdBlockRefreshWork"
+        const val TAG_ADBLOCK_REFRESH = "adblock_refresh_work"
+        /** One-time run that only fetches lists without a cache (never all lists). */
+        const val KEY_ONLY_MISSING = "only_missing_lists"
+    }
+}

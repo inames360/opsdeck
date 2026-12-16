@@ -1,0 +1,187 @@
+package com.opsdeck.app.ui.terminal
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.opsdeck.app.domain.HostStartupCommandPolicy
+import com.opsdeck.app.ui.theme.AppColors
+
+/** Shell input: no autocorrect or auto-capitals, which rewrite commands, flags and hostnames before they are sent. */
+internal val TerminalKeyboardOptions = KeyboardOptions(
+    capitalization = KeyboardCapitalization.None,
+    autoCorrectEnabled = false,
+    keyboardType = KeyboardType.Ascii
+)
+
+/**
+ * Keyboard accessory key strip and command prompt input row extracted from [ActionsScreen].
+ */
+@Composable
+internal fun TerminalAccessoryAndCommandBar(
+    isImeVisible: Boolean,
+    isConnected: Boolean,
+    commandInput: String,
+    onCommandInputChange: (String) -> Unit,
+    onSpecialKey: (String) -> Unit,
+    onExecuteCommand: (String) -> Unit
+) {
+    AnimatedVisibility(
+        visible = isImeVisible,
+        enter = expandVertically(),
+        exit = shrinkVertically()
+    ) {
+        val accessoryKeys = remember { listOf("ESC", "TAB", "CTRL+C", "CTRL+B", "CTRL+D", "CTRL+Z", "↑", "↓", "|", "/") }
+        LazyRow(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            items(accessoryKeys, key = { it }) { key ->
+                // Control keys only reach a live shell; dim them instead of silently dropping the tap
+                val keyEnabled = isConnected || !key.startsWith("CTRL+")
+                Surface(
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .alpha(if (keyEnabled) 1f else 0.4f)
+                        .clickable(enabled = keyEnabled, onClickLabel = "Send $key", role = Role.Button) { onSpecialKey(key) },
+                    color = if (key == "CTRL+B") AppColors.primary.copy(alpha = 0.18f) else AppColors.surface,
+                    shape = RoundedCornerShape(6.dp)
+                ) {
+                    Text(
+                        text = key,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 15.dp),
+                        fontSize = 12.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        color = if (key == "CTRL+B") AppColors.primary else AppColors.textPrimary
+                    )
+                }
+            }
+        }
+    }
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = "$",
+            style = MaterialTheme.typography.titleMedium.copy(
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Bold
+            ),
+            color = AppColors.primary,
+            modifier = Modifier.padding(start = 4.dp, end = 2.dp)
+        )
+
+        OutlinedTextField(
+            value = commandInput,
+            onValueChange = onCommandInputChange,
+            modifier = Modifier.weight(1f),
+            placeholder = {
+                Text(
+                    if (isConnected) "Type command..." else "ssh user@ip -p 2222 or command...",
+                    color = AppColors.textMuted
+                )
+            },
+            singleLine = true,
+            keyboardOptions = TerminalKeyboardOptions.copy(imeAction = ImeAction.Send),
+            keyboardActions = KeyboardActions(onSend = { onExecuteCommand(commandInput) }),
+            shape = RoundedCornerShape(10.dp)
+        )
+
+        Button(
+            onClick = { onExecuteCommand(commandInput) },
+            // Offline, a blank Send does nothing; typed text still connects and runs
+            enabled = isConnected || commandInput.isNotBlank(),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = AppColors.primary,
+                contentColor = AppColors.onStatus,
+                disabledContainerColor = AppColors.surface,
+                disabledContentColor = AppColors.textMuted
+            ),
+            shape = RoundedCornerShape(10.dp)
+        ) {
+            Text("Send", fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+/**
+ * Per-host auto-run startup command editor dialog extracted from [ActionsScreen].
+ */
+@Composable
+internal fun TerminalStartupCommandDialog(
+    hostname: String,
+    initialCommand: String,
+    onDismiss: () -> Unit,
+    onSave: (String) -> Unit
+) {
+    var cmdDraft by remember(hostname) { mutableStateOf(initialCommand) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Startup command for $hostname") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Command run automatically when SSH connects (leave blank to disable).",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = AppColors.textSecondary
+                )
+                OutlinedTextField(
+                    value = cmdDraft,
+                    onValueChange = { cmdDraft = it.replace('\r', ' ').replace('\n', ' ') },
+                    label = { Text("Startup command") },
+                    placeholder = { Text(HostStartupCommandPolicy.DEFAULT_TMUX_ATTACH_COMMAND) },
+                    singleLine = true,
+                    keyboardOptions = TerminalKeyboardOptions,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            Button(onClick = { onSave(cmdDraft) }) { Text("Save") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
+}

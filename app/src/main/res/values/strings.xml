@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="vpn_widget_description">Toggle Xray-core VPN and view live server status</string>
+    <string name="vpn_widget_title_app">OpsDeck VPN</string>
+    <string name="vpn_widget_status_off">VPN Off</string>
+    <string name="vpn_widget_subtitle_default">Tap Connect to start Xray</string>
+    <string name="vpn_widget_action_connect">Connect</string>
+</resources>

@@ -1,0 +1,196 @@
+package com.opsdeck.app.model
+
+import com.jcraft.jsch.Session
+import com.jcraft.jsch.SocketFactory
+import java.io.InputStream
+import java.io.OutputStream
+import java.net.ConnectException
+import java.net.InetSocketAddress
+import java.net.NoRouteToHostException
+import java.net.Socket
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
+import java.util.Properties
+import kotlinx.coroutines.launch
+
+/**
+ * Pure SSH failure classification, exponential backoff, JSch session configuration,
+ * TCP connect-timeout socket factory, and main-thread-safe disconnect helpers
+ * extracted from [SshConnectionManager].
+ */
+internal object SshSessionPolicyHelper {
+
+    fun exponential(baseMs: Long, failures: Int, maxMs: Long): Long =
+        (baseMs shl (failures - 1).coerceIn(0, 20)).coerceAtMost(maxMs)
+
+    fun backoffMessage(
+        target: String,
+        isAuthFailure: Boolean,
+        consecutiveFailures: Int,
+        lastError: String?,
+        waitMs: Long
+    ): String = if (isAuthFailure) {
+        "SSH login rejected for $target; retries paused for ${seconds(waitMs)} to avoid tripping the server's " +
+            "brute-force protection. Save corrected credentials in Config to retry now. Last error: $lastError"
+    } else {
+        "SSH to $target paused after $consecutiveFailures failed attempt(s); retrying in ${seconds(waitMs)}. " +
+            "Last error: $lastError"
+    }
+
+    fun classify(e: Throwable): SshConnectionManager.FailureKind {
+        val chain = generateSequence(e) { it.cause }.take(8).toList()
+        val text = chain.mapNotNull { it.message }.joinToString(" ").lowercase()
+        return when {
+            text.contains("auth fail") || text.contains("auth cancel") -> SshConnectionManager.FailureKind.AUTH
+            chain.any {
+                it is ConnectException || it is SocketTimeoutException || it is UnknownHostException || it is NoRouteToHostException
+            } || text.contains("connection refused") || text.contains("timed out") || text.contains("timeout") ||
+                text.contains("network is unreachable") -> SshConnectionManager.FailureKind.NETWORK
+            else -> SshConnectionManager.FailureKind.OTHER
+        }
+    }
+
+    fun sessionConfig(credentials: SshCredentials): Properties = Properties().apply {
+        put("StrictHostKeyChecking", "yes")
+        val hasKey = credentials.privateKey.isNotBlank()
+        val hasPassword = credentials.password.isNotEmpty()
+        put(
+            "PreferredAuthentications",
+            when {
+                hasKey && hasPassword -> "publickey,password,keyboard-interactive"
+                hasKey -> "publickey"
+                else -> "password,keyboard-interactive"
+            }
+        )
+        put("MaxAuthTries", "1")
+    }
+
+    fun disconnectSessionSafely(session: Session) {
+        val isMainThread = runCatching {
+            val mainLooper = android.os.Looper.getMainLooper()
+            mainLooper != null && android.os.Looper.myLooper() == mainLooper
+        }.getOrDefault(false)
+        if (isMainThread) {
+            SshEngine.ioCleanupScope.launch {
+                try {
+                    session.disconnect()
+                } catch (e: Exception) {
+                    SafeLog.w("SshConnectionManager", "catch", e)
+                }
+            }
+        } else {
+            try {
+                session.disconnect()
+            } catch (e: Exception) {
+                SafeLog.w("SshConnectionManager", "catch", e)
+            }
+        }
+    }
+
+    fun elapsedMs(startedNanos: Long): Long = (System.nanoTime() - startedNanos) / 1_000_000
+
+    /**
+     * Sliding-window login budget: drops starts older than [windowNanos], then returns how many ms to wait before
+     * another login fits under [limit], or null when one fits now. The caller records the new start itself.
+     */
+    fun budgetWaitMs(starts: ArrayDeque<Long>, nowNanos: Long, windowNanos: Long, limit: Int): Long? {
+        while (starts.isNotEmpty() && nowNanos - starts.first() >= windowNanos) starts.removeFirst()
+        if (starts.size < limit) return null
+        return ((starts.first() + windowNanos - nowNanos) / 1_000_000).coerceAtLeast(1L)
+    }
+
+    fun seconds(ms: Long): String = if (ms >= 120_000L) "${ms / 60_000} min" else "${(ms + 999) / 1000}s"
+
+    /** Bounds TCP connect only so an unreachable route falls back fast while slow handshakes still finish. */
+    class TcpSocketFactory(private val connectTimeoutMs: Int) : SocketFactory {
+        override fun createSocket(host: String, port: Int): Socket {
+            val socket = Socket()
+            try {
+                socket.keepAlive = true
+                socket.tcpNoDelay = true
+                socket.connect(InetSocketAddress(host, port), connectTimeoutMs)
+            } catch (e: Exception) {
+                try {
+                    socket.close()
+                } catch (closeErr: Exception) {
+                    SafeLog.w("SshSessionPolicyHelper", "closeSocket", closeErr)
+                }
+                throw e
+            }
+            return socket
+        }
+
+        override fun getInputStream(socket: Socket): InputStream = socket.getInputStream()
+        override fun getOutputStream(socket: Socket): OutputStream = socket.getOutputStream()
+    }
+
+    fun createSession(
+        user: String,
+        host: String,
+        port: Int,
+        credentials: SshCredentials,
+        isStrict: Boolean,
+        onTrustNewHost: (String) -> Unit
+    ): Session {
+        val client = credentials.createClient(
+            strictChecking = isStrict,
+            onTrustNewHost = onTrustNewHost
+        )
+        return client.getSession(user, host, port)
+    }
+
+    fun connectPreparedSession(
+        session: Session,
+        credentials: SshCredentials,
+        tcpConnectTimeoutMs: Int,
+        sessionConnectTimeoutMs: Int
+    ): Session {
+        try {
+            session.setConfig(sessionConfig(credentials))
+            if (credentials.password.isNotEmpty()) {
+                session.setPassword(credentials.password.toByteArray(Charsets.UTF_8))
+            }
+            session.setSocketFactory(TcpSocketFactory(tcpConnectTimeoutMs))
+            session.timeout = sessionConnectTimeoutMs
+            session.connect(sessionConnectTimeoutMs)
+            session.timeout = 0
+            session.serverAliveInterval = 45_000
+            session.serverAliveCountMax = 2
+            return session
+        } catch (e: Exception) {
+            try {
+                session.disconnect()
+            } catch (closeErr: Exception) {
+                SafeLog.w("SshSessionPolicyHelper", "disconnectFailedSession", closeErr)
+            }
+            throw e
+        }
+    }
+
+    fun computeNextIdleCheckDelayMs(
+        activeActivityPairs: List<Pair<Long, Long>>,
+        maxIdleMs: Long,
+        nowNanos: Long,
+        nowEpochMs: Long
+    ): Long {
+        if (maxIdleMs <= 0L || activeActivityPairs.isEmpty()) return 300_000L
+        var earliestRemainingMs = 30_000L
+        activeActivityPairs.forEach { (lastNanos, lastEpochMs) ->
+            val elapsedNanosMs = ((nowNanos - lastNanos).coerceAtLeast(0L)) / 1_000_000L
+            val elapsedWallMs = if (lastEpochMs > 0L) (nowEpochMs - lastEpochMs).coerceAtLeast(0L) else 0L
+            val effectiveElapsedMs = maxOf(elapsedNanosMs, elapsedWallMs)
+            val remainingMs = (maxIdleMs - effectiveElapsedMs).coerceAtLeast(1_000L)
+            if (remainingMs < earliestRemainingMs) {
+                earliestRemainingMs = remainingMs
+            }
+        }
+        return earliestRemainingMs
+    }
+
+    fun logEvent(tag: String, event: String, line: String) {
+        when (event) {
+            "SSH_CONNECT_FAILED", "SSH_RETRY", "SSH_THROTTLED", "SSH_BACKOFF_ACTIVE" -> SafeLog.w(tag, line)
+            else -> SafeLog.i(tag, line)
+        }
+    }
+}

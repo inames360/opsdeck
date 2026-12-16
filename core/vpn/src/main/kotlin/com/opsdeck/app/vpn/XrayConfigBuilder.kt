@@ -1,0 +1,777 @@
+package com.opsdeck.app.vpn
+
+import com.google.gson.JsonArray
+import com.google.gson.JsonObject
+
+data class ParsedVlessConfig(
+    val uuid: String,
+    val address: String,
+    val port: Int,
+    val network: String,
+    val security: String,
+    val sni: String,
+    val fingerprint: String,
+    val publicKey: String,
+    val shortId: String,
+    val flow: String,
+    val path: String,
+    val hostHeader: String,
+    val serviceName: String,
+    val remark: String,
+    /** Normalized protocol: "vless", "vmess", "trojan", or "shadowsocks". */
+    val protocol: String = "vless",
+    /** Cipher/encryption method (used for Shadowsocks / VMess security). */
+    val method: String = "",
+    /** VLESS encryption parameter (default "none"). */
+    val encryption: String = "none",
+    /** TCP/RAW header type ("none" or "http"). */
+    val headerType: String = "none",
+    /** REALITY spiderX path. */
+    val spiderX: String = "",
+    /** REALITY post-quantum ML-DSA-65 verify key (`pqv`). */
+    val mldsa65Verify: String = "",
+    /** Optional Xray FinalMask JSON object (`fm`). */
+    val finalMaskJson: String = "",
+    /** Optional comma-separated ALPN list (e.g. "h2,http/1.1"). */
+    val alpn: String = "",
+    /** Optional XHTTP mode ("auto", "packet-up", "stream-up", "stream-one"). */
+    val xhttpMode: String = "",
+    /** Optional gRPC mode ("gun" or "multi"). */
+    val grpcMode: String = "gun",
+    /** Optional gRPC :authority header override. */
+    val authority: String = "",
+    /** Whether TLS certificate verification is skipped (default false). */
+    val allowInsecure: Boolean = false
+)
+
+object XrayConfigBuilder {
+
+    private val compactGson = com.opsdeck.app.model.JsonCodecs.compact
+    private const val ADBLOCK_DOMAINS_SENTINEL = "__SB_ADBLOCK_DOMAINS_ARRAY__"
+
+    /** Resolvers handed to Android through the TUN when AdBlock DNS is on. Xray answers them itself (sinkhole first). */
+    val ADBLOCK_DNS_SERVERS: List<String> = listOf("76.76.2.2", "76.76.10.2")
+
+    /** Resolvers handed to Android through the TUN otherwise. */
+    val PLAIN_DNS_SERVERS: List<String> = listOf("1.1.1.1", "8.8.8.8")
+
+    /** The DNS servers the app's TUN builder gives Android; the same IPs the config builders recognise. */
+    fun tunDnsServers(adBlockOn: Boolean, useAdBlockDns: Boolean): List<String> =
+        if (adBlockOn && useAdBlockDns) ADBLOCK_DNS_SERVERS else PLAIN_DNS_SERVERS
+
+    /**
+     * Android's default Private DNS mode ("Automatic") upgrades to DNS-over-TLS on port 853 when the VPN's DNS
+     * server supports it, and both the ad-blocking and the plain resolvers do. That query is encrypted end to end, so Xray's DNS
+     * sinkhole and the filter lists never see it. Blocking 853 to these resolvers only makes Android fall back to
+     * plain port-53 DNS, which the TUN hands to Xray. Strict Private DNS (a hostname the user typed) is untouched.
+     */
+    private fun adBlockDotFallbackRule(servers: List<String>): JsonObject = JsonObject().apply {
+        addProperty("type", "field")
+        add("ip", JsonArray().apply { servers.forEach { add(it) } })
+        addProperty("port", "853")
+        addProperty("outboundTag", "block")
+    }
+
+    /**
+     * Idle timeout for TUN connections. Push channels (Google FCM on port 5228, chat apps) keep one TCP connection
+     * open and send a heartbeat only every few minutes (FCM: up to about 28 minutes on mobile data). Xray closes a
+     * connection after `connIdle` seconds without traffic (default 300), which cut those channels and delayed
+     * notifications until Android reconnected. 30 minutes outlasts the longest FCM heartbeat; an idle socket costs
+     * no battery, while reconnecting does.
+     */
+    const val TUN_CONN_IDLE_SECONDS = 1800
+
+    /** Policy for inbound user level 8 (TUN): push-safe idle timeout; low power adds half-close timeouts and a 512 KB buffer. */
+    private fun tunLevelPolicy(lowPowerMode: Boolean): JsonObject = JsonObject().apply {
+        add("8", JsonObject().apply {
+            addProperty("connIdle", TUN_CONN_IDLE_SECONDS)
+            if (lowPowerMode) {
+                addProperty("handshake", 8)
+                addProperty("uplinkOnly", 2)
+                addProperty("downlinkOnly", 5)
+                addProperty("bufferSize", 512)
+            }
+        })
+    }
+
+    /**
+     * Streams deduplicated `"domain:<host>"` JSON array contents directly into a [StringBuilder]
+     * without allocating intermediate concatenated Lists or tens of thousands of Gson JsonPrimitive nodes.
+     */
+    private fun serializeBlockedDomainsArrayJson(
+        includeGeositeAds: Boolean,
+        baseDomains: List<String>,
+        filterListDomains: List<String>,
+        customBlockedDomains: List<String>
+    ): String {
+        val estimated = filterListDomains.size + customBlockedDomains.size + baseDomains.size
+        val seen = HashSet<String>(minOf(estimated + 16, 65_536))
+        val sb = StringBuilder(minOf(estimated * 28 + 64, 4 * 1024 * 1024))
+        sb.append('[')
+        var first = true
+        if (includeGeositeAds) {
+            sb.append("\"geosite:category-ads-all\"")
+            first = false
+        }
+        fun emitList(source: List<String>) {
+            for (i in source.indices) {
+                val clean = sanitizeAdBlockDomain(source[i]) ?: continue
+                if (seen.add(clean)) {
+                    if (!first) sb.append(',')
+                    sb.append("\"domain:").append(clean).append('"')
+                    first = false
+                }
+            }
+        }
+        emitList(baseDomains)
+        emitList(filterListDomains)
+        emitList(customBlockedDomains)
+        sb.append(']')
+        seen.clear()
+        return sb.toString()
+    }
+
+    private fun finalizeConfigJson(root: JsonObject, streamedDomainsArray: String?): String {
+        val baseJson = compactGson.toJson(root)
+        if (streamedDomainsArray == null) return baseJson
+        val token = "\"$ADBLOCK_DOMAINS_SENTINEL\""
+        val idx = baseJson.indexOf(token)
+        if (idx < 0) return baseJson
+        return StringBuilder(baseJson.length - token.length + streamedDomainsArray.length)
+            .append(baseJson, 0, idx)
+            .append(streamedDomainsArray)
+            .append(baseJson, idx + token.length, baseJson.length)
+            .toString()
+    }
+    private val VALID_ADBLOCK_DOMAIN_REGEX =
+        Regex("""^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$""")
+
+    /**
+     * Normalizes and validates an AdBlock domain before writing `domain:<host>` into Xray JSON.
+     * Rejects URLs, whitespace, Xray rule prefixes (`full:`, `regexp:`, `geosite:`), and malformed labels
+     * that would otherwise fail Xray-core config validation at tunnel startup.
+     */
+    fun sanitizeAdBlockDomain(raw: String): String? {
+        val clean = raw.trim().lowercase().removePrefix("domain:").trim()
+        if (clean.isEmpty() || clean.length > 253) return null
+        if (!VALID_ADBLOCK_DOMAIN_REGEX.matches(clean)) return null
+        return clean
+    }
+
+    val DEFAULT_ADBLOCK_DOMAINS: List<String> = listOf(
+        "doubleclick.net",
+        "googlesyndication.com",
+        "googleadservices.com",
+        "adservice.google.com",
+        "pagead2.googlesyndication.com",
+        "app-measurement.com",
+        "google-analytics.com",
+        "ads.facebook.com",
+        "an.facebook.com",
+        "pixel.facebook.com",
+        "analytics.tiktok.com",
+        "ads-sg.tiktok.com",
+        "ads.twitter.com",
+        "amazon-adsystem.com",
+        "taboola.com",
+        "outbrain.com",
+        "criteo.com",
+        "criteo.net",
+        "applovin.com",
+        "applvn.com",
+        "unityads.unity3d.com",
+        "vungle.com",
+        "chartboost.com",
+        "ironsrc.com",
+        "supersonicads.com",
+        "adjust.com",
+        "appsflyer.com",
+        "branch.io",
+        "mixpanel.com",
+        "amplitude.com",
+        "scorecardresearch.com",
+        "adnxs.com",
+        "pubmatic.com",
+        "rubiconproject.com",
+        "openx.net",
+        "moatads.com",
+        "doubleverify.com",
+        "adsrvr.org",
+        "demdex.net",
+        "omtrdc.net",
+        "hotjar.com",
+        "fullstory.com",
+        "bugsnag.com",
+        "crashlytics.com",
+        "ads.yahoo.com",
+        "advertising.com",
+        "admob.com",
+        "flurry.com"
+    )
+
+    private val PRIVATE_AND_TAILSCALE_CIDRS: List<String> = listOf(
+        "127.0.0.0/8",
+        "10.0.0.0/8",
+        "172.16.0.0/12",
+        "192.168.0.0/16",
+        "100.64.0.0/10",
+        "169.254.0.0/16",
+        "::1/128",
+        "fc00::/7",
+        "fe80::/10"
+    )
+
+    /**
+     * Multi-protocol proxy URI parser supporting `vless://`, `vmess://`, `trojan://`, and `ss://`
+     * (Shadowsocks SIP002 & legacy base64). Delegated to [ProxyUriCodec].
+     */
+    fun parseProxyUri(rawUri: String): ParsedVlessConfig? = ProxyUriCodec.parseProxyUri(rawUri)
+
+    fun parseVlessUri(rawUri: String): ParsedVlessConfig? = ProxyUriCodec.parseProxyUri(rawUri)
+
+    /**
+     * Generates a local-only AdBlock Xray-core JSON configuration with ZERO remote VPN/proxy server:
+     * all allowed traffic goes straight out `direct` (freedom) over the device's local ISP/Wi-Fi/5G,
+     * while ad/tracker domains are sinkholed via DNS `0.0.0.0` + `blackhole` outbound.
+     */
+    fun buildAdBlockOnlyConfigJson(
+        useAdBlockDns: Boolean = true,
+        customBlockedDomains: List<String> = emptyList(),
+        filterListDomains: List<String> = emptyList(),
+        includeGeositeAds: Boolean = false,
+        includeDefaultDomains: Boolean = true,
+        lowPowerMode: Boolean = true,
+        tunMtu: Int = 1400
+    ): String {
+        val root = JsonObject()
+        root.add("log", JsonObject().apply {
+            addProperty("loglevel", if (lowPowerMode) "error" else "warning")
+        })
+        root.add("stats", JsonObject())
+        root.add("policy", JsonObject().apply {
+            add("system", JsonObject().apply {
+                addProperty("statsOutboundUplink", true)
+                addProperty("statsOutboundDownlink", true)
+            })
+            // Same policy as the VPN modes; the TUN inbound already runs at user level 8.
+            add("levels", tunLevelPolicy(lowPowerMode))
+        })
+
+        val baseDomains = if (includeDefaultDomains) DEFAULT_ADBLOCK_DOMAINS else emptyList()
+        val dnsSinkholeDomains = LinkedHashSet<String>(512).apply {
+            fun takeUpTo500(src: List<String>) {
+                for (i in src.indices) {
+                    if (size >= 500) return
+                    sanitizeAdBlockDomain(src[i])?.let { add(it) }
+                }
+            }
+            takeUpTo500(customBlockedDomains)
+            takeUpTo500(baseDomains)
+            takeUpTo500(filterListDomains)
+        }
+
+        root.add("dns", JsonObject().apply {
+            val hostsObj = JsonObject().apply {
+                // geosite ads at the DNS layer too, so blocking does not rely only on sniffing the TLS/HTTP domain
+                if (includeGeositeAds) addProperty("geosite:category-ads-all", "0.0.0.0")
+                dnsSinkholeDomains.forEach { domain ->
+                    addProperty("domain:$domain", "0.0.0.0")
+                }
+            }
+            if (hostsObj.size() > 0) add("hosts", hostsObj)
+            add("servers", JsonArray().apply {
+                tunDnsServers(adBlockOn = true, useAdBlockDns = useAdBlockDns).forEach { add(it) }
+            })
+            addProperty("queryStrategy", "UseIPv4")
+            addProperty("tag", "dns-internal")
+        })
+
+        root.add("inbounds", JsonArray().apply {
+            add(JsonObject().apply {
+                addProperty("tag", "tun-in")
+                addProperty("port", 0)
+                addProperty("protocol", "tun")
+                add("settings", JsonObject().apply {
+                    addProperty("name", "xray0")
+                    addProperty("mtu", tunMtu.coerceIn(1280, 1500))
+                    addProperty("userLevel", 8)
+                })
+                add("sniffing", JsonObject().apply {
+                    addProperty("enabled", true)
+                    add("destOverride", JsonArray().apply {
+                        add("http")
+                        add("tls")
+                        add("quic")
+                    })
+                    addProperty("routeOnly", false)
+                })
+            })
+        })
+
+        // Direct (freedom) is first -> default outbound for ALL non-ad traffic (no remote VPN proxy).
+        root.add("outbounds", JsonArray().apply {
+            add(JsonObject().apply {
+                addProperty("tag", "direct")
+                addProperty("protocol", "freedom")
+                add("settings", JsonObject().apply {
+                    addProperty("domainStrategy", "UseIPv4")
+                })
+            })
+            add(JsonObject().apply {
+                addProperty("tag", "block")
+                addProperty("protocol", "blackhole")
+                add("settings", JsonObject().apply {
+                    add("response", JsonObject().apply {
+                        addProperty("type", "http")
+                    })
+                })
+            })
+            add(JsonObject().apply {
+                addProperty("tag", "dns-out")
+                addProperty("protocol", "dns")
+            })
+        })
+
+        val rules = JsonArray()
+        rules.add(JsonObject().apply {
+            addProperty("type", "field")
+            add("inboundTag", JsonArray().apply { add("tun-in") })
+            addProperty("port", "53")
+            addProperty("outboundTag", "dns-out")
+        })
+        val streamedDomains = serializeBlockedDomainsArrayJson(
+            includeGeositeAds = includeGeositeAds,
+            baseDomains = baseDomains,
+            filterListDomains = filterListDomains,
+            customBlockedDomains = customBlockedDomains
+        )
+        val hasBlockedEntries = streamedDomains.length > 2
+        if (hasBlockedEntries) {
+            rules.add(JsonObject().apply {
+                addProperty("type", "field")
+                addProperty("domain", ADBLOCK_DOMAINS_SENTINEL)
+                addProperty("outboundTag", "block")
+            })
+        }
+        if (useAdBlockDns) rules.add(adBlockDotFallbackRule(ADBLOCK_DNS_SERVERS)) else rules.add(adBlockDotFallbackRule(PLAIN_DNS_SERVERS))
+        // QUIC (UDP 443) falls back to TCP, where the ad domain is read reliably (multi-packet QUIC hellos can hide it).
+        rules.add(JsonObject().apply {
+            addProperty("type", "field")
+            addProperty("port", "443")
+            addProperty("network", "udp")
+            addProperty("outboundTag", "block")
+        })
+        root.add("routing", JsonObject().apply {
+            addProperty("domainStrategy", "AsIs")
+            add("rules", rules)
+        })
+        return finalizeConfigJson(root, if (hasBlockedEntries) streamedDomains else null)
+    }
+
+    /**
+     * Builds a canonical share URI (`vless://`, `vmess://`, `trojan://`, or `ss://`) from
+     * structured [ParsedVlessConfig] fields. Delegated to [ProxyUriCodec].
+     */
+    fun buildProxyUri(cfg: ParsedVlessConfig): String = ProxyUriCodec.buildProxyUri(cfg)
+
+    /**
+     * Generates a complete Xray-core JSON configuration string compatible with `2dust/AndroidLibXrayLite`
+     * `StartLoop(configJson, tunFd)` (`xray.tun.fd`) for VLESS, VMess, Trojan, and Shadowsocks.
+     */
+    fun buildXrayConfigJson(
+        vlessUri: String,
+        routingMode: VpnRoutingMode = VpnRoutingMode.GLOBAL_NO_ROUTING,
+        adBlockEnabled: Boolean = true,
+        useAdBlockDns: Boolean = true,
+        customBlockedDomains: List<String> = emptyList(),
+        filterListDomains: List<String> = emptyList(),
+        includeGeositeAds: Boolean = false,
+        includeDefaultDomains: Boolean = true,
+        lowPowerMode: Boolean = true,
+        enableTunInbound: Boolean = true,
+        hasGeoData: Boolean = includeGeositeAds,
+        tunMtu: Int = 1500,
+        cdnAddressOverride: String = "",
+        cdnPortOverride: Int = 0,
+        localHttpProxyPort: Int = 10809,
+        localHttpProxyUser: String = "",
+        localHttpProxyPassword: String = "",
+        localSocksProxyPort: Int = 10808
+    ): String {
+        val rawParsed = parseProxyUri(vlessUri)
+            ?: throw IllegalArgumentException("Unsupported or invalid proxy URI (supported: vless://, vmess://, trojan://, ss://)")
+        val parsed = applyCdnOverride(rawParsed, cdnAddressOverride, cdnPortOverride)
+        validateProfileConfig(parsed)?.let { reason ->
+            throw IllegalArgumentException(reason)
+        }
+
+        val root = JsonObject()
+
+        root.add("log", JsonObject().apply {
+            addProperty("loglevel", if (lowPowerMode) "error" else "warning")
+        })
+
+        // Enable lightweight outbound counters so Proxy vs Direct metrics never double-count tun0
+        root.add("stats", JsonObject())
+        root.add("policy", JsonObject().apply {
+            add("system", JsonObject().apply {
+                addProperty("statsOutboundUplink", true)
+                addProperty("statsOutboundDownlink", true)
+            })
+            // Push-safe idle timeout in every mode; low power adds the 512 KB buffer and half-close timeouts
+            // (uplinkOnly=2, downlinkOnly=5) so large downloads never throttle or abort.
+            add("levels", tunLevelPolicy(lowPowerMode))
+        })
+
+        val proxyBootstrapDomain = parsed.address.trim().lowercase().takeIf { host ->
+            host.isNotEmpty() && !host.contains(":") && !host.matches(Regex("""^\d+\.\d+\.\d+\.\d+$"""))
+        }
+        val dnsSinkholeDomains = if (adBlockEnabled) {
+            LinkedHashSet<String>(512).apply {
+                val base = if (includeDefaultDomains) DEFAULT_ADBLOCK_DOMAINS else emptyList()
+                fun takeUpTo500(src: List<String>) {
+                    for (i in src.indices) {
+                        if (size >= 500) return
+                        sanitizeAdBlockDomain(src[i])?.let { add(it) }
+                    }
+                }
+                takeUpTo500(customBlockedDomains)
+                takeUpTo500(base)
+                takeUpTo500(filterListDomains)
+            }
+        } else {
+            emptySet()
+        }
+
+        root.add("dns", JsonObject().apply {
+            val hostsObj = JsonObject().apply {
+                if (routingMode == VpnRoutingMode.BYPASS_LAN_AND_CN) {
+                    add("dns.google", JsonArray().apply { add("8.8.8.8"); add("8.8.4.4") })
+                    add("dns.alidns.com", JsonArray().apply { add("223.5.5.5"); add("223.6.6.6") })
+                    add("cloudflare-dns.com", JsonArray().apply { add("104.16.249.249"); add("104.16.248.249") })
+                }
+                if (adBlockEnabled && includeGeositeAds) addProperty("geosite:category-ads-all", "0.0.0.0")
+                dnsSinkholeDomains.forEach { domain ->
+                    addProperty("domain:$domain", "0.0.0.0")
+                }
+            }
+            if (hostsObj.size() > 0) {
+                add("hosts", hostsObj)
+            }
+            if (routingMode == VpnRoutingMode.BYPASS_LAN_AND_CN) {
+                add("servers", JsonArray().apply {
+                    add(JsonObject().apply {
+                        addProperty("address", "223.5.5.5")
+                        add("domains", JsonArray().apply {
+                            add("full:dns.alidns.com")
+                            add("full:cloudflare-dns.com")
+                            if (proxyBootstrapDomain != null) add("full:$proxyBootstrapDomain")
+                        })
+                        addProperty("skipFallback", true)
+                    })
+                    if (hasGeoData) {
+                        add(JsonObject().apply {
+                            addProperty("address", "https://dns.alidns.com/dns-query")
+                            add("domains", JsonArray().apply {
+                                add("geosite:private")
+                                add("geosite:cn")
+                            })
+                            addProperty("skipFallback", true)
+                        })
+                    }
+                    if (adBlockEnabled && useAdBlockDns) {
+                        add("76.76.2.2")
+                        add("76.76.10.2")
+                    } else {
+                        add("https://cloudflare-dns.com/dns-query")
+                        add("1.1.1.1")
+                    }
+                })
+            } else {
+                val servers = JsonArray()
+                if (proxyBootstrapDomain != null) {
+                    servers.add(JsonObject().apply {
+                        addProperty("address", "223.5.5.5")
+                        add("domains", JsonArray().apply { add("full:$proxyBootstrapDomain") })
+                        addProperty("skipFallback", true)
+                    })
+                }
+                if (adBlockEnabled && useAdBlockDns) {
+                    servers.add("76.76.2.2")
+                    servers.add("76.76.10.2")
+                } else {
+                    servers.add("1.1.1.1")
+                    servers.add("8.8.8.8")
+                }
+                add("servers", servers)
+            }
+            addProperty("queryStrategy", "UseIPv4")
+            addProperty("tag", "dns-internal")
+        })
+
+        val inbounds = JsonArray()
+        if (enableTunInbound) {
+            inbounds.add(JsonObject().apply {
+                addProperty("tag", "tun-in")
+                addProperty("port", 0)
+                addProperty("protocol", "tun")
+                add("settings", JsonObject().apply {
+                    addProperty("name", "xray0")
+                    addProperty("mtu", tunMtu.coerceIn(1280, 1500))
+                    addProperty("userLevel", 8)
+                })
+                add("sniffing", JsonObject().apply {
+                    addProperty("enabled", true)
+                    add("destOverride", JsonArray().apply {
+                        add("http")
+                        add("tls")
+                        add("quic")
+                    })
+                    addProperty("routeOnly", false)
+                })
+            })
+        }
+        if (!enableTunInbound || !lowPowerMode) {
+            inbounds.add(JsonObject().apply {
+                addProperty("tag", "socks-in")
+                addProperty("port", localSocksProxyPort.coerceIn(1024, 65535))
+                addProperty("listen", "127.0.0.1")
+                addProperty("protocol", "socks")
+                add("settings", JsonObject().apply {
+                    if (localHttpProxyUser.isNotBlank() && localHttpProxyPassword.isNotBlank()) {
+                        addProperty("auth", "password")
+                        add("accounts", JsonArray().apply {
+                            add(JsonObject().apply {
+                                addProperty("user", localHttpProxyUser)
+                                addProperty("pass", localHttpProxyPassword)
+                            })
+                        })
+                    } else {
+                        addProperty("auth", "noauth")
+                    }
+                    addProperty("udp", true)
+                })
+                add("sniffing", JsonObject().apply {
+                    addProperty("enabled", true)
+                    add("destOverride", JsonArray().apply {
+                        add("http")
+                        add("tls")
+                        add("quic")
+                    })
+                })
+            })
+        }
+        // Always keep lightweight loopback HTTP proxy listening so in-app API calls
+        // (GCP Re-IP, Tailscale ACL, Cloudflare DNS, GitHub AdBlock lists) can tunnel through Xray behind China GFW
+        val safeHttpPort = localHttpProxyPort.coerceIn(1024, 65535)
+        inbounds.add(JsonObject().apply {
+            addProperty("tag", "http-in")
+            addProperty("port", safeHttpPort)
+            addProperty("listen", "127.0.0.1")
+            addProperty("protocol", "http")
+            if (localHttpProxyUser.isNotBlank() && localHttpProxyPassword.isNotBlank()) {
+                add("settings", JsonObject().apply {
+                    add("accounts", JsonArray().apply {
+                        add(JsonObject().apply {
+                            addProperty("user", localHttpProxyUser)
+                            addProperty("pass", localHttpProxyPassword)
+                        })
+                    })
+                })
+            }
+        })
+        root.add("inbounds", inbounds)
+
+        val outbounds = JsonArray()
+        outbounds.add(buildProxyOutbound(parsed))
+        outbounds.add(JsonObject().apply {
+            addProperty("tag", "direct")
+            addProperty("protocol", "freedom")
+            add("settings", JsonObject().apply {
+                addProperty("domainStrategy", "UseIPv4")
+            })
+        })
+        outbounds.add(JsonObject().apply {
+            addProperty("tag", "block")
+            addProperty("protocol", "blackhole")
+            add("settings", JsonObject().apply {
+                add("response", JsonObject().apply {
+                    addProperty("type", "http")
+                })
+            })
+        })
+        if (enableTunInbound) {
+            outbounds.add(JsonObject().apply {
+                addProperty("tag", "dns-out")
+                addProperty("protocol", "dns")
+            })
+        }
+        root.add("outbounds", outbounds)
+
+        val rules = JsonArray()
+        if (enableTunInbound) {
+            rules.add(JsonObject().apply {
+                addProperty("type", "field")
+                add("inboundTag", JsonArray().apply { add("tun-in") })
+                addProperty("port", "53")
+                addProperty("outboundTag", "dns-out")
+            })
+        }
+
+        var streamedAdBlockDomains: String? = null
+        if (adBlockEnabled) {
+            val baseDomains = if (includeDefaultDomains) DEFAULT_ADBLOCK_DOMAINS else emptyList()
+            val serialized = serializeBlockedDomainsArrayJson(
+                includeGeositeAds = includeGeositeAds,
+                baseDomains = baseDomains,
+                filterListDomains = filterListDomains,
+                customBlockedDomains = customBlockedDomains
+            )
+            if (serialized.length > 2) {
+                streamedAdBlockDomains = serialized
+                rules.add(JsonObject().apply {
+                    addProperty("type", "field")
+                    addProperty("domain", ADBLOCK_DOMAINS_SENTINEL)
+                    addProperty("outboundTag", "block")
+                })
+            }
+            // Block DoT to whichever resolvers the TUN hands Android, so Automatic Private DNS cannot skip the sinkhole.
+            if (enableTunInbound) rules.add(adBlockDotFallbackRule(tunDnsServers(adBlockOn = true, useAdBlockDns = useAdBlockDns)))
+        }
+
+        // GFW anti-poisoning: route China AliDNS direct (for CN-bypass or domain-backed VPN bootstrap) and force all foreign DNS through proxy
+        if (routingMode == VpnRoutingMode.BYPASS_LAN_AND_CN || proxyBootstrapDomain != null) {
+            rules.add(JsonObject().apply {
+                addProperty("type", "field")
+                add("inboundTag", JsonArray().apply { add("dns-internal") })
+                add("ip", JsonArray().apply { add("223.5.5.5"); add("223.6.6.6") })
+                addProperty("outboundTag", "direct")
+            })
+            rules.add(JsonObject().apply {
+                addProperty("type", "field")
+                add("inboundTag", JsonArray().apply { add("dns-internal") })
+                add("domain", JsonArray().apply { add("full:dns.alidns.com") })
+                addProperty("outboundTag", "direct")
+            })
+        }
+        rules.add(JsonObject().apply {
+            addProperty("type", "field")
+            add("inboundTag", JsonArray().apply { add("dns-internal") })
+            addProperty("outboundTag", "proxy")
+        })
+
+        // LAN, Tailscale CGNAT (100.64.0.0/10), and IPv6 ULA/link-local bypass MUST precede the
+        // external QUIC (UDP 443) block rule so local/Tailnet HTTPS/HTTP3 services go direct cleanly.
+        if (routingMode == VpnRoutingMode.BYPASS_LAN_AND_PRIVATE || routingMode == VpnRoutingMode.BYPASS_LAN_AND_CN) {
+            rules.add(JsonObject().apply {
+                addProperty("type", "field")
+                add("ip", JsonArray().apply {
+                    PRIVATE_AND_TAILSCALE_CIDRS.forEach { cidr -> add(cidr) }
+                })
+                addProperty("outboundTag", "direct")
+            })
+        }
+        // Block external QUIC (UDP 443) across ALL routing modes (including Global) so HTTP/3 downloads
+        // fall back cleanly to fast TCP instead of stalling over VLESS-REALITY / Cloudflare XHTTP.
+        if (enableTunInbound) {
+            rules.add(JsonObject().apply {
+                addProperty("type", "field")
+                addProperty("port", "443")
+                addProperty("network", "udp")
+                addProperty("outboundTag", "block")
+            })
+        }
+        if (routingMode == VpnRoutingMode.BYPASS_LAN_AND_CN) {
+            if (hasGeoData) {
+                rules.add(JsonObject().apply {
+                    addProperty("type", "field")
+                    add("domain", JsonArray().apply { add("geosite:google") })
+                    addProperty("outboundTag", "proxy")
+                })
+                rules.add(JsonObject().apply {
+                    addProperty("type", "field")
+                    add("ip", JsonArray().apply { add("geoip:private"); add("geoip:cn") })
+                    addProperty("outboundTag", "direct")
+                })
+                rules.add(JsonObject().apply {
+                    addProperty("type", "field")
+                    add("domain", JsonArray().apply { add("geosite:private"); add("geosite:cn") })
+                    addProperty("outboundTag", "direct")
+                })
+            }
+        }
+
+        if (rules.size() > 0) {
+            root.add("routing", JsonObject().apply {
+                // geoip:cn rules only match resolved IPs; IPIfNonMatch resolves domains that miss the
+                // geosite rules so CN-hosted sites without a geosite entry still go direct.
+                addProperty(
+                    "domainStrategy",
+                    if (routingMode == VpnRoutingMode.BYPASS_LAN_AND_CN) "IPIfNonMatch" else "AsIs"
+                )
+                add("rules", rules)
+            })
+        }
+
+        return finalizeConfigJson(root, streamedAdBlockDomains)
+    }
+
+
+    private fun isIpLiteral(host: String): Boolean = XrayOutboundBuilder.isIpLiteral(host)
+
+    private fun resolveHostToIpForProbe(host: String): String = XrayOutboundBuilder.resolveHostToIpForProbe(host)
+
+    fun applyCdnOverride(
+        parsed: ParsedVlessConfig,
+        cdnAddressOverride: String,
+        cdnPortOverride: Int
+    ): ParsedVlessConfig = XrayOutboundBuilder.applyCdnOverride(parsed, cdnAddressOverride, cdnPortOverride)
+
+    /** Resolves `(ipv4OrHost, port)` for fast TCP offline pre-check before spinning up Xray probe core. */
+    fun resolveProbeEndpoint(
+        vlessUri: String,
+        cdnAddressOverride: String = "",
+        cdnPortOverride: Int = 0
+    ): Pair<String, Int>? {
+        val parsed = parseProxyUri(vlessUri)?.let { applyCdnOverride(it, cdnAddressOverride, cdnPortOverride) } ?: return null
+        val ip = resolveHostToIpForProbe(parsed.address)
+        return ip to parsed.port
+    }
+
+    fun buildProbeConfigJson(
+        vlessUri: String,
+        resolvedAddressOverride: String? = null,
+        cdnAddressOverride: String = "",
+        cdnPortOverride: Int = 0
+    ): String? {
+        val parsed = parseProxyUri(vlessUri)?.let { applyCdnOverride(it, cdnAddressOverride, cdnPortOverride) } ?: return null
+        val originalHost = parsed.address.trim()
+        val dialAddress = resolvedAddressOverride?.trim()?.takeIf { it.isNotEmpty() }
+            ?: resolveHostToIpForProbe(originalHost)
+        val probeParsed = if (dialAddress != originalHost) {
+            parsed.copy(
+                address = dialAddress,
+                sni = parsed.sni.ifEmpty { originalHost },
+                hostHeader = parsed.hostHeader.ifEmpty { originalHost }
+            )
+        } else {
+            parsed
+        }
+        val root = JsonObject()
+        root.add("log", JsonObject().apply { addProperty("loglevel", "error") })
+        root.add("inbounds", JsonArray())
+        root.add("outbounds", JsonArray().apply {
+            add(buildProxyOutbound(probeParsed))
+        })
+        return compactGson.toJson(root)
+    }
+
+    private fun buildStreamSettings(cfg: ParsedVlessConfig): JsonObject =
+        XrayOutboundBuilder.buildStreamSettings(cfg)
+
+    fun validateProfileConfig(cfg: ParsedVlessConfig): String? =
+        XrayOutboundBuilder.validateProfileConfig(cfg)
+
+    private fun buildProxyOutbound(cfg: ParsedVlessConfig): JsonObject =
+        XrayOutboundBuilder.buildProxyOutbound(cfg)
+}

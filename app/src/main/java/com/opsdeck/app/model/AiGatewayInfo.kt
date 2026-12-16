@@ -1,0 +1,84 @@
+package com.opsdeck.app.model
+
+import androidx.compose.runtime.Immutable
+
+enum class HealthStatus {
+    HEALTHY,    // Green: Online and latency < 1000ms
+    DEGRADED,   // Yellow: Online but latency > 1000ms
+    UNAVAILABLE // Red: Offline / Error
+}
+
+@Immutable
+data class LlmModelStatus(
+    val id: String,
+    val name: String,
+    val provider: String, // "LiteLLM" or "Ollama"
+    val isAvailable: Boolean,
+    val latencyMs: Long,
+    val status: HealthStatus
+)
+
+@Immutable
+data class AiGatewayStatus(
+    val liteLlmStatus: HealthStatus = HealthStatus.UNAVAILABLE,
+    val liteLlmLatencyMs: Long = -1L,
+    val liteLlmHost: String = AiGatewayLabels.liteLlm(),
+    val ollamaStatus: HealthStatus = HealthStatus.UNAVAILABLE,
+    val ollamaLatencyMs: Long = -1L,
+    val ollamaHost: String = AiGatewayLabels.ollama(),
+    val models: List<LlmModelStatus> = emptyList(),
+    val lastCheckTimestamp: Long = System.currentTimeMillis()
+) {
+    val activeModelCount: Int
+        get() = models.count { it.isAvailable }
+
+    val overallStatus: HealthStatus
+        get() = when {
+            liteLlmStatus == HealthStatus.HEALTHY && ollamaStatus == HealthStatus.HEALTHY -> HealthStatus.HEALTHY
+            liteLlmStatus == HealthStatus.UNAVAILABLE && ollamaStatus == HealthStatus.UNAVAILABLE -> HealthStatus.UNAVAILABLE
+            else -> HealthStatus.DEGRADED
+        }
+}
+
+@Immutable
+data class SslCertificateInfo(
+    val domain: String,
+    val issuer: String,
+    val validFromTimestamp: Long,
+    val expiryTimestamp: Long,
+    val remainingDays: Long,
+    val isReachable: Boolean = true,
+    val errorMessage: String? = null,
+    val isTrustedChain: Boolean = true,
+    val trustWarning: String? = null
+) {
+    val status: HealthStatus
+        get() = when {
+            !isReachable -> HealthStatus.UNAVAILABLE
+            !isTrustedChain -> HealthStatus.UNAVAILABLE
+            remainingDays < 14 -> HealthStatus.UNAVAILABLE  // Red badge (< 14 days)
+            remainingDays <= 30 -> HealthStatus.DEGRADED    // Yellow badge (14 - 30 days)
+            else -> HealthStatus.HEALTHY                   // Green badge (> 30 days)
+        }
+
+    val isExpiringSoon: Boolean
+        get() = remainingDays < 14
+}
+
+data class QuickMaintenanceResult(
+    val actionName: String,
+    val commandExecuted: String,
+    val output: String,
+    val isSuccess: Boolean,
+    val timestamp: Long = System.currentTimeMillis()
+)
+
+/** Default "host (ip:port)" labels of the configured AI gateway endpoints (config catalog `aiGateway`). */
+object AiGatewayLabels {
+    private fun label(e: com.opsdeck.app.config.AiEndpoint): String {
+        val ip = e.fallbackHosts.firstOrNull().orEmpty()
+        return if (e.hostname.isBlank()) "" else "${e.hostname} ($ip:${e.port})"
+    }
+    fun liteLlm(): String = label(com.opsdeck.app.config.AppCatalog.current.aiGateway.liteLlm)
+    fun ollama(): String = label(com.opsdeck.app.config.AppCatalog.current.aiGateway.ollama)
+}
