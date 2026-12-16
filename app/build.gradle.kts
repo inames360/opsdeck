@@ -190,7 +190,7 @@ dependencies {
     implementation("androidx.biometric:biometric:1.1.0")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
-    implementation("androidx.work:work-runtime-ktx:2.9.1")
+    implementation("androidx.work:work-runtime-ktx:2.12.0")
 
     // Real SSH, SFTP and JSON parsing (Upgraded to latest JSch for modern ciphers like chacha20-poly1305)
     implementation("com.github.mwiede:jsch:2.28.8")
