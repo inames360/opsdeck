@@ -13,7 +13,6 @@ concurrency:
 
 permissions:
   contents: read
-  actions: write
 
 jobs:
   secrets-scan:
@@ -23,6 +22,7 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           fetch-depth: 0
+          persist-credentials: false
       - name: gitleaks
         uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
         env:
@@ -31,6 +31,9 @@ jobs:
 
   verify:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: write
     timeout-minutes: 40
     env:
       # Optional personal deny-list (one value per line); used by PublicReleaseScanTest and check-apk.sh, never printed
@@ -38,6 +41,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
 
       # Matches gradle/gradle-daemon-jvm.properties (toolchainVersion=25, any vendor)
       - name: Set up JDK 25
@@ -53,12 +58,8 @@ jobs:
 
       - name: Setup Gradle & Cache
         uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
-        with:
-          cache-disabled: true
 
-      # scripts/fetch-libv2ray.sh fetches directly without GHA cache
       - name: Cache libv2ray.aar (Xray-core)
-        if: false
         uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: app/libs/libv2ray.aar

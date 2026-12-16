@@ -1,0 +1,16 @@
+name: Feature Request
+description: Suggest an improvement or new capability for OpsDeck
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: Summary
+      description: What problem does this solve or what feature would you like?
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Details / Alternatives
+      description: Any relevant context, UI ideas, or workarounds.
