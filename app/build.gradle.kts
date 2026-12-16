@@ -171,7 +171,7 @@ dependencies {
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.apache.sshd:sshd-core:2.14.0")
-    testImplementation("org.apache.sshd:sshd-mina:2.14.0")
+    testImplementation("org.apache.sshd:sshd-mina:2.20.1")
     testImplementation("net.i2p.crypto:eddsa:0.3.0")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")
     testImplementation(composeBom)
