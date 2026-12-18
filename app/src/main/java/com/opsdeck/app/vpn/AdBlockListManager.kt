@@ -39,7 +39,20 @@ data class AdBlockListStatus(
 data class ParsedFilterList(
     val domains: List<String>,
     val totalEligibleCount: Int,
-    val rawEligibleCount: Int = totalEligibleCount
+    val rawEligibleCount: Int = totalEligibleCount,
+    val allowlistedDomains: Set<String> = emptySet()
+)
+
+data class CachedDomainLoadResult(
+    val domains: List<String>,
+    val capReached: Boolean
+)
+
+data class ManualUpdateOutcome(
+    val okCount: Int,
+    val totalCount: Int,
+    val shouldMarkFresh: Boolean,
+    val hasRemoteLists: Boolean
 )
 
 data class AdBlockUpdateSummary(
@@ -67,194 +80,14 @@ object AdBlockListManager {
     const val LIST_PETER_LOWE = "peter_lowe"
 
     /**
-     * Curated, low-false-positive global mobile/web ad domain set: ad networks & SDKs (Google/AdMob, Meta,
-     * Yahoo, Taboola, Outbrain, PopIn, Dable, Innity, Teads, AppLovin, Unity, Vungle, IronSource, Pangle Global,
-     * InMobi, Criteo, PubMatic, OpenX, Xandr, Adjust, AppsFlyer) without breaking sign-in or messaging.
+     * Curated, low-false-positive global mobile/web ad domain set (see [AdBlockBuiltinDomains.GLOBAL]).
      */
-    val BUILTIN_GLOBAL_AD_DOMAINS: List<String> = listOf(
-        // Google / AdMob / DoubleClick
-        "doubleclick.net",
-        "googlesyndication.com",
-        "googleadservices.com",
-        "adservice.google.com",
-        "pagead2.googlesyndication.com",
-        "tpc.googlesyndication.com",
-        "admob.com",
-        "app-measurement.com",
-        "google-analytics.com",
-        // Meta / Facebook / Instagram Audience Network
-        "ads.facebook.com",
-        "an.facebook.com",
-        "pixel.facebook.com",
-        // Portal & native-content ad networks
-        "api.popin.cc",
-        "rlog.popin.cc",
-        "api.dable.io",
-        "static.dable.io",
-        "cdn.innity.net",
-        "avn.innity.com",
-        "a.teads.tv",
-        "t.teads.tv",
-        "ads.yahoo.com",
-        "gemini.yahoo.com",
-        "beap.gemini.yahoo.com",
-        "advertising.com",
-        "ad.doubleclick.net",
-        "taboola.com",
-        "outbrain.com",
-        "criteo.com",
-        "criteo.net",
-        // Programmatic SSPs & Verification
-        "adnxs.com",
-        "pubmatic.com",
-        "rubiconproject.com",
-        "openx.net",
-        "casalemedia.com",
-        "adsrvr.org",
-        "moatads.com",
-        "doubleverify.com",
-        "amazon-adsystem.com",
-        "ads.twitter.com",
-        "ads.linkedin.com",
-        "ads-sg.tiktok.com",
-        "analytics.tiktok.com",
-        // Mobile In-App Ad Mediation SDKs
-        "applovin.com",
-        "applvn.com",
-        "unityads.unity3d.com",
-        "vungle.com",
-        "chartboost.com",
-        "ironsrc.com",
-        "supersonicads.com",
-        "inmobi.com",
-        "pangleglobal.com",
-        "startappservice.com",
-        // Mobile Attribution & Telemetry Beacons
-        "adjust.com",
-        "appsflyer.com",
-        "branch.io",
-        "flurry.com",
-        "scorecardresearch.com",
-        "demdex.net",
-        "omtrdc.net",
-        "hotjar.com"
-    )
+    val BUILTIN_GLOBAL_AD_DOMAINS: List<String> = AdBlockBuiltinDomains.GLOBAL
 
     /**
-     * Curated, low-false-positive Chinese mobile app ad domain set.
-     * Covers ByteDance / Pangle (穿山甲), Tencent GDT (优量汇), Baidu MobAds (百青藤), Alibaba/Youku,
-     * Kuaishou (磁力引擎), Sigmob, Beizi, AnyThink/TopOn, Jiguang, Umeng, OEM ad SDKs (Vivo/OPPO/Huawei),
-     * and Bilibili/Weibo/Zhihu/NetEase splash ads.
-     * Deliberately excludes shared content/login roots (byteimg.com, is.snssdk.com, gecko.snssdk.com,
-     * acs.m.taobao.com).
+     * Curated, low-false-positive Chinese mobile app ad domain set (see [AdBlockBuiltinDomains.CN]).
      */
-    val BUILTIN_CN_AD_DOMAINS: List<String> = listOf(
-        // ByteDance / Pangle Ad Billing & Fetch APIs
-        "ads3-normal-hl.zijieapi.com",
-        "ads3-normal-lf.zijieapi.com",
-        "ads3-normal-lq.zijieapi.com",
-        "ads5-normal-hl.zijieapi.com",
-        "ads5-normal-lf.zijieapi.com",
-        "ads5-normal-lq.zijieapi.com",
-        // ByteDance Ad Image Signatures (ad-sign hosts only; content images are untouched)
-        "p3-ad-sign.byteimg.com",
-        "p6-ad-sign.byteimg.com",
-        "p9-ad-sign.byteimg.com",
-        // Pangle / CSJ (穿山甲) SDK
-        "pangolin-sdk-toutiao.com",
-        "api-access.pangolin-sdk-toutiao.com",
-        "api-access.pangolin-sdk-toutiao1.com",
-        "pglstatp-toutiao.com",
-        "pangle.io",
-        "ad.toutiao.com",
-        // ByteDance TNC Ad Scheduling, Minigame Promos & Attribution
-        "tnc0-aliec2.zijieapi.com",
-        "tnc0-alisc1.zijieapi.com",
-        "tnc3-aliec2.zijieapi.com",
-        "tnc3-alisc1.zijieapi.com",
-        "tnc3-bjlgy.snssdk.com",
-        "minigame3-normal-hl.zijieapi.com",
-        "minigame3-normal-lf.zijieapi.com",
-        "minigame3-normal-lq.zijieapi.com",
-        "minigame5-normal-hl.zijieapi.com",
-        "minigame5-normal-lf.zijieapi.com",
-        "minigame5-normal-lq.zijieapi.com",
-        "dig.bdurl.net",
-        "praisewindow.ugsdk.cn",
-        "i.snssdk.com",
-        "i-lq.snssdk.com",
-        "mcs.snssdk.com",
-        "security-lq.snssdk.com",
-        "vas-lf-x.snssdk.com",
-        "sf3-ttcdn-tos.pstatp.com",
-        // Tencent GDT (优量汇) & QQ/WeChat Ad SDK
-        "mi.gdt.qq.com",
-        "v.gdt.qq.com",
-        "q.i.gdt.qq.com",
-        "c.gdt.qq.com",
-        "adsmind.gdtimg.com",
-        "pgdt.ugdtimg.com",
-        "splashqqlive.gtimg.com",
-        "livep.l.qq.com",
-        "ad.qq.com",
-        "tmead.y.qq.com",
-        "adstats.tencentmusic.com",
-        // Baidu MobAds (百青藤)
-        "mobads.baidu.com",
-        "mobads-logs.baidu.com",
-        "mobads-pre-config.cdn.bcebos.com",
-        "cpro.baidustatic.com",
-        "pos.baidu.com",
-        "wn.pos.baidu.com",
-        "nadvideo2.baidu.com",
-        "als.baidu.com",
-        // Alibaba / Taobao / Youku Ads (safe: preserves core MTOP acs.m.taobao.com)
-        "adashx.m.taobao.com",
-        "adashxgc.ut.taobao.com",
-        "h-adashx.ut.taobao.com",
-        "atanx.alicdn.com",
-        "afpmm.alicdn.com",
-        "strip.taobaocdn.com",
-        "valf.atm.youku.com",
-        "ad.api.3g.youku.com",
-        "iyes.youku.com",
-        // Kuaishou (磁力引擎)
-        "open.e.kuaishou.com",
-        "open.e.kuaishou.cn",
-        "ad.partner.gifshow.com",
-        "log-sdk.ksapisrv.com",
-        // Chinese Splash-Ad Mediation & Telemetry SDKs (Sigmob / Beizi / AnyThink / Jiguang / Umeng)
-        "adservice.sigmob.cn",
-        "dc.sigmob.cn",
-        "api-htp.beizi.biz",
-        "sdk.beizi.biz",
-        "api.anythinktech.com",
-        "tk.anythinktech.com",
-        "da.anythinktech.com",
-        "ad.jiguang.cn",
-        "stats.jpush.cn",
-        "alog.umeng.com",
-        "alogs.umeng.com",
-        "ulogs.umeng.com",
-        "api.share.mob.com",
-        // Chinese OEM Ad SDKs (Vivo / OPPO / Huawei Ads)
-        "ad.vivo.com.cn",
-        "adx.ads.oppomobile.com",
-        "bdapi.ads.oppomobile.com",
-        "ads.hicloud.com",
-        "adx-drcn.op.dbankcloud.cn",
-        "events-drcn.op.dbankcloud.cn",
-        // Bilibili / Zhihu / Weibo / NetEase Splash Ads
-        "ad.bilibili.com",
-        "cm.bilibili.com",
-        "sugar.zhihu.com",
-        "appcloud2.in.zhihu.com",
-        "adimg.uve.weibo.com",
-        "u1.img.mobile.sina.cn",
-        "iadmat.nosdn.127.net",
-        "iadmusicmat.music.126.net",
-        "g1.163.com"
-    )
+    val BUILTIN_CN_AD_DOMAINS: List<String> = AdBlockBuiltinDomains.CN
 
     // Backward-compatible alias for earlier callers/tests
     val BUILTIN_CN_APP_AD_DOMAINS: List<String> = BUILTIN_CN_AD_DOMAINS
@@ -355,6 +188,8 @@ object AdBlockListManager {
     internal const val CACHE_FORMAT_VERSION = 2
     private const val META_FORMAT_PREFIX = "# format_v="
     private const val META_ELIGIBLE_PREFIX = "# total_eligible="
+    private const val META_ALLOW_PREFIX = "# allow="
+    private const val MAX_PERSISTED_ALLOWLIST_PER_LIST = 2_000
     private const val MAX_IN_MEMORY_SNAPSHOT_DOMAINS = 2_000
     private val DOMAIN_REGEX = Regex("""^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:[a-z]{2,}|xn--[a-z0-9-]{2,})$""")
     private val WHITESPACE_REGEX = Regex("\\s+")
@@ -429,7 +264,12 @@ object AdBlockListManager {
         val list = allEligible.toList()
         val total = list.size
         if (total <= cap) {
-            return ParsedFilterList(domains = list, totalEligibleCount = total, rawEligibleCount = rawEligibleCount)
+            return ParsedFilterList(
+                domains = list,
+                totalEligibleCount = total,
+                rawEligibleCount = rawEligibleCount,
+                allowlistedDomains = allowlisted
+            )
         }
         // Deterministic even-stride selection across the entire list (avoids alphabetical 0..g bias).
         val sampled = ArrayList<String>(cap)
@@ -437,7 +277,17 @@ object AdBlockListManager {
             val idx = ((i.toLong() * total) / cap).toInt().coerceIn(0, total - 1)
             sampled.add(list[idx])
         }
-        return ParsedFilterList(domains = sampled, totalEligibleCount = total, rawEligibleCount = rawEligibleCount)
+        return ParsedFilterList(
+            domains = sampled,
+            totalEligibleCount = total,
+            rawEligibleCount = rawEligibleCount,
+            allowlistedDomains = allowlisted
+        )
+    }
+
+    internal fun applyAllowlistFilter(domains: Collection<String>, allowlisted: Set<String>): List<String> {
+        if (allowlisted.isEmpty()) return domains.toList()
+        return domains.filterNot { isAllowedBySubtree(it, allowlisted) }
     }
 
     private fun isAllowedBySubtree(domain: String, allowlisted: Set<String>): Boolean {
@@ -632,29 +482,71 @@ object AdBlockListManager {
     }
 
     /**
-     * Loads deduplicated cached domains for all enabled built-in and custom lists.
-     * Pure local file read — zero network traffic on VPN connect for fast startup & low battery.
+     * Evaluates a manual "Update lists" run so offline bundled lists never falsely mark failed remote lists as fresh.
      */
-    fun loadCachedDomains(
+    fun evaluateManualUpdateOutcome(results: List<AdBlockListStatus>): ManualUpdateOutcome {
+        val remoteResults = results.filter { r ->
+            BUILTIN_LISTS.find { it.id == r.listId }?.url?.isNotBlank() != false
+        }
+        return if (remoteResults.isNotEmpty()) {
+            val remoteOk = remoteResults.count { it.success }
+            ManualUpdateOutcome(
+                okCount = remoteOk,
+                totalCount = remoteResults.size,
+                shouldMarkFresh = remoteOk > 0,
+                hasRemoteLists = true
+            )
+        } else {
+            ManualUpdateOutcome(
+                okCount = results.count { it.success },
+                totalCount = results.size,
+                shouldMarkFresh = false,
+                hasRemoteLists = false
+            )
+        }
+    }
+
+    /** Removes cached `custom_*.domains` files whose URLs are no longer in [activeCustomUrls]. */
+    fun pruneUnusedCustomCaches(context: Context, activeCustomUrls: List<String>) {
+        val dir = cacheDir(context)
+        val keep = activeCustomUrls.asSequence()
+            .filter { it.isNotBlank() }
+            .map { "${customListId(it).replace(SAFE_LIST_ID_REGEX, "_")}.domains" }
+            .toHashSet()
+        dir.listFiles()?.forEach { file ->
+            if (file.isFile && file.name.startsWith("custom_") && file.name.endsWith(".domains") && file.name !in keep) {
+                runCatching { file.delete() }
+            }
+        }
+    }
+
+    /**
+     * Loads deduplicated cached domains for all enabled built-in and custom lists, applying cross-list `@@`
+     * exceptions and user [customAllowedDomains], and reporting whether [maxTotalDomains] truncated later lists.
+     */
+    fun loadCachedDomainsWithStatus(
         context: Context,
         enabledListIds: List<String>,
         customUrls: List<String> = emptyList(),
-        maxTotalDomains: Int = MAX_TOTAL_DOMAINS
-    ): List<String> {
-        val cacheKey = "${enabledListIds.joinToString(",")}|${customUrls.joinToString(",")}|$maxTotalDomains"
-        cachedDomainSnapshot?.takeIf { it.key == cacheKey }?.let { return it.domains }
+        maxTotalDomains: Int = MAX_TOTAL_DOMAINS,
+        customAllowedDomains: List<String> = emptyList()
+    ): CachedDomainLoadResult {
         val merged = LinkedHashSet<String>(minOf(maxTotalDomains, 16_384))
+        val crossListAllow = HashSet<String>().apply {
+            customAllowedDomains.forEach { raw -> normalizeCustomDomain(raw)?.let { add(it) } }
+        }
+        var capReached = false
         val bundledById = BUILTIN_LISTS.associate { it.id to it.bundledDomains }
-        // Fill order under the global cap: small bundled lists, then the user's own custom URLs, then large
-        // remote built-ins, so a big EasyList + StevenBlack pair can no longer push custom lists out entirely.
         val (bundledIds, remoteIds) = enabledListIds.partition { bundledById[it].orEmpty().isNotEmpty() }
         val targetIds = bundledIds + customUrls.map { customListId(it) } + remoteIds
         for (id in targetIds) {
-            if (merged.size >= maxTotalDomains) break
             val bundled = bundledById[id].orEmpty()
             if (bundled.isNotEmpty()) {
                 for (d in bundled) {
-                    if (merged.size >= maxTotalDomains) break
+                    if (merged.size >= maxTotalDomains) {
+                        if (d !in merged) capReached = true
+                        continue
+                    }
                     merged.add(d)
                 }
                 continue
@@ -664,18 +556,53 @@ object AdBlockListManager {
             runCatching {
                 file.useLines { lines ->
                     for (line in lines) {
-                        if (merged.size >= maxTotalDomains) break
                         val clean = line.trim()
-                        if (clean.isNotEmpty() && !clean.startsWith("#")) merged.add(clean)
+                        if (clean.isEmpty()) continue
+                        if (clean.startsWith(META_ALLOW_PREFIX)) {
+                            val allowDom = clean.removePrefix(META_ALLOW_PREFIX).trim()
+                            if (allowDom.isNotEmpty()) crossListAllow.add(allowDom)
+                            continue
+                        }
+                        if (clean.startsWith("#")) continue
+                        if (merged.size >= maxTotalDomains) {
+                            if (clean !in merged) capReached = true
+                            continue
+                        }
+                        merged.add(clean)
                     }
                 }
             }
         }
-        val result = merged.toList()
+        if (crossListAllow.isNotEmpty()) {
+            merged.removeAll { isAllowedBySubtree(it, crossListAllow) }
+        }
+        return CachedDomainLoadResult(domains = merged.toList(), capReached = capReached)
+    }
+
+    /**
+     * Loads deduplicated cached domains for all enabled built-in and custom lists.
+     * Pure local file read — zero network traffic on VPN connect for fast startup & low battery.
+     */
+    fun loadCachedDomains(
+        context: Context,
+        enabledListIds: List<String>,
+        customUrls: List<String> = emptyList(),
+        maxTotalDomains: Int = MAX_TOTAL_DOMAINS,
+        customAllowedDomains: List<String> = emptyList()
+    ): List<String> {
+        val allowKey = customAllowedDomains.joinToString(",")
+        val cacheKey = "${enabledListIds.joinToString(",")}|${customUrls.joinToString(",")}|$maxTotalDomains|$allowKey"
+        cachedDomainSnapshot?.takeIf { it.key == cacheKey }?.let { return it.domains }
+        val result = loadCachedDomainsWithStatus(
+            context = context,
+            enabledListIds = enabledListIds,
+            customUrls = customUrls,
+            maxTotalDomains = maxTotalDomains,
+            customAllowedDomains = customAllowedDomains
+        ).domains
         if (result.size <= MAX_IN_MEMORY_SNAPSHOT_DOMAINS) {
             cachedDomainSnapshot = CachedDomainSnapshot(cacheKey, result)
         } else {
-            // Avoid permanently pinning tens of thousands of Strings in Java heap after VPN config build.
             cachedDomainSnapshot = null
         }
         return result
@@ -748,6 +675,14 @@ object AdBlockListManager {
                                     writer.write(parsed.totalEligibleCount.toString())
                                     writer.newLine()
                                 }
+                                parsed.allowlistedDomains.asSequence()
+                                    .sorted()
+                                    .take(MAX_PERSISTED_ALLOWLIST_PER_LIST)
+                                    .forEach { allowed ->
+                                        writer.write(META_ALLOW_PREFIX)
+                                        writer.write(allowed)
+                                        writer.newLine()
+                                    }
                                 for (i in domains.indices) {
                                     writer.write(domains[i])
                                     writer.newLine()
@@ -786,6 +721,7 @@ object AdBlockListManager {
             context,
             statuses.filter { st -> targets.any { it.id == st.listId && it.url.isNotBlank() } }.associate { it.listId to it.success }
         )
+        pruneUnusedCustomCaches(context, customUrls)
         invalidateDomainCache()
         val totalUnique = loadCachedDomains(context, enabledListIds, customUrls).size
         AdBlockUpdateSummary(

@@ -170,4 +170,104 @@ class CoreVpnModuleTest {
         assertFalse(noGeoIpJson.contains("geoip:hk"))
         assertTrue(noGeoIpJson.contains("domain:hk"))
     }
+
+    @Test
+    fun `blackhole uses none response, Block Ad Only bypasses LAN before QUIC block, and allowlist overrides block and ControlD`() {
+        val adOnlyJson = XrayConfigBuilder.buildAdBlockOnlyConfigJson(
+            useAdBlockDns = true,
+            customBlockedDomains = listOf("blocked.example.com", "appsflyer.com"),
+            filterListDomains = listOf("sub.appsflyer.com", "tracker.example.net"),
+            includeGeositeAds = true,
+            includeDefaultDomains = true,
+            customAllowedDomains = listOf("appsflyer.com"),
+            sinkholeGeositeAds = false
+        )
+        val adOnlyRoot = JsonParser.parseString(adOnlyJson).asJsonObject
+        val adOnlyBlackhole = adOnlyRoot.getAsJsonArray("outbounds")
+            .map { it.asJsonObject }
+            .first { it.get("tag")?.asString == "block" }
+        assertEquals(
+            "none",
+            adOnlyBlackhole.getAsJsonObject("settings").getAsJsonObject("response").get("type").asString
+        )
+
+        val adOnlyHosts = adOnlyRoot.getAsJsonObject("dns").getAsJsonObject("hosts")
+        assertFalse("geosite sinkhole omitted when sinkholeGeositeAds=false", adOnlyHosts.has("geosite:category-ads-all"))
+        assertFalse("allowlisted domain excluded from dns.hosts", adOnlyHosts.has("domain:appsflyer.com"))
+        assertFalse("allowlisted subdomain excluded from dns.hosts", adOnlyHosts.has("domain:sub.appsflyer.com"))
+        assertTrue("non-allowlisted custom block stays in dns.hosts", adOnlyHosts.has("domain:blocked.example.com"))
+
+        val adOnlyDnsServers = adOnlyRoot.getAsJsonObject("dns").getAsJsonArray("servers")
+        val hasPlainAllowDns = adOnlyDnsServers.any { el ->
+            el.isJsonObject &&
+                el.asJsonObject.get("address")?.asString == "1.1.1.1" &&
+                el.asJsonObject.getAsJsonArray("domains")?.any { it.asString == "domain:appsflyer.com" } == true
+        }
+        assertTrue("Allowlisted domain must bypass ControlD DNS via 1.1.1.1", hasPlainAllowDns)
+
+        val adOnlyRules = adOnlyRoot.getAsJsonObject("routing").getAsJsonArray("rules").map { it.asJsonObject }
+        val allowIdx = adOnlyRules.indexOfFirst { r ->
+            r.get("outboundTag")?.asString == "direct" &&
+                r.getAsJsonArray("domain")?.any { it.asString == "domain:appsflyer.com" } == true
+        }
+        val blockIdx = adOnlyRules.indexOfFirst { r ->
+            r.get("outboundTag")?.asString == "block" && r.has("domain")
+        }
+        val lanDirectIdx = adOnlyRules.indexOfFirst { r ->
+            r.get("outboundTag")?.asString == "direct" &&
+                r.getAsJsonArray("ip")?.any { it.asString == "192.168.0.0/16" } == true
+        }
+        val quicBlockIdx = adOnlyRules.indexOfFirst { r ->
+            r.get("outboundTag")?.asString == "block" &&
+                r.get("port")?.asString == "443" &&
+                r.get("network")?.asString == "udp"
+        }
+        assertTrue("Allow rule must precede block rule", allowIdx in 0 until blockIdx)
+        assertTrue("LAN direct rule must precede UDP 443 QUIC block in Block Ad Only", lanDirectIdx in 0 until quicBlockIdx)
+        val blockedDomains = adOnlyRules[blockIdx].getAsJsonArray("domain").map { it.asString }
+        assertFalse(blockedDomains.contains("domain:appsflyer.com"))
+        assertFalse(blockedDomains.contains("domain:sub.appsflyer.com"))
+        assertTrue(blockedDomains.contains("domain:blocked.example.com"))
+        assertTrue(blockedDomains.contains("geosite:category-ads-all"))
+
+        val domainUri = "vless://11111111-2222-3333-4444-555555555555@node.example.net:443?security=tls&sni=node.example.net#Domain"
+        val vpnJson = XrayConfigBuilder.buildXrayConfigJson(
+            vlessUri = domainUri,
+            routingMode = VpnRoutingMode.GLOBAL_NO_ROUTING,
+            adBlockEnabled = true,
+            useAdBlockDns = true,
+            customAllowedDomains = listOf("branch.io"),
+            includeGeositeAds = true
+        )
+        val vpnRoot = JsonParser.parseString(vpnJson).asJsonObject
+        val vpnBlackhole = vpnRoot.getAsJsonArray("outbounds")
+            .map { it.asJsonObject }
+            .first { it.get("tag")?.asString == "block" }
+        assertEquals(
+            "none",
+            vpnBlackhole.getAsJsonObject("settings").getAsJsonObject("response").get("type").asString
+        )
+        val vpnDnsServers = vpnRoot.getAsJsonObject("dns").getAsJsonArray("servers")
+        val hasFallbackBootstrap = vpnDnsServers.any { el ->
+            el.isJsonObject &&
+                el.asJsonObject.get("address")?.asString == "1.0.0.1" &&
+                el.asJsonObject.getAsJsonArray("domains")?.any { it.asString == "full:node.example.net" } == true
+        }
+        assertTrue("Non-CN domain bootstrap must include 1.0.0.1 fallback", hasFallbackBootstrap)
+        val vpnRules = vpnRoot.getAsJsonObject("routing").getAsJsonArray("rules").map { it.asJsonObject }
+        val vpnAllowIdx = vpnRules.indexOfFirst { r ->
+            r.get("outboundTag")?.asString == "proxy" &&
+                r.getAsJsonArray("domain")?.any { it.asString == "domain:branch.io" } == true
+        }
+        val vpnBlockIdx = vpnRules.indexOfFirst { r ->
+            r.get("outboundTag")?.asString == "block" && r.has("domain")
+        }
+        assertTrue("VPN allow rule must precede block rule", vpnAllowIdx in 0 until vpnBlockIdx)
+        val directBootstrapIps = vpnRules.first { r ->
+            r.get("outboundTag")?.asString == "direct" &&
+                r.getAsJsonArray("inboundTag")?.any { it.asString == "dns-internal" } == true &&
+                r.has("ip")
+        }.getAsJsonArray("ip").map { it.asString }
+        assertTrue("1.0.0.1 fallback bootstrap must route direct", "1.0.0.1" in directBootstrapIps)
+    }
 }

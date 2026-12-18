@@ -151,6 +151,7 @@ data class VpnSettings(
     @SerializedName("customAdBlockListUrls") val customAdBlockListUrls: List<String> = emptyList(),
     @SerializedName("adBlockLastUpdatedMs") val adBlockLastUpdatedMs: Long = 0L,
     @SerializedName("customBlockedDomains") val customBlockedDomains: List<String> = emptyList(),
+    @SerializedName("customAllowedDomains") val customAllowedDomains: List<String> = emptyList(),
     @SerializedName("perAppMode") val perAppMode: PerAppProxyMode = PerAppProxyMode.ALL_APPS,
     @SerializedName("selectedAppPackages") val selectedAppPackages: List<String> = emptyList(),
     @SerializedName("customPerAppPresets") val customPerAppPresets: List<CustomPerAppPreset> = emptyList(),

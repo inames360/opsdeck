@@ -71,6 +71,7 @@ import com.opsdeck.app.ui.vpn.vpnConfigSectionItems
 import com.opsdeck.app.ui.vpn.vpnPerAppSectionItems
 import com.opsdeck.app.vpn.DEFAULT_FLEET_VPN_PROFILES
 import com.opsdeck.app.vpn.OpsDeckVpnService
+import com.opsdeck.app.vpn.PerAppProxyMode
 import com.opsdeck.app.vpn.VpnConnectionState
 import com.opsdeck.app.vpn.VpnProfile
 import com.opsdeck.app.vpn.VpnRoutingMode
@@ -138,6 +139,7 @@ fun VpnControlPanel(
     var showSniTesterDialog by remember { mutableStateOf(false) }
     var showRecoverySheet by remember { mutableStateOf(false) }
     var customDomainInput by remember { mutableStateOf("") }
+    var customAllowedDomainInput by remember { mutableStateOf("") }
     var customListUrlInput by remember { mutableStateOf("") }
     val perAppController = remember { VpnPerAppController() }
     // Survive the VPN-permission round trip even if the activity is recreated meanwhile
@@ -256,8 +258,15 @@ fun VpnControlPanel(
         contract = ActivityResultContracts.StartActivityForResult()
     ) { result ->
         if (result.resultCode == Activity.RESULT_OK) {
+            if (pendingStartProfileId == OpsDeckVpnService.PROFILE_ID_ADBLOCK_ONLY) {
+                val cur = vpnViewModel.uiState.value.settings
+                vpnViewModel.persistSettings(cur.copy(adBlockOnlyMode = true), markDirtyIfConnected = false)
+            }
             vpnViewModel.clearPendingConfigChanges()
             OpsDeckVpnService.startVpn(context, pendingStartProfileId, honorSwitchRule = pendingHonorSwitchRule)
+            if (pendingStartProfileId == OpsDeckVpnService.PROFILE_ID_ADBLOCK_ONLY) {
+                messenger.notify(context, "Block Ad Only enabled (direct internet)", FeedbackLevel.SUCCESS)
+            }
             // First connect goes through the consent screen: still ask for notifications (Android 13+) so the VPN
             // notification with its Disconnect action is visible
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
@@ -323,18 +332,18 @@ fun VpnControlPanel(
             messenger.notify(context, "Block Ad Only turned off", FeedbackLevel.INFO)
             return
         }
-        vpnViewModel.persistSettings(
-            // Leave adBlockEnabled alone: it is the VPN's AdBlock switch (VPN Only vs VPN + AdBlock).
-            currentSettings.copy(adBlockOnlyMode = true),
-            markDirtyIfConnected = false
-        )
-        vpnViewModel.clearPendingConfigChanges()
         val prepIntent = VpnService.prepare(context)
         if (prepIntent != null) {
             pendingStartProfileId = OpsDeckVpnService.PROFILE_ID_ADBLOCK_ONLY
             pendingHonorSwitchRule = false
             vpnPermissionLauncher.launch(prepIntent)
         } else {
+            vpnViewModel.persistSettings(
+                // Leave adBlockEnabled alone: it is the VPN's AdBlock switch (VPN Only vs VPN + AdBlock).
+                currentSettings.copy(adBlockOnlyMode = true),
+                markDirtyIfConnected = false
+            )
+            vpnViewModel.clearPendingConfigChanges()
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                 ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
             ) {
@@ -674,20 +683,24 @@ fun VpnControlPanel(
                 cachedCountsByListId = uiState.cachedCountsByListId,
                 cachedEligibleByListId = uiState.cachedEligibleByListId,
                 listErrorsById = uiState.adBlockListErrors,
+                adBlockCapReached = uiState.adBlockCapReached,
                 isUpdatingLists = uiState.isUpdatingLists,
                 customListUrlInput = customListUrlInput,
                 onCustomListUrlInputChange = { customListUrlInput = it },
                 customDomainInput = customDomainInput,
                 onCustomDomainInputChange = { customDomainInput = it },
+                customAllowedDomainInput = customAllowedDomainInput,
+                onCustomAllowedDomainInputChange = { customAllowedDomainInput = it },
                 onToggleAdBlock = { vpnViewModel.persistSettings(settings.copy(adBlockEnabled = it)) },
                 onToggleAdBlockDns = { vpnViewModel.persistSettings(settings.copy(useAdBlockDns = it)) },
                 onUpdateListsClick = {
                     vpnViewModel.updateAdBlockLists { okCount, totalLists, totalDomains ->
-                        messenger.notify(
-                            context,
-                            "Updated $okCount/$totalLists lists ($totalDomains domains cached)",
-                            if (okCount == totalLists) FeedbackLevel.SUCCESS else FeedbackLevel.WARNING
-                        )
+                        val msg = if (okCount == 0 && totalLists > 0) {
+                            "Failed to update remote lists (0/$totalLists) — keeping cached domains"
+                        } else {
+                            "Updated $okCount/$totalLists lists ($totalDomains domains cached)"
+                        }
+                        messenger.notify(context, msg, if (okCount == totalLists && totalLists > 0) FeedbackLevel.SUCCESS else FeedbackLevel.WARNING)
                     }
                 },
                 onToggleBuiltinList = { listId, checked ->
@@ -707,13 +720,38 @@ fun VpnControlPanel(
                 onAddCustomDomain = {
                     val clean = com.opsdeck.app.vpn.AdBlockListManager.normalizeCustomDomain(customDomainInput)
                     if (clean != null) {
-                        vpnViewModel.persistSettings(settings.copy(customBlockedDomains = (settings.customBlockedDomains + clean).distinct()))
+                        vpnViewModel.persistSettings(
+                            settings.copy(
+                                customBlockedDomains = (settings.customBlockedDomains + clean).distinct(),
+                                customAllowedDomains = settings.customAllowedDomains - clean
+                            )
+                        )
                         customDomainInput = ""
                     }
                 },
                 onRemoveCustomDomain = { domain ->
                     vpnViewModel.persistSettings(settings.copy(customBlockedDomains = settings.customBlockedDomains - domain))
-                }
+                },
+                onAddCustomAllowedDomain = {
+                    val clean = com.opsdeck.app.vpn.AdBlockListManager.normalizeCustomDomain(customAllowedDomainInput)
+                    if (clean != null) {
+                        vpnViewModel.persistSettings(
+                            settings.copy(
+                                customAllowedDomains = (settings.customAllowedDomains + clean).distinct(),
+                                customBlockedDomains = settings.customBlockedDomains - clean
+                            )
+                        )
+                        customAllowedDomainInput = ""
+                    }
+                },
+                onRemoveCustomAllowedDomain = { domain ->
+                    vpnViewModel.persistSettings(settings.copy(customAllowedDomains = settings.customAllowedDomains - domain))
+                },
+                onSwitchPerAppToAllApps = {
+                    vpnViewModel.persistSettings(settings.copy(perAppMode = PerAppProxyMode.ALL_APPS))
+                    messenger.notify(context, "Per-App Proxy set to All Apps", FeedbackLevel.INFO)
+                },
+                onOpenPerAppTab = { activeSubTabName = VpnSubTab.APPS.name }
             )
 
             VpnSubTab.APPS -> vpnPerAppSectionItems(uiState, perAppController, vpnViewModel, context, messenger)

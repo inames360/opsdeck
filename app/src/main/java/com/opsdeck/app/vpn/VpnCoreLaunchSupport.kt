@@ -37,7 +37,9 @@ internal object VpnCoreLaunchSupport {
             includeGeositeAds = hasGeositeDat && adBlock.anyAdBlockListEnabled,
             includeDefaultDomains = adBlock.hkAdFreeEnabled,
             lowPowerMode = settings.lowPowerBatteryMode,
-            tunMtu = settings.tunMtu
+            tunMtu = settings.tunMtu,
+            customAllowedDomains = settings.customAllowedDomains,
+            sinkholeGeositeAds = hasGeositeDat && adBlock.anyAdBlockListEnabled && adBlock.sinkholeGeositeAds
         )
     } else {
         XrayConfigBuilder.buildXrayConfigJson(
@@ -60,7 +62,9 @@ internal object VpnCoreLaunchSupport {
             localHttpProxyPassword = localProxy.password,
             localSocksProxyPort = VpnServiceRuntimeSupport.selectLocalSocksPort(isProxyOnly),
             hasGeoIpData = hasGeoipDat,
-            bypassGeoIpCountries = settings.bypassGeoIpCountries
+            bypassGeoIpCountries = settings.bypassGeoIpCountries,
+            customAllowedDomains = settings.customAllowedDomains,
+            sinkholeGeositeAds = adBlockOn && hasGeositeDat && adBlock.anyAdBlockListEnabled && adBlock.sinkholeGeositeAds
         )
     }
 

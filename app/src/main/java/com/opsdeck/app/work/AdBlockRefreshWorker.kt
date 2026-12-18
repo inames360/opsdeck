@@ -91,8 +91,7 @@ class AdBlockRefreshWorker(
                 if (onlyListIds == null ||
                     AdBlockListManager.uncachedRemoteListIds(applicationContext, enabledIds, customUrls).isEmpty()
                 ) {
-                    val latest = prefs.loadVpnSettings()
-                    prefs.saveVpnSettings(latest.copy(adBlockLastUpdatedMs = summary.updatedAtMs))
+                    prefs.updateVpnSettings { it.copy(adBlockLastUpdatedMs = summary.updatedAtMs) }
                 }
                 SafeLog.i(
                     TAG,

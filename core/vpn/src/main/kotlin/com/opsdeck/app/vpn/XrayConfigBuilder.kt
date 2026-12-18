@@ -94,6 +94,42 @@ object XrayConfigBuilder {
         })
     }
 
+    private fun normalizeAllowedSet(raw: List<String>): Set<String> {
+        if (raw.isEmpty()) return emptySet()
+        val out = LinkedHashSet<String>(raw.size)
+        for (i in raw.indices) {
+            sanitizeAdBlockDomain(raw[i])?.let { out.add(it) }
+        }
+        return out
+    }
+
+    internal fun isDomainAllowed(domain: String, allowedSet: Set<String>): Boolean {
+        if (allowedSet.isEmpty()) return false
+        if (domain in allowedSet) return true
+        var dot = domain.indexOf('.')
+        while (dot > 0 && dot + 1 < domain.length) {
+            if (domain.substring(dot + 1) in allowedSet) return true
+            dot = domain.indexOf('.', dot + 1)
+        }
+        return false
+    }
+
+    private fun buildAllowlistDnsServer(allowedSet: Set<String>): JsonObject = JsonObject().apply {
+        addProperty("address", "1.1.1.1")
+        add("domains", JsonArray().apply {
+            allowedSet.forEach { add("domain:$it") }
+        })
+        addProperty("skipFallback", false)
+    }
+
+    private fun buildAllowlistRoutingRule(allowedSet: Set<String>, outboundTag: String): JsonObject = JsonObject().apply {
+        addProperty("type", "field")
+        add("domain", JsonArray().apply {
+            allowedSet.forEach { add("domain:$it") }
+        })
+        addProperty("outboundTag", outboundTag)
+    }
+
     /**
      * Streams deduplicated `"domain:<host>"` JSON array contents directly into a [StringBuilder]
      * without allocating intermediate concatenated Lists or tens of thousands of Gson JsonPrimitive nodes.
@@ -102,7 +138,8 @@ object XrayConfigBuilder {
         includeGeositeAds: Boolean,
         baseDomains: List<String>,
         filterListDomains: List<String>,
-        customBlockedDomains: List<String>
+        customBlockedDomains: List<String>,
+        allowedDomains: Set<String> = emptySet()
     ): String {
         val estimated = filterListDomains.size + customBlockedDomains.size + baseDomains.size
         val seen = HashSet<String>(minOf(estimated + 16, 65_536))
@@ -116,6 +153,7 @@ object XrayConfigBuilder {
         fun emitList(source: List<String>) {
             for (i in source.indices) {
                 val clean = sanitizeAdBlockDomain(source[i]) ?: continue
+                if (allowedDomains.isNotEmpty() && isDomainAllowed(clean, allowedDomains)) continue
                 if (seen.add(clean)) {
                     if (!first) sb.append(',')
                     sb.append("\"domain:").append(clean).append('"')
@@ -267,7 +305,9 @@ object XrayConfigBuilder {
         includeGeositeAds: Boolean = false,
         includeDefaultDomains: Boolean = true,
         lowPowerMode: Boolean = true,
-        tunMtu: Int = 1400
+        tunMtu: Int = 1400,
+        customAllowedDomains: List<String> = emptyList(),
+        sinkholeGeositeAds: Boolean = includeGeositeAds
     ): String {
         val root = JsonObject()
         root.add("log", JsonObject().apply {
@@ -283,12 +323,15 @@ object XrayConfigBuilder {
             add("levels", tunLevelPolicy(lowPowerMode))
         })
 
+        val allowedSet = normalizeAllowedSet(customAllowedDomains)
         val baseDomains = if (includeDefaultDomains) DEFAULT_ADBLOCK_DOMAINS else emptyList()
         val dnsSinkholeDomains = LinkedHashSet<String>(512).apply {
             fun takeUpTo500(src: List<String>) {
                 for (i in src.indices) {
                     if (size >= 500) return
-                    sanitizeAdBlockDomain(src[i])?.let { add(it) }
+                    val clean = sanitizeAdBlockDomain(src[i]) ?: continue
+                    if (allowedSet.isNotEmpty() && isDomainAllowed(clean, allowedSet)) continue
+                    add(clean)
                 }
             }
             takeUpTo500(customBlockedDomains)
@@ -299,13 +342,16 @@ object XrayConfigBuilder {
         root.add("dns", JsonObject().apply {
             val hostsObj = JsonObject().apply {
                 // geosite ads at the DNS layer too, so blocking does not rely only on sniffing the TLS/HTTP domain
-                if (includeGeositeAds) addProperty("geosite:category-ads-all", "0.0.0.0")
+                if (sinkholeGeositeAds) addProperty("geosite:category-ads-all", "0.0.0.0")
                 dnsSinkholeDomains.forEach { domain ->
                     addProperty("domain:$domain", "0.0.0.0")
                 }
             }
             if (hostsObj.size() > 0) add("hosts", hostsObj)
             add("servers", JsonArray().apply {
+                if (useAdBlockDns && allowedSet.isNotEmpty()) {
+                    add(buildAllowlistDnsServer(allowedSet))
+                }
                 tunDnsServers(adBlockOn = true, useAdBlockDns = useAdBlockDns).forEach { add(it) }
             })
             addProperty("queryStrategy", "UseIPv4")
@@ -348,7 +394,7 @@ object XrayConfigBuilder {
                 addProperty("protocol", "blackhole")
                 add("settings", JsonObject().apply {
                     add("response", JsonObject().apply {
-                        addProperty("type", "http")
+                        addProperty("type", "none")
                     })
                 })
             })
@@ -365,11 +411,15 @@ object XrayConfigBuilder {
             addProperty("port", "53")
             addProperty("outboundTag", "dns-out")
         })
+        if (allowedSet.isNotEmpty()) {
+            rules.add(buildAllowlistRoutingRule(allowedSet, outboundTag = "direct"))
+        }
         val streamedDomains = serializeBlockedDomainsArrayJson(
             includeGeositeAds = includeGeositeAds,
             baseDomains = baseDomains,
             filterListDomains = filterListDomains,
-            customBlockedDomains = customBlockedDomains
+            customBlockedDomains = customBlockedDomains,
+            allowedDomains = allowedSet
         )
         val hasBlockedEntries = streamedDomains.length > 2
         if (hasBlockedEntries) {
@@ -380,6 +430,14 @@ object XrayConfigBuilder {
             })
         }
         if (useAdBlockDns) rules.add(adBlockDotFallbackRule(ADBLOCK_DNS_SERVERS)) else rules.add(adBlockDotFallbackRule(PLAIN_DNS_SERVERS))
+        // Keep LAN/Tailscale direct before UDP 443 block so Android <= 12 (no TUN excludeRoute) never drops local HTTP/3.
+        rules.add(JsonObject().apply {
+            addProperty("type", "field")
+            add("ip", JsonArray().apply {
+                PRIVATE_AND_TAILSCALE_CIDRS.forEach { cidr -> add(cidr) }
+            })
+            addProperty("outboundTag", "direct")
+        })
         // QUIC (UDP 443) falls back to TCP, where the ad domain is read reliably (multi-packet QUIC hellos can hide it).
         rules.add(JsonObject().apply {
             addProperty("type", "field")
@@ -424,7 +482,9 @@ object XrayConfigBuilder {
         localHttpProxyPassword: String = "",
         localSocksProxyPort: Int = 10808,
         hasGeoIpData: Boolean = hasGeoData,
-        bypassGeoIpCountries: List<String> = emptyList()
+        bypassGeoIpCountries: List<String> = emptyList(),
+        customAllowedDomains: List<String> = emptyList(),
+        sinkholeGeositeAds: Boolean = includeGeositeAds
     ): String {
         val rawParsed = parseProxyUri(vlessUri)
             ?: throw IllegalArgumentException("Unsupported or invalid proxy URI (supported: vless://, vmess://, trojan://, ss://)")
@@ -463,13 +523,16 @@ object XrayConfigBuilder {
         val proxyBootstrapDomain = parsed.address.trim().lowercase().takeIf { host ->
             host.isNotEmpty() && !host.contains(":") && !host.matches(Regex("""^\d+\.\d+\.\d+\.\d+$"""))
         }
+        val allowedSet = if (adBlockEnabled) normalizeAllowedSet(customAllowedDomains) else emptySet()
         val dnsSinkholeDomains = if (adBlockEnabled) {
             LinkedHashSet<String>(512).apply {
                 val base = if (includeDefaultDomains) DEFAULT_ADBLOCK_DOMAINS else emptyList()
                 fun takeUpTo500(src: List<String>) {
                     for (i in src.indices) {
                         if (size >= 500) return
-                        sanitizeAdBlockDomain(src[i])?.let { add(it) }
+                        val clean = sanitizeAdBlockDomain(src[i]) ?: continue
+                        if (allowedSet.isNotEmpty() && isDomainAllowed(clean, allowedSet)) continue
+                        add(clean)
                     }
                 }
                 takeUpTo500(customBlockedDomains)
@@ -487,7 +550,7 @@ object XrayConfigBuilder {
                     add("dns.alidns.com", JsonArray().apply { add("223.5.5.5"); add("223.6.6.6") })
                     add("cloudflare-dns.com", JsonArray().apply { add("104.16.249.249"); add("104.16.248.249") })
                 }
-                if (adBlockEnabled && includeGeositeAds) addProperty("geosite:category-ads-all", "0.0.0.0")
+                if (adBlockEnabled && sinkholeGeositeAds) addProperty("geosite:category-ads-all", "0.0.0.0")
                 dnsSinkholeDomains.forEach { domain ->
                     addProperty("domain:$domain", "0.0.0.0")
                 }
@@ -506,6 +569,9 @@ object XrayConfigBuilder {
                         })
                         addProperty("skipFallback", true)
                     })
+                    if (adBlockEnabled && useAdBlockDns && allowedSet.isNotEmpty()) {
+                        add(buildAllowlistDnsServer(allowedSet))
+                    }
                     if (hasGeoData) {
                         add(JsonObject().apply {
                             addProperty("address", "https://dns.alidns.com/dns-query")
@@ -530,8 +596,16 @@ object XrayConfigBuilder {
                     servers.add(JsonObject().apply {
                         addProperty("address", "223.5.5.5")
                         add("domains", JsonArray().apply { add("full:$proxyBootstrapDomain") })
+                        addProperty("skipFallback", false)
+                    })
+                    servers.add(JsonObject().apply {
+                        addProperty("address", "1.0.0.1")
+                        add("domains", JsonArray().apply { add("full:$proxyBootstrapDomain") })
                         addProperty("skipFallback", true)
                     })
+                }
+                if (adBlockEnabled && useAdBlockDns && allowedSet.isNotEmpty()) {
+                    servers.add(buildAllowlistDnsServer(allowedSet))
                 }
                 if (adBlockEnabled && useAdBlockDns) {
                     servers.add("76.76.2.2")
@@ -633,7 +707,7 @@ object XrayConfigBuilder {
             addProperty("protocol", "blackhole")
             add("settings", JsonObject().apply {
                 add("response", JsonObject().apply {
-                    addProperty("type", "http")
+                    addProperty("type", "none")
                 })
             })
         })
@@ -657,12 +731,16 @@ object XrayConfigBuilder {
 
         var streamedAdBlockDomains: String? = null
         if (adBlockEnabled) {
+            if (allowedSet.isNotEmpty()) {
+                rules.add(buildAllowlistRoutingRule(allowedSet, outboundTag = "proxy"))
+            }
             val baseDomains = if (includeDefaultDomains) DEFAULT_ADBLOCK_DOMAINS else emptyList()
             val serialized = serializeBlockedDomainsArrayJson(
                 includeGeositeAds = includeGeositeAds,
                 baseDomains = baseDomains,
                 filterListDomains = filterListDomains,
-                customBlockedDomains = customBlockedDomains
+                customBlockedDomains = customBlockedDomains,
+                allowedDomains = allowedSet
             )
             if (serialized.length > 2) {
                 streamedAdBlockDomains = serialized
@@ -681,7 +759,11 @@ object XrayConfigBuilder {
             rules.add(JsonObject().apply {
                 addProperty("type", "field")
                 add("inboundTag", JsonArray().apply { add("dns-internal") })
-                add("ip", JsonArray().apply { add("223.5.5.5"); add("223.6.6.6") })
+                add("ip", JsonArray().apply {
+                    add("223.5.5.5")
+                    add("223.6.6.6")
+                    if (!hasCnGeoBypass && proxyBootstrapDomain != null) add("1.0.0.1")
+                })
                 addProperty("outboundTag", "direct")
             })
             rules.add(JsonObject().apply {

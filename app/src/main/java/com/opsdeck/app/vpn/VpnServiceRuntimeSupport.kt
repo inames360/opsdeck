@@ -340,7 +340,8 @@ object VpnServiceRuntimeSupport {
         val cachedFilterDomains: List<String>,
         val hkAdFreeEnabled: Boolean,
         val anyAdBlockListEnabled: Boolean,
-        val totalDomainCount: Int
+        val totalDomainCount: Int,
+        val sinkholeGeositeAds: Boolean = anyAdBlockListEnabled
     )
 
     internal fun resolveAdBlockRuntimeInputs(
@@ -348,18 +349,41 @@ object VpnServiceRuntimeSupport {
         settings: VpnSettings,
         adBlockOn: Boolean
     ): AdBlockRuntimeInputs {
-        if (!adBlockOn) return AdBlockRuntimeInputs(emptyList(), false, false, 0)
+        if (!adBlockOn) return AdBlockRuntimeInputs(emptyList(), false, false, 0, false)
+        val appCtx = context.applicationContext ?: context
         val cachedFilterDomains = AdBlockListManager.loadCachedDomains(
-            context = context.applicationContext ?: context,
+            context = appCtx,
             enabledListIds = settings.enabledAdBlockListIds,
-            customUrls = settings.customAdBlockListUrls
+            customUrls = settings.customAdBlockListUrls,
+            customAllowedDomains = settings.customAllowedDomains
         )
         val hkAdFreeEnabled = AdBlockListManager.LIST_GLOBAL_AD_FREE in settings.enabledAdBlockListIds
         val anyAdBlockListEnabled = settings.enabledAdBlockListIds.isNotEmpty() || settings.customAdBlockListUrls.isNotEmpty()
+        val allowedSet = settings.customAllowedDomains.mapNotNull { AdBlockListManager.normalizeCustomDomain(it) }.toSet()
         val merged = LinkedHashSet<String>()
         if (hkAdFreeEnabled) merged.addAll(XrayConfigBuilder.DEFAULT_ADBLOCK_DOMAINS)
         merged.addAll(cachedFilterDomains)
         merged.addAll(settings.customBlockedDomains)
-        return AdBlockRuntimeInputs(cachedFilterDomains, hkAdFreeEnabled, anyAdBlockListEnabled, merged.size)
+        val effectiveCount = if (allowedSet.isEmpty()) {
+            merged.size
+        } else {
+            AdBlockListManager.applyAllowlistFilter(merged, allowedSet).size
+        }
+        // Only disable DNS-level geosite:category-ads-all sinkhole if a user-allowlisted domain overlaps it;
+        // routing rules still block every other geosite ad domain after the explicit allow rule.
+        val sinkholeGeositeAds = if (!anyAdBlockListEnabled) {
+            false
+        } else if (allowedSet.isEmpty()) {
+            true
+        } else {
+            val geositeAds = runCatching { GeositeAdsReader.loadOrBuildAdsSet(appCtx) }.getOrDefault(GeositeAdsSet.EMPTY)
+            val overlapsGeosite = allowedSet.any { d ->
+                geositeAds.matches(d) ||
+                    geositeAds.rootDomains.any { it.endsWith(".$d") } ||
+                    geositeAds.fullDomains.any { it.endsWith(".$d") }
+            }
+            !overlapsGeosite
+        }
+        return AdBlockRuntimeInputs(cachedFilterDomains, hkAdFreeEnabled, anyAdBlockListEnabled, effectiveCount, sinkholeGeositeAds)
     }
 }

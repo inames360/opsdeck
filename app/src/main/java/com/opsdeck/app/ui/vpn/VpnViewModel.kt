@@ -55,7 +55,8 @@ data class VpnUiState(
     val isProbingDelays: Boolean = false,
     val isImportingSubscription: Boolean = false,
     val hasPendingConfigChanges: Boolean = false,
-    val adBlockListErrors: Map<String, String> = emptyMap()
+    val adBlockListErrors: Map<String, String> = emptyMap(),
+    val adBlockCapReached: Boolean = false
 )
 
 /**
@@ -134,6 +135,14 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
         OpsDeckVpnService.notifyAutoSwitchSettingsChanged()
         val listsChanged = updated.enabledAdBlockListIds != previousSettings.enabledAdBlockListIds ||
             updated.customAdBlockListUrls != previousSettings.customAdBlockListUrls
+        if (updated.customAdBlockListUrls != previousSettings.customAdBlockListUrls) {
+            viewModelScope.launch(Dispatchers.IO) {
+                AdBlockListManager.pruneUnusedCustomCaches(appContext, updated.customAdBlockListUrls)
+            }
+        }
+        if (listsChanged || updated.customAllowedDomains != previousSettings.customAllowedDomains) {
+            refreshAdBlockCounts()
+        }
         if (updated.usesAdBlockLists() != previousAdBlockEnabled || (listsChanged && updated.usesAdBlockLists())) {
             val enabled = updated.usesAdBlockLists()
             viewModelScope.launch(Dispatchers.IO) {
@@ -163,14 +172,22 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
 
     fun refreshAdBlockCounts() {
         viewModelScope.launch(Dispatchers.IO) {
-            val customIds = _uiState.value.settings.customAdBlockListUrls.filter { it.isNotBlank() }.map { AdBlockListManager.customListId(it) }
+            val cur = _uiState.value.settings
+            val customIds = cur.customAdBlockListUrls.filter { it.isNotBlank() }.map { AdBlockListManager.customListId(it) }
             val stats = (AdBlockListManager.BUILTIN_LISTS.map { it.id } + customIds).associateWith { id ->
                 AdBlockListManager.getCachedDomainStats(appContext, id)
             }
+            val capReached = AdBlockListManager.loadCachedDomainsWithStatus(
+                context = appContext,
+                enabledListIds = cur.enabledAdBlockListIds,
+                customUrls = cur.customAdBlockListUrls,
+                customAllowedDomains = cur.customAllowedDomains
+            ).capReached
             _uiState.update {
                 it.copy(
                     cachedCountsByListId = stats.mapValues { (_, pair) -> pair.first },
-                    cachedEligibleByListId = stats.mapValues { (_, pair) -> pair.second }
+                    cachedEligibleByListId = stats.mapValues { (_, pair) -> pair.second },
+                    adBlockCapReached = capReached
                 )
             }
         }
@@ -450,13 +467,14 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
                         customUrls = current.customAdBlockListUrls
                     )
                 }
-                val okCount = summary.results.count { it.success }
-                // Only a run that refreshed at least one list makes the cache "fresh"; a fully failed run keeps the stale warning
+                val outcome = AdBlockListManager.evaluateManualUpdateOutcome(summary.results)
                 val errMap = summary.results.filter { !it.success && it.error.isNotBlank() }.associate { it.listId to it.error }
                 _uiState.update { it.copy(adBlockListErrors = errMap) }
-                if (okCount > 0) persistSettings(_uiState.value.settings.copy(adBlockLastUpdatedMs = summary.updatedAtMs))
+                if (outcome.shouldMarkFresh) {
+                    persistSettings(_uiState.value.settings.copy(adBlockLastUpdatedMs = summary.updatedAtMs))
+                }
                 refreshAdBlockCounts()
-                onComplete(okCount, summary.results.size, summary.totalUniqueDomains)
+                onComplete(outcome.okCount, outcome.totalCount, summary.totalUniqueDomains)
             } catch (e: CancellationException) {
                 throw e
             } finally {

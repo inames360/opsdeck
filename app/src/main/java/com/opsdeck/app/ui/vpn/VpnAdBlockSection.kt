@@ -38,6 +38,7 @@ import com.opsdeck.app.ui.components.AppCard
 import com.opsdeck.app.ui.theme.AppColors
 import com.opsdeck.app.ui.theme.AppTextStyles
 import com.opsdeck.app.vpn.AdBlockListManager
+import com.opsdeck.app.vpn.PerAppProxyMode
 import com.opsdeck.app.vpn.VpnSettings
 
 fun LazyListScope.vpnAdBlockSectionItems(
@@ -46,11 +47,14 @@ fun LazyListScope.vpnAdBlockSectionItems(
     cachedCountsByListId: Map<String, Int>,
     cachedEligibleByListId: Map<String, Int> = emptyMap(),
     listErrorsById: Map<String, String> = emptyMap(),
+    adBlockCapReached: Boolean = false,
     isUpdatingLists: Boolean,
     customListUrlInput: String,
     onCustomListUrlInputChange: (String) -> Unit,
     customDomainInput: String,
     onCustomDomainInputChange: (String) -> Unit,
+    customAllowedDomainInput: String = "",
+    onCustomAllowedDomainInputChange: (String) -> Unit = {},
     isAdBlockOnlyRunning: Boolean = false,
     onToggleBlockAdOnly: (Boolean) -> Unit = {},
     onToggleAdBlock: (Boolean) -> Unit,
@@ -60,7 +64,11 @@ fun LazyListScope.vpnAdBlockSectionItems(
     onAddCustomListUrl: () -> Unit,
     onRemoveCustomListUrl: (String) -> Unit,
     onAddCustomDomain: () -> Unit,
-    onRemoveCustomDomain: (String) -> Unit
+    onRemoveCustomDomain: (String) -> Unit,
+    onAddCustomAllowedDomain: () -> Unit = {},
+    onRemoveCustomAllowedDomain: (String) -> Unit = {},
+    onSwitchPerAppToAllApps: () -> Unit = {},
+    onOpenPerAppTab: () -> Unit = {}
 ) {
     item(key = "vpn_adblock_header") {
         AppCard {
@@ -118,6 +126,43 @@ fun LazyListScope.vpnAdBlockSectionItems(
                         text = if (isAdBlockOnlyRunning) "Block Ad Only: ON" else "Block Ad Only",
                         fontSize = 11.sp
                     )
+                }
+            }
+
+            if (settings.perAppMode != PerAppProxyMode.ALL_APPS) {
+                Spacer(Modifier.height(8.dp))
+                val perAppWarning = when (settings.perAppMode) {
+                    PerAppProxyMode.ONLY_SELECTED -> if (settings.selectedAppPackages.isEmpty()) {
+                        "Per-App Proxy is 'Only Selected (0 apps)' — Block Ad Only & VPN cannot start until apps are selected or switched to All Apps."
+                    } else {
+                        "Per-App scope active: only ${settings.selectedAppPackages.size} selected app(s) enter the tunnel — all other apps bypass AdBlock."
+                    }
+                    PerAppProxyMode.BYPASS_SELECTED ->
+                        "Per-App scope active: ${settings.selectedAppPackages.size} bypassed app(s) skip AdBlock."
+                    PerAppProxyMode.ALL_APPS -> ""
+                }
+                Text(
+                    text = perAppWarning,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = AppColors.warning
+                )
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = onSwitchPerAppToAllApps,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                    ) {
+                        Text("Use All Apps", fontSize = 11.sp)
+                    }
+                    OutlinedButton(
+                        onClick = onOpenPerAppTab,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                    ) {
+                        Text("Edit Per-App", fontSize = 11.sp)
+                    }
                 }
             }
 
@@ -219,6 +264,14 @@ fun LazyListScope.vpnAdBlockSectionItems(
                         }
                     }
                 }
+                if (adBlockCapReached) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = "60,000 global domain cap reached — later enabled lists are truncated. Disable overlapping lists for full coverage.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = AppColors.warning
+                    )
+                }
             }
         }
     }
@@ -290,6 +343,14 @@ fun LazyListScope.vpnAdBlockSectionItems(
                         Text("Add")
                     }
                 }
+                if (customListUrlInput.trim().startsWith("http://", ignoreCase = true)) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "Plain http:// filter URLs are unencrypted — prefer https://",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = AppColors.warning
+                    )
+                }
                 Spacer(Modifier.height(8.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -310,6 +371,28 @@ fun LazyListScope.vpnAdBlockSectionItems(
                         enabled = AdBlockListManager.normalizeCustomDomain(customDomainInput) != null
                     ) {
                         Text("Block")
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = customAllowedDomainInput,
+                        onValueChange = onCustomAllowedDomainInputChange,
+                        modifier = Modifier.weight(1f),
+                        singleLine = true,
+                        label = { Text("Allow domain (never block)", fontSize = 12.sp) },
+                        placeholder = { Text("example.com", fontSize = 11.sp) },
+                        isError = customAllowedDomainInput.isNotBlank() && AdBlockListManager.normalizeCustomDomain(customAllowedDomainInput) == null
+                    )
+                    OutlinedButton(
+                        onClick = onAddCustomAllowedDomain,
+                        enabled = AdBlockListManager.normalizeCustomDomain(customAllowedDomainInput) != null
+                    ) {
+                        Text("Allow")
                     }
                 }
             }
@@ -371,6 +454,29 @@ fun LazyListScope.vpnAdBlockSectionItems(
                     )
                     IconButton(onClick = { onRemoveCustomDomain(domain) }) {
                         Icon(Icons.Default.Close, contentDescription = "Unblock $domain", tint = AppColors.danger, modifier = Modifier.size(16.dp))
+                    }
+                }
+            }
+        }
+
+        if (settings.customAllowedDomains.isNotEmpty()) {
+            items(items = settings.customAllowedDomains, key = { "adblock_allow_$it" }) { domain ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        "Allow · $domain",
+                        style = AppTextStyles.mono,
+                        color = AppColors.success,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(onClick = { onRemoveCustomAllowedDomain(domain) }) {
+                        Icon(Icons.Default.Close, contentDescription = "Remove $domain from allowlist", tint = AppColors.danger, modifier = Modifier.size(16.dp))
                     }
                 }
             }

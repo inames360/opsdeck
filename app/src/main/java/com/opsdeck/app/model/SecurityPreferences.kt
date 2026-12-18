@@ -498,6 +498,7 @@ class SecurityPreferences(context: Context) {
             enabledAdBlockListIds = base.enabledAdBlockListIds ?: com.opsdeck.app.vpn.AdBlockListManager.DEFAULT_ENABLED_LIST_IDS,
             customAdBlockListUrls = base.customAdBlockListUrls ?: emptyList(),
             customBlockedDomains = base.customBlockedDomains ?: emptyList(),
+            customAllowedDomains = base.customAllowedDomains ?: emptyList(),
             perAppMode = base.perAppMode ?: com.opsdeck.app.vpn.PerAppProxyMode.ALL_APPS,
             selectedAppPackages = base.selectedAppPackages ?: emptyList(),
             customPerAppPresets = safeCustomPresets,
