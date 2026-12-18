@@ -648,7 +648,8 @@ fun VpnControlPanel(
                         null -> VpnRoutingMode.GLOBAL_NO_ROUTING
                         VpnRoutingMode.GLOBAL_NO_ROUTING -> VpnRoutingMode.BYPASS_LAN_AND_PRIVATE
                         VpnRoutingMode.BYPASS_LAN_AND_PRIVATE -> VpnRoutingMode.BYPASS_LAN_AND_CN
-                        VpnRoutingMode.BYPASS_LAN_AND_CN -> null
+                        VpnRoutingMode.BYPASS_LAN_AND_CN -> VpnRoutingMode.BYPASS_LAN_CN_HK
+                        VpnRoutingMode.BYPASS_LAN_CN_HK -> null
                     }
                     val updatedProfiles = settings.profiles.map {
                         if (it.id == profile.id) it.copy(routingModeOverride = nextOverride) else it

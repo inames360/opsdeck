@@ -357,6 +357,7 @@ class OpsDeckVpnService : VpnService() {
         val adBlockOn = plan.adBlockOn
 
         val hasGeositeDat = File(filesDir, "geosite.dat").let { it.exists() && it.length() > 0L }
+        val hasGeoipDat = File(filesDir, "geoip.dat").let { it.exists() && it.length() > 0L }
 
         var abInputs: VpnServiceRuntimeSupport.AdBlockRuntimeInputs? =
             VpnServiceRuntimeSupport.resolveAdBlockRuntimeInputs(applicationContext, settings, adBlockOn)
@@ -401,7 +402,8 @@ class OpsDeckVpnService : VpnService() {
                 adBlockOn = adBlockOn,
                 hasGeositeDat = hasGeositeDat,
                 adBlock = resolvedAb,
-                localProxy = localProxy
+                localProxy = localProxy,
+                hasGeoipDat = hasGeoipDat
             )
             // Release cached filter-list references before Go allocates its domain matcher.
             abInputs = null

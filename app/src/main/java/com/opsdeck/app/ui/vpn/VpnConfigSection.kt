@@ -322,12 +322,7 @@ fun LazyListScope.vpnConfigSectionItems(
                             onClick = { onCycleRoutingOverride(profile) },
                             label = {
                                 Text(
-                                    text = when (profile.routingModeOverride) {
-                                        VpnRoutingMode.GLOBAL_NO_ROUTING -> "No Route"
-                                        VpnRoutingMode.BYPASS_LAN_AND_PRIVATE -> "Split LAN"
-                                        VpnRoutingMode.BYPASS_LAN_AND_CN -> "LAN + CN"
-                                        null -> "Auto"
-                                    },
+                                    text = profile.routingModeOverride?.shortLabel ?: "Auto",
                                     fontSize = 11.sp
                                 )
                             }

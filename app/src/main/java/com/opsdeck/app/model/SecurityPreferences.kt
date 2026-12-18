@@ -482,10 +482,19 @@ class SecurityPreferences(context: Context) {
                 packages = safePackages
             )
         }.distinctBy { it.id }
+        val safeBypassGeoIp = com.opsdeck.app.vpn.XrayConfigBuilder.normalizeGeoIpBypassCountries(
+            buildList {
+                for (code in (base.bypassGeoIpCountries ?: emptyList())) {
+                    val clean = (code ?: "").trim()
+                    if (clean.isNotEmpty()) add(clean)
+                }
+            }
+        )
         return base.copy(
             profiles = safeProfiles,
             activeProfileId = base.activeProfileId ?: safeProfiles.firstOrNull()?.id,
             defaultRoutingMode = base.defaultRoutingMode ?: com.opsdeck.app.vpn.VpnRoutingMode.GLOBAL_NO_ROUTING,
+            bypassGeoIpCountries = safeBypassGeoIp,
             enabledAdBlockListIds = base.enabledAdBlockListIds ?: com.opsdeck.app.vpn.AdBlockListManager.DEFAULT_ENABLED_LIST_IDS,
             customAdBlockListUrls = base.customAdBlockListUrls ?: emptyList(),
             customBlockedDomains = base.customBlockedDomains ?: emptyList(),

@@ -695,21 +695,13 @@ fun VpnProfileEditorDialog(
                                 onClick = { routingOverride = null },
                                 label = { Text("Auto", fontSize = 11.sp) }
                             )
-                            FilterChip(
-                                selected = routingOverride == VpnRoutingMode.GLOBAL_NO_ROUTING,
-                                onClick = { routingOverride = VpnRoutingMode.GLOBAL_NO_ROUTING },
-                                label = { Text("No Route", fontSize = 11.sp) }
-                            )
-                            FilterChip(
-                                selected = routingOverride == VpnRoutingMode.BYPASS_LAN_AND_PRIVATE,
-                                onClick = { routingOverride = VpnRoutingMode.BYPASS_LAN_AND_PRIVATE },
-                                label = { Text("Split LAN", fontSize = 11.sp) }
-                            )
-                            FilterChip(
-                                selected = routingOverride == VpnRoutingMode.BYPASS_LAN_AND_CN,
-                                onClick = { routingOverride = VpnRoutingMode.BYPASS_LAN_AND_CN },
-                                label = { Text("LAN + CN", fontSize = 11.sp) }
-                            )
+                            VpnRoutingMode.entries.forEach { mode ->
+                                FilterChip(
+                                    selected = routingOverride == mode,
+                                    onClick = { routingOverride = mode },
+                                    label = { Text(mode.shortLabel, fontSize = 11.sp) }
+                                )
+                            }
                         }
 
                         Text("AdBlock override", style = MaterialTheme.typography.labelMedium, color = AppColors.textSecondary)

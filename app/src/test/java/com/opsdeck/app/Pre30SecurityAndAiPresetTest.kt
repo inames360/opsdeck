@@ -181,4 +181,16 @@ class Pre30SecurityAndAiPresetTest {
         assertEquals("p4", sanitized.customPerAppPresets[1].id)
         assertEquals(PerAppProxyMode.BYPASS_SELECTED, sanitized.customPerAppPresets[1].mode)
     }
+
+    @Test
+    fun sanitizeDecodedVpnSettings_normalizesBypassGeoIpCountries() {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val prefs = AppContainer.get(ctx).securityPreferences
+
+        val legacyDecoded = Gson().fromJson("{}", VpnSettings::class.java)
+        assertTrue(prefs.sanitizeDecodedVpnSettings(legacyDecoded).bypassGeoIpCountries.isEmpty())
+
+        val dirty = VpnSettings(bypassGeoIpCountries = listOf(" hk ", "tw", "INVALID", "", "HK", "sg"))
+        assertEquals(listOf("HK", "TW", "SG"), prefs.sanitizeDecodedVpnSettings(dirty).bypassGeoIpCountries)
+    }
 }

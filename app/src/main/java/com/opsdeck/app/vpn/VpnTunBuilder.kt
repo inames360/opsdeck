@@ -26,7 +26,7 @@ internal object VpnTunBuilder {
     )
 
     internal fun shouldExcludeLocalLanRoutes(routingMode: VpnRoutingMode): Boolean =
-        routingMode == VpnRoutingMode.BYPASS_LAN_AND_PRIVATE || routingMode == VpnRoutingMode.BYPASS_LAN_AND_CN
+        routingMode.bypassesLan
 
     fun configureTunBuilder(
         builder: VpnService.Builder,

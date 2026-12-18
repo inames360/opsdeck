@@ -2,6 +2,8 @@ package com.opsdeck.app.ui.vpn
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -29,7 +31,9 @@ import com.opsdeck.app.ui.theme.AppColors
 import com.opsdeck.app.vpn.VpnRoutingMode
 import com.opsdeck.app.vpn.VpnSettings
 import com.opsdeck.app.vpn.VpnTunnelMode
+import com.opsdeck.app.vpn.XrayConfigBuilder
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun VpnRoutingAndBatteryCard(
     settings: VpnSettings,
@@ -42,28 +46,68 @@ internal fun VpnRoutingAndBatteryCard(
             Text("Routing & battery", style = MaterialTheme.typography.titleMedium, color = AppColors.textPrimary)
         }
         Spacer(Modifier.height(8.dp))
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
             VpnRoutingMode.entries.forEach { mode ->
                 FilterChip(
                     selected = settings.defaultRoutingMode == mode,
                     onClick = { onPersistSettings(settings.copy(defaultRoutingMode = mode), true) },
                     label = {
                         Text(
-                            text = when (mode) {
-                                VpnRoutingMode.GLOBAL_NO_ROUTING -> "No Route"
-                                VpnRoutingMode.BYPASS_LAN_AND_PRIVATE -> "Split LAN"
-                                VpnRoutingMode.BYPASS_LAN_AND_CN -> "LAN + CN"
-                            },
+                            text = mode.shortLabel,
                             fontSize = 11.sp,
                             maxLines = 1
                         )
-                    },
-                    modifier = Modifier.weight(1f)
+                    }
                 )
             }
         }
         Spacer(Modifier.height(4.dp))
         Text(settings.defaultRoutingMode.subtitle, style = MaterialTheme.typography.bodySmall, color = AppColors.textSecondary)
+        if (settings.defaultRoutingMode.bypassesLan) {
+            val builtInCodes = settings.defaultRoutingMode.builtInGeoIpCountries.toSet()
+            val extraCodes = settings.bypassGeoIpCountries.toSet()
+            Spacer(Modifier.height(8.dp))
+            Text("GeoIP Direct Bypass (geoip.dat)", style = MaterialTheme.typography.labelMedium, color = AppColors.textPrimary)
+            Spacer(Modifier.height(4.dp))
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                XrayConfigBuilder.SUPPORTED_GEOIP_BYPASS_COUNTRIES.forEach { (code, _) ->
+                    val isBuiltIn = code in builtInCodes
+                    val isSelected = isBuiltIn || code in extraCodes
+                    FilterChip(
+                        selected = isSelected,
+                        enabled = !isBuiltIn,
+                        onClick = {
+                            val next = if (code in extraCodes) {
+                                settings.bypassGeoIpCountries - code
+                            } else {
+                                XrayConfigBuilder.normalizeGeoIpBypassCountries(settings.bypassGeoIpCountries + code)
+                            }
+                            onPersistSettings(settings.copy(bypassGeoIpCountries = next), true)
+                        },
+                        label = {
+                            Text(
+                                text = if (isBuiltIn) "$code ✓" else code,
+                                fontSize = 11.sp,
+                                maxLines = 1
+                            )
+                        }
+                    )
+                }
+            }
+            Text(
+                text = "Selected regions go direct via geoip.dat; Google & AI remain proxied.",
+                style = MaterialTheme.typography.bodySmall,
+                color = AppColors.textSecondary
+            )
+        }
         Spacer(Modifier.height(10.dp))
         Text("Tunnel Mode", style = MaterialTheme.typography.labelMedium, color = AppColors.textPrimary)
         Spacer(Modifier.height(4.dp))

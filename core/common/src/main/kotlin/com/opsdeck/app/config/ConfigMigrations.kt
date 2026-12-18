@@ -200,7 +200,9 @@ object SectionMigrations {
      */
     val VPN_SETTINGS_ENUMS: Map<String, Pair<List<String>, String>> = linkedMapOf(
         "tunnelMode" to (listOf("TUN_VPN", "PROXY_ONLY") to "TUN_VPN"),
-        "defaultRoutingMode" to (listOf("GLOBAL_NO_ROUTING", "BYPASS_LAN_AND_PRIVATE", "BYPASS_LAN_AND_CN") to "GLOBAL_NO_ROUTING"),
+        "defaultRoutingMode" to (
+            listOf("GLOBAL_NO_ROUTING", "BYPASS_LAN_AND_PRIVATE", "BYPASS_LAN_AND_CN", "BYPASS_LAN_CN_HK") to "GLOBAL_NO_ROUTING"
+            ),
         "perAppMode" to (listOf("ALL_APPS", "BYPASS_SELECTED", "ONLY_SELECTED") to "ALL_APPS"),
         "switchRule" to (
             listOf("AUTO_BEST_MS", "COUNTRY_BEST", "MANUAL_FAILOVER", "MANUAL_STRICT", "COUNTRY_FALLBACK_GLOBAL", "SMART_STICKY") to

@@ -207,6 +207,7 @@ class AuditRemediationTest {
         assertFalse(VpnTunBuilder.shouldExcludeLocalLanRoutes(VpnRoutingMode.GLOBAL_NO_ROUTING))
         assertTrue(VpnTunBuilder.shouldExcludeLocalLanRoutes(VpnRoutingMode.BYPASS_LAN_AND_PRIVATE))
         assertTrue(VpnTunBuilder.shouldExcludeLocalLanRoutes(VpnRoutingMode.BYPASS_LAN_AND_CN))
+        assertTrue(VpnTunBuilder.shouldExcludeLocalLanRoutes(VpnRoutingMode.BYPASS_LAN_CN_HK))
         assertTrue(VpnTunBuilder.LOCAL_BYPASS_CIDRS.any { it.first == "192.168.0.0" && it.second == 16 })
         assertTrue(VpnTunBuilder.LOCAL_BYPASS_CIDRS.any { it.first == "100.64.0.0" && it.second == 10 })
     }

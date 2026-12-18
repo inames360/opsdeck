@@ -143,6 +143,7 @@ data class VpnSettings(
     @SerializedName("profiles") val profiles: List<VpnProfile> = emptyList(),
     @SerializedName("activeProfileId") val activeProfileId: String? = null,
     @SerializedName("defaultRoutingMode") val defaultRoutingMode: VpnRoutingMode = VpnRoutingMode.GLOBAL_NO_ROUTING,
+    @SerializedName("bypassGeoIpCountries") val bypassGeoIpCountries: List<String> = emptyList(),
     @SerializedName("adBlockEnabled") val adBlockEnabled: Boolean = true,
     @SerializedName("adBlockOnlyMode") val adBlockOnlyMode: Boolean = false,
     @SerializedName("useAdBlockDns") val useAdBlockDns: Boolean = true,

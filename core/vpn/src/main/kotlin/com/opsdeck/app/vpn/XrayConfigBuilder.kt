@@ -221,6 +221,32 @@ object XrayConfigBuilder {
         "fe80::/10"
     )
 
+    /** Countries verified present in the bundled `geoip.dat` (`geoip:<lower>`). */
+    val SUPPORTED_GEOIP_BYPASS_COUNTRIES: List<Pair<String, String>> = listOf(
+        "HK" to "Hong Kong",
+        "CN" to "China",
+        "TW" to "Taiwan",
+        "MO" to "Macau",
+        "SG" to "Singapore",
+        "JP" to "Japan",
+        "KR" to "South Korea",
+        "US" to "United States",
+        "GB" to "United Kingdom",
+        "DE" to "Germany",
+        "AU" to "Australia",
+        "CA" to "Canada"
+    )
+
+    private val SUPPORTED_GEOIP_BYPASS_SET: Set<String> =
+        SUPPORTED_GEOIP_BYPASS_COUNTRIES.map { it.first }.toSet()
+
+    fun normalizeGeoIpBypassCountries(codes: List<String>): List<String> =
+        codes.asSequence()
+            .map { it.trim().uppercase() }
+            .filter { it in SUPPORTED_GEOIP_BYPASS_SET }
+            .distinct()
+            .toList()
+
     /**
      * Multi-protocol proxy URI parser supporting `vless://`, `vmess://`, `trojan://`, and `ss://`
      * (Shadowsocks SIP002 & legacy base64). Delegated to [ProxyUriCodec].
@@ -396,7 +422,9 @@ object XrayConfigBuilder {
         localHttpProxyPort: Int = 10809,
         localHttpProxyUser: String = "",
         localHttpProxyPassword: String = "",
-        localSocksProxyPort: Int = 10808
+        localSocksProxyPort: Int = 10808,
+        hasGeoIpData: Boolean = hasGeoData,
+        bypassGeoIpCountries: List<String> = emptyList()
     ): String {
         val rawParsed = parseProxyUri(vlessUri)
             ?: throw IllegalArgumentException("Unsupported or invalid proxy URI (supported: vless://, vmess://, trojan://, ss://)")
@@ -404,6 +432,15 @@ object XrayConfigBuilder {
         validateProfileConfig(parsed)?.let { reason ->
             throw IllegalArgumentException(reason)
         }
+
+        val effectiveGeoIpCountries = if (routingMode == VpnRoutingMode.GLOBAL_NO_ROUTING) {
+            emptyList()
+        } else {
+            normalizeGeoIpBypassCountries(routingMode.builtInGeoIpCountries + bypassGeoIpCountries)
+        }
+        val hasCnGeoBypass = "CN" in effectiveGeoIpCountries
+        val hasHkGeoBypass = "HK" in effectiveGeoIpCountries
+        val hasAnyGeoBypass = effectiveGeoIpCountries.isNotEmpty()
 
         val root = JsonObject()
 
@@ -445,7 +482,7 @@ object XrayConfigBuilder {
 
         root.add("dns", JsonObject().apply {
             val hostsObj = JsonObject().apply {
-                if (routingMode == VpnRoutingMode.BYPASS_LAN_AND_CN) {
+                if (hasCnGeoBypass) {
                     add("dns.google", JsonArray().apply { add("8.8.8.8"); add("8.8.4.4") })
                     add("dns.alidns.com", JsonArray().apply { add("223.5.5.5"); add("223.6.6.6") })
                     add("cloudflare-dns.com", JsonArray().apply { add("104.16.249.249"); add("104.16.248.249") })
@@ -458,7 +495,7 @@ object XrayConfigBuilder {
             if (hostsObj.size() > 0) {
                 add("hosts", hostsObj)
             }
-            if (routingMode == VpnRoutingMode.BYPASS_LAN_AND_CN) {
+            if (hasCnGeoBypass) {
                 add("servers", JsonArray().apply {
                     add(JsonObject().apply {
                         addProperty("address", "223.5.5.5")
@@ -640,7 +677,7 @@ object XrayConfigBuilder {
         }
 
         // GFW anti-poisoning: route China AliDNS direct (for CN-bypass or domain-backed VPN bootstrap) and force all foreign DNS through proxy
-        if (routingMode == VpnRoutingMode.BYPASS_LAN_AND_CN || proxyBootstrapDomain != null) {
+        if (hasCnGeoBypass || proxyBootstrapDomain != null) {
             rules.add(JsonObject().apply {
                 addProperty("type", "field")
                 add("inboundTag", JsonArray().apply { add("dns-internal") })
@@ -662,7 +699,7 @@ object XrayConfigBuilder {
 
         // LAN, Tailscale CGNAT (100.64.0.0/10), and IPv6 ULA/link-local bypass MUST precede the
         // external QUIC (UDP 443) block rule so local/Tailnet HTTPS/HTTP3 services go direct cleanly.
-        if (routingMode == VpnRoutingMode.BYPASS_LAN_AND_PRIVATE || routingMode == VpnRoutingMode.BYPASS_LAN_AND_CN) {
+        if (routingMode.bypassesLan) {
             rules.add(JsonObject().apply {
                 addProperty("type", "field")
                 add("ip", JsonArray().apply {
@@ -681,21 +718,37 @@ object XrayConfigBuilder {
                 addProperty("outboundTag", "block")
             })
         }
-        if (routingMode == VpnRoutingMode.BYPASS_LAN_AND_CN) {
+        if (hasAnyGeoBypass) {
+            // Keep Google & frontier AI services on proxy before GeoIP direct rules so HK/regional CDN edge IPs never bypass.
             if (hasGeoData) {
                 rules.add(JsonObject().apply {
                     addProperty("type", "field")
-                    add("domain", JsonArray().apply { add("geosite:google") })
+                    add("domain", JsonArray().apply {
+                        add("geosite:google")
+                        add("geosite:category-ai-!cn")
+                    })
                     addProperty("outboundTag", "proxy")
                 })
+            }
+            if (hasGeoIpData) {
                 rules.add(JsonObject().apply {
                     addProperty("type", "field")
-                    add("ip", JsonArray().apply { add("geoip:private"); add("geoip:cn") })
+                    add("ip", JsonArray().apply {
+                        add("geoip:private")
+                        effectiveGeoIpCountries.forEach { code -> add("geoip:${code.lowercase()}") }
+                    })
                     addProperty("outboundTag", "direct")
                 })
+            }
+            val directDomains = buildList {
+                if (hasGeoData) add("geosite:private")
+                if (hasGeoData && hasCnGeoBypass) add("geosite:cn")
+                if (hasHkGeoBypass) add("domain:hk")
+            }
+            if (directDomains.isNotEmpty()) {
                 rules.add(JsonObject().apply {
                     addProperty("type", "field")
-                    add("domain", JsonArray().apply { add("geosite:private"); add("geosite:cn") })
+                    add("domain", JsonArray().apply { directDomains.forEach { add(it) } })
                     addProperty("outboundTag", "direct")
                 })
             }
@@ -703,11 +756,11 @@ object XrayConfigBuilder {
 
         if (rules.size() > 0) {
             root.add("routing", JsonObject().apply {
-                // geoip:cn rules only match resolved IPs; IPIfNonMatch resolves domains that miss the
-                // geosite rules so CN-hosted sites without a geosite entry still go direct.
+                // geoip:* rules only match resolved IPs; IPIfNonMatch resolves domains that miss the
+                // geosite rules so regional CDN/edge sites without a geosite entry still go direct.
                 addProperty(
                     "domainStrategy",
-                    if (routingMode == VpnRoutingMode.BYPASS_LAN_AND_CN) "IPIfNonMatch" else "AsIs"
+                    if (hasAnyGeoBypass) "IPIfNonMatch" else "AsIs"
                 )
                 add("rules", rules)
             })

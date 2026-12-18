@@ -27,7 +27,8 @@ internal object VpnCoreLaunchSupport {
         adBlockOn: Boolean,
         hasGeositeDat: Boolean,
         adBlock: VpnServiceRuntimeSupport.AdBlockRuntimeInputs,
-        localProxy: OpsDeckVpnService.LocalHttpProxyEndpoint
+        localProxy: OpsDeckVpnService.LocalHttpProxyEndpoint,
+        hasGeoipDat: Boolean = hasGeositeDat
     ): String = if (isAdBlockOnly) {
         XrayConfigBuilder.buildAdBlockOnlyConfigJson(
             useAdBlockDns = settings.useAdBlockDns,
@@ -57,7 +58,9 @@ internal object VpnCoreLaunchSupport {
             localHttpProxyPort = localProxy.port,
             localHttpProxyUser = localProxy.username,
             localHttpProxyPassword = localProxy.password,
-            localSocksProxyPort = VpnServiceRuntimeSupport.selectLocalSocksPort(isProxyOnly)
+            localSocksProxyPort = VpnServiceRuntimeSupport.selectLocalSocksPort(isProxyOnly),
+            hasGeoIpData = hasGeoipDat,
+            bypassGeoIpCountries = settings.bypassGeoIpCountries
         )
     }
 

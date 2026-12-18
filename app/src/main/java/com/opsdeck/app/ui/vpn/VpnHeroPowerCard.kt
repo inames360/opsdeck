@@ -216,12 +216,26 @@ fun VpnHeroPowerCard(
                     text = settings.switchRule.shortLabel,
                     level = StatusLevel.OK
                 )
+                val baseRoutingLabel = when (displayedRouting) {
+                    VpnRoutingMode.GLOBAL_NO_ROUTING -> "No Routing"
+                    VpnRoutingMode.BYPASS_LAN_AND_PRIVATE -> "Split LAN"
+                    VpnRoutingMode.BYPASS_LAN_AND_CN -> "LAN + CN"
+                    VpnRoutingMode.BYPASS_LAN_CN_HK -> "LAN + CN + HK"
+                }
+                val extraGeo = if (displayedRouting.bypassesLan) {
+                    val builtIn = displayedRouting.builtInGeoIpCountries.toSet()
+                    com.opsdeck.app.vpn.XrayConfigBuilder.normalizeGeoIpBypassCountries(settings.bypassGeoIpCountries)
+                        .filter { it !in builtIn }
+                } else {
+                    emptyList()
+                }
+                val routingChipLabel = when {
+                    extraGeo.isEmpty() -> baseRoutingLabel
+                    extraGeo.size == 1 -> "$baseRoutingLabel + ${extraGeo.first()}"
+                    else -> "$baseRoutingLabel + ${extraGeo.size} GeoIP"
+                }
                 StatusChip(
-                    text = when (displayedRouting) {
-                        VpnRoutingMode.GLOBAL_NO_ROUTING -> "No Routing"
-                        VpnRoutingMode.BYPASS_LAN_AND_PRIVATE -> "Split LAN"
-                        VpnRoutingMode.BYPASS_LAN_AND_CN -> "LAN + CN"
-                    },
+                    text = routingChipLabel,
                     level = StatusLevel.OK
                 )
                 val cfBadge = remember(displayedProfile?.cdnAddressOverride, displayedProfile?.cdnPortOverride, displayedProfile?.vlessUri) {

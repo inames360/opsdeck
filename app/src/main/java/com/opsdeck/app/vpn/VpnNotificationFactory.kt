@@ -41,11 +41,7 @@ internal object VpnNotificationFactory {
         }
     }
 
-    fun shortRoutingLabel(routingMode: VpnRoutingMode): String = when (routingMode) {
-        VpnRoutingMode.GLOBAL_NO_ROUTING -> "No Route"
-        VpnRoutingMode.BYPASS_LAN_AND_PRIVATE -> "Split LAN"
-        VpnRoutingMode.BYPASS_LAN_AND_CN -> "LAN + CN"
-    }
+    fun shortRoutingLabel(routingMode: VpnRoutingMode): String = routingMode.shortLabel
 
     fun buildForegroundNotification(
         context: Context,
