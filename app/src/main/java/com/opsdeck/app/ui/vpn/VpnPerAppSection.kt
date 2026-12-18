@@ -1,5 +1,6 @@
 package com.opsdeck.app.ui.vpn
 
+import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -39,6 +40,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,8 +53,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.opsdeck.app.ui.components.AppCard
+import com.opsdeck.app.ui.components.AppMessenger
 import com.opsdeck.app.ui.components.ConfirmActionDialog
 import com.opsdeck.app.ui.components.FeedbackLevel
+import com.opsdeck.app.ui.components.notify
 import com.opsdeck.app.ui.theme.AppColors
 import com.opsdeck.app.vpn.CustomPerAppPreset
 import com.opsdeck.app.vpn.PerAppPreset
@@ -62,6 +66,104 @@ import com.opsdeck.app.vpn.PerAppPresets
 import com.opsdeck.app.vpn.PerAppProxyMode
 import com.opsdeck.app.vpn.VpnSettings
 import com.opsdeck.app.vpn.resolveInstalledPresetPackages
+
+@Stable
+internal class VpnPerAppController {
+    var appSearchQuery by mutableStateOf("")
+    var showSystemApps by mutableStateOf(false)
+    var showSelectedOnly by mutableStateOf(false)
+    var presetApplyMode by mutableStateOf(PerAppPresetApplyMode.REPLACE)
+    var showSavePresetDialog by mutableStateOf(false)
+    var confirmDeletePreset by mutableStateOf<CustomPerAppPreset?>(null)
+    var confirmClearSelected by mutableStateOf(false)
+}
+
+internal fun LazyListScope.vpnPerAppSectionItems(
+    uiState: VpnUiState,
+    controller: VpnPerAppController,
+    vpnViewModel: VpnViewModel,
+    context: Context,
+    messenger: AppMessenger?
+) {
+    val settings = uiState.settings
+    val selectedPackagesSet = settings.selectedAppPackages.toSet()
+    val installedPackagesSet = uiState.installedApps.map { it.packageName }.toSet()
+    val q = controller.appSearchQuery.trim()
+    val filteredApps = uiState.installedApps
+        .filter { app ->
+            (!controller.showSelectedOnly || app.packageName in selectedPackagesSet) &&
+                (controller.showSystemApps || !app.isSystem || app.packageName in selectedPackagesSet) &&
+                (q.isEmpty() || app.label.contains(q, ignoreCase = true) || app.packageName.contains(q, ignoreCase = true))
+        }
+        .sortedByDescending { it.packageName in selectedPackagesSet }
+    val persistPerApp: (VpnSettings, Boolean) -> Unit = { updated, markDirty ->
+        vpnViewModel.persistSettings(updated, markDirtyIfConnected = markDirty)
+    }
+    val notifyPerApp: (String, FeedbackLevel) -> Unit = { msg, lvl -> messenger.notify(context, msg, lvl) }
+    vpnPerAppSectionItems(
+        settings = settings,
+        installedApps = uiState.installedApps,
+        filteredApps = filteredApps,
+        selectedPackagesSet = selectedPackagesSet,
+        installedPackagesSet = installedPackagesSet,
+        isLoadingApps = uiState.isLoadingApps,
+        appSearchQuery = controller.appSearchQuery,
+        onAppSearchQueryChange = { controller.appSearchQuery = it },
+        showSystemApps = controller.showSystemApps,
+        onToggleShowSystemApps = { controller.showSystemApps = !controller.showSystemApps },
+        showSelectedOnly = controller.showSelectedOnly,
+        onToggleShowSelectedOnly = { controller.showSelectedOnly = !controller.showSelectedOnly },
+        presetApplyMode = controller.presetApplyMode,
+        onSelectPresetApplyMode = { controller.presetApplyMode = it },
+        onApplyPreset = { preset ->
+            applyBuiltInPerAppPresetAction(
+                preset, settings, installedPackagesSet, controller.presetApplyMode,
+                context.packageName, persistPerApp, notifyPerApp
+            )
+        },
+        onAddMissingAiApps = { missing ->
+            addMissingAiAppsAction(missing, settings, context.packageName, persistPerApp, notifyPerApp)
+        },
+        onApplyCustomPreset = { customPreset ->
+            applyCustomPerAppPresetAction(
+                customPreset, settings, installedPackagesSet, controller.presetApplyMode,
+                context.packageName, persistPerApp, notifyPerApp
+            )
+        },
+        onRequestSaveCustomPreset = { controller.showSavePresetDialog = true },
+        onRequestDeleteCustomPreset = { controller.confirmDeletePreset = it },
+        onRequestClearSelectedApps = { controller.confirmClearSelected = true },
+        onSelectPerAppMode = { mode -> vpnViewModel.persistSettings(settings.copy(perAppMode = mode)) },
+        onToggleAppPackage = { pkg, isChecked ->
+            val updated = if (isChecked) (settings.selectedAppPackages + pkg).distinct() else settings.selectedAppPackages - pkg
+            vpnViewModel.persistSettings(settings.copy(selectedAppPackages = updated))
+        },
+        selfPackageName = context.packageName
+    )
+}
+
+@Composable
+internal fun VpnPerAppOverlayDialogs(
+    uiState: VpnUiState,
+    controller: VpnPerAppController,
+    vpnViewModel: VpnViewModel,
+    context: Context,
+    messenger: AppMessenger?
+) {
+    VpnPerAppOverlayDialogs(
+        settings = uiState.settings,
+        selfPackageName = context.packageName,
+        showSavePresetDialog = controller.showSavePresetDialog,
+        confirmDeletePreset = controller.confirmDeletePreset,
+        confirmClearSelected = controller.confirmClearSelected,
+        onDismissSavePreset = { controller.showSavePresetDialog = false },
+        onDismissDeletePreset = { controller.confirmDeletePreset = null },
+        onDismissClearSelected = { controller.confirmClearSelected = false },
+        onResetSelectedFilter = { controller.showSelectedOnly = false },
+        onPersistSettings = { updated, markDirty -> vpnViewModel.persistSettings(updated, markDirtyIfConnected = markDirty) },
+        onNotify = { msg, lvl -> messenger.notify(context, msg, lvl) }
+    )
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 fun LazyListScope.vpnPerAppSectionItems(
