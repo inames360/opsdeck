@@ -460,6 +460,28 @@ class SecurityPreferences(context: Context) {
                 cdnPortOverride = rawProfile.cdnPortOverride.coerceIn(0, 65535)
             )
         }
+        val safeCustomPresets = (base.customPerAppPresets ?: emptyList()).mapNotNull { rawPreset ->
+            if (rawPreset == null) return@mapNotNull null
+            val safeId = (rawPreset.id ?: "").trim()
+            val safeName = (rawPreset.name ?: "").trim()
+            val safeMode = when (rawPreset.mode) {
+                com.opsdeck.app.vpn.PerAppProxyMode.BYPASS_SELECTED -> com.opsdeck.app.vpn.PerAppProxyMode.BYPASS_SELECTED
+                else -> com.opsdeck.app.vpn.PerAppProxyMode.ONLY_SELECTED
+            }
+            val safePackages = buildList {
+                for (pkg in (rawPreset.packages ?: emptyList())) {
+                    val clean = (pkg ?: "").trim()
+                    if (clean.isNotEmpty() && !contains(clean)) add(clean)
+                }
+            }
+            if (safeId.isEmpty() || safeName.isEmpty() || safePackages.isEmpty()) return@mapNotNull null
+            com.opsdeck.app.vpn.CustomPerAppPreset(
+                id = safeId,
+                name = safeName,
+                mode = safeMode,
+                packages = safePackages
+            )
+        }.distinctBy { it.id }
         return base.copy(
             profiles = safeProfiles,
             activeProfileId = base.activeProfileId ?: safeProfiles.firstOrNull()?.id,
@@ -469,6 +491,7 @@ class SecurityPreferences(context: Context) {
             customBlockedDomains = base.customBlockedDomains ?: emptyList(),
             perAppMode = base.perAppMode ?: com.opsdeck.app.vpn.PerAppProxyMode.ALL_APPS,
             selectedAppPackages = base.selectedAppPackages ?: emptyList(),
+            customPerAppPresets = safeCustomPresets,
             switchRule = base.switchRule ?: com.opsdeck.app.vpn.VpnServerSwitchRule.MANUAL_FAILOVER,
             preferredCountryCode = base.preferredCountryCode ?: "",
             autoCheckIntervalMinutes = com.opsdeck.app.vpn.VpnAutoCheckInterval.fromMinutes(base.autoCheckIntervalMinutes).minutes,

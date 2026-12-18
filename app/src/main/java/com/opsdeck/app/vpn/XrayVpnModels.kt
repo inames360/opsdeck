@@ -3,21 +3,6 @@ package com.opsdeck.app.vpn
 import androidx.compose.runtime.Immutable
 import com.google.gson.annotations.SerializedName
 
-enum class PerAppProxyMode(val label: String, val subtitle: String) {
-    ALL_APPS(
-        label = "All Apps",
-        subtitle = "Proxy every installed app (OpsDeck itself is bypassed to prevent SSH loops)"
-    ),
-    BYPASS_SELECTED(
-        label = "Bypass Selected",
-        subtitle = "Proxy all apps EXCEPT the ones you select below"
-    ),
-    ONLY_SELECTED(
-        label = "Only Selected",
-        subtitle = "Proxy ONLY the apps you select below (all other apps go direct)"
-    )
-}
-
 enum class VpnServerSwitchRule(
     val shortLabel: String,
     val title: String,
@@ -146,6 +131,14 @@ data class VpnProfile(
 }
 
 @Immutable
+data class CustomPerAppPreset(
+    @SerializedName("id") val id: String,
+    @SerializedName("name") val name: String,
+    @SerializedName("mode") val mode: PerAppProxyMode = PerAppProxyMode.ONLY_SELECTED,
+    @SerializedName("packages") val packages: List<String> = emptyList()
+)
+
+@Immutable
 data class VpnSettings(
     @SerializedName("profiles") val profiles: List<VpnProfile> = emptyList(),
     @SerializedName("activeProfileId") val activeProfileId: String? = null,
@@ -159,6 +152,7 @@ data class VpnSettings(
     @SerializedName("customBlockedDomains") val customBlockedDomains: List<String> = emptyList(),
     @SerializedName("perAppMode") val perAppMode: PerAppProxyMode = PerAppProxyMode.ALL_APPS,
     @SerializedName("selectedAppPackages") val selectedAppPackages: List<String> = emptyList(),
+    @SerializedName("customPerAppPresets") val customPerAppPresets: List<CustomPerAppPreset> = emptyList(),
     /** Always-on low-power battery tuning: disables Xray logging/stats and uses lean socket timeouts. */
     @SerializedName("lowPowerBatteryMode") val lowPowerBatteryMode: Boolean = true,
     /** Live top-bar notification showing real-time Proxy vs Non-Proxy (Direct) speeds (pauses when screen is off). */
@@ -230,74 +224,6 @@ data class VpnRuntimeSnapshot(
     /** Monotonic id of the tunnel session this snapshot belongs to (incremented per successful start). */
     val sessionId: Long = 0L
 )
-
-/**
- * Per-App Proxy preset for AI assistants, AI agents, coding agents, and generative AI apps that are often
- * geo-restricted. Routing only these apps through Xray-core keeps every other app direct.
- */
-val AI_ONLY_SELECTED_PRESET_PACKAGES: List<String> = listOf(
-    // Frontier AI Assistants
-    "com.openai.chatgpt",                             // ChatGPT (OpenAI)
-    "com.anthropic.claude",                           // Claude (Anthropic)
-    "com.google.android.apps.bard",                   // Google Gemini
-    "com.google.android.apps.labs.language.tailwind", // NotebookLM / Gemini Notebook
-    "ai.x.grok",                                      // Grok (xAI)
-    "ai.perplexity.app.android",                      // Perplexity
-    "ai.perplexity.comet",                            // Perplexity Comet
-    "com.microsoft.copilot",                          // Microsoft Copilot
-    "com.microsoft.office.officehubrow",              // Microsoft 365 Copilot
-    "ai.mistral.chat",                                // Mistral Vibe / Le Chat
-    "com.facebook.stella",                            // Meta AI
-    // AI Agents & Coding
-    "tech.butterfly.app",                             // Manus AI Agent
-    "com.poe.android",                                // Poe (Multi-model AI)
-    "com.replit.app",                                 // Replit AI Agent
-    "com.github.android",                             // GitHub (Copilot mobile)
-    "ai.character.app",                               // Character.AI
-    // Generative Voice & Music AI
-    "io.elevenlabs.coreapp",                          // ElevenLabs
-    "com.suno.android",                               // Suno AI
-    // OAuth & Play Integrity runtime (needed for app sign-in when Google services are blocked)
-    "com.google.android.gms"
-)
-
-/**
- * Filters a Per-App VPN [preset] to packages actually installed on the device when [installedPackages]
- * is already loaded; returns the full [preset] if the installed list is not yet loaded.
- */
-fun resolveInstalledPresetPackages(preset: List<String>, installedPackages: Set<String>): List<String> =
-    if (installedPackages.isEmpty()) preset else preset.filter { it in installedPackages }
-
-/**
- * Broader "Only Selected" Per-App Proxy preset for networks that block common global services: the AI preset plus
- * messaging, Google core apps, mainstream browsers and Microsoft cloud apps. Everything else stays direct.
- */
-val GFW_ONLY_SELECTED_PRESET_PACKAGES: List<String> = (AI_ONLY_SELECTED_PRESET_PACKAGES + listOf(
-    // Messaging & Social
-    "com.whatsapp",
-    "org.telegram.messenger",
-    "com.linkedin.android",
-    // Google Core & Apps
-    "com.android.vending",
-    "com.google.android.gms",
-    "com.google.android.gsf",
-    "com.google.android.gm",
-    "com.google.android.youtube",
-    "com.google.android.apps.maps",
-    "com.google.android.apps.photos",
-    "com.google.android.keep",
-    "com.google.android.googlequicksearchbox",
-    "com.google.android.apps.walletnfcrel",
-    "com.google.android.apps.authenticator2",
-    // Browsers
-    "com.android.chrome",
-    "org.mozilla.firefox",
-    // Microsoft Cloud
-    "com.microsoft.skydrive",
-    "com.microsoft.office.outlook",
-    "com.microsoft.office.officehubrow",
-    "com.azure.authenticator"
-)).distinct()
 
 /** Built-in fleet VPN profiles = the ones bundled in this build's optional seed (empty in the public build). */
 val DEFAULT_FLEET_VPN_PROFILES: List<VpnProfile>

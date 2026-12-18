@@ -62,15 +62,18 @@ import com.opsdeck.app.ui.theme.Spacing
 import com.opsdeck.app.ui.vpn.VpnHeroPowerCard
 import com.opsdeck.app.ui.vpn.VpnRoutingAndBatteryCard
 import com.opsdeck.app.ui.vpn.VpnLatencyHistoryCard
+import com.opsdeck.app.ui.vpn.VpnPerAppOverlayDialogs
 import com.opsdeck.app.ui.vpn.VpnServerSwitchRuleCard
 import com.opsdeck.app.ui.vpn.VpnViewModel
+import com.opsdeck.app.ui.vpn.addMissingAiAppsAction
+import com.opsdeck.app.ui.vpn.applyBuiltInPerAppPresetAction
+import com.opsdeck.app.ui.vpn.applyCustomPerAppPresetAction
 import com.opsdeck.app.ui.vpn.vpnAdBlockSectionItems
 import com.opsdeck.app.ui.vpn.vpnConfigSectionItems
 import com.opsdeck.app.ui.vpn.vpnPerAppSectionItems
+import com.opsdeck.app.vpn.CustomPerAppPreset
 import com.opsdeck.app.vpn.DEFAULT_FLEET_VPN_PROFILES
-import com.opsdeck.app.vpn.AI_ONLY_SELECTED_PRESET_PACKAGES
-import com.opsdeck.app.vpn.resolveInstalledPresetPackages
-import com.opsdeck.app.vpn.GFW_ONLY_SELECTED_PRESET_PACKAGES
+import com.opsdeck.app.vpn.PerAppPresetApplyMode
 import com.opsdeck.app.vpn.PerAppProxyMode
 import com.opsdeck.app.vpn.OpsDeckVpnService
 import com.opsdeck.app.vpn.VpnConnectionState
@@ -78,6 +81,7 @@ import com.opsdeck.app.vpn.VpnProfile
 import com.opsdeck.app.vpn.VpnRoutingMode
 import com.opsdeck.app.vpn.VpnServerSwitchEngine
 import com.opsdeck.app.vpn.VpnServerSwitchRule
+import com.opsdeck.app.vpn.VpnSettings
 import com.opsdeck.app.vpn.VpnTunnelMode
 import com.opsdeck.app.vpn.XrayConfigBuilder
 import kotlinx.coroutines.Dispatchers
@@ -143,6 +147,12 @@ fun VpnControlPanel(
     var customListUrlInput by remember { mutableStateOf("") }
     var appSearchQuery by remember { mutableStateOf("") }
     var showSystemApps by remember { mutableStateOf(false) }
+    var showSelectedOnly by remember { mutableStateOf(false) }
+    var presetApplyModeName by rememberSaveable { mutableStateOf(PerAppPresetApplyMode.REPLACE.name) }
+    val presetApplyMode = PerAppPresetApplyMode.entries.find { it.name == presetApplyModeName } ?: PerAppPresetApplyMode.REPLACE
+    var showSavePerAppPresetDialog by remember { mutableStateOf(false) }
+    var confirmDeletePerAppPreset by remember { mutableStateOf<CustomPerAppPreset?>(null) }
+    var confirmClearSelectedApps by remember { mutableStateOf(false) }
     // Survive the VPN-permission round trip even if the activity is recreated meanwhile
     var pendingStartProfileId by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingHonorSwitchRule by rememberSaveable { mutableStateOf(true) }
@@ -360,16 +370,22 @@ fun VpnControlPanel(
     }
     val syncedCount = remember(parsedUrisById) { parsedUrisById.values.count { it != null } }
     val selectedPackagesSet = remember(settings.selectedAppPackages) { settings.selectedAppPackages.toSet() }
+    val installedPackagesSet = remember(uiState.installedApps) { uiState.installedApps.map { it.packageName }.toSet() }
     val enabledAdBlockSet = remember(settings.enabledAdBlockListIds) { settings.enabledAdBlockListIds.toSet() }
 
-    val filteredApps = remember(uiState.installedApps, appSearchQuery, showSystemApps, selectedPackagesSet) {
+    val filteredApps = remember(uiState.installedApps, appSearchQuery, showSystemApps, showSelectedOnly, selectedPackagesSet) {
         val q = appSearchQuery.trim()
         uiState.installedApps
             .filter { app ->
-                (showSystemApps || !app.isSystem || app.packageName in selectedPackagesSet) &&
+                (!showSelectedOnly || app.packageName in selectedPackagesSet) &&
+                    (showSystemApps || !app.isSystem || app.packageName in selectedPackagesSet) &&
                     (q.isEmpty() || app.label.contains(q, ignoreCase = true) || app.packageName.contains(q, ignoreCase = true))
             }
             .sortedByDescending { it.packageName in selectedPackagesSet }
+    }
+
+    val persistPerAppSettings: (VpnSettings, Boolean) -> Unit = { updated, markDirty ->
+        vpnViewModel.persistSettings(updated, markDirtyIfConnected = markDirty)
     }
 
     val haptics = LocalHapticFeedback.current
@@ -731,40 +747,45 @@ fun VpnControlPanel(
 
             VpnSubTab.APPS -> vpnPerAppSectionItems(
                 settings = settings,
+                installedApps = uiState.installedApps,
                 filteredApps = filteredApps,
                 selectedPackagesSet = selectedPackagesSet,
+                installedPackagesSet = installedPackagesSet,
                 isLoadingApps = uiState.isLoadingApps,
                 appSearchQuery = appSearchQuery,
                 onAppSearchQueryChange = { appSearchQuery = it },
                 showSystemApps = showSystemApps,
                 onToggleShowSystemApps = { showSystemApps = !showSystemApps },
-                onApplyAiPreset = {
-                    val installed = uiState.installedApps.map { it.packageName }.toSet()
-                    val matched = resolveInstalledPresetPackages(AI_ONLY_SELECTED_PRESET_PACKAGES, installed)
-                    if (matched.isEmpty()) {
-                        messenger.notify(context, "No AI preset apps installed — select apps manually", FeedbackLevel.WARNING)
-                    } else {
-                        vpnViewModel.persistSettings(settings.copy(perAppMode = PerAppProxyMode.ONLY_SELECTED, selectedAppPackages = matched))
-                        val label = if (installed.isEmpty()) "${matched.size} apps" else "${matched.size} installed of ${AI_ONLY_SELECTED_PRESET_PACKAGES.size}"
-                        messenger.notify(context, "Applied AI Apps Preset ($label)", FeedbackLevel.SUCCESS)
-                    }
+                showSelectedOnly = showSelectedOnly,
+                onToggleShowSelectedOnly = { showSelectedOnly = !showSelectedOnly },
+                presetApplyMode = presetApplyMode,
+                onSelectPresetApplyMode = { presetApplyModeName = it.name },
+                onApplyPreset = { preset ->
+                    applyBuiltInPerAppPresetAction(
+                        preset, settings, installedPackagesSet, presetApplyMode, context.packageName,
+                        persistPerAppSettings
+                    ) { msg, lvl -> messenger.notify(context, msg, lvl) }
                 },
-                onApplyGfwPreset = {
-                    val installed = uiState.installedApps.map { it.packageName }.toSet()
-                    val matched = resolveInstalledPresetPackages(GFW_ONLY_SELECTED_PRESET_PACKAGES, installed)
-                    if (matched.isEmpty()) {
-                        messenger.notify(context, "No GFW preset apps installed — select apps manually", FeedbackLevel.WARNING)
-                    } else {
-                        vpnViewModel.persistSettings(settings.copy(perAppMode = PerAppProxyMode.ONLY_SELECTED, selectedAppPackages = matched))
-                        val label = if (installed.isEmpty()) "${matched.size} apps" else "${matched.size} installed of ${GFW_ONLY_SELECTED_PRESET_PACKAGES.size}"
-                        messenger.notify(context, "Applied GFW Preset ($label)", FeedbackLevel.SUCCESS)
-                    }
+                onAddMissingAiApps = { missing ->
+                    addMissingAiAppsAction(
+                        missing, settings, context.packageName, persistPerAppSettings
+                    ) { msg, lvl -> messenger.notify(context, msg, lvl) }
                 },
+                onApplyCustomPreset = { customPreset ->
+                    applyCustomPerAppPresetAction(
+                        customPreset, settings, installedPackagesSet, presetApplyMode, context.packageName,
+                        persistPerAppSettings
+                    ) { msg, lvl -> messenger.notify(context, msg, lvl) }
+                },
+                onRequestSaveCustomPreset = { showSavePerAppPresetDialog = true },
+                onRequestDeleteCustomPreset = { confirmDeletePerAppPreset = it },
+                onRequestClearSelectedApps = { confirmClearSelectedApps = true },
                 onSelectPerAppMode = { mode -> vpnViewModel.persistSettings(settings.copy(perAppMode = mode)) },
                 onToggleAppPackage = { pkg, isChecked ->
                     val updated = if (isChecked) (settings.selectedAppPackages + pkg).distinct() else settings.selectedAppPackages - pkg
                     vpnViewModel.persistSettings(settings.copy(selectedAppPackages = updated))
-                }
+                },
+                selfPackageName = context.packageName
             )
         }
         }
@@ -797,5 +818,19 @@ fun VpnControlPanel(
         },
         onDismissRecovery = { showRecoverySheet = false },
         onDismissSniTester = { showSniTesterDialog = false }
+    )
+
+    VpnPerAppOverlayDialogs(
+        settings = settings,
+        selfPackageName = context.packageName,
+        showSavePresetDialog = showSavePerAppPresetDialog,
+        confirmDeletePreset = confirmDeletePerAppPreset,
+        confirmClearSelected = confirmClearSelectedApps,
+        onDismissSavePreset = { showSavePerAppPresetDialog = false },
+        onDismissDeletePreset = { confirmDeletePerAppPreset = null },
+        onDismissClearSelected = { confirmClearSelectedApps = false },
+        onResetSelectedFilter = { showSelectedOnly = false },
+        onPersistSettings = persistPerAppSettings,
+        onNotify = { msg, lvl -> messenger.notify(context, msg, lvl) }
     )
 }
