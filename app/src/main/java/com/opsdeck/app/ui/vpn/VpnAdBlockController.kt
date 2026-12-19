@@ -32,7 +32,7 @@ fun LazyListScope.vpnAdBlockSectionFromController(
     controller: VpnAdBlockController,
     vpnViewModel: VpnViewModel,
     context: Context,
-    messenger: AppMessenger,
+    messenger: AppMessenger?,
     onToggleBlockAdOnly: (Boolean) -> Unit,
     onOpenPerAppTab: () -> Unit
 ) {

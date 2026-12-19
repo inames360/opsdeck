@@ -4,6 +4,7 @@ import com.google.gson.JsonParser
 import com.opsdeck.app.model.CoreLog
 import com.opsdeck.app.vpn.ProxyUriCodec
 import com.opsdeck.app.vpn.VpnRoutingMode
+import com.opsdeck.app.vpn.XrayAdBlockConfigSupport
 import com.opsdeck.app.vpn.XrayConfigBuilder
 import org.junit.After
 import org.junit.Assert.assertEquals
