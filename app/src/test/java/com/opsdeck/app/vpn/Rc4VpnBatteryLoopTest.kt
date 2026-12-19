@@ -164,4 +164,36 @@ class Rc4VpnBatteryLoopTest {
         assertEquals(9_000_000L, snap.proxyTotalTxBytes)
         job.cancel()
     }
+
+    @Test
+    fun `idle zero-rate ticks skip redundant snapshot allocations even when live notifications are off`() = runTest {
+        XrayCoreBridge.outboundStatsOverride = { XrayCoreBridge.OutboundStatsDelta() }
+        val writes = AtomicInteger(0)
+        val monitor = VpnTrafficMonitor(
+            context = ctx,
+            scope = backgroundScope,
+            screenInteractiveFlow = MutableStateFlow(true),
+            hasScreenStateReceiver = { true },
+            isLiveSession = { true },
+            updateSessionState = { _, _ ->
+                writes.incrementAndGet()
+                true
+            },
+            onWatchdogRecover = {}
+        )
+        val job = monitor.start(
+            sessionId = 1L,
+            profileId = "alpha",
+            profileName = "alpha",
+            routingMode = VpnRoutingMode.GLOBAL_NO_ROUTING,
+            adBlockOn = false,
+            perAppSummary = "",
+            lowPower = false,
+            updateNotification = false
+        )
+        advanceTimeBy(35_000L)
+        runCurrent()
+        assertEquals("Only the initial transition to 0 B/s should write a snapshot", 1, writes.get())
+        job.cancel()
+    }
 }

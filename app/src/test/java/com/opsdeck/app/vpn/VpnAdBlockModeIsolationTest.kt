@@ -53,4 +53,44 @@ class VpnAdBlockModeIsolationTest {
         val service = File(root, "app/src/main/java/com/opsdeck/app/vpn/OpsDeckVpnService.kt").readText()
         assertTrue("Reconnect must keep the old TUN until the new one is up", service.contains("stopCoreKeepTun()"))
     }
+
+    @Test
+    fun hasReadyStartTargetGuardsTileAndWidgetBeforePrepare() {
+        val validUri = "vless://11111111-2222-3333-4444-555555555555@198.51.100.10:443?security=tls&sni=edge.example.net#Edge"
+        val unsynced = VpnProfile(id = "p1", name = "Unsynced", vlessUri = "")
+        val synced = VpnProfile(id = "p2", name = "Synced", vlessUri = validUri)
+
+        assertFalse(TunnelRouter.hasReadyStartTarget(VpnSettings(profiles = emptyList(), adBlockOnlyMode = false)))
+        assertTrue(TunnelRouter.hasReadyStartTarget(VpnSettings(profiles = emptyList(), adBlockOnlyMode = true)))
+
+        assertFalse(
+            "MANUAL_STRICT with an unsynced active profile must not steal VPN slot via prepare()",
+            TunnelRouter.hasReadyStartTarget(
+                VpnSettings(
+                    profiles = listOf(unsynced, synced),
+                    activeProfileId = "p1",
+                    switchRule = VpnServerSwitchRule.MANUAL_STRICT
+                )
+            )
+        )
+        assertTrue(
+            "Failover rule with a synced backup is ready to auto-pick",
+            TunnelRouter.hasReadyStartTarget(
+                VpnSettings(
+                    profiles = listOf(unsynced, synced),
+                    activeProfileId = "p1",
+                    switchRule = VpnServerSwitchRule.MANUAL_FAILOVER
+                )
+            )
+        )
+        assertTrue(
+            TunnelRouter.hasReadyStartTarget(
+                VpnSettings(
+                    profiles = listOf(unsynced, synced),
+                    activeProfileId = "p2",
+                    switchRule = VpnServerSwitchRule.MANUAL_STRICT
+                )
+            )
+        )
+    }
 }

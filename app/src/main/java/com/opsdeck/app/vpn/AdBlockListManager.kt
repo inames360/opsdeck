@@ -74,6 +74,7 @@ object AdBlockListManager {
     const val LIST_EASYLIST = "easylist"
     const val LIST_AWAVENUE_ADS = "awavenue_ads"
     const val LIST_EASYLIST_CHINA = "easylist_china"
+    const val LIST_ANTI_AD = "anti_ad"
     const val LIST_EASYPRIVACY = "easyprivacy"
     const val LIST_OISD_SMALL = "oisd_small"
     const val LIST_STEVENBLACK = "stevenblack"
@@ -94,6 +95,8 @@ object AdBlockListManager {
      */
     val BUILTIN_CN_AD_DOMAINS: List<String> = AdBlockBuiltinDomains.CN
 
+    val BUILTIN_CN_REGEX_PATTERNS: List<String> = AdBlockBuiltinDomains.CN_REGEX_PATTERNS
+
     // Backward-compatible alias for earlier callers/tests
     val BUILTIN_CN_APP_AD_DOMAINS: List<String> = BUILTIN_CN_AD_DOMAINS
 
@@ -109,7 +112,7 @@ object AdBlockListManager {
         AdBlockFilterList(
             id = LIST_CN_AD_FREE,
             name = "CN Apps Ad-Free",
-            description = "Offline ByteDance, Tencent GDT, Baidu, Alibaba, Kuaishou & CN SDKs",
+            description = "Offline Douyin/ByteDance, Kuaishou, Xiaohongshu, Tencent, Baidu, Alibaba, JD & CN SDKs",
             url = "",
             defaultEnabled = true,
             bundledDomains = BUILTIN_CN_AD_DOMAINS
@@ -119,7 +122,7 @@ object AdBlockListManager {
             name = "AWAvenue Ads Rule (Chinese Apps)",
             description = "Community mobile app ad-blocking filter for Chinese apps (AWAvenue)",
             url = "https://raw.githubusercontent.com/TG-Twilight/AWAvenue-Ads-Rule/main/AWAvenue-Ads-Rule.txt",
-            defaultEnabled = false
+            defaultEnabled = true
         ),
         AdBlockFilterList(
             id = LIST_EASYLIST,
@@ -133,6 +136,13 @@ object AdBlockListManager {
             name = "EasyList China",
             description = "Chinese sites ad-blocking list (github.com/easylist/easylistchina)",
             url = "https://raw.githubusercontent.com/easylist/easylistchina/master/easylistchina.txt",
+            defaultEnabled = false
+        ),
+        AdBlockFilterList(
+            id = LIST_ANTI_AD,
+            name = "anti-AD (Chinese Apps & Web)",
+            description = "Comprehensive Chinese mobile app & web ad-blocking list (anti-ad.net)",
+            url = "https://anti-ad.net/adguard.txt",
             defaultEnabled = false
         ),
         AdBlockFilterList(
@@ -165,7 +175,7 @@ object AdBlockListManager {
         )
     )
 
-    val DEFAULT_ENABLED_LIST_IDS: List<String> = listOf(LIST_GLOBAL_AD_FREE, LIST_CN_AD_FREE, LIST_EASYLIST)
+    val DEFAULT_ENABLED_LIST_IDS: List<String> = listOf(LIST_GLOBAL_AD_FREE, LIST_CN_AD_FREE, LIST_AWAVENUE_ADS, LIST_EASYLIST)
 
     const val STALE_THRESHOLD_MS = 7L * 24 * 3600_000L
     const val AUTO_REFRESH_MIN_AGE_MS = 48L * 3600_000L
@@ -192,9 +202,20 @@ object AdBlockListManager {
     internal const val MAX_TOTAL_DOMAINS = 60_000
     internal const val CACHE_FORMAT_VERSION = 2
     private const val META_FORMAT_PREFIX = "# format_v="
+    private const val META_GEOSITE_DEDUPED_PREFIX = "# geosite_deduped="
     private const val META_ELIGIBLE_PREFIX = "# total_eligible="
     private const val META_ALLOW_PREFIX = "# allow="
     internal const val ALLOW_META_PREFIX = META_ALLOW_PREFIX
+    private val REMOTE_LOAD_PRIORITY: Map<String, Int> = mapOf(
+        LIST_AWAVENUE_ADS to 0,
+        LIST_EASYLIST_CHINA to 1,
+        LIST_PETER_LOWE to 2,
+        LIST_OISD_SMALL to 3,
+        LIST_EASYLIST to 4,
+        LIST_ANTI_AD to 5,
+        LIST_EASYPRIVACY to 6,
+        LIST_STEVENBLACK to 7
+    )
     private const val MAX_PERSISTED_ALLOWLIST_PER_LIST = 2_000
     private const val MAX_IN_MEMORY_SNAPSHOT_DOMAINS = 2_000
     private val DOMAIN_REGEX = Regex("""^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:[a-z]{2,}|xn--[a-z0-9-]{2,})$""")
@@ -392,7 +413,7 @@ object AdBlockListManager {
 
     fun isCustomDomainCoveredByBuiltin(domain: String): Boolean {
         val clean = normalizeCustomDomain(domain) ?: return false
-        return isAllowedBySubtree(clean, BUILTIN_DOMAIN_SET)
+        return isAllowedBySubtree(clean, BUILTIN_DOMAIN_SET) || AdBlockBuiltinDomains.matchesCnRegex(clean)
     }
 
     private fun cacheDir(context: Context): File =
@@ -417,7 +438,8 @@ object AdBlockListManager {
     fun hasOutdatedCacheFormat(
         context: Context,
         enabledListIds: List<String>,
-        customUrls: List<String> = emptyList()
+        customUrls: List<String> = emptyList(),
+        geositeAdsEnabled: Boolean = true
     ): Boolean {
         val expectedHeader = "$META_FORMAT_PREFIX$CACHE_FORMAT_VERSION"
         val downloadableIds = BUILTIN_LISTS.filter { it.id in enabledListIds && it.url.isNotBlank() }.map { it.id }
@@ -425,9 +447,20 @@ object AdBlockListManager {
         for (id in downloadableIds + customIds) {
             val file = cacheFileForId(context, id)
             if (!file.exists()) continue
-            val firstLine = runCatching { file.bufferedReader(Charsets.UTF_8).use { it.readLine()?.trim().orEmpty() } }
-                .getOrDefault("")
-            if (firstLine != expectedHeader) return true
+            var formatLine = ""
+            var geositeDedupedLine: String? = null
+            runCatching {
+                file.bufferedReader(Charsets.UTF_8).use { reader ->
+                    for (i in 0 until 4) {
+                        val line = reader.readLine()?.trim() ?: break
+                        if (line.isEmpty() || !line.startsWith("#")) break
+                        if (i == 0) formatLine = line
+                        else if (line.startsWith(META_GEOSITE_DEDUPED_PREFIX)) geositeDedupedLine = line
+                    }
+                }
+            }
+            if (formatLine != expectedHeader) return true
+            if (!geositeAdsEnabled && geositeDedupedLine != "${META_GEOSITE_DEDUPED_PREFIX}0") return true
         }
         return false
     }
@@ -543,26 +576,26 @@ object AdBlockListManager {
         maxTotalDomains: Int = MAX_TOTAL_DOMAINS,
         customAllowedDomains: List<String> = emptyList()
     ): CachedDomainLoadResult {
-        val merged = LinkedHashSet<String>(minOf(maxTotalDomains, 16_384))
-        val crossListAllow = HashSet<String>().apply {
+        val bundledMerged = LinkedHashSet<String>(minOf(maxTotalDomains, 512))
+        val remoteMerged = LinkedHashSet<String>(minOf(maxTotalDomains, 16_384))
+        val userAllow = HashSet<String>().apply {
             customAllowedDomains.forEach { raw -> normalizeCustomDomain(raw)?.let { add(it) } }
         }
+        val remoteCrossListAllow = HashSet<String>()
         var capReached = false
         val bundledById = BUILTIN_LISTS.associate { it.id to it.bundledDomains }
         val (bundledIds, remoteIds) = enabledListIds.partition { bundledById[it].orEmpty().isNotEmpty() }
-        val targetIds = bundledIds + customUrls.map { customListId(it) } + remoteIds
-        for (id in targetIds) {
-            val bundled = bundledById[id].orEmpty()
-            if (bundled.isNotEmpty()) {
-                for (d in bundled) {
-                    if (merged.size >= maxTotalDomains) {
-                        if (d !in merged) capReached = true
-                        continue
-                    }
-                    merged.add(d)
+        val sortedRemoteIds = remoteIds.sortedBy { REMOTE_LOAD_PRIORITY[it] ?: 100 }
+        for (id in bundledIds) {
+            for (d in bundledById[id].orEmpty()) {
+                if (bundledMerged.size >= maxTotalDomains) {
+                    if (d !in bundledMerged) capReached = true
+                    continue
                 }
-                continue
+                bundledMerged.add(d)
             }
+        }
+        for (id in customUrls.map { customListId(it) } + sortedRemoteIds) {
             val file = cacheFileForId(context, id)
             if (!file.exists()) continue
             runCatching {
@@ -572,23 +605,31 @@ object AdBlockListManager {
                         if (clean.isEmpty()) continue
                         if (clean.startsWith(META_ALLOW_PREFIX)) {
                             val allowDom = clean.removePrefix(META_ALLOW_PREFIX).trim()
-                            if (allowDom.isNotEmpty()) crossListAllow.add(allowDom)
+                            if (allowDom.isNotEmpty()) remoteCrossListAllow.add(allowDom)
                             continue
                         }
                         if (clean.startsWith("#")) continue
-                        if (merged.size >= maxTotalDomains) {
-                            if (clean !in merged) capReached = true
+                        if (clean in bundledMerged) continue
+                        if (bundledMerged.size + remoteMerged.size >= maxTotalDomains) {
+                            if (clean !in remoteMerged) capReached = true
                             continue
                         }
-                        merged.add(clean)
+                        remoteMerged.add(clean)
                     }
                 }
             }
         }
-        if (crossListAllow.isNotEmpty()) {
-            merged.removeAll { isAllowedBySubtree(it, crossListAllow) }
+        if (remoteCrossListAllow.isNotEmpty()) {
+            remoteMerged.removeAll { isAllowedBySubtree(it, remoteCrossListAllow) }
         }
-        return CachedDomainLoadResult(domains = merged.toList(), capReached = capReached)
+        val combined = LinkedHashSet<String>(bundledMerged.size + remoteMerged.size).apply {
+            addAll(bundledMerged)
+            addAll(remoteMerged)
+        }
+        if (userAllow.isNotEmpty()) {
+            combined.removeAll { isAllowedBySubtree(it, userAllow) }
+        }
+        return CachedDomainLoadResult(domains = combined.toList(), capReached = capReached)
     }
 
     /**
@@ -627,7 +668,8 @@ object AdBlockListManager {
         context: Context,
         enabledListIds: List<String>,
         customUrls: List<String> = emptyList(),
-        onlyListIds: Set<String>? = null
+        onlyListIds: Set<String>? = null,
+        excludeGeositeAds: Boolean = true
     ): AdBlockUpdateSummary = withContext(Dispatchers.IO) {
         val targets = mutableListOf<AdBlockFilterList>()
         BUILTIN_LISTS.filter { it.id in enabledListIds }.forEach { targets.add(it) }
@@ -646,10 +688,17 @@ object AdBlockListManager {
         // Retries download only the lists that failed (or are missing), never every list again
         if (onlyListIds != null) targets.retainAll { it.id in onlyListIds }
 
-        // Extract geosite:category-ads-all once per update so EasyList/remote lists don't duplicate rules
-        // already handled natively by Xray's geosite.dat (significantly cuts Go domain-matcher PSS).
-        VpnServiceRuntimeSupport.ensureGeoAssetsExtracted(context, context.filesDir)
-        val geositeAds = GeositeAdsReader.loadOrBuildAdsSet(context)
+        // Extract geosite:category-ads-all once per update when enabled so EasyList/remote lists don't duplicate
+        // rules already handled natively by Xray's geosite.dat (significantly cuts Go domain-matcher PSS).
+        val geositeAds = if (excludeGeositeAds) {
+            // A missing/corrupt geosite.dat must not abort the whole list update
+            runCatching {
+                VpnServiceRuntimeSupport.ensureGeoAssetsExtracted(context, context.filesDir)
+                GeositeAdsReader.loadOrBuildAdsSet(context)
+            }.getOrDefault(GeositeAdsSet.EMPTY)
+        } else {
+            GeositeAdsSet.EMPTY
+        }
 
         // At most two downloads at once: each body is held whole in memory while it is parsed.
         val downloadGate = Semaphore(2)
@@ -681,6 +730,9 @@ object AdBlockListManager {
                             tmpFile.bufferedWriter(Charsets.UTF_8).use { writer ->
                                 writer.write(META_FORMAT_PREFIX)
                                 writer.write(CACHE_FORMAT_VERSION.toString())
+                                writer.newLine()
+                                writer.write(META_GEOSITE_DEDUPED_PREFIX)
+                                writer.write(if (excludeGeositeAds) "1" else "0")
                                 writer.newLine()
                                 if (parsed.totalEligibleCount > domains.size) {
                                     writer.write(META_ELIGIBLE_PREFIX)

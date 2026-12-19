@@ -78,13 +78,22 @@ class VpnQuickSettingsTileService : TileService() {
 
         val prefs = com.opsdeck.app.model.AppContainer.get(applicationContext).securityPreferences
         val settings = prefs.loadVpnSettings()
+        if (!TunnelRouter.hasReadyStartTarget(settings)) {
+            SafeLog.i(TAG, "Quick Settings tile opening MainActivity for VPN setup")
+            openAppForVpnSetup()
+            return
+        }
         val activeProfile = settings.activeProfile
-        val anySynced = settings.profiles.any { VpnServerSwitchEngine.isSyncedProfile(it) }
         val needsTun = TunnelRouter.needsTun(settings)
         val prepIntent = if (!needsTun) null else runCatching { VpnService.prepare(applicationContext) }.getOrNull()
+        if (prepIntent != null) {
+            SafeLog.i(TAG, "Quick Settings tile opening VpnToggleActivity for VPN consent")
+            openConsentActivity()
+            return
+        }
 
         // Same rule as the boot receiver: a persisted Block Ad Only mode is restored as Block Ad Only
-        if (settings.adBlockOnlyMode && prepIntent == null) {
+        if (settings.adBlockOnlyMode) {
             SafeLog.i(TAG, "Quick Settings tile tapped -> starting Block Ad Only")
             val ok = runCatching {
                 OpsDeckVpnService.startVpn(applicationContext, OpsDeckVpnService.PROFILE_ID_ADBLOCK_ONLY, honorSwitchRule = false)
@@ -92,13 +101,7 @@ class VpnQuickSettingsTileService : TileService() {
             if (ok) renderTile(current.copy(state = VpnConnectionState.CONNECTING, activeProfileName = "Block Ad Only", activeProfileId = OpsDeckVpnService.PROFILE_ID_ADBLOCK_ONLY))
             return
         }
-        if (prepIntent != null && (settings.adBlockOnlyMode || (activeProfile != null && anySynced))) {
-            SafeLog.i(TAG, "Quick Settings tile opening VpnToggleActivity for VPN consent")
-            openConsentActivity()
-            return
-        }
-        if (prepIntent != null || activeProfile == null || !anySynced) {
-            SafeLog.i(TAG, "Quick Settings tile opening MainActivity for VPN permission/setup")
+        if (activeProfile == null) {
             openAppForVpnSetup()
             return
         }

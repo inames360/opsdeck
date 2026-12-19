@@ -156,7 +156,10 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
         if (listsChanged || updated.customAllowedDomains != previousSettings.customAllowedDomains) {
             refreshAdBlockCounts()
         }
-        if (updated.usesAdBlockLists() != previousAdBlockEnabled || (listsChanged && updated.usesAdBlockLists())) {
+        val geositeChanged = updated.effectiveGeositeAdsEnabled != previousSettings.effectiveGeositeAdsEnabled
+        if (updated.usesAdBlockLists() != previousAdBlockEnabled ||
+            ((listsChanged || geositeChanged) && updated.usesAdBlockLists())
+        ) {
             val enabled = updated.usesAdBlockLists()
             viewModelScope.launch(Dispatchers.IO) {
                 com.opsdeck.app.work.FleetWorkScheduler.scheduleAdBlockRefresh(appContext, enabled)
@@ -500,7 +503,8 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
                     AdBlockListManager.updateEnabledLists(
                         context = appContext,
                         enabledListIds = current.enabledAdBlockListIds,
-                        customUrls = current.customAdBlockListUrls
+                        customUrls = current.customAdBlockListUrls,
+                        excludeGeositeAds = current.effectiveGeositeAdsEnabled
                     )
                 }
                 val outcome = AdBlockListManager.evaluateManualUpdateOutcome(summary.results)

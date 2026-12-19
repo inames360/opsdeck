@@ -86,6 +86,18 @@ object TunnelRouter {
     fun needsTun(settings: VpnSettings?): Boolean =
         settings == null || settings.adBlockOnlyMode || settings.tunnelMode != VpnTunnelMode.PROXY_ONLY
 
+    /**
+     * True when [settings] has a playable start target without opening VPN Config first:
+     * Block Ad Only, a synced active profile, or a synced backup allowed by a non-strict switch rule.
+     */
+    fun hasReadyStartTarget(settings: VpnSettings): Boolean {
+        if (settings.adBlockOnlyMode) return true
+        val active = settings.activeProfile ?: return false
+        if (XrayConfigBuilder.parseProxyUri(active.vlessUri) != null) return true
+        return settings.switchRule != VpnServerSwitchRule.MANUAL_STRICT &&
+            settings.profiles.any { VpnServerSwitchEngine.isSyncedProfile(it) }
+    }
+
     /** The start request every entry point uses, so they all restore the same saved mode. */
     fun startRequest(settings: VpnSettings): TunnelStartRequest =
         if (settings.adBlockOnlyMode) {

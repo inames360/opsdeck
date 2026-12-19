@@ -64,7 +64,9 @@ object AdBlockDomainInspector {
             if (AdBlockListManager.isDomainMatchedBySubtree(domain, globalSet)) sources += "Global Ad-Free"
         }
         if (AdBlockListManager.LIST_CN_AD_FREE in settings.enabledAdBlockListIds) {
-            if (AdBlockListManager.isDomainMatchedBySubtree(domain, AdBlockListManager.BUILTIN_CN_AD_DOMAINS.toSet())) {
+            if (AdBlockListManager.isDomainMatchedBySubtree(domain, AdBlockListManager.BUILTIN_CN_AD_DOMAINS.toSet()) ||
+                AdBlockBuiltinDomains.matchesCnRegex(domain)
+            ) {
                 sources += "CN Apps Ad-Free"
             }
         }

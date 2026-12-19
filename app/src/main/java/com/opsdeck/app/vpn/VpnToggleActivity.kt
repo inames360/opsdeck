@@ -37,6 +37,11 @@ class VpnToggleActivity : ComponentActivity() {
         SafeLog.init(applicationContext)
         val source = launchSource()
         val settings = runCatching { AppContainer.get(applicationContext).securityPreferences.loadVpnSettings() }.getOrNull()
+        if (settings != null && !TunnelRouter.hasReadyStartTarget(settings)) {
+            VpnStatusWidgetProvider.handleToggleInternal(applicationContext, source)
+            finish()
+            return
+        }
         val needsTun = TunnelRouter.needsTun(settings)
         val consentIntent = if (needsTun) runCatching { VpnService.prepare(this) }.getOrNull() else null
         if (consentIntent != null) {

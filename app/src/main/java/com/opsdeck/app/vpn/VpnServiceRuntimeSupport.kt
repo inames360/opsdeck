@@ -12,6 +12,7 @@ import java.io.File
 import java.util.Locale
 import kotlinx.coroutines.delay
 import java.net.InetAddress
+import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.security.SecureRandom
 
@@ -105,23 +106,62 @@ object VpnServiceRuntimeSupport {
         }
     }
 
-    /** Proxy Only keeps the documented :10808; in TUN mode fall back to a free port if another app holds it. */
-    internal fun selectLocalSocksPort(isProxyOnly: Boolean): Int {
-        if (isProxyOnly) return 10808
-        val loopback = InetAddress.getByName("127.0.0.1")
-        return runCatching { ServerSocket(10808, 1, loopback).use { 10808 } }
-            .getOrElse { runCatching { ServerSocket(0, 1, loopback).use { it.localPort } }.getOrDefault(10808) }
+    internal data class LanProxyPorts(val socksPort: Int = 0, val httpPort: Int = 0) {
+        val isActive: Boolean get() = socksPort > 0 && httpPort > 0
+        val portSet: Set<Int> get() = if (isActive) setOf(socksPort, httpPort) else emptySet()
     }
 
-    internal fun selectLocalHttpProxyEndpoint(isProxyOnly: Boolean): OpsDeckVpnService.LocalHttpProxyEndpoint {
+    private fun canBindPort(addr: InetAddress, port: Int): Boolean =
+        runCatching {
+            ServerSocket().use { sock ->
+                sock.reuseAddress = true
+                sock.bind(InetSocketAddress(addr, port), 1)
+                true
+            }
+        }.getOrDefault(false)
+
+    private fun pickFreePort(addr: InetAddress, avoidPorts: Set<Int>, fallback: Int): Int {
+        repeat(3) {
+            val port = runCatching { ServerSocket(0, 1, addr).use { it.localPort } }.getOrDefault(0)
+            if (port in 1024..65535 && port !in avoidPorts) return port
+        }
+        var candidate = fallback
+        while (candidate in avoidPorts && candidate < 65535) candidate++
+        return candidate
+    }
+
+    /** Allocates LAN-exposed SOCKS5/HTTP ports when sharing VPN to hotspot/LAN devices. */
+    internal fun selectLanProxyPorts(allowLanProxy: Boolean, isProxyOnly: Boolean): LanProxyPorts {
+        if (!allowLanProxy) return LanProxyPorts()
+        if (isProxyOnly) return LanProxyPorts(socksPort = 10808, httpPort = 10809)
+        val wildcard = InetAddress.getByName("0.0.0.0")
+        val socksPort = if (canBindPort(wildcard, 10808)) 10808 else pickFreePort(wildcard, emptySet(), 10818)
+        val httpPort = if (10809 != socksPort && canBindPort(wildcard, 10809)) {
+            10809
+        } else {
+            pickFreePort(wildcard, setOf(socksPort), 10819)
+        }
+        return LanProxyPorts(socksPort = socksPort, httpPort = httpPort)
+    }
+
+    /** Proxy Only keeps the documented :10808; in TUN mode fall back to a free port if busy or reserved for LAN. */
+    internal fun selectLocalSocksPort(isProxyOnly: Boolean, avoidPorts: Set<Int> = emptySet()): Int {
+        if (isProxyOnly) return 10808
+        val loopback = InetAddress.getByName("127.0.0.1")
+        if (10808 !in avoidPorts && canBindPort(loopback, 10808)) return 10808
+        return pickFreePort(loopback, avoidPorts, fallback = 10808)
+    }
+
+    internal fun selectLocalHttpProxyEndpoint(
+        isProxyOnly: Boolean,
+        avoidPorts: Set<Int> = emptySet()
+    ): OpsDeckVpnService.LocalHttpProxyEndpoint {
         if (isProxyOnly) return OpsDeckVpnService.LocalHttpProxyEndpoint(port = 10809)
         val loopback = InetAddress.getByName("127.0.0.1")
-        val port = runCatching {
-            ServerSocket(10809, 1, loopback).use { 10809 }
-        }.getOrElse {
-            runCatching {
-                ServerSocket(0, 1, loopback).use { it.localPort }
-            }.getOrDefault(10809)
+        val port = if (10809 !in avoidPorts && canBindPort(loopback, 10809)) {
+            10809
+        } else {
+            pickFreePort(loopback, avoidPorts, fallback = 10809)
         }
         val secretBytes = ByteArray(12)
         SecureRandom().nextBytes(secretBytes)
@@ -341,7 +381,8 @@ object VpnServiceRuntimeSupport {
         val hkAdFreeEnabled: Boolean,
         val includeGeositeAds: Boolean,
         val totalDomainCount: Int,
-        val sinkholeGeositeAds: Boolean = includeGeositeAds
+        val sinkholeGeositeAds: Boolean = includeGeositeAds,
+        val blockedRegexPatterns: List<String> = emptyList()
     )
 
     internal fun resolveAdBlockRuntimeInputs(
@@ -349,7 +390,7 @@ object VpnServiceRuntimeSupport {
         settings: VpnSettings,
         adBlockOn: Boolean
     ): AdBlockRuntimeInputs {
-        if (!adBlockOn) return AdBlockRuntimeInputs(emptyList(), false, false, 0, false)
+        if (!adBlockOn) return AdBlockRuntimeInputs(emptyList(), false, false, 0, false, emptyList())
         val appCtx = context.applicationContext ?: context
         val cachedFilterDomains = AdBlockListManager.loadCachedDomains(
             context = appCtx,
@@ -358,6 +399,8 @@ object VpnServiceRuntimeSupport {
             customAllowedDomains = settings.customAllowedDomains
         )
         val hkAdFreeEnabled = AdBlockListManager.LIST_GLOBAL_AD_FREE in settings.enabledAdBlockListIds
+        val cnAdFreeEnabled = AdBlockListManager.LIST_CN_AD_FREE in settings.enabledAdBlockListIds
+        val blockedRegexPatterns = if (cnAdFreeEnabled) AdBlockListManager.BUILTIN_CN_REGEX_PATTERNS else emptyList()
         val geositeAdsOn = settings.effectiveGeositeAdsEnabled
         val allowedSet = settings.customAllowedDomains.mapNotNull { AdBlockListManager.normalizeCustomDomain(it) }.toSet()
         val merged = LinkedHashSet<String>()
@@ -388,7 +431,14 @@ object VpnServiceRuntimeSupport {
             }
             !overlapsGeosite
         }
-        val totalDomainCount = listDomainCount + (if (geositeAdsOn) geositeAds.size else 0)
-        return AdBlockRuntimeInputs(cachedFilterDomains, hkAdFreeEnabled, geositeAdsOn, totalDomainCount, sinkholeGeositeAds)
+        val totalDomainCount = listDomainCount + blockedRegexPatterns.size + (if (geositeAdsOn) geositeAds.size else 0)
+        return AdBlockRuntimeInputs(
+            cachedFilterDomains = cachedFilterDomains,
+            hkAdFreeEnabled = hkAdFreeEnabled,
+            includeGeositeAds = geositeAdsOn,
+            totalDomainCount = totalDomainCount,
+            sinkholeGeositeAds = sinkholeGeositeAds,
+            blockedRegexPatterns = blockedRegexPatterns
+        )
     }
 }

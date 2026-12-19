@@ -4,6 +4,7 @@ import com.opsdeck.app.vpn.AdBlockListManager
 import com.opsdeck.app.vpn.VpnStatusWidgetProvider
 import com.opsdeck.app.vpn.VpnToggleActivity
 import com.opsdeck.app.vpn.XrayCoreBridge
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -57,6 +58,39 @@ class Pre6HardeningTest {
         releaseHungStartLatch.countDown()
         assertTrue("Late-returning controller must be stopped immediately", lateStopCalled.await(3, TimeUnit.SECONDS))
         assertFalse("Core must remain stopped after late return cleanup", XrayCoreBridge.isRunning())
+    }
+
+    @Test
+    fun `XrayCoreBridge startWithTimeout cleans up TUN and late starter when caller coroutine is cancelled`() = runBlocking {
+        val startedLatch = CountDownLatch(1)
+        val releaseStartLatch = CountDownLatch(1)
+        val lateStopCalled = CountDownLatch(1)
+        val onTimedOutCalled = AtomicBoolean(false)
+
+        XrayCoreBridge.coreStarterOverride = { _, _, _ ->
+            startedLatch.countDown()
+            releaseStartLatch.await(5, TimeUnit.SECONDS)
+            Result.success { lateStopCalled.countDown() }
+        }
+
+        val job = launch {
+            XrayCoreBridge.startWithTimeout(
+                configJson = "{}",
+                tunFd = 43,
+                timeoutMs = 10_000L,
+                onTimedOut = { onTimedOutCalled.set(true) }
+            )
+        }
+        assertTrue("Starter should enter blocking call", startedLatch.await(2, TimeUnit.SECONDS))
+        job.cancel()
+        job.join()
+
+        assertTrue("Cancellation must trigger onTimedOut TUN cleanup", onTimedOutCalled.get())
+        assertFalse("Core must not report running after cancellation", XrayCoreBridge.isRunning())
+
+        releaseStartLatch.countDown()
+        assertTrue("Late-returning starter after cancellation must tear down immediately", lateStopCalled.await(3, TimeUnit.SECONDS))
+        assertFalse("Core must remain stopped after cancelled start finishes", XrayCoreBridge.isRunning())
     }
 
     @Test

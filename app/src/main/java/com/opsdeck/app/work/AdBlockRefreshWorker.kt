@@ -39,7 +39,12 @@ class AdBlockRefreshWorker(
         val attempts = AdBlockListAttempts.read(applicationContext)
         val brandNewMissing = missingIds.any { AdBlockListAttempts.isNeverAttempted(attempts[it]) }
         val cacheFormatOutdated = !onlyMissing &&
-            AdBlockListManager.hasOutdatedCacheFormat(applicationContext, enabledIds, customUrls)
+            AdBlockListManager.hasOutdatedCacheFormat(
+                context = applicationContext,
+                enabledListIds = enabledIds,
+                customUrls = customUrls,
+                geositeAdsEnabled = settings.effectiveGeositeAdsEnabled
+            )
         if (onlyMissing && missingIds.isEmpty() && runAttemptCount == 0) {
             return Result.success()
         }
@@ -78,7 +83,8 @@ class AdBlockRefreshWorker(
                 context = applicationContext,
                 enabledListIds = enabledIds,
                 customUrls = customUrls,
-                onlyListIds = onlyListIds
+                onlyListIds = onlyListIds,
+                excludeGeositeAds = settings.effectiveGeositeAdsEnabled
             )
             val remoteResults = summary.results.filter { r ->
                 AdBlockListManager.BUILTIN_LISTS.find { it.id == r.listId }?.url?.isNotBlank() != false

@@ -422,6 +422,7 @@ fun VpnControlPanel(
                         onToggleConnect = { currentlyActive ->
                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                             if (currentlyActive) OpsDeckVpnService.stopVpn(context)
+                            else if (settings.adBlockOnlyMode) requestBlockAdOnly(true)
                             else requestConnect(settings.activeProfile?.id, honorSwitchRule = true)
                         },
                         onOpenRecovery = { showRecoverySheet = true }
@@ -570,6 +571,12 @@ fun VpnControlPanel(
                 item(key = "vpn_routing_battery") {
                     VpnRoutingAndBatteryCard(
                         settings = settings,
+                        lanHttpPort = if (runtime.lanHttpPort > 0) runtime.lanHttpPort else 10809,
+                        lanSocksPort = if (runtime.lanSocksPort > 0) runtime.lanSocksPort else 10808,
+                        onCopyProxyAddress = { address ->
+                            ShareUtils.copyToClipboard(context, address, "LAN Proxy", showLegacyToast = false)
+                            messenger.notify(context, "Copied $address", FeedbackLevel.SUCCESS)
+                        },
                         onPersistSettings = { updated, markDirty ->
                             vpnViewModel.persistSettings(updated, markDirtyIfConnected = markDirty)
                         }

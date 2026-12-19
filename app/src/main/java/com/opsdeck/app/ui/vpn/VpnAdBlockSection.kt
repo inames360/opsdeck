@@ -163,7 +163,7 @@ fun LazyListScope.vpnAdBlockSectionItems(
                         PerAppProxyMode.ONLY_SELECTED ->
                             "Block Ad Only filters all apps. VPN + AdBlock only filters ${settings.selectedAppPackages.size} selected app(s)."
                         PerAppProxyMode.BYPASS_SELECTED ->
-                            "Block Ad Only filters all apps. VPN + AdBlock bypasses ${settings.selectedAppPackages.size} app(s)."
+                            "Block Ad Only filters all apps. VPN + AdBlock bypasses ${settings.selectedAppPackages.size} app(s) — use All Apps + Split Routing (LAN+CN) to filter CN apps like Douyin over VPN."
                         PerAppProxyMode.ALL_APPS -> ""
                     }
                 } else when (settings.perAppMode) {
@@ -222,8 +222,8 @@ fun LazyListScope.vpnAdBlockSectionItems(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Strict DNS Guard (DoT & DoH)", style = MaterialTheme.typography.bodyMedium, color = AppColors.textPrimary)
-                        Text("Block external port 853 & browser DoH endpoints so apps cannot bypass AdBlock", style = MaterialTheme.typography.bodySmall, color = AppColors.textSecondary)
+                        Text("Strict DNS Guard (DoT, DoH & HTTPDNS)", style = MaterialTheme.typography.bodyMedium, color = AppColors.textPrimary)
+                        Text("Block external port 853, DoH & app HTTPDNS so apps cannot bypass AdBlock", style = MaterialTheme.typography.bodySmall, color = AppColors.textSecondary)
                     }
                     Switch(checked = settings.strictAdBlockDnsGuard, onCheckedChange = null)
                 }
@@ -285,12 +285,12 @@ fun LazyListScope.vpnAdBlockSectionItems(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "CN Apps Ad-Free · ${AdBlockListManager.BUILTIN_CN_AD_DOMAINS.size} domains",
+                            text = "CN Apps Ad-Free · ${AdBlockListManager.BUILTIN_CN_AD_DOMAINS.size} domains + ${AdBlockListManager.BUILTIN_CN_REGEX_PATTERNS.size} patterns",
                             style = MaterialTheme.typography.bodyMedium,
                             color = AppColors.textPrimary
                         )
                         Text(
-                            text = "ByteDance, Tencent, Baidu, Alibaba, Kuaishou & CN SDKs (offline)",
+                            text = "Douyin/ByteDance, Kuaishou, Xiaohongshu, Tencent, Baidu, Alibaba, JD & CN SDKs (offline)",
                             style = MaterialTheme.typography.bodySmall,
                             color = AppColors.textSecondary
                         )

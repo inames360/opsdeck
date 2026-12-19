@@ -178,6 +178,7 @@ data class VpnSettings(
     /** Persisted JSON schema version for safe forward/backward migrations. */
     @SerializedName("tunnelMode") val tunnelMode: VpnTunnelMode = VpnTunnelMode.TUN_VPN,
     @SerializedName("tunMtu") val tunMtu: Int = 1400,
+    @SerializedName("allowLanProxy") val allowLanProxy: Boolean = false,
     @SerializedName("schemaVersion") val schemaVersion: Int = CURRENT_SCHEMA_VERSION
 ) {
     companion object {
@@ -234,7 +235,10 @@ data class VpnRuntimeSnapshot(
     /** Verified end-to-end traffic health (only meaningful while [state] is CONNECTED). */
     val health: VpnHealth = VpnHealth.UNKNOWN,
     /** Monotonic id of the tunnel session this snapshot belongs to (incremented per successful start). */
-    val sessionId: Long = 0L
+    val sessionId: Long = 0L,
+    /** Active LAN/Hotspot proxy ports when `allowLanProxy` is enabled; 0 when loopback-only. */
+    val lanSocksPort: Int = 0,
+    val lanHttpPort: Int = 0
 )
 
 /** Built-in fleet VPN profiles = the ones bundled in this build's optional seed (empty in the public build). */

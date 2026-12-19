@@ -332,7 +332,12 @@ object FleetWorkScheduler {
         val missingIds = com.opsdeck.app.vpn.AdBlockListManager.missingRemoteListIds(context, enabledIds, customUrls)
         val attempts = com.opsdeck.app.vpn.AdBlockListAttempts.read(context)
         val missingAfterFailure = missingIds.any { !com.opsdeck.app.vpn.AdBlockListAttempts.isNeverAttempted(attempts[it]) }
-        val outdated = com.opsdeck.app.vpn.AdBlockListManager.hasOutdatedCacheFormat(context, enabledIds, customUrls)
+        val outdated = com.opsdeck.app.vpn.AdBlockListManager.hasOutdatedCacheFormat(
+            context = context,
+            enabledListIds = enabledIds,
+            customUrls = customUrls,
+            geositeAdsEnabled = settings.effectiveGeositeAdsEnabled
+        )
         if (missingIds.isNotEmpty() || outdated) {
             val oneTimeConstraints = when {
                 outdated || missingAfterFailure -> constraints

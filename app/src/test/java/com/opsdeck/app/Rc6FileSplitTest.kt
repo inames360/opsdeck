@@ -150,7 +150,8 @@ class Rc6FileSplitTest {
     @Test
     fun editorFieldsRoundTripAShareLink() {
         val uri = "vless://11111111-2222-3333-4444-555555555555@198.51.100.10:8443" +
-            "?security=tls&sni=edge.example.net&type=grpc&serviceName=svc#Edge"
+            "?security=tls&sni=edge.example.net&alpn=h2%2Chttp%2F1.1&allowInsecure=1" +
+            "&type=grpc&serviceName=svc&mode=multi&authority=auth.example.net#Edge"
         val parsed = XrayConfigBuilder.parseProxyUri(uri)
         assertNotNull(parsed)
         val fields = VpnProfileEditorFields(parsed)
@@ -166,13 +167,21 @@ class Rc6FileSplitTest {
         assertEquals(parsed?.uuid, rebuilt?.uuid)
         assertEquals(parsed?.sni, rebuilt?.sni)
         assertEquals(parsed?.serviceName, rebuilt?.serviceName)
+        assertEquals("h2,http/1.1", rebuilt?.alpn)
+        assertEquals("multi", rebuilt?.grpcMode)
+        assertEquals("auth.example.net", rebuilt?.authority)
+        assertEquals(true, rebuilt?.allowInsecure)
 
+        val xhttpUri = "vless://11111111-2222-3333-4444-555555555555@198.51.100.10:443" +
+            "?security=tls&sni=edge.example.net&type=xhttp&path=%2Fxhttp&mode=stream-up#EdgeX"
+        val parsedXhttp = requireNotNull(XrayConfigBuilder.parseProxyUri(xhttpUri))
         val empty = VpnProfileEditorFields(null)
         assertEquals("vless", empty.protocol)
         assertEquals("tcp", empty.network)
         assertEquals("No link until address and UUID are set", "", empty.buildUri("x"))
-        empty.applyParsed(requireNotNull(parsed))
+        empty.applyParsed(parsedXhttp)
         assertEquals("198.51.100.10", empty.address)
-        assertEquals("svc", empty.path)
+        assertEquals("/xhttp", empty.path)
+        assertEquals("stream-up", XrayConfigBuilder.parseProxyUri(empty.buildUri("EdgeX"))?.xhttpMode)
     }
 }

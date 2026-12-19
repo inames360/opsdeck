@@ -77,7 +77,7 @@ object VpnServerSwitchEngine {
         XrayConfigBuilder.parseProxyUri(profile.vlessUri) != null
 
     /**
-     * Probes real end-to-end proxy latency for [profiles] with bounded concurrency (`MAX_CONCURRENT_PROBES = 3`)
+     * Probes real end-to-end proxy latency for [profiles] with bounded concurrency (`MAX_CONCURRENT_PROBES = 2`)
      * so mobile RAM/CPU stay lean. Returns `profileId -> realDelayMs` (`>0` ms or [DELAY_UNREACHABLE]).
      */
     suspend fun probeProfilesRealDelay(
@@ -89,6 +89,7 @@ object VpnServerSwitchEngine {
         val synced = profiles.filter { isSyncedProfile(it) }
         if (synced.isEmpty()) return@withContext emptyMap()
         lastProbeError = ""
+        val firstFailureRef = java.util.concurrent.atomic.AtomicReference("")
         val semaphore = Semaphore(MAX_CONCURRENT_PROBES)
         val results = coroutineScope {
             synced.map { profile ->
@@ -98,19 +99,23 @@ object VpnServerSwitchEngine {
                             withTimeoutOrNull(SINGLE_PROBE_TIMEOUT_MS) {
                                 probeFn(profile)
                             } ?: run {
-                                lastProbeError = "Timed out after ${SINGLE_PROBE_TIMEOUT_MS / 1000}s"
+                                firstFailureRef.compareAndSet("", "Timed out after ${SINGLE_PROBE_TIMEOUT_MS / 1000}s")
                                 DELAY_UNREACHABLE
                             }
                         } catch (e: CancellationException) {
                             throw e
                         } catch (t: Throwable) {
-                            lastProbeError = t.message?.trim().orEmpty().ifEmpty { t.javaClass.simpleName }
+                            val msg = t.message?.trim().orEmpty().ifEmpty { t.javaClass.simpleName }
+                            firstFailureRef.compareAndSet("", msg)
                             DELAY_UNREACHABLE
                         }
                         profile.id to (if (ms > 0L) ms else DELAY_UNREACHABLE)
                     }
                 }
             }.awaitAll().toMap()
+        }
+        if (lastProbeError.isBlank() && firstFailureRef.get().isNotBlank()) {
+            lastProbeError = firstFailureRef.get()
         }
         val ok = results.values.count { it > 0L }
         if (ok == 0) {
@@ -130,13 +135,17 @@ object VpnServerSwitchEngine {
         activeConnectedProfileId: String? = null
     ): Long {
         val primaryUrl = testUrl.ifBlank { DEFAULT_PROBE_URL }
-        // If this profile is currently connected, measure directly over the active CoreController first
+        // If this profile is currently connected, measure directly over the active CoreController without spawning a second core
         if (activeConnectedProfileId != null && profile.id == activeConnectedProfileId && XrayCoreBridge.isRunning()) {
             val coreGen = XrayCoreBridge.currentGeneration()
             val liveMs = XrayCoreBridge.measureDelay(primaryUrl, expectedGeneration = coreGen)
             if (liveMs > 0L) return liveMs
-            val liveFallback = XrayCoreBridge.measureDelay(FALLBACK_PROBE_URL, expectedGeneration = coreGen)
-            if (liveFallback > 0L) return liveFallback
+            if (primaryUrl != FALLBACK_PROBE_URL) {
+                val liveFallback = XrayCoreBridge.measureDelay(FALLBACK_PROBE_URL, expectedGeneration = coreGen)
+                if (liveFallback > 0L) return liveFallback
+            }
+            lastProbeError = "${profile.name} live tunnel unreachable"
+            return DELAY_UNREACHABLE
         }
         // Fast TCP pre-check (2.5s) so intermittently powered-off servers fail fast instead of blocking 16s
         val endpoint = XrayConfigBuilder.resolveProbeEndpoint(profile.vlessUri, profile.cdnAddressOverride, profile.cdnPortOverride) ?: run {

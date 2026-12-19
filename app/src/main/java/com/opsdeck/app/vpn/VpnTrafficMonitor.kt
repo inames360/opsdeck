@@ -156,7 +156,7 @@ internal class VpnTrafficMonitor(
                 consecutiveIdleTicks = (consecutiveIdleTicks + 1).coerceAtMost(100)
             }
             // Skip redundant StateFlow snapshot allocation and NotificationManager payload work on steady 0 B/s ticks
-            if (!hasTraffic && !lastHadNonZeroRates && lastNotifLine.isNotEmpty()) {
+            if (!hasTraffic && !lastHadNonZeroRates && (!updateNotification || lastNotifLine.isNotEmpty())) {
                 continue
             }
             lastHadNonZeroRates = hasTraffic

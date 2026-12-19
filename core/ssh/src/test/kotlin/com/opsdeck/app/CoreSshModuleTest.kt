@@ -47,8 +47,16 @@ class CoreSshModuleTest {
         val cmd = SshCommandCatalog.extractXrayVlessUri("edge-a", "198.51.100.13", "example.net")
         assertTrue(cmd.contains("edge-a"))
         assertTrue(cmd.contains("198.51.100.13"))
-        assertTrue(cmd.contains("example.net"))
+        assertTrue(cmd.contains("DNS_DOMAIN='example.net'"))
         assertEquals("'it'\\''s'", SshCommandCatalog.shellQuote("it's"))
+
+        val blankDomainCmd = SshCommandCatalog.extractXrayVlessUri("edge-v6", "2001:db8::1", "  ")
+        assertTrue(blankDomainCmd.contains("DNS_DOMAIN=''"))
+        assertTrue(blankDomainCmd.contains("DIAL_IP=\"[\$NODE_IP]\""))
+        assertFalse(blankDomainCmd.contains("\$NODE_HOST.:443"))
+
+        val unsafeDomainCmd = SshCommandCatalog.extractXrayVlessUri("edge-a", "198.51.100.13", "example.net;id")
+        assertTrue(unsafeDomainCmd.contains("DNS_DOMAIN='example.net;id'"))
     }
 
     @Test

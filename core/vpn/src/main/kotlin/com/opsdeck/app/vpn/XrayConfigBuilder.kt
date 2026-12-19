@@ -111,13 +111,15 @@ object XrayConfigBuilder {
         baseDomains: List<String>,
         filterListDomains: List<String>,
         customBlockedDomains: List<String>,
-        allowedDomains: Set<String> = emptySet()
+        allowedDomains: Set<String> = emptySet(),
+        blockedRegexPatterns: List<String> = emptyList()
     ): String = XrayAdBlockConfigSupport.serializeBlockedDomainsArrayJson(
         includeGeositeAds = includeGeositeAds,
         baseDomains = baseDomains,
         filterListDomains = filterListDomains,
         customBlockedDomains = customBlockedDomains,
-        allowedDomains = allowedDomains
+        allowedDomains = allowedDomains,
+        blockedRegexPatterns = blockedRegexPatterns
     )
 
     private fun finalizeConfigJson(root: JsonObject, streamedDomainsArray: String?): String {
@@ -174,7 +176,11 @@ object XrayConfigBuilder {
         tunMtu: Int = 1400,
         customAllowedDomains: List<String> = emptyList(),
         sinkholeGeositeAds: Boolean = includeGeositeAds,
-        strictAdBlockDnsGuard: Boolean = false
+        strictAdBlockDnsGuard: Boolean = false,
+        blockedRegexPatterns: List<String> = emptyList(),
+        allowLanProxy: Boolean = false,
+        lanSocksPort: Int = XrayAdBlockConfigSupport.DEFAULT_LAN_SOCKS_PORT,
+        lanHttpPort: Int = XrayAdBlockConfigSupport.DEFAULT_LAN_HTTP_PORT
     ): String {
         val root = JsonObject()
         root.add("log", JsonObject().apply {
@@ -198,6 +204,10 @@ object XrayConfigBuilder {
             filterListDomains = filterListDomains,
             allowedSet = allowedSet
         )
+        val dnsSinkholeRegexes = XrayAdBlockConfigSupport.collectDnsSinkholeRegexPatterns(
+            blockedRegexPatterns = blockedRegexPatterns,
+            allowedSet = allowedSet
+        )
 
         root.add("dns", JsonObject().apply {
             val hostsObj = JsonObject().apply {
@@ -209,6 +219,9 @@ object XrayConfigBuilder {
                 if (sinkholeGeositeAds) addProperty("geosite:category-ads-all", "0.0.0.0")
                 dnsSinkholeDomains.forEach { domain ->
                     addProperty("domain:$domain", "0.0.0.0")
+                }
+                dnsSinkholeRegexes.forEach { pattern ->
+                    addProperty("regexp:$pattern", "0.0.0.0")
                 }
             }
             if (hostsObj.size() > 0) add("hosts", hostsObj)
@@ -242,6 +255,9 @@ object XrayConfigBuilder {
                     addProperty("routeOnly", false)
                 })
             })
+            if (allowLanProxy) {
+                XrayAdBlockConfigSupport.buildLanProxyInbounds(lanSocksPort, lanHttpPort).forEach { add(it) }
+            }
         })
 
         // Direct (freedom) is first -> default outbound for ALL non-ad traffic (no remote VPN proxy).
@@ -275,6 +291,9 @@ object XrayConfigBuilder {
             addProperty("port", "53")
             addProperty("outboundTag", "dns-out")
         })
+        if (allowLanProxy) {
+            rules.add(XrayAdBlockConfigSupport.buildLanLoopbackGuardRule(listOf("lan-socks-in", "lan-http-in")))
+        }
         if (allowedSet.isNotEmpty()) {
             rules.add(buildAllowlistRoutingRule(allowedSet, outboundTag = "direct"))
         }
@@ -283,7 +302,8 @@ object XrayConfigBuilder {
             baseDomains = baseDomains,
             filterListDomains = filterListDomains,
             customBlockedDomains = customBlockedDomains,
-            allowedDomains = allowedSet
+            allowedDomains = allowedSet,
+            blockedRegexPatterns = blockedRegexPatterns
         )
         val hasBlockedEntries = streamedDomains.length > 2
         if (hasBlockedEntries) {
@@ -313,7 +333,9 @@ object XrayConfigBuilder {
             addProperty("outboundTag", "block")
         })
         root.add("routing", JsonObject().apply {
-            addProperty("domainStrategy", "AsIs")
+            // With LAN sharing, resolve hostnames that match no rule so the loopback SSRF guard also catches
+            // domains (e.g. localhost, *.localtest.me) that resolve to 127.0.0.1.
+            addProperty("domainStrategy", if (allowLanProxy) "IPIfNonMatch" else "AsIs")
             add("rules", rules)
         })
         return finalizeConfigJson(root, if (hasBlockedEntries) streamedDomains else null)
@@ -352,7 +374,11 @@ object XrayConfigBuilder {
         bypassGeoIpCountries: List<String> = emptyList(),
         customAllowedDomains: List<String> = emptyList(),
         sinkholeGeositeAds: Boolean = includeGeositeAds,
-        strictAdBlockDnsGuard: Boolean = false
+        strictAdBlockDnsGuard: Boolean = false,
+        blockedRegexPatterns: List<String> = emptyList(),
+        allowLanProxy: Boolean = false,
+        lanSocksPort: Int = XrayAdBlockConfigSupport.DEFAULT_LAN_SOCKS_PORT,
+        lanHttpPort: Int = XrayAdBlockConfigSupport.DEFAULT_LAN_HTTP_PORT
     ): String {
         val rawParsed = parseProxyUri(vlessUri)
             ?: throw IllegalArgumentException("Unsupported or invalid proxy URI (supported: vless://, vmess://, trojan://, ss://)")
@@ -402,6 +428,14 @@ object XrayConfigBuilder {
         } else {
             emptySet()
         }
+        val dnsSinkholeRegexes = if (adBlockEnabled) {
+            XrayAdBlockConfigSupport.collectDnsSinkholeRegexPatterns(
+                blockedRegexPatterns = blockedRegexPatterns,
+                allowedSet = allowedSet
+            )
+        } else {
+            emptyList()
+        }
 
         root.add("dns", JsonObject().apply {
             val hostsObj = JsonObject().apply {
@@ -417,6 +451,9 @@ object XrayConfigBuilder {
                 dnsSinkholeDomains.forEach { domain ->
                     addProperty("domain:$domain", "0.0.0.0")
                 }
+                dnsSinkholeRegexes.forEach { pattern ->
+                    addProperty("regexp:$pattern", "0.0.0.0")
+                }
             }
             if (hostsObj.size() > 0) {
                 add("hosts", hostsObj)
@@ -430,8 +467,15 @@ object XrayConfigBuilder {
                             add("full:cloudflare-dns.com")
                             if (proxyBootstrapDomain != null) add("full:$proxyBootstrapDomain")
                         })
-                        addProperty("skipFallback", true)
+                        addProperty("skipFallback", proxyBootstrapDomain == null)
                     })
+                    if (proxyBootstrapDomain != null) {
+                        add(JsonObject().apply {
+                            addProperty("address", "1.0.0.1")
+                            add("domains", JsonArray().apply { add("full:$proxyBootstrapDomain") })
+                            addProperty("skipFallback", true)
+                        })
+                    }
                     if (adBlockEnabled && useAdBlockDns && allowedSet.isNotEmpty()) {
                         add(buildAllowlistDnsServer(allowedSet))
                     }
@@ -509,7 +553,7 @@ object XrayConfigBuilder {
             inbounds.add(JsonObject().apply {
                 addProperty("tag", "socks-in")
                 addProperty("port", localSocksProxyPort.coerceIn(1024, 65535))
-                addProperty("listen", "127.0.0.1")
+                addProperty("listen", if (allowLanProxy && !enableTunInbound) "0.0.0.0" else "127.0.0.1")
                 addProperty("protocol", "socks")
                 add("settings", JsonObject().apply {
                     if (localHttpProxyUser.isNotBlank() && localHttpProxyPassword.isNotBlank()) {
@@ -541,7 +585,7 @@ object XrayConfigBuilder {
         inbounds.add(JsonObject().apply {
             addProperty("tag", "http-in")
             addProperty("port", safeHttpPort)
-            addProperty("listen", "127.0.0.1")
+            addProperty("listen", if (allowLanProxy && !enableTunInbound) "0.0.0.0" else "127.0.0.1")
             addProperty("protocol", "http")
             if (localHttpProxyUser.isNotBlank() && localHttpProxyPassword.isNotBlank()) {
                 add("settings", JsonObject().apply {
@@ -553,7 +597,18 @@ object XrayConfigBuilder {
                     })
                 })
             }
+            add("sniffing", JsonObject().apply {
+                addProperty("enabled", true)
+                add("destOverride", JsonArray().apply {
+                    add("http")
+                    add("tls")
+                    add("quic")
+                })
+            })
         })
+        if (allowLanProxy && enableTunInbound) {
+            XrayAdBlockConfigSupport.buildLanProxyInbounds(lanSocksPort, lanHttpPort).forEach { inbounds.add(it) }
+        }
         root.add("inbounds", inbounds)
 
         val outbounds = JsonArray()
@@ -590,6 +645,11 @@ object XrayConfigBuilder {
                 addProperty("port", "53")
                 addProperty("outboundTag", "dns-out")
             })
+            if (allowLanProxy) {
+                rules.add(XrayAdBlockConfigSupport.buildLanLoopbackGuardRule(listOf("lan-socks-in", "lan-http-in")))
+            }
+        } else if (allowLanProxy) {
+            rules.add(XrayAdBlockConfigSupport.buildLanLoopbackGuardRule(listOf("socks-in", "http-in")))
         }
 
         var streamedAdBlockDomains: String? = null
@@ -603,7 +663,8 @@ object XrayConfigBuilder {
                 baseDomains = baseDomains,
                 filterListDomains = filterListDomains,
                 customBlockedDomains = customBlockedDomains,
-                allowedDomains = allowedSet
+                allowedDomains = allowedSet,
+                blockedRegexPatterns = blockedRegexPatterns
             )
             if (serialized.length > 2) {
                 streamedAdBlockDomains = serialized
@@ -625,7 +686,7 @@ object XrayConfigBuilder {
                 add("ip", JsonArray().apply {
                     add("223.5.5.5")
                     add("223.6.6.6")
-                    if (!hasCnGeoBypass && proxyBootstrapDomain != null) add("1.0.0.1")
+                    if (proxyBootstrapDomain != null) add("1.0.0.1")
                 })
                 addProperty("outboundTag", "direct")
             })
@@ -708,7 +769,7 @@ object XrayConfigBuilder {
                 // geosite rules so regional CDN/edge sites without a geosite entry still go direct.
                 addProperty(
                     "domainStrategy",
-                    if (hasAnyGeoBypass) "IPIfNonMatch" else "AsIs"
+                    if (hasAnyGeoBypass || allowLanProxy) "IPIfNonMatch" else "AsIs"
                 )
                 add("rules", rules)
             })

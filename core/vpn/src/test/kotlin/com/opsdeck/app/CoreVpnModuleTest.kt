@@ -348,4 +348,229 @@ class CoreVpnModuleTest {
         assertNotNull("VPN strict DoH guard must be scoped to tun-in", vpnDohGuard)
         assertFalse("VPN strict DoH guard must never match dns-internal", vpnDohGuard!!.getAsJsonArray("inboundTag").any { it.asString == "dns-internal" })
     }
+
+    @Test
+    fun `blockedRegexPatterns emit dns hosts and routing block rules with allowlist safety`() {
+        val patterns = listOf(
+            """^p[0-9]+-ad-sign\.(?:byteimg\.com|douyinpic\.com)$""",
+            """^ads[0-9]+-normal(?:-[a-z0-9-]+)?\.zijieapi\.com$"""
+        )
+
+        val adOnlyJson = XrayConfigBuilder.buildAdBlockOnlyConfigJson(
+            useAdBlockDns = true,
+            includeDefaultDomains = false,
+            includeGeositeAds = false,
+            blockedRegexPatterns = patterns
+        )
+        val adOnlyRoot = JsonParser.parseString(adOnlyJson).asJsonObject
+        val adOnlyHosts = adOnlyRoot.getAsJsonObject("dns").getAsJsonObject("hosts")
+        assertEquals("0.0.0.0", adOnlyHosts.get("regexp:${patterns[0]}")?.asString)
+        assertEquals("0.0.0.0", adOnlyHosts.get("regexp:${patterns[1]}")?.asString)
+        val adOnlyBlockDomains = adOnlyRoot.getAsJsonObject("routing").getAsJsonArray("rules")
+            .map { it.asJsonObject }
+            .first { it.get("outboundTag")?.asString == "block" && it.has("domain") }
+            .getAsJsonArray("domain").map { it.asString }
+        assertTrue(adOnlyBlockDomains.contains("regexp:${patterns[0]}"))
+        assertTrue(adOnlyBlockDomains.contains("regexp:${patterns[1]}"))
+
+        // Exact subdomain allowlist omits overlapping regex from dns.hosts
+        val exactAllowJson = XrayConfigBuilder.buildXrayConfigJson(
+            vlessUri = uri,
+            adBlockEnabled = true,
+            includeDefaultDomains = false,
+            includeGeositeAds = false,
+            customAllowedDomains = listOf("p3-ad-sign.byteimg.com"),
+            blockedRegexPatterns = patterns
+        )
+        val exactAllowRoot = JsonParser.parseString(exactAllowJson).asJsonObject
+        val exactAllowHosts = exactAllowRoot.getAsJsonObject("dns").getAsJsonObject("hosts")
+        assertFalse("Exact subdomain allowlist must suppress overlapping regex from dns.hosts", exactAllowHosts.has("regexp:${patterns[0]}"))
+        assertEquals("0.0.0.0", exactAllowHosts.get("regexp:${patterns[1]}")?.asString)
+        val exactAllowRules = exactAllowRoot.getAsJsonObject("routing").getAsJsonArray("rules").map { it.asJsonObject }
+        val allowIdx = exactAllowRules.indexOfFirst { r ->
+            r.get("outboundTag")?.asString == "proxy" &&
+                r.getAsJsonArray("domain")?.any { it.asString == "domain:p3-ad-sign.byteimg.com" } == true
+        }
+        val blockIdx = exactAllowRules.indexOfFirst { r ->
+            r.get("outboundTag")?.asString == "block" && r.has("domain")
+        }
+        assertTrue("Allow rule must precede regex block rule", allowIdx in 0 until blockIdx)
+
+        // Parent domain allowlist also omits overlapping regex from dns.hosts
+        val parentAllowJson = XrayConfigBuilder.buildAdBlockOnlyConfigJson(
+            includeDefaultDomains = false,
+            includeGeositeAds = false,
+            customAllowedDomains = listOf("byteimg.com"),
+            blockedRegexPatterns = patterns
+        )
+        val parentAllowHosts = JsonParser.parseString(parentAllowJson).asJsonObject
+            .getAsJsonObject("dns").getAsJsonObject("hosts")
+        assertFalse("Parent domain allowlist must suppress overlapping regex from dns.hosts", parentAllowHosts.has("regexp:${patterns[0]}"))
+        assertEquals("0.0.0.0", parentAllowHosts.get("regexp:${patterns[1]}")?.asString)
+    }
+
+    @Test
+    fun `strict DNS guard blocks direct-IP DoH and safe CN HTTPDNS without blocking WeChat or Alibaba core`() {
+        val guardRules = XrayAdBlockConfigSupport.buildStrictDnsGuardRules()
+        assertEquals(4, guardRules.size)
+        assertTrue(guardRules.all { rule ->
+            rule.get("outboundTag")?.asString == "block" &&
+                rule.getAsJsonArray("inboundTag")?.map { it.asString } == listOf("tun-in")
+        })
+
+        val ipDohRule = guardRules.firstOrNull { r -> r.get("port")?.asString == "443" && r.has("ip") }
+        assertNotNull("Expected direct-IP DoH guard rule", ipDohRule)
+        val blockedIps = ipDohRule!!.getAsJsonArray("ip").map { it.asString }
+        assertTrue(blockedIps.containsAll(listOf("8.8.8.8", "1.1.1.1", "223.5.5.5", "119.29.29.29")))
+
+        val httpDnsRule = guardRules.firstOrNull { r -> r.get("port")?.asString == "80,443" && r.has("domain") }
+        assertNotNull("Expected CN HTTPDNS guard rule", httpDnsRule)
+        val blockedHttpDns = httpDnsRule!!.getAsJsonArray("domain").map { it.asString }
+        assertTrue(blockedHttpDns.contains("domain:httpdns.volcengineapi.com"))
+        assertTrue(blockedHttpDns.contains("domain:httpdns.bilivideo.com"))
+        assertFalse("WeChat HTTPDNS must remain unblocked", blockedHttpDns.any { it.contains("weixin.qq.com") })
+        assertFalse("Alibaba core HTTPDNS must remain unblocked", blockedHttpDns.any { it.contains("httpdns.alicdn.com") || it.contains("aliyuncs.com") })
+    }
+
+    @Test
+    fun `CN bypass domain-backed proxy includes 1_0_0_1 DNS bootstrap fallback and http-in enables sniffing`() {
+        val domainUri = "vless://11111111-2222-3333-4444-555555555555@node.example.net:443?security=tls&sni=node.example.net&type=xhttp&path=/xhttp#EdgeXhttp"
+        val json = XrayConfigBuilder.buildXrayConfigJson(
+            vlessUri = domainUri,
+            routingMode = VpnRoutingMode.BYPASS_LAN_AND_CN,
+            adBlockEnabled = false,
+            hasGeoData = true,
+            hasGeoIpData = true
+        )
+        val root = JsonParser.parseString(json).asJsonObject
+        val dnsServers = root.getAsJsonObject("dns").getAsJsonArray("servers")
+        val primaryBootstrap = dnsServers.firstOrNull { el ->
+            el.isJsonObject &&
+                el.asJsonObject.get("address")?.asString == "223.5.5.5" &&
+                el.asJsonObject.getAsJsonArray("domains")?.any { it.asString == "full:node.example.net" } == true
+        }?.asJsonObject
+        assertNotNull("Expected 223.5.5.5 primary bootstrap in CN bypass", primaryBootstrap)
+        assertEquals(false, primaryBootstrap?.get("skipFallback")?.asBoolean)
+
+        val fallbackBootstrap = dnsServers.firstOrNull { el ->
+            el.isJsonObject &&
+                el.asJsonObject.get("address")?.asString == "1.0.0.1" &&
+                el.asJsonObject.getAsJsonArray("domains")?.any { it.asString == "full:node.example.net" } == true
+        }?.asJsonObject
+        assertNotNull("Expected 1.0.0.1 fallback bootstrap in CN bypass", fallbackBootstrap)
+        assertEquals(true, fallbackBootstrap?.get("skipFallback")?.asBoolean)
+
+        val rules = root.getAsJsonObject("routing").getAsJsonArray("rules").map { it.asJsonObject }
+        val directBootstrapIps = rules.first { r ->
+            r.get("outboundTag")?.asString == "direct" &&
+                r.getAsJsonArray("inboundTag")?.any { it.asString == "dns-internal" } == true &&
+                r.has("ip")
+        }.getAsJsonArray("ip").map { it.asString }
+        assertTrue("1.0.0.1 fallback bootstrap must route direct in CN bypass", "1.0.0.1" in directBootstrapIps)
+
+        val httpIn = root.getAsJsonArray("inbounds").map { it.asJsonObject }.first { it.get("tag")?.asString == "http-in" }
+        val httpSniff = httpIn.getAsJsonObject("sniffing")
+        assertNotNull("http-in must enable domain sniffing", httpSniff)
+        assertEquals(true, httpSniff?.get("enabled")?.asBoolean)
+        assertEquals(listOf("http", "tls", "quic"), httpSniff?.getAsJsonArray("destOverride")?.map { it.asString })
+    }
+
+    @Test
+    fun `allowLanProxy exposes 0_0_0_0 listeners with loopback SSRF guard and defaults to loopback-only`() {
+        val uri = "vless://11111111-2222-3333-4444-555555555555@node.example.net:443?security=tls&sni=node.example.net#LanTest"
+
+        // Default allowLanProxy = false keeps every mode loopback-only with no LAN guard rule
+        val defaultConfigs = listOf(
+            XrayConfigBuilder.buildXrayConfigJson(vlessUri = uri, adBlockEnabled = false, enableTunInbound = true),
+            XrayConfigBuilder.buildXrayConfigJson(vlessUri = uri, adBlockEnabled = false, enableTunInbound = false),
+            XrayConfigBuilder.buildAdBlockOnlyConfigJson(includeDefaultDomains = false, includeGeositeAds = false)
+        )
+        defaultConfigs.forEach { cfg ->
+            val root = JsonParser.parseString(cfg).asJsonObject
+            val inbounds = root.getAsJsonArray("inbounds").map { it.asJsonObject }
+            assertFalse("Default config must not bind 0.0.0.0", inbounds.any { it.get("listen")?.asString == "0.0.0.0" })
+            assertFalse("Default config must not add lan-* inbounds", inbounds.any { it.get("tag")?.asString?.startsWith("lan-") == true })
+        }
+
+        // TUN_VPN with allowLanProxy = true isolates authenticated internal http-in on 127.0.0.1
+        val tunLan = JsonParser.parseString(
+            XrayConfigBuilder.buildXrayConfigJson(
+                vlessUri = uri,
+                adBlockEnabled = false,
+                enableTunInbound = true,
+                localHttpProxyPort = 43210,
+                localHttpProxyUser = "sbx",
+                localHttpProxyPassword = "test-password",
+                allowLanProxy = true,
+                lanSocksPort = 10808,
+                lanHttpPort = 10809
+            )
+        ).asJsonObject
+        val tunInbounds = tunLan.getAsJsonArray("inbounds").map { it.asJsonObject }
+        val internalHttp = tunInbounds.first { it.get("tag")?.asString == "http-in" }
+        assertEquals("127.0.0.1", internalHttp.get("listen")?.asString)
+        assertEquals(43210, internalHttp.get("port")?.asInt)
+        assertTrue(internalHttp.getAsJsonObject("settings").has("accounts"))
+        val lanSocks = tunInbounds.first { it.get("tag")?.asString == "lan-socks-in" }
+        assertEquals("0.0.0.0", lanSocks.get("listen")?.asString)
+        assertEquals(10808, lanSocks.get("port")?.asInt)
+        assertEquals("noauth", lanSocks.getAsJsonObject("settings").get("auth")?.asString)
+        assertEquals(true, lanSocks.getAsJsonObject("settings").get("udp")?.asBoolean)
+        val lanHttp = tunInbounds.first { it.get("tag")?.asString == "lan-http-in" }
+        assertEquals("0.0.0.0", lanHttp.get("listen")?.asString)
+        assertEquals(10809, lanHttp.get("port")?.asInt)
+        assertFalse(lanHttp.has("settings"))
+        val tunRules = tunLan.getAsJsonObject("routing").getAsJsonArray("rules").map { it.asJsonObject }
+        val tunGuard = tunRules.firstOrNull { r ->
+            r.get("outboundTag")?.asString == "block" &&
+                r.getAsJsonArray("inboundTag")?.map { it.asString } == listOf("lan-socks-in", "lan-http-in")
+        }
+        assertNotNull("Expected loopback SSRF guard for LAN inbounds in TUN mode", tunGuard)
+        val guardIps = listOf("127.0.0.0/8", "0.0.0.0/8", "::1/128", "::/128")
+        assertEquals(guardIps, tunGuard!!.getAsJsonArray("ip").map { it.asString })
+        assertEquals("IPIfNonMatch", tunLan.getAsJsonObject("routing").get("domainStrategy")?.asString)
+
+        // PROXY_ONLY with allowLanProxy = true exposes socks-in and http-in on 0.0.0.0 with SSRF guard
+        val proxyLan = JsonParser.parseString(
+            XrayConfigBuilder.buildXrayConfigJson(
+                vlessUri = uri,
+                adBlockEnabled = false,
+                enableTunInbound = false,
+                allowLanProxy = true
+            )
+        ).asJsonObject
+        val proxyInbounds = proxyLan.getAsJsonArray("inbounds").map { it.asJsonObject }
+        assertEquals("0.0.0.0", proxyInbounds.first { it.get("tag")?.asString == "socks-in" }.get("listen")?.asString)
+        assertEquals("0.0.0.0", proxyInbounds.first { it.get("tag")?.asString == "http-in" }.get("listen")?.asString)
+        assertFalse(proxyInbounds.any { it.get("tag")?.asString?.startsWith("lan-") == true })
+        val proxyRules = proxyLan.getAsJsonObject("routing").getAsJsonArray("rules").map { it.asJsonObject }
+        assertEquals(listOf("socks-in", "http-in"), proxyRules.first().getAsJsonArray("inboundTag").map { it.asString })
+        assertEquals("block", proxyRules.first().get("outboundTag")?.asString)
+        assertEquals(guardIps, proxyRules.first().getAsJsonArray("ip").map { it.asString })
+        assertEquals("IPIfNonMatch", proxyLan.getAsJsonObject("routing").get("domainStrategy")?.asString)
+
+        // Block Ad Only with allowLanProxy = true appends LAN inbounds and places SSRF guard before private direct rule
+        val adOnlyLan = JsonParser.parseString(
+            XrayConfigBuilder.buildAdBlockOnlyConfigJson(
+                includeDefaultDomains = false,
+                includeGeositeAds = false,
+                allowLanProxy = true,
+                lanSocksPort = 10808,
+                lanHttpPort = 10809
+            )
+        ).asJsonObject
+        val adOnlyInbounds = adOnlyLan.getAsJsonArray("inbounds").map { it.asJsonObject }
+        assertTrue(adOnlyInbounds.any { it.get("tag")?.asString == "lan-socks-in" && it.get("listen")?.asString == "0.0.0.0" })
+        assertTrue(adOnlyInbounds.any { it.get("tag")?.asString == "lan-http-in" && it.get("listen")?.asString == "0.0.0.0" })
+        val adOnlyRules = adOnlyLan.getAsJsonObject("routing").getAsJsonArray("rules").map { it.asJsonObject }
+        val adOnlyGuardIdx = adOnlyRules.indexOfFirst { r ->
+            r.get("outboundTag")?.asString == "block" &&
+                r.getAsJsonArray("inboundTag")?.map { it.asString } == listOf("lan-socks-in", "lan-http-in")
+        }
+        val adOnlyPrivateDirectIdx = adOnlyRules.indexOfFirst { r ->
+            r.get("outboundTag")?.asString == "direct" &&
+                r.getAsJsonArray("ip")?.any { it.asString == "127.0.0.0/8" } == true
+        }
+        assertTrue("SSRF guard must precede private direct rule", adOnlyGuardIdx in 0 until adOnlyPrivateDirectIdx)
+    }
 }

@@ -17,9 +17,13 @@ object SshCommandCatalog {
     fun extractXrayVlessUri(hostname: String, publicIp: String, dnsDomain: String): String {
         val safeHost = shellQuote(hostname.trim())
         val safeIp = shellQuote(publicIp.trim())
+        val safeDomain = shellQuote(dnsDomain.trim().trim('.'))
         return """
         NODE_HOST=$safeHost
         NODE_IP=$safeIp
+        DNS_DOMAIN=$safeDomain
+        DIAL_IP="${'$'}NODE_IP"
+        case "${'$'}NODE_IP" in *:*) DIAL_IP="[${'$'}NODE_IP]" ;; esac
         CONTENT=""
         CN=$( (sudo -n docker ps -q --filter name=xray 2>/dev/null || docker ps -q --filter name=xray 2>/dev/null) | head -n1)
         for CFG in /etc/xray/config.json /usr/local/etc/xray/config.json /opt/xray/config.json; do
@@ -66,7 +70,7 @@ object SshCommandCatalog {
             fi
             if [ -n "${'$'}UUID" ]; then
                 if [ -n "${'$'}SNI" ]; then
-                    LINK="vless://${'$'}UUID@${'$'}NODE_IP:${'$'}{PORT:-443}?type=${'$'}{NET:-tcp}&security=reality&sni=${'$'}SNI&fp=chrome"
+                    LINK="vless://${'$'}UUID@${'$'}DIAL_IP:${'$'}{PORT:-443}?type=${'$'}{NET:-tcp}&security=reality&sni=${'$'}SNI&fp=chrome"
                     [ -n "${'$'}SID" ] && LINK="${'$'}LINK&sid=${'$'}SID"
                     [ -n "${'$'}PBK" ] && LINK="${'$'}LINK&pbk=${'$'}PBK"
                     [ -n "${'$'}FLOW" ] && LINK="${'$'}LINK&flow=${'$'}FLOW"
@@ -74,7 +78,12 @@ object SshCommandCatalog {
                     echo "${'$'}LINK#${'$'}NODE_HOST-reality"
                 else
                     P=${'$'}{XPATH:-/xhttp}
-                    echo "vless://${'$'}UUID@${'$'}NODE_HOST.${dnsDomain}:443?type=xhttp&security=tls&sni=${'$'}NODE_HOST.${dnsDomain}&host=${'$'}NODE_HOST.${dnsDomain}&path=${'$'}P#${'$'}NODE_HOST-xhttp"
+                    if [ -n "${'$'}DNS_DOMAIN" ]; then
+                        XHOST="${'$'}NODE_HOST.${'$'}DNS_DOMAIN"
+                        echo "vless://${'$'}UUID@${'$'}XHOST:443?type=xhttp&security=tls&sni=${'$'}XHOST&host=${'$'}XHOST&path=${'$'}P#${'$'}NODE_HOST-xhttp"
+                    else
+                        echo "vless://${'$'}UUID@${'$'}DIAL_IP:${'$'}{PORT:-443}?type=xhttp&security=tls&path=${'$'}P#${'$'}NODE_HOST-xhttp"
+                    fi
                 fi
                 exit 0
             fi

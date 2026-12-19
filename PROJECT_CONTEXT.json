@@ -1,11 +1,11 @@
 {
   "project_name": "OpsDeck",
-  "version": "1.0.0-rc.10",
-  "version_code": 10000110,
+  "version": "1.0.0-rc.11",
+  "version_code": 10000111,
   "version_control": {
     "scheme": "MAJOR.MINOR.PATCH-(pre|rc).N; versionCode = major*10_000_000 + minor*100_000 + patch*1_000 + stage*100 + N (stage 0 = pre, 1 = rc, 2 = final)",
-    "current": "1.0.0-rc.10",
-    "next": "1.0.0 (versionCode 10_000_200) or 1.0.0-rc.11 for fixes found in testing",
+    "current": "1.0.0-rc.11",
+    "next": "1.0.0 (versionCode 10_000_200) or 1.0.0-rc.12 for fixes found in testing",
     "branching": "Commit straight to main; no feature branches or pull requests unless the owner asks.",
     "sync_files": [
       "app/build.gradle.kts",
@@ -80,15 +80,15 @@
     "rc.6 architecture step 2: split files near the 900-line gate (VpnCoreLaunchSupport, SshPoolSlot, DashboardHealthCards, MetricsScreenParts, ActionsHostPickerBar, VpnProfileEditorFields); Rc6FileSplitTest holds the new ceilings",
     "rc.7 architecture step 3: SFTP write, upload, mkdir, rename and delete return their own SftpResult; the global SshEngine.lastWriteError is gone; Rc7SftpPerCallErrorTest enforces it",
     "rc.8 architecture step 4: new Gradle modules :core:ssh (SshRoutingPolicy, SshCommandCatalog, CommandLogFingerprint) and :core:vpn (XrayConfigBuilder, XrayOutboundBuilder, ProxyUriCodec, VpnRoutingMode), both free of Android and app types, with their own unit tests; Rc8CoreModulesTest enforces the boundary",
-    "rc.9 public repo safety: CI and release workflows run on GitHub-hosted ubuntu-latest runners; the release workflow builds no private APK and refuses one in dist/; app lock turns on at once with a saved custom PIN, reading the PIN state no longer writes settings, and an unreadable PIN with no screen lock offers a button to set one up (Rc9PublicCiSafetyTest, Rc9AppLockTest)"
+    "rc.9 public repo safety: CI and release workflows run on GitHub-hosted ubuntu-latest runners; the release workflow builds no private APK and refuses one in dist/; app lock turns on at once with a saved custom PIN, reading the PIN state no longer writes settings, and an unreadable PIN with no screen lock offers a button to set one up (Rc9PublicCiSafetyTest, Rc9AppLockTest)",
+    "rc.10 VPN & AdBlock improvements: 8 Per-App presets with custom preset storage, Bypass LAN/CN/HK + 12-country GeoIP bypass (Google & AI pinned to proxy), user AdBlock allowlist, cross-list @@ merging, 2,500-domain DNS sinkhole budget, DoH canary + optional Strict DNS Guard, standalone Geosite Ads toggle, Domain Inspector, and optional screen-off auto-apply refresh",
+    "rc.11 hotspot/LAN proxy sharing & audit fixes: opt-in Share VPN to Hotspot / LAN (allowLanProxy) with isolated 0.0.0.0 SOCKS5/HTTP listeners, loopback SSRF guard, VpnLanShareHelper IP discovery and copyable UI; expanded CN/Douyin AdBlock coverage (354 validated domains, 10 RE2 regex rules, awavenue_ads default, optional anti_ad, expanded DoH/HTTPDNS guards); VPN bootstrap, cancellation, async onDestroy, make-before-break snapshot, probe concurrency, tile/widget readiness, editor preservation and Block Ad Only isolation fixes"
   ],
   "known_issues": [
     "Idle SSH sweep runs only while MainScreen is composed",
     "After process death, terminal tabs come back and reconnect saved fleet hosts, but shell history and scrollback are gone; ad-hoc hosts need Connect again because their password was only in memory",
     "A failed automatic VPN restart or server switch turns the VPN off without a notification",
-    "OpsDeckVpnService.onDestroy tears the tunnel down on the main thread without the tunnel mutex",
     "AdBlock hosts entries use domain: (subdomains too) rather than full:; changing it needs a cache format bump",
-    "No per-user AdBlock allowlist",
     "Device behaviour on Android 15-17 (Doze, background limits, task removal, sticky VPN restart) is not covered by CI; it needs on-device checks",
     "Push delivery through the VPN also depends on the proxy server's own idle timeout (Xray server default 300 s); OpsDeck cannot change it"
   ],

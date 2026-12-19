@@ -256,6 +256,9 @@ fun VpnHeroPowerCard(
                     }
                     StatusChip(text = adBlockChipLabel, level = StatusLevel.OK)
                 }
+                if (isConnected && runtime.lanHttpPort > 0) {
+                    StatusChip(text = "LAN :${runtime.lanHttpPort}", level = StatusLevel.OK)
+                }
                 StatusChip(
                     text = if (isConnected && runtime.perAppSummary.isNotBlank()) {
                         runtime.perAppSummary
@@ -266,7 +269,7 @@ fun VpnHeroPowerCard(
                     },
                     level = StatusLevel.UNKNOWN
                 )
-                if (isConnected) {
+                if (isConnected && runtime.activeProfileId != OpsDeckVpnService.PROFILE_ID_ADBLOCK_ONLY) {
                     OutlinedButton(
                         onClick = {
                             if (isMeasuringDelay) return@OutlinedButton

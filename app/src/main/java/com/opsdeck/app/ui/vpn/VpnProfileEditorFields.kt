@@ -46,6 +46,11 @@ internal class VpnProfileEditorFields(initialParsed: ParsedVlessConfig?) {
     var shortId by mutableStateOf(initialParsed?.shortId ?: "")
     var spiderX by mutableStateOf(initialParsed?.spiderX ?: "")
     var mldsa65Verify by mutableStateOf(initialParsed?.mldsa65Verify ?: "")
+    var alpn by mutableStateOf(initialParsed?.alpn ?: "")
+    var xhttpMode by mutableStateOf(initialParsed?.xhttpMode ?: "")
+    var grpcMode by mutableStateOf(initialParsed?.grpcMode?.ifBlank { "gun" } ?: "gun")
+    var authority by mutableStateOf(initialParsed?.authority ?: "")
+    var allowInsecure by mutableStateOf(initialParsed?.allowInsecure ?: false)
 
     /** Copies a parsed share link into the fields; the profile name is the caller's. */
     fun applyParsed(p: ParsedVlessConfig) {
@@ -71,6 +76,11 @@ internal class VpnProfileEditorFields(initialParsed: ParsedVlessConfig?) {
         shortId = p.shortId
         spiderX = p.spiderX
         mldsa65Verify = p.mldsa65Verify
+        alpn = p.alpn
+        xhttpMode = p.xhttpMode
+        grpcMode = p.grpcMode.ifBlank { "gun" }
+        authority = p.authority
+        allowInsecure = p.allowInsecure
     }
 
     /** Share link built from the fields, or "" while address or UUID is empty. [name] becomes the remark. */
@@ -80,6 +90,7 @@ internal class VpnProfileEditorFields(initialParsed: ParsedVlessConfig?) {
         if (addr.isEmpty() || id.isEmpty()) return ""
         val portNum = portText.trim().toIntOrNull()?.coerceIn(1, 65535) ?: 443
         val isGrpc = network == "grpc"
+        val isXhttp = network == "xhttp" || network == "splithttp"
         val cfg = ParsedVlessConfig(
             uuid = id,
             address = addr,
@@ -101,7 +112,12 @@ internal class VpnProfileEditorFields(initialParsed: ParsedVlessConfig?) {
             headerType = headerType.ifBlank { "none" },
             spiderX = spiderX.trim(),
             mldsa65Verify = mldsa65Verify.trim(),
-            finalMaskJson = finalMaskJson.trim()
+            finalMaskJson = finalMaskJson.trim(),
+            alpn = alpn.trim(),
+            xhttpMode = if (isXhttp) xhttpMode.trim() else "",
+            grpcMode = if (isGrpc) grpcMode.trim().ifEmpty { "gun" } else "gun",
+            authority = if (isGrpc) authority.trim() else "",
+            allowInsecure = allowInsecure
         )
         return XrayConfigBuilder.buildProxyUri(cfg)
     }

@@ -11,6 +11,43 @@ internal object XrayAdBlockConfigSupport {
 
     const val DNS_SINKHOLE_MAX_DOMAINS = 2_500
     const val DOH_CANARY_DOMAIN = "use-application-dns.net"
+    const val DEFAULT_LAN_SOCKS_PORT = 10808
+    const val DEFAULT_LAN_HTTP_PORT = 10809
+
+    fun buildLanProxyInbounds(socksPort: Int, httpPort: Int): List<JsonObject> = listOf(
+        JsonObject().apply {
+            addProperty("tag", "lan-socks-in")
+            addProperty("port", socksPort.coerceIn(1024, 65535))
+            addProperty("listen", "0.0.0.0")
+            addProperty("protocol", "socks")
+            add("settings", JsonObject().apply {
+                addProperty("auth", "noauth")
+                addProperty("udp", true)
+            })
+            add("sniffing", JsonObject().apply {
+                addProperty("enabled", true)
+                add("destOverride", JsonArray().apply { add("http"); add("tls"); add("quic") })
+            })
+        },
+        JsonObject().apply {
+            addProperty("tag", "lan-http-in")
+            addProperty("port", httpPort.coerceIn(1024, 65535))
+            addProperty("listen", "0.0.0.0")
+            addProperty("protocol", "http")
+            add("sniffing", JsonObject().apply {
+                addProperty("enabled", true)
+                add("destOverride", JsonArray().apply { add("http"); add("tls"); add("quic") })
+            })
+        }
+    )
+
+    fun buildLanLoopbackGuardRule(inboundTags: List<String>): JsonObject = JsonObject().apply {
+        addProperty("type", "field")
+        add("inboundTag", JsonArray().apply { inboundTags.forEach { add(it) } })
+        // 0.0.0.0/8 and ::/128 also reach loopback services on Linux, so they are blocked with loopback itself.
+        add("ip", JsonArray().apply { add("127.0.0.0/8"); add("0.0.0.0/8"); add("::1/128"); add("::/128") })
+        addProperty("outboundTag", "block")
+    }
 
     val STRICT_DOH_BYPASS_DOMAINS: List<String> = listOf(
         "dns.google",
@@ -20,7 +57,57 @@ internal object XrayAdBlockConfigSupport {
         "doh.opendns.com",
         "dns.nextdns.io",
         "doh.pub",
-        "dns.alidns.com"
+        "dns.alidns.com",
+        "dns.pub",
+        "sm2.doh.pub",
+        "dot.pub",
+        "doh.360.cn",
+        "dns.cloudflare.com",
+        "one.one.one.one",
+        "dns.adguard-dns.com",
+        "dns.adguard.com",
+        "doh.dns.sb",
+        "dns.twnic.tw"
+    )
+
+    val STRICT_DOH_BYPASS_IPS: List<String> = listOf(
+        "8.8.8.8",
+        "8.8.4.4",
+        "1.1.1.1",
+        "1.0.0.1",
+        "9.9.9.9",
+        "149.112.112.112",
+        "223.5.5.5",
+        "223.6.6.6",
+        "119.29.29.29"
+    )
+
+    // Excludes WeChat (dns.weixin.qq.com*) and Alibaba core (httpdns.alicdn.com, httpdns-*.aliyuncs.com) to avoid breakage.
+    val STRICT_HTTPDNS_BYPASS_DOMAINS: List<String> = listOf(
+        "httpdns.volcengineapi.com",
+        "httpdns.bilivideo.com",
+        "kuaishou.httpdns.pro",
+        "httpdns.pro",
+        "httpdns.zhihu.com",
+        "httpdns.baidu.com",
+        "httpsdns.baidu.com",
+        "httpdns.baidubce.com",
+        "httpdns.bcelive.com",
+        "httpdns.meituan.com",
+        "httpdnsvip.meituan.com",
+        "httpdnsmultiapivip.meituan.com",
+        "dns.weibo.cn",
+        "dns.jd.com",
+        "dns.iqiyi.com",
+        "doh.iqiyi.com",
+        "dns.qiyipic.iqiyi.com",
+        "httpdns.music.163.com",
+        "httpdns.n.netease.com",
+        "httpdns-sdk.n.netease.com",
+        "httpdns.ocloud.oppomobile.com",
+        "httpdns.ocloud.heytapmobi.com",
+        "httpdns.platform.dbankcloud.cn",
+        "httpdns.browser.miui.com"
     )
 
     private val VALID_ADBLOCK_DOMAIN_REGEX =
@@ -51,8 +138,9 @@ internal object XrayAdBlockConfigSupport {
     }
 
     /**
-     * `tun-in`-scoped strict DNS bypass guard: blocks external DoT (:853) and well-known app/browser DoH
-     * endpoints on :443 so apps cannot skip Xray's sinkhole, without affecting Xray's own `dns-internal`.
+     * `tun-in`-scoped strict DNS bypass guard: blocks external DoT (:853), well-known app/browser DoH
+     * endpoints and direct-IP DoH on :443, and non-breaking CN app HTTPDNS endpoints on :80,:443 so apps
+     * cannot skip Xray's sinkhole, without affecting Xray's own `dns-internal`.
      */
     fun buildStrictDnsGuardRules(): List<JsonObject> = listOf(
         JsonObject().apply {
@@ -69,8 +157,59 @@ internal object XrayAdBlockConfigSupport {
                 STRICT_DOH_BYPASS_DOMAINS.forEach { add("domain:$it") }
             })
             addProperty("outboundTag", "block")
+        },
+        JsonObject().apply {
+            addProperty("type", "field")
+            add("inboundTag", JsonArray().apply { add("tun-in") })
+            addProperty("port", "443")
+            add("ip", JsonArray().apply {
+                STRICT_DOH_BYPASS_IPS.forEach { add(it) }
+            })
+            addProperty("outboundTag", "block")
+        },
+        JsonObject().apply {
+            addProperty("type", "field")
+            add("inboundTag", JsonArray().apply { add("tun-in") })
+            addProperty("port", "80,443")
+            add("domain", JsonArray().apply {
+                STRICT_HTTPDNS_BYPASS_DOMAINS.forEach { add("domain:$it") }
+            })
+            addProperty("outboundTag", "block")
         }
     )
+
+    fun sanitizeAdBlockRegex(raw: String): String? {
+        val clean = raw.trim().removePrefix("regexp:").trim()
+        if (clean.isEmpty() || clean.length > 256) return null
+        if (clean.any { it.isISOControl() || it.isWhitespace() || it == '"' }) return null
+        return if (runCatching { Regex(clean) }.isSuccess) clean else null
+    }
+
+    fun isRegexOverlappingAllowlist(pattern: String, allowedSet: Set<String>): Boolean {
+        if (allowedSet.isEmpty()) return false
+        val regex = runCatching { Regex(pattern, RegexOption.IGNORE_CASE) }.getOrNull() ?: return true
+        val unescaped = pattern.replace("\\.", ".").lowercase()
+        for (allowed in allowedSet) {
+            if (regex.containsMatchIn(allowed)) return true
+            val rootTokenRe = Regex("""(?:^|[.(|:\]])(?:[a-z0-9-]+\.)?${Regex.escape(allowed)}(?=[)|$])""")
+            if (rootTokenRe.containsMatchIn(unescaped)) return true
+        }
+        return false
+    }
+
+    fun collectDnsSinkholeRegexPatterns(
+        blockedRegexPatterns: List<String>,
+        allowedSet: Set<String>
+    ): List<String> {
+        if (blockedRegexPatterns.isEmpty()) return emptyList()
+        val out = LinkedHashSet<String>(blockedRegexPatterns.size)
+        for (i in blockedRegexPatterns.indices) {
+            val clean = sanitizeAdBlockRegex(blockedRegexPatterns[i]) ?: continue
+            if (isRegexOverlappingAllowlist(clean, allowedSet)) continue
+            out.add(clean)
+        }
+        return out.toList()
+    }
 
     fun sanitizeAdBlockDomain(raw: String): String? {
         val clean = raw.trim().lowercase().removePrefix("domain:").trim()
@@ -120,9 +259,10 @@ internal object XrayAdBlockConfigSupport {
         baseDomains: List<String>,
         filterListDomains: List<String>,
         customBlockedDomains: List<String>,
-        allowedDomains: Set<String> = emptySet()
+        allowedDomains: Set<String> = emptySet(),
+        blockedRegexPatterns: List<String> = emptyList()
     ): String {
-        val estimated = filterListDomains.size + customBlockedDomains.size + baseDomains.size
+        val estimated = filterListDomains.size + customBlockedDomains.size + baseDomains.size + blockedRegexPatterns.size
         val seen = HashSet<String>(minOf(estimated + 16, 65_536))
         val sb = StringBuilder(minOf(estimated * 28 + 64, 4 * 1024 * 1024))
         sb.append('[')
@@ -145,6 +285,17 @@ internal object XrayAdBlockConfigSupport {
         emitList(baseDomains)
         emitList(filterListDomains)
         emitList(customBlockedDomains)
+        if (blockedRegexPatterns.isNotEmpty()) {
+            val seenRegex = HashSet<String>(blockedRegexPatterns.size)
+            for (i in blockedRegexPatterns.indices) {
+                val clean = sanitizeAdBlockRegex(blockedRegexPatterns[i]) ?: continue
+                if (seenRegex.add(clean)) {
+                    if (!first) sb.append(',')
+                    sb.append(com.opsdeck.app.model.JsonCodecs.compact.toJson("regexp:$clean"))
+                    first = false
+                }
+            }
+        }
         sb.append(']')
         seen.clear()
         return sb.toString()

@@ -151,6 +151,7 @@ internal class VpnAutoSwitchCoordinator(
                         continue
                     }
 
+                    var quickFailedDelay: Long? = null
                     if (gate == VpnHealthPolicy.AutoCheckGate.QUICK_THEN_FULL) {
                         val aliveMs = XrayCoreBridge.measureDelay(testUrl, expectedGeneration = coreGeneration)
                         if (aliveMs > 0L) {
@@ -159,10 +160,11 @@ internal class VpnAutoSwitchCoordinator(
                             }
                             continue
                         }
+                        quickFailedDelay = aliveMs
                     }
                     lastCheckAtMs = now
 
-                    val liveDelay = XrayCoreBridge.measureDelay(testUrl, expectedGeneration = coreGeneration)
+                    val liveDelay = quickFailedDelay ?: XrayCoreBridge.measureDelay(testUrl, expectedGeneration = coreGeneration)
                     val normalizedLive = if (liveDelay > 0L) liveDelay else VpnServerSwitchEngine.DELAY_UNREACHABLE
 
                     // When screen is off and current tunnel is still healthy, avoid probing all servers to save battery

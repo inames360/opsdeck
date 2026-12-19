@@ -14,7 +14,9 @@ internal object VpnCoreLaunchSupport {
         val adBlockOn: Boolean,
         val adBlockDomainCount: Int,
         val lowPower: Boolean,
-        val perAppSummary: String
+        val perAppSummary: String,
+        val lanSocksPort: Int = 0,
+        val lanHttpPort: Int = 0
     )
 
     /** Builds the Xray-core JSON for one start: Block Ad Only, Proxy Only, or a full TUN tunnel. */
@@ -28,7 +30,8 @@ internal object VpnCoreLaunchSupport {
         hasGeositeDat: Boolean,
         adBlock: VpnServiceRuntimeSupport.AdBlockRuntimeInputs,
         localProxy: OpsDeckVpnService.LocalHttpProxyEndpoint,
-        hasGeoipDat: Boolean = hasGeositeDat
+        hasGeoipDat: Boolean = hasGeositeDat,
+        lanPorts: VpnServiceRuntimeSupport.LanProxyPorts = VpnServiceRuntimeSupport.LanProxyPorts()
     ): String = if (isAdBlockOnly) {
         XrayConfigBuilder.buildAdBlockOnlyConfigJson(
             useAdBlockDns = settings.useAdBlockDns,
@@ -40,7 +43,11 @@ internal object VpnCoreLaunchSupport {
             tunMtu = settings.tunMtu,
             customAllowedDomains = settings.customAllowedDomains,
             sinkholeGeositeAds = hasGeositeDat && adBlock.includeGeositeAds && adBlock.sinkholeGeositeAds,
-            strictAdBlockDnsGuard = settings.strictAdBlockDnsGuard
+            strictAdBlockDnsGuard = settings.strictAdBlockDnsGuard,
+            blockedRegexPatterns = adBlock.blockedRegexPatterns,
+            allowLanProxy = lanPorts.isActive,
+            lanSocksPort = if (lanPorts.socksPort > 0) lanPorts.socksPort else 10808,
+            lanHttpPort = if (lanPorts.httpPort > 0) lanPorts.httpPort else 10809
         )
     } else {
         XrayConfigBuilder.buildXrayConfigJson(
@@ -61,12 +68,16 @@ internal object VpnCoreLaunchSupport {
             localHttpProxyPort = localProxy.port,
             localHttpProxyUser = localProxy.username,
             localHttpProxyPassword = localProxy.password,
-            localSocksProxyPort = VpnServiceRuntimeSupport.selectLocalSocksPort(isProxyOnly),
+            localSocksProxyPort = VpnServiceRuntimeSupport.selectLocalSocksPort(isProxyOnly, lanPorts.portSet + localProxy.port),
             hasGeoIpData = hasGeoipDat,
             bypassGeoIpCountries = settings.bypassGeoIpCountries,
             customAllowedDomains = settings.customAllowedDomains,
             sinkholeGeositeAds = adBlockOn && hasGeositeDat && adBlock.includeGeositeAds && adBlock.sinkholeGeositeAds,
-            strictAdBlockDnsGuard = settings.strictAdBlockDnsGuard
+            strictAdBlockDnsGuard = settings.strictAdBlockDnsGuard,
+            blockedRegexPatterns = if (adBlockOn) adBlock.blockedRegexPatterns else emptyList(),
+            allowLanProxy = lanPorts.isActive,
+            lanSocksPort = if (lanPorts.socksPort > 0) lanPorts.socksPort else 10808,
+            lanHttpPort = if (lanPorts.httpPort > 0) lanPorts.httpPort else 10809
         )
     }
 
@@ -94,14 +105,18 @@ internal object VpnCoreLaunchSupport {
         isProxyOnly: Boolean,
         routingMode: VpnRoutingMode,
         adBlockOn: Boolean,
-        lowPower: Boolean
-    ): String = if (isAdBlockOnly) {
-        "Block Ad Only · Direct internet (no VPN proxy)"
-    } else buildString {
-        append(if (isProxyOnly) "Proxy Only (:10808/:10809) · " else "Connected · ")
-        append(routingMode.label)
-        if (adBlockOn) append(" · AdBlock ON")
-        if (lowPower) append(" · Low Power")
+        lowPower: Boolean,
+        lanHttpPort: Int = 0
+    ): String = buildString {
+        if (isAdBlockOnly) {
+            append("Block Ad Only · Direct internet (no VPN proxy)")
+        } else {
+            append(if (isProxyOnly) "Proxy Only (:10808/:10809) · " else "Connected · ")
+            append(routingMode.label)
+            if (adBlockOn) append(" · AdBlock ON")
+            if (lowPower) append(" · Low Power")
+        }
+        if (lanHttpPort > 0) append(" · LAN :$lanHttpPort")
     }
 
     /** CONNECTED snapshot for a tunnel session that just started. */
@@ -135,6 +150,8 @@ internal object VpnCoreLaunchSupport {
             lowPowerBatteryMode = labels.lowPower,
             perAppSummary = labels.perAppSummary,
             statusMessage = statusMessage,
-            coreVersion = XrayCoreBridge.coreVersion()
+            coreVersion = XrayCoreBridge.coreVersion(),
+            lanSocksPort = labels.lanSocksPort,
+            lanHttpPort = labels.lanHttpPort
         )
 }

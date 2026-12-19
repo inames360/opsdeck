@@ -1,10 +1,12 @@
 package com.opsdeck.app.vpn
 
 import com.opsdeck.app.model.SafeLog
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import libv2ray.CoreCallbackHandler
 import libv2ray.CoreController
@@ -165,7 +167,6 @@ object XrayCoreBridge {
             Result.success(Unit)
         } catch (t: Throwable) {
             SafeLog.e(TAG, "Failed to start Xray-core loop", t)
-            com.opsdeck.app.model.SafeLog.e(TAG, "Failed to start Xray-core loop", t)
             Result.failure(t)
         }
     }
@@ -209,8 +210,15 @@ object XrayCoreBridge {
         val deferred = startScope.async {
             startBlockingForGeneration(gen, configJson, tunFd, onStatus)
         }
-        val result = withTimeoutOrNull(timeoutMs) {
-            deferred.await()
+        val result = try {
+            withTimeoutOrNull(timeoutMs) {
+                deferred.await()
+            }
+        } catch (e: CancellationException) {
+            startGeneration.compareAndSet(gen, gen + 1L)
+            runCatching { onTimedOut() }
+            stopAsync()
+            throw e
         }
         if (result != null) return result
 
@@ -224,6 +232,17 @@ object XrayCoreBridge {
     }
 
     fun stop() {
+        val controller = detachActiveCore() ?: return
+        stopControllerSafely(controller)
+    }
+
+    /** Non-blocking core teardown for main-thread lifecycle callbacks (`Service.onDestroy`) and coroutine cancellation. */
+    fun stopAsync() {
+        val controller = detachActiveCore() ?: return
+        startScope.launch { stopControllerSafely(controller) }
+    }
+
+    private fun detachActiveCore(): CoreController? {
         stopping.set(true)
         startGeneration.incrementAndGet()
         lastGenerationChangeMs.set(System.currentTimeMillis())
@@ -232,8 +251,7 @@ object XrayCoreBridge {
         if (customStop != null) {
             runCatching { customStop() }
         }
-        val controller = activeControllerRef.getAndSet(null) ?: return
-        stopControllerSafely(controller)
+        return activeControllerRef.getAndSet(null)
     }
 
     fun isRunning(): Boolean = try {
@@ -348,7 +366,6 @@ object XrayCoreBridge {
                 SafeLog.d(TAG, "measureOutboundRealDelay unreachable ($testUrl): $reason")
             } else {
                 SafeLog.w(TAG, "measureOutboundRealDelay failed ($testUrl): $reason")
-                com.opsdeck.app.model.SafeLog.w(TAG, "Real MS probe failed: $reason")
             }
             -1L to reason
         }

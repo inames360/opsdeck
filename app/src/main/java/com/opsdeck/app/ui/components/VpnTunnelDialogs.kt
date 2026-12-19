@@ -71,7 +71,9 @@ internal fun VpnTunnelOverlayDialogs(
                 val runtimeSnap = OpsDeckVpnService.state.value
                 val activeRunning = connectionState == VpnConnectionState.CONNECTED ||
                     connectionState == VpnConnectionState.CONNECTING
-                val isEditingActive = currentEditing != null &&
+                val runningAdBlockOnly = activeRunning &&
+                    runtimeSnap.activeProfileId == OpsDeckVpnService.PROFILE_ID_ADBLOCK_ONLY
+                val isEditingActive = currentEditing != null && !runningAdBlockOnly &&
                     (runtimeSnap.activeProfileId == saved.id || settings.activeProfile?.id == saved.id)
                 val endpointChanged = currentEditing != null && (
                     currentEditing.cdnAddressOverride.trim() != saved.cdnAddressOverride.trim() ||

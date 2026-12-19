@@ -72,8 +72,16 @@ class VpnStatusWidgetProvider : AppWidgetProvider() {
 
             val prefs = com.opsdeck.app.model.AppContainer.get(appCtx).securityPreferences
             val settings = prefs.loadVpnSettings()
+            if (!TunnelRouter.hasReadyStartTarget(settings)) {
+                SafeLog.i(TAG, "$sourceLabel opening MainActivity for VPN setup")
+                requestWidgetUpdate(appCtx, current)
+                val launch = Intent(appCtx, MainActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                }
+                runCatching { appCtx.startActivity(launch) }
+                return
+            }
             val activeProfile = settings.activeProfile
-            val anySynced = settings.profiles.any { VpnServerSwitchEngine.isSyncedProfile(it) }
             val needsTun = TunnelRouter.needsTun(settings)
             val prepIntent = if (!needsTun) null else runCatching { VpnService.prepare(appCtx) }.getOrNull()
 
@@ -93,7 +101,7 @@ class VpnStatusWidgetProvider : AppWidgetProvider() {
                 )
                 return
             }
-            if (prepIntent != null || activeProfile == null || !anySynced) {
+            if (prepIntent != null || activeProfile == null) {
                 SafeLog.i(TAG, "$sourceLabel opening MainActivity for VPN permission/setup")
                 requestWidgetUpdate(appCtx, current)
                 val launch = Intent(appCtx, MainActivity::class.java).apply {
@@ -201,8 +209,7 @@ class VpnStatusWidgetProvider : AppWidgetProvider() {
             // is running. "Connect" goes to an invisible activity that asks for consent only when the user taps it.
             val needsAppForSetup = !isOn && runCatching {
                 val settings = com.opsdeck.app.model.AppContainer.get(context).securityPreferences.loadVpnSettings()
-                !settings.adBlockOnlyMode && (settings.activeProfile == null ||
-                    settings.profiles.none { VpnServerSwitchEngine.isSyncedProfile(it) })
+                !TunnelRouter.hasReadyStartTarget(settings)
             }.getOrDefault(false)
             val togglePi = if (needsAppForSetup) {
                 openAppPi

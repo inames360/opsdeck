@@ -387,9 +387,11 @@ class OpsDeckVpnService : VpnService() {
         }
 
         try {
+            val prevNets = networkMonitor?.snapshotNetworks()
             // Make-before-break: keep the old TUN up (no reader -> packets drop, never leak) until the new one is established.
             stopCoreKeepTun()
-            val localProxy = if (isAdBlockOnly) LocalHttpProxyEndpoint(10809) else selectLocalHttpProxyEndpoint(isProxyOnly)
+            val lanPorts = VpnServiceRuntimeSupport.selectLanProxyPorts(settings.allowLanProxy, isProxyOnly)
+            val localProxy = if (isAdBlockOnly) LocalHttpProxyEndpoint(10809) else VpnServiceRuntimeSupport.selectLocalHttpProxyEndpoint(isProxyOnly, lanPorts.portSet)
             activeLocalHttpProxy = localProxy
 
             val resolvedAb = abInputs ?: VpnServiceRuntimeSupport.AdBlockRuntimeInputs(emptyList(), false, false, 0)
@@ -403,7 +405,8 @@ class OpsDeckVpnService : VpnService() {
                 hasGeositeDat = hasGeositeDat,
                 adBlock = resolvedAb,
                 localProxy = localProxy,
-                hasGeoipDat = hasGeoipDat
+                hasGeoipDat = hasGeoipDat,
+                lanPorts = lanPorts
             )
             // Release cached filter-list references before Go allocates its domain matcher.
             abInputs = null
@@ -437,10 +440,7 @@ class OpsDeckVpnService : VpnService() {
                     closeTunInterface(expected = pfd)
                     return@withLock
                 }
-                val initialNets = networkMonitor?.snapshotNetworks()
-                if (initialNets != null) {
-                    runCatching { setUnderlyingNetworks(initialNets) }
-                }
+                if (prevNets != null) runCatching { setUnderlyingNetworks(prevNets) }
                 pfd.fd
             }
 
@@ -472,9 +472,9 @@ class OpsDeckVpnService : VpnService() {
                 val sessionId = sessionCounter.incrementAndGet()
                 // Success keeps the started foreground service alive (Proxy Only has no TUN bind to keep it up)
                 startRequests.connected(VpnCoreLaunchSupport.connectedSnapshot(
-                    labels = labels,
+                    labels = labels.copy(lanSocksPort = lanPorts.socksPort, lanHttpPort = lanPorts.httpPort),
                     statusMessage = VpnCoreLaunchSupport.connectedStatusMessage(
-                        isAdBlockOnly, isProxyOnly, routingMode, adBlockOn, settings.lowPowerBatteryMode
+                        isAdBlockOnly, isProxyOnly, routingMode, adBlockOn, settings.lowPowerBatteryMode, lanPorts.httpPort
                     ),
                     nowMs = System.currentTimeMillis(),
                     initialMeasuredDelay = initialMeasuredDelay,
@@ -645,9 +645,6 @@ class OpsDeckVpnService : VpnService() {
         )
     }
 
-    private fun selectLocalHttpProxyEndpoint(isProxyOnly: Boolean): LocalHttpProxyEndpoint =
-        VpnServiceRuntimeSupport.selectLocalHttpProxyEndpoint(isProxyOnly)
-
     private fun closeTunInterface(expected: ParcelFileDescriptor? = null) {
         val toClose = if (expected != null) {
             if (tunInterfaceRef.compareAndSet(expected, null)) expected else null
@@ -666,12 +663,12 @@ class OpsDeckVpnService : VpnService() {
         runCatching { unregisterReceiver(r) }
     }
 
-    private fun stopCoreAndTunOnly() {
-        stopCoreKeepTun()
+    private fun stopCoreAndTunOnly(asyncCoreStop: Boolean = false) {
+        stopCoreKeepTun(asyncCoreStop)
         closeTunInterface()
     }
 
-    private fun stopCoreKeepTun() {
+    private fun stopCoreKeepTun(asyncCoreStop: Boolean = false) {
         unregisterUnderlyingNetworkCallback()
         reachabilityVerifyJob?.cancel()
         reachabilityVerifyJob = null
@@ -679,7 +676,7 @@ class OpsDeckVpnService : VpnService() {
         autoSwitchJob = null
         metricsJob?.cancel()
         metricsJob = null
-        XrayCoreBridge.stop()
+        if (asyncCoreStop) XrayCoreBridge.stopAsync() else XrayCoreBridge.stop()
         activeLocalHttpProxy = LocalHttpProxyEndpoint(10809)
     }
 
@@ -712,7 +709,7 @@ class OpsDeckVpnService : VpnService() {
             tunnelJob = null
         }
         unregisterScreenStateReceiver()
-        stopCoreAndTunOnly()
+        stopCoreAndTunOnly(asyncCoreStop = true)
         serviceScope.cancel()
         VpnNotificationFactory.cancelLiveMetricsNotification(applicationContext)
         val endState = _state.value.state // keep ERROR so UI/widget/tile can show why the start failed

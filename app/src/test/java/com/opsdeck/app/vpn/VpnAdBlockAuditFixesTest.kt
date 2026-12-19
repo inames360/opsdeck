@@ -121,4 +121,96 @@ class VpnAdBlockAuditFixesTest {
         val persistTrueIdx = reqBody.indexOf("adBlockOnlyMode = true")
         assertTrue("VpnService.prepare must run before persisting adBlockOnlyMode = true", prepareIdx in 0 until persistTrueIdx)
     }
+
+    @Test
+    fun remoteListLoadPriorityPrefersAWAvenueAheadOfEasyListUnderTightCap() = runBlocking {
+        val easyListUrl = AdBlockListManager.BUILTIN_LISTS.first { it.id == AdBlockListManager.LIST_EASYLIST }.url
+        val awavenueUrl = AdBlockListManager.BUILTIN_LISTS.first { it.id == AdBlockListManager.LIST_AWAVENUE_ADS }.url
+        AdBlockListManager.downloadOverride = { url ->
+            when (url) {
+                easyListUrl -> "||easy-1.example.com^\n||easy-2.example.com^\n"
+                awavenueUrl -> "||aw-1.example.cn^\n||aw-2.example.cn^\n"
+                else -> error("unexpected $url")
+            }
+        }
+        AdBlockListManager.updateEnabledLists(
+            context = ctx,
+            enabledListIds = listOf(AdBlockListManager.LIST_EASYLIST, AdBlockListManager.LIST_AWAVENUE_ADS),
+            excludeGeositeAds = false
+        )
+
+        val loaded = AdBlockListManager.loadCachedDomainsWithStatus(
+            context = ctx,
+            enabledListIds = listOf(AdBlockListManager.LIST_EASYLIST, AdBlockListManager.LIST_AWAVENUE_ADS),
+            maxTotalDomains = 2
+        )
+        assertTrue("Cap should be reported when EasyList is truncated", loaded.capReached)
+        assertEquals(listOf("aw-1.example.cn", "aw-2.example.cn"), loaded.domains)
+    }
+
+    @Test
+    fun excludeGeositeFalsePreservesCacheAndFlagsDedupedCachesWhenGeositeIsDisabled() = runBlocking {
+        val url = "https://lists.example.net/geosite-flag.txt"
+        val id = AdBlockListManager.customListId(url)
+        AdBlockListManager.downloadOverride = { "||keep-me.example.org^\n" }
+
+        AdBlockListManager.updateEnabledLists(ctx, emptyList(), listOf(url), excludeGeositeAds = false)
+        val cacheText = AdBlockListManager.cacheFileForListId(ctx, id).readText()
+        assertTrue("Cache must record # geosite_deduped=0", cacheText.contains("# geosite_deduped=0"))
+        assertFalse(AdBlockListManager.hasOutdatedCacheFormat(ctx, emptyList(), listOf(url), geositeAdsEnabled = false))
+
+        // Simulate a cache written while geosite dedupe was enabled
+        AdBlockListManager.updateEnabledLists(ctx, emptyList(), listOf(url), excludeGeositeAds = true)
+        val dedupedText = AdBlockListManager.cacheFileForListId(ctx, id).readText()
+        assertTrue("Cache must record # geosite_deduped=1", dedupedText.contains("# geosite_deduped=1"))
+        assertTrue(
+            "Geosite-deduped cache must be flagged outdated when geositeAdsEnabled=false",
+            AdBlockListManager.hasOutdatedCacheFormat(ctx, emptyList(), listOf(url), geositeAdsEnabled = false)
+        )
+        assertFalse(AdBlockListManager.hasOutdatedCacheFormat(ctx, emptyList(), listOf(url), geositeAdsEnabled = true))
+    }
+
+    @Test
+    fun remoteAllowlistDoesNotSuppressBundledCnListWhileUserAllowlistDoes() = runBlocking {
+        val url = "https://lists.example.net/remote-allow.txt"
+        AdBlockListManager.downloadOverride = {
+            "||remote-only.example.net^\n@@||mobads.baidu.com^\n"
+        }
+        AdBlockListManager.updateEnabledLists(ctx, emptyList(), listOf(url), excludeGeositeAds = false)
+
+        val withRemoteAllow = AdBlockListManager.loadCachedDomainsWithStatus(
+            context = ctx,
+            enabledListIds = listOf(AdBlockListManager.LIST_CN_AD_FREE),
+            customUrls = listOf(url)
+        )
+        assertTrue("Remote @@ exception must not silence bundled CN Apps Ad-Free", "mobads.baidu.com" in withRemoteAllow.domains)
+        assertTrue("remote-only.example.net" in withRemoteAllow.domains)
+
+        val withUserAllow = AdBlockListManager.loadCachedDomainsWithStatus(
+            context = ctx,
+            enabledListIds = listOf(AdBlockListManager.LIST_CN_AD_FREE),
+            customUrls = listOf(url),
+            customAllowedDomains = listOf("mobads.baidu.com")
+        )
+        assertFalse("User allowlist must override bundled CN Apps Ad-Free", "mobads.baidu.com" in withUserAllow.domains)
+    }
+
+    @Test
+    fun domainInspectorFlagsRotatedDouyinShardsAndRespectsUserAllowlist() {
+        val settings = VpnSettings(
+            enabledAdBlockListIds = listOf(AdBlockListManager.LIST_CN_AD_FREE),
+            geositeAdsEnabled = false
+        )
+        val douyinPic = AdBlockDomainInspector.inspect(ctx, "p26-ad-sign.douyinpic.com", settings)
+        assertEquals(AdBlockDomainVerdict.BLOCKED_FILTER, douyinPic.verdict)
+        assertTrue("CN Apps Ad-Free" in douyinPic.matchedSources)
+
+        val zijieShard = AdBlockDomainInspector.inspect(ctx, "ads9-normal-c-hl.zijieapi.com", settings)
+        assertEquals(AdBlockDomainVerdict.BLOCKED_FILTER, zijieShard.verdict)
+        assertTrue("CN Apps Ad-Free" in zijieShard.matchedSources)
+
+        val allowlisted = settings.copy(customAllowedDomains = listOf("p26-ad-sign.douyinpic.com"))
+        val allowedRes = AdBlockDomainInspector.inspect(ctx, "p26-ad-sign.douyinpic.com", allowlisted)
+        assertEquals(AdBlockDomainVerdict.ALLOWED_BY_USER, allowedRes.verdict)
+    }
 }
