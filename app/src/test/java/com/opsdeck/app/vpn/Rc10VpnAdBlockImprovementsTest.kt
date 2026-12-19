@@ -52,7 +52,7 @@ class Rc10VpnAdBlockImprovementsTest {
         AdBlockListManager.downloadOverride = { url ->
             when (url) {
                 urlA -> "||remote-ad.example.org^\n||shared-unblock.example.net^\n"
-                urlB -> "@@||shared-unblock.example.net^\n"
+                urlB -> "||other-remote-ad.example.org^\n@@||shared-unblock.example.net^\n"
                 else -> error("unexpected $url")
             }
         }
@@ -153,8 +153,12 @@ class Rc10VpnAdBlockImprovementsTest {
         assertTrue(restored.strictAdBlockDnsGuard)
         assertTrue(restored.adBlockAutoApplyRefresh)
 
-        // Legacy JSON missing nullable default-true booleans must decode to true, never false.
+        // Default constructor uses true for round-trip parity; legacy JSON missing keys decodes null -> true.
+        assertEquals(true, VpnSettings().adBlockOnlyAllApps)
+        assertEquals(true, VpnSettings().geositeAdsEnabled)
         val legacyDecoded = Gson().fromJson("""{"adBlockEnabled":true}""", VpnSettings::class.java)
+        assertEquals(null, legacyDecoded.adBlockOnlyAllApps)
+        assertEquals(null, legacyDecoded.geositeAdsEnabled)
         val sanitized = prefs.sanitizeDecodedVpnSettings(legacyDecoded)
         assertTrue(sanitized.effectiveAdBlockOnlyAllApps)
         assertTrue(sanitized.effectiveGeositeAdsEnabled)
