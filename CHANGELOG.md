@@ -5,6 +5,14 @@ All notable changes to OpsDeck are documented here. Versions follow `MAJOR.MINOR
 stage*100 + N` (stage 0 = pre, 1 = rc, 2 = final). Pre-releases up to 1.0.0-pre.99 used
 `major*1_000_000 + minor*10_000 + patch*100 + N`, which had no room after pre.99.
 
+## 1.0.0-rc.10 (versionCode 10000110) — 2026-12-19 — RELEASE CANDIDATE
+VPN Per-App presets overhaul, custom GeoIP routing, and AdBlock audit + usability improvements. Not checked on a device.
+- VPN Per-App Proxy: 8 curated presets including Claude Duet (`com.anthropic.aibo`), publisher-prefix auto-detection, Replace/`+ Add` merge, New AI Apps banner, and saved custom presets (`VpnPerAppController`).
+- VPN routing: added `Bypass LAN, CN & HK` mode and custom GeoIP direct bypass (`geoip.dat`) for 12 countries while pinning `geosite:google` and `geosite:category-ai-!cn` to proxy.
+- AdBlock audit fixes: user allowlist (`customAllowedDomains`), cross-list `@@` exception merging, 60k cap warning banner, remote-only manual freshness check, consent-first `Block Ad Only` persistence, `blackhole` `"none"` TLS teardown, non-CN `1.0.0.1` bootstrap fallback, LAN/Tailnet bypass before UDP 443 block in `Block Ad Only`, atomic worker writes, and orphan custom cache pruning.
+- AdBlock rc.10 improvements: default-on independent `Block Ad Only filters all apps` scope, 2,500-domain DNS sinkhole priority budget, browser DoH canary (`use-application-dns.net`) + optional `tun-in`-scoped Strict DNS Guard (external DoT `:853` & DoH `:443`), standalone `Xray Geosite Ads` toggle with live rule count, accurate deduplicated `Global Ad-Free` count, live Hero card rule-count chip, Domain Inspector ("Test a domain" with 1-tap Allow/Block), and optional screen-off auto-apply after Wi-Fi list refresh.
+- Architecture: extracted `AdBlockBuiltinDomains`, `XrayAdBlockConfigSupport`, `AdBlockDomainInspector`, and `VpnAdBlockController` to keep all main Kotlin files comfortably under the 900-LOC gate.
+
 ## 1.0.0-rc.9 (versionCode 10000109) — 2026-12-16 — RELEASE CANDIDATE
 Fixes before the repository goes public. Not checked on a device.
 - CI: workflows run on GitHub-hosted `ubuntu-latest` runners (no self-hosted runner), so pushes and pull requests

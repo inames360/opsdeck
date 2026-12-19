@@ -420,7 +420,8 @@ class OpsDeckVpnService : VpnService() {
                     profileName = profile.name,
                     settings = settings,
                     adBlockOn = adBlockOn,
-                    effectiveRoutingMode = routingMode
+                    effectiveRoutingMode = routingMode,
+                    appScope = plan.apps
                 )
 
                 val pfd = builder.establish() ?: run {

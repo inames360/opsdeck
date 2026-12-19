@@ -146,6 +146,10 @@ data class VpnSettings(
     @SerializedName("bypassGeoIpCountries") val bypassGeoIpCountries: List<String> = emptyList(),
     @SerializedName("adBlockEnabled") val adBlockEnabled: Boolean = true,
     @SerializedName("adBlockOnlyMode") val adBlockOnlyMode: Boolean = false,
+    @SerializedName("adBlockOnlyAllApps") val adBlockOnlyAllApps: Boolean? = null,
+    @SerializedName("geositeAdsEnabled") val geositeAdsEnabled: Boolean? = null,
+    @SerializedName("strictAdBlockDnsGuard") val strictAdBlockDnsGuard: Boolean = false,
+    @SerializedName("adBlockAutoApplyRefresh") val adBlockAutoApplyRefresh: Boolean = false,
     @SerializedName("useAdBlockDns") val useAdBlockDns: Boolean = true,
     @SerializedName("enabledAdBlockListIds") val enabledAdBlockListIds: List<String> = AdBlockListManager.DEFAULT_ENABLED_LIST_IDS,
     @SerializedName("customAdBlockListUrls") val customAdBlockListUrls: List<String> = emptyList(),
@@ -194,6 +198,12 @@ data class VpnSettings(
      * A profile whose AdBlock override is On also needs them, even with the global switch off.
      */
     fun usesAdBlockLists(): Boolean = adBlockEnabled || adBlockOnlyMode || profiles.any { it.adBlockOverride == true }
+
+    /** Default-on: Block Ad Only filters every app without mutating the VPN's Per-App Proxy selection. */
+    val effectiveAdBlockOnlyAllApps: Boolean get() = adBlockOnlyAllApps ?: true
+
+    /** Default-on: bundled `geosite:category-ads-all` database; nullable for safe legacy Gson decode. */
+    val effectiveGeositeAdsEnabled: Boolean get() = geositeAdsEnabled ?: true
 }
 
 @Immutable

@@ -339,9 +339,9 @@ object VpnServiceRuntimeSupport {
     internal data class AdBlockRuntimeInputs(
         val cachedFilterDomains: List<String>,
         val hkAdFreeEnabled: Boolean,
-        val anyAdBlockListEnabled: Boolean,
+        val includeGeositeAds: Boolean,
         val totalDomainCount: Int,
-        val sinkholeGeositeAds: Boolean = anyAdBlockListEnabled
+        val sinkholeGeositeAds: Boolean = includeGeositeAds
     )
 
     internal fun resolveAdBlockRuntimeInputs(
@@ -358,25 +358,29 @@ object VpnServiceRuntimeSupport {
             customAllowedDomains = settings.customAllowedDomains
         )
         val hkAdFreeEnabled = AdBlockListManager.LIST_GLOBAL_AD_FREE in settings.enabledAdBlockListIds
-        val anyAdBlockListEnabled = settings.enabledAdBlockListIds.isNotEmpty() || settings.customAdBlockListUrls.isNotEmpty()
+        val geositeAdsOn = settings.effectiveGeositeAdsEnabled
         val allowedSet = settings.customAllowedDomains.mapNotNull { AdBlockListManager.normalizeCustomDomain(it) }.toSet()
         val merged = LinkedHashSet<String>()
         if (hkAdFreeEnabled) merged.addAll(XrayConfigBuilder.DEFAULT_ADBLOCK_DOMAINS)
         merged.addAll(cachedFilterDomains)
         merged.addAll(settings.customBlockedDomains)
-        val effectiveCount = if (allowedSet.isEmpty()) {
+        val listDomainCount = if (allowedSet.isEmpty()) {
             merged.size
         } else {
             AdBlockListManager.applyAllowlistFilter(merged, allowedSet).size
         }
+        val geositeAds = if (geositeAdsOn) {
+            runCatching { GeositeAdsReader.loadOrBuildAdsSet(appCtx) }.getOrDefault(GeositeAdsSet.EMPTY)
+        } else {
+            GeositeAdsSet.EMPTY
+        }
         // Only disable DNS-level geosite:category-ads-all sinkhole if a user-allowlisted domain overlaps it;
         // routing rules still block every other geosite ad domain after the explicit allow rule.
-        val sinkholeGeositeAds = if (!anyAdBlockListEnabled) {
+        val sinkholeGeositeAds = if (!geositeAdsOn) {
             false
         } else if (allowedSet.isEmpty()) {
             true
         } else {
-            val geositeAds = runCatching { GeositeAdsReader.loadOrBuildAdsSet(appCtx) }.getOrDefault(GeositeAdsSet.EMPTY)
             val overlapsGeosite = allowedSet.any { d ->
                 geositeAds.matches(d) ||
                     geositeAds.rootDomains.any { it.endsWith(".$d") } ||
@@ -384,6 +388,7 @@ object VpnServiceRuntimeSupport {
             }
             !overlapsGeosite
         }
-        return AdBlockRuntimeInputs(cachedFilterDomains, hkAdFreeEnabled, anyAdBlockListEnabled, effectiveCount, sinkholeGeositeAds)
+        val totalDomainCount = listDomainCount + (if (geositeAdsOn) geositeAds.size else 0)
+        return AdBlockRuntimeInputs(cachedFilterDomains, hkAdFreeEnabled, geositeAdsOn, totalDomainCount, sinkholeGeositeAds)
     }
 }

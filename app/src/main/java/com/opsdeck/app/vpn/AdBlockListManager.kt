@@ -84,6 +84,11 @@ object AdBlockListManager {
      */
     val BUILTIN_GLOBAL_AD_DOMAINS: List<String> = AdBlockBuiltinDomains.GLOBAL
 
+    /** Accurate deduplicated rule count active when Global Ad-Free is enabled (includes Xray defaults). */
+    val GLOBAL_AD_FREE_EFFECTIVE_COUNT: Int by lazy {
+        (BUILTIN_GLOBAL_AD_DOMAINS + XrayConfigBuilder.DEFAULT_ADBLOCK_DOMAINS).distinct().size
+    }
+
     /**
      * Curated, low-false-positive Chinese mobile app ad domain set (see [AdBlockBuiltinDomains.CN]).
      */
@@ -189,6 +194,7 @@ object AdBlockListManager {
     private const val META_FORMAT_PREFIX = "# format_v="
     private const val META_ELIGIBLE_PREFIX = "# total_eligible="
     private const val META_ALLOW_PREFIX = "# allow="
+    internal const val ALLOW_META_PREFIX = META_ALLOW_PREFIX
     private const val MAX_PERSISTED_ALLOWLIST_PER_LIST = 2_000
     private const val MAX_IN_MEMORY_SNAPSHOT_DOMAINS = 2_000
     private val DOMAIN_REGEX = Regex("""^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:[a-z]{2,}|xn--[a-z0-9-]{2,})$""")
@@ -290,6 +296,9 @@ object AdBlockListManager {
         return domains.filterNot { isAllowedBySubtree(it, allowlisted) }
     }
 
+    internal fun isDomainMatchedBySubtree(domain: String, domains: Set<String>): Boolean =
+        isAllowedBySubtree(domain, domains)
+
     private fun isAllowedBySubtree(domain: String, allowlisted: Set<String>): Boolean {
         if (domain in allowlisted) return true
         var idx = domain.indexOf('.')
@@ -388,6 +397,9 @@ object AdBlockListManager {
 
     private fun cacheDir(context: Context): File =
         File(context.filesDir, "adblock_cache").apply { mkdirs() }
+
+    internal fun cacheFileForListId(context: Context, listId: String): File =
+        cacheFileForId(context, listId)
 
     private fun cacheFileForId(context: Context, listId: String): File =
         File(cacheDir(context), "${listId.replace(SAFE_LIST_ID_REGEX, "_")}.domains")

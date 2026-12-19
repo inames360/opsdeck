@@ -8,8 +8,11 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.opsdeck.app.model.FleetNode
 import com.opsdeck.app.model.SecurityPreferences
+import com.opsdeck.app.vpn.AdBlockDomainInspection
+import com.opsdeck.app.vpn.AdBlockDomainInspector
 import com.opsdeck.app.vpn.AdBlockListManager
 import com.opsdeck.app.vpn.DEFAULT_FLEET_VPN_PROFILES
+import com.opsdeck.app.vpn.GeositeAdsReader
 import com.opsdeck.app.vpn.OpsDeckVpnService
 import com.opsdeck.app.vpn.VlessSshFetcher
 import com.opsdeck.app.vpn.VpnConnectionState
@@ -56,7 +59,10 @@ data class VpnUiState(
     val isImportingSubscription: Boolean = false,
     val hasPendingConfigChanges: Boolean = false,
     val adBlockListErrors: Map<String, String> = emptyMap(),
-    val adBlockCapReached: Boolean = false
+    val adBlockCapReached: Boolean = false,
+    val geositeAdsCount: Int = 0,
+    val domainInspection: AdBlockDomainInspection? = null,
+    val isInspectingDomain: Boolean = false
 )
 
 /**
@@ -140,6 +146,13 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
                 AdBlockListManager.pruneUnusedCustomCaches(appContext, updated.customAdBlockListUrls)
             }
         }
+        val rulesChanged = listsChanged ||
+            updated.customAllowedDomains != previousSettings.customAllowedDomains ||
+            updated.customBlockedDomains != previousSettings.customBlockedDomains ||
+            updated.effectiveGeositeAdsEnabled != previousSettings.effectiveGeositeAdsEnabled
+        if (rulesChanged && _uiState.value.domainInspection != null) {
+            clearDomainInspection()
+        }
         if (listsChanged || updated.customAllowedDomains != previousSettings.customAllowedDomains) {
             refreshAdBlockCounts()
         }
@@ -183,14 +196,37 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
                 customUrls = cur.customAdBlockListUrls,
                 customAllowedDomains = cur.customAllowedDomains
             ).capReached
+            val geositeCount = runCatching { GeositeAdsReader.loadOrBuildAdsSet(appContext).size }.getOrDefault(0)
             _uiState.update {
                 it.copy(
                     cachedCountsByListId = stats.mapValues { (_, pair) -> pair.first },
                     cachedEligibleByListId = stats.mapValues { (_, pair) -> pair.second },
-                    adBlockCapReached = capReached
+                    adBlockCapReached = capReached,
+                    geositeAdsCount = geositeCount
                 )
             }
         }
+    }
+
+    fun inspectAdBlockDomain(rawInput: String) {
+        val currentSettings = _uiState.value.settings
+        viewModelScope.launch {
+            _uiState.update { it.copy(isInspectingDomain = true) }
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    AdBlockDomainInspector.inspect(appContext, rawInput, currentSettings)
+                }
+                _uiState.update { it.copy(domainInspection = result) }
+            } catch (e: CancellationException) {
+                throw e
+            } finally {
+                _uiState.update { it.copy(isInspectingDomain = false) }
+            }
+        }
+    }
+
+    fun clearDomainInspection() {
+        _uiState.update { it.copy(domainInspection = null) }
     }
 
     fun ensureInstalledAppsLoaded() {

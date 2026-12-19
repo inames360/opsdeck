@@ -7,6 +7,8 @@ import com.opsdeck.app.model.AppContainer
 import com.opsdeck.app.model.SafeLog
 import com.opsdeck.app.vpn.AdBlockListAttempts
 import com.opsdeck.app.vpn.AdBlockListManager
+import com.opsdeck.app.vpn.OpsDeckVpnService
+import com.opsdeck.app.vpn.VpnConnectionState
 import kotlinx.coroutines.CancellationException
 
 /**
@@ -92,6 +94,23 @@ class AdBlockRefreshWorker(
                     AdBlockListManager.uncachedRemoteListIds(applicationContext, enabledIds, customUrls).isEmpty()
                 ) {
                     prefs.updateVpnSettings { it.copy(adBlockLastUpdatedMs = summary.updatedAtMs) }
+                    val latest = prefs.loadVpnSettings()
+                    val snap = OpsDeckVpnService.state.value
+                    if (shouldAutoApplyReload(
+                            autoApplyEnabled = latest.adBlockAutoApplyRefresh,
+                            isConnected = snap.state == VpnConnectionState.CONNECTED,
+                            isAdBlockOn = snap.adBlockEnabled,
+                            isScreenInteractive = pm?.isInteractive ?: true,
+                            isProbeActive = OpsDeckVpnService.isProbeOrFailoverActive
+                        )
+                    ) {
+                        runCatching {
+                            OpsDeckVpnService.startVpn(applicationContext, snap.activeProfileId, honorSwitchRule = false)
+                            SafeLog.i(TAG, "Auto-reloaded active tunnel quietly after idle AdBlock refresh")
+                        }.onFailure { err ->
+                            SafeLog.d(TAG, "Idle AdBlock auto-reload skipped: ${err.javaClass.simpleName}")
+                        }
+                    }
                 }
                 SafeLog.i(
                     TAG,
@@ -116,5 +135,13 @@ class AdBlockRefreshWorker(
         const val TAG_ADBLOCK_REFRESH = "adblock_refresh_work"
         /** One-time run that only fetches lists without a cache (never all lists). */
         const val KEY_ONLY_MISSING = "only_missing_lists"
+
+        internal fun shouldAutoApplyReload(
+            autoApplyEnabled: Boolean,
+            isConnected: Boolean,
+            isAdBlockOn: Boolean,
+            isScreenInteractive: Boolean,
+            isProbeActive: Boolean
+        ): Boolean = autoApplyEnabled && isConnected && isAdBlockOn && !isScreenInteractive && !isProbeActive
     }
 }

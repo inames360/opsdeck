@@ -9,8 +9,68 @@ import com.google.gson.JsonObject
  */
 internal object XrayAdBlockConfigSupport {
 
+    const val DNS_SINKHOLE_MAX_DOMAINS = 2_500
+    const val DOH_CANARY_DOMAIN = "use-application-dns.net"
+
+    val STRICT_DOH_BYPASS_DOMAINS: List<String> = listOf(
+        "dns.google",
+        "cloudflare-dns.com",
+        "mozilla.cloudflare-dns.com",
+        "dns.quad9.net",
+        "doh.opendns.com",
+        "dns.nextdns.io",
+        "doh.pub",
+        "dns.alidns.com"
+    )
+
     private val VALID_ADBLOCK_DOMAIN_REGEX =
         Regex("""^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$""")
+
+    fun collectDnsSinkholeDomains(
+        customBlockedDomains: List<String>,
+        baseDomains: List<String>,
+        filterListDomains: List<String>,
+        allowedSet: Set<String>,
+        maxDomains: Int = DNS_SINKHOLE_MAX_DOMAINS
+    ): Set<String> {
+        val cap = maxDomains.coerceAtLeast(0)
+        if (cap == 0) return emptySet()
+        return LinkedHashSet<String>(minOf(cap, 2_560)).apply {
+            fun take(src: List<String>) {
+                for (i in src.indices) {
+                    if (size >= cap) return
+                    val clean = sanitizeAdBlockDomain(src[i]) ?: continue
+                    if (allowedSet.isNotEmpty() && isDomainAllowed(clean, allowedSet)) continue
+                    add(clean)
+                }
+            }
+            take(customBlockedDomains)
+            take(baseDomains)
+            take(filterListDomains)
+        }
+    }
+
+    /**
+     * `tun-in`-scoped strict DNS bypass guard: blocks external DoT (:853) and well-known app/browser DoH
+     * endpoints on :443 so apps cannot skip Xray's sinkhole, without affecting Xray's own `dns-internal`.
+     */
+    fun buildStrictDnsGuardRules(): List<JsonObject> = listOf(
+        JsonObject().apply {
+            addProperty("type", "field")
+            add("inboundTag", JsonArray().apply { add("tun-in") })
+            addProperty("port", "853")
+            addProperty("outboundTag", "block")
+        },
+        JsonObject().apply {
+            addProperty("type", "field")
+            add("inboundTag", JsonArray().apply { add("tun-in") })
+            addProperty("port", "443")
+            add("domain", JsonArray().apply {
+                STRICT_DOH_BYPASS_DOMAINS.forEach { add("domain:$it") }
+            })
+            addProperty("outboundTag", "block")
+        }
+    )
 
     fun sanitizeAdBlockDomain(raw: String): String? {
         val clean = raw.trim().lowercase().removePrefix("domain:").trim()

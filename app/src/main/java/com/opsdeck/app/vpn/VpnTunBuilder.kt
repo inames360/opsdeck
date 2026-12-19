@@ -34,7 +34,8 @@ internal object VpnTunBuilder {
         profileName: String,
         settings: VpnSettings,
         adBlockOn: Boolean,
-        effectiveRoutingMode: VpnRoutingMode = settings.defaultRoutingMode
+        effectiveRoutingMode: VpnRoutingMode = settings.defaultRoutingMode,
+        appScope: AppScopePlan = AppScopePlan(settings.perAppMode, settings.selectedAppPackages)
     ) {
         val safeMtu = settings.tunMtu.coerceIn(1280, 1500)
         builder
@@ -65,27 +66,33 @@ internal object VpnTunBuilder {
             }
         }
 
-        applyPerAppProxyRules(builder, packageName, settings)
+        applyPerAppProxyRules(builder, packageName, appScope)
     }
 
     internal fun applyPerAppProxyRules(
         builder: VpnService.Builder,
         packageName: String,
         settings: VpnSettings
+    ) = applyPerAppProxyRules(builder, packageName, AppScopePlan(settings.perAppMode, settings.selectedAppPackages))
+
+    internal fun applyPerAppProxyRules(
+        builder: VpnService.Builder,
+        packageName: String,
+        appScope: AppScopePlan
     ) {
-        when (settings.perAppMode) {
+        when (appScope.mode) {
             PerAppProxyMode.ALL_APPS -> {
                 // Always exclude OpsDeck itself so Xray's outbound sockets and SSH probes never loop on tun0
                 runCatching { builder.addDisallowedApplication(packageName) }
             }
             PerAppProxyMode.BYPASS_SELECTED -> {
                 runCatching { builder.addDisallowedApplication(packageName) }
-                settings.selectedAppPackages.forEach { pkg ->
+                appScope.packages.forEach { pkg ->
                     if (pkg.isNotBlank()) runCatching { builder.addDisallowedApplication(pkg) }
                 }
             }
             PerAppProxyMode.ONLY_SELECTED -> {
-                val allowed = resolveAllowedPackages(settings.selectedAppPackages, packageName)
+                val allowed = resolveAllowedPackages(appScope.packages, packageName)
                 var addedCount = 0
                 if (allowed.isNotEmpty()) {
                     addedCount = allowed.count { pkg ->

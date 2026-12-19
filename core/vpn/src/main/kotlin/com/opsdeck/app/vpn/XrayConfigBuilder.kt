@@ -173,7 +173,8 @@ object XrayConfigBuilder {
         lowPowerMode: Boolean = true,
         tunMtu: Int = 1400,
         customAllowedDomains: List<String> = emptyList(),
-        sinkholeGeositeAds: Boolean = includeGeositeAds
+        sinkholeGeositeAds: Boolean = includeGeositeAds,
+        strictAdBlockDnsGuard: Boolean = false
     ): String {
         val root = JsonObject()
         root.add("log", JsonObject().apply {
@@ -191,22 +192,19 @@ object XrayConfigBuilder {
 
         val allowedSet = normalizeAllowedSet(customAllowedDomains)
         val baseDomains = if (includeDefaultDomains) DEFAULT_ADBLOCK_DOMAINS else emptyList()
-        val dnsSinkholeDomains = LinkedHashSet<String>(512).apply {
-            fun takeUpTo500(src: List<String>) {
-                for (i in src.indices) {
-                    if (size >= 500) return
-                    val clean = sanitizeAdBlockDomain(src[i]) ?: continue
-                    if (allowedSet.isNotEmpty() && isDomainAllowed(clean, allowedSet)) continue
-                    add(clean)
-                }
-            }
-            takeUpTo500(customBlockedDomains)
-            takeUpTo500(baseDomains)
-            takeUpTo500(filterListDomains)
-        }
+        val dnsSinkholeDomains = XrayAdBlockConfigSupport.collectDnsSinkholeDomains(
+            customBlockedDomains = customBlockedDomains,
+            baseDomains = baseDomains,
+            filterListDomains = filterListDomains,
+            allowedSet = allowedSet
+        )
 
         root.add("dns", JsonObject().apply {
             val hostsObj = JsonObject().apply {
+                // Firefox/browser DoH canary: tells supporting browsers to use system/VPN DNS instead of bypassing AdBlock.
+                if (!isDomainAllowed(XrayAdBlockConfigSupport.DOH_CANARY_DOMAIN, allowedSet)) {
+                    addProperty("full:${XrayAdBlockConfigSupport.DOH_CANARY_DOMAIN}", "0.0.0.0")
+                }
                 // geosite ads at the DNS layer too, so blocking does not rely only on sniffing the TLS/HTTP domain
                 if (sinkholeGeositeAds) addProperty("geosite:category-ads-all", "0.0.0.0")
                 dnsSinkholeDomains.forEach { domain ->
@@ -296,7 +294,7 @@ object XrayConfigBuilder {
             })
         }
         if (useAdBlockDns) rules.add(adBlockDotFallbackRule(ADBLOCK_DNS_SERVERS)) else rules.add(adBlockDotFallbackRule(PLAIN_DNS_SERVERS))
-        // Keep LAN/Tailscale direct before UDP 443 block so Android <= 12 (no TUN excludeRoute) never drops local HTTP/3.
+        // Keep LAN/Tailscale direct before strict DNS guard & UDP 443 block so Android <= 12 (no TUN excludeRoute) never drops local services.
         rules.add(JsonObject().apply {
             addProperty("type", "field")
             add("ip", JsonArray().apply {
@@ -304,6 +302,9 @@ object XrayConfigBuilder {
             })
             addProperty("outboundTag", "direct")
         })
+        if (strictAdBlockDnsGuard) {
+            XrayAdBlockConfigSupport.buildStrictDnsGuardRules().forEach { rules.add(it) }
+        }
         // QUIC (UDP 443) falls back to TCP, where the ad domain is read reliably (multi-packet QUIC hellos can hide it).
         rules.add(JsonObject().apply {
             addProperty("type", "field")
@@ -350,7 +351,8 @@ object XrayConfigBuilder {
         hasGeoIpData: Boolean = hasGeoData,
         bypassGeoIpCountries: List<String> = emptyList(),
         customAllowedDomains: List<String> = emptyList(),
-        sinkholeGeositeAds: Boolean = includeGeositeAds
+        sinkholeGeositeAds: Boolean = includeGeositeAds,
+        strictAdBlockDnsGuard: Boolean = false
     ): String {
         val rawParsed = parseProxyUri(vlessUri)
             ?: throw IllegalArgumentException("Unsupported or invalid proxy URI (supported: vless://, vmess://, trojan://, ss://)")
@@ -391,20 +393,12 @@ object XrayConfigBuilder {
         }
         val allowedSet = if (adBlockEnabled) normalizeAllowedSet(customAllowedDomains) else emptySet()
         val dnsSinkholeDomains = if (adBlockEnabled) {
-            LinkedHashSet<String>(512).apply {
-                val base = if (includeDefaultDomains) DEFAULT_ADBLOCK_DOMAINS else emptyList()
-                fun takeUpTo500(src: List<String>) {
-                    for (i in src.indices) {
-                        if (size >= 500) return
-                        val clean = sanitizeAdBlockDomain(src[i]) ?: continue
-                        if (allowedSet.isNotEmpty() && isDomainAllowed(clean, allowedSet)) continue
-                        add(clean)
-                    }
-                }
-                takeUpTo500(customBlockedDomains)
-                takeUpTo500(base)
-                takeUpTo500(filterListDomains)
-            }
+            XrayAdBlockConfigSupport.collectDnsSinkholeDomains(
+                customBlockedDomains = customBlockedDomains,
+                baseDomains = if (includeDefaultDomains) DEFAULT_ADBLOCK_DOMAINS else emptyList(),
+                filterListDomains = filterListDomains,
+                allowedSet = allowedSet
+            )
         } else {
             emptySet()
         }
@@ -415,6 +409,9 @@ object XrayConfigBuilder {
                     add("dns.google", JsonArray().apply { add("8.8.8.8"); add("8.8.4.4") })
                     add("dns.alidns.com", JsonArray().apply { add("223.5.5.5"); add("223.6.6.6") })
                     add("cloudflare-dns.com", JsonArray().apply { add("104.16.249.249"); add("104.16.248.249") })
+                }
+                if (adBlockEnabled && !isDomainAllowed(XrayAdBlockConfigSupport.DOH_CANARY_DOMAIN, allowedSet)) {
+                    addProperty("full:${XrayAdBlockConfigSupport.DOH_CANARY_DOMAIN}", "0.0.0.0")
                 }
                 if (adBlockEnabled && sinkholeGeositeAds) addProperty("geosite:category-ads-all", "0.0.0.0")
                 dnsSinkholeDomains.forEach { domain ->
@@ -655,6 +652,9 @@ object XrayConfigBuilder {
                 })
                 addProperty("outboundTag", "direct")
             })
+        }
+        if (adBlockEnabled && enableTunInbound && strictAdBlockDnsGuard) {
+            XrayAdBlockConfigSupport.buildStrictDnsGuardRules().forEach { rules.add(it) }
         }
         // Block external QUIC (UDP 443) across ALL routing modes (including Global) so HTTP/3 downloads
         // fall back cleanly to fast TCP instead of stalling over VLESS-REALITY / Cloudflare XHTTP.

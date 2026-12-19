@@ -74,11 +74,18 @@ class TunnelRouterTest {
         listOf(
             TunnelRouter.plan(s, profile, isAdBlockOnly = false),
             TunnelRouter.plan(s.copy(adBlockEnabled = false), profile, isAdBlockOnly = false),
-            TunnelRouter.plan(s.copy(adBlockOnlyMode = true), adBlockPlaceholder, isAdBlockOnly = true)
+            TunnelRouter.plan(s.copy(adBlockOnlyMode = true, adBlockOnlyAllApps = false), adBlockPlaceholder, isAdBlockOnly = true)
         ).forEach { plan ->
             assertEquals(PerAppProxyMode.ONLY_SELECTED, plan.apps.mode)
             assertEquals(apps, plan.apps.packages)
             assertEquals("Only 3 app(s)", plan.apps.summary)
+        }
+        // Default (null or true): Block Ad Only filters all apps independently of the VPN's Per-App list.
+        listOf(null, true).forEach { flag ->
+            val plan = TunnelRouter.plan(s.copy(adBlockOnlyMode = true, adBlockOnlyAllApps = flag), adBlockPlaceholder, isAdBlockOnly = true)
+            assertEquals(PerAppProxyMode.ALL_APPS, plan.apps.mode)
+            assertTrue(plan.apps.packages.isEmpty())
+            assertEquals("All Apps", plan.apps.summary)
         }
     }
 

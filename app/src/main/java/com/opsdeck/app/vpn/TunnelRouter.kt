@@ -99,13 +99,18 @@ object TunnelRouter {
         val apps = AppScopePlan(settings.perAppMode, settings.selectedAppPackages)
         val adBlockPlan = AdBlockEnginePlan(settings.useAdBlockDns, settings.customBlockedDomains)
         if (isAdBlockOnly) {
+            val adBlockApps = if (settings.effectiveAdBlockOnlyAllApps) {
+                AppScopePlan(PerAppProxyMode.ALL_APPS, emptyList())
+            } else {
+                apps
+            }
             return TunnelPlan(
                 mode = TunnelTrafficMode.ADBLOCK_ONLY,
                 vpn = null,
                 adBlock = adBlockPlan,
                 // Direct egress: LAN/private always bypasses, and filtering needs a TUN to see DNS and SNI.
                 routing = PacketRoutingPlan(VpnRoutingMode.BYPASS_LAN_AND_PRIVATE, VpnTunnelMode.TUN_VPN),
-                apps = apps
+                apps = adBlockApps
             )
         }
         val adBlockOn = settings.effectiveAdBlock(profile)

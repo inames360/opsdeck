@@ -34,12 +34,13 @@ internal object VpnCoreLaunchSupport {
             useAdBlockDns = settings.useAdBlockDns,
             customBlockedDomains = settings.customBlockedDomains,
             filterListDomains = adBlock.cachedFilterDomains,
-            includeGeositeAds = hasGeositeDat && adBlock.anyAdBlockListEnabled,
+            includeGeositeAds = hasGeositeDat && adBlock.includeGeositeAds,
             includeDefaultDomains = adBlock.hkAdFreeEnabled,
             lowPowerMode = settings.lowPowerBatteryMode,
             tunMtu = settings.tunMtu,
             customAllowedDomains = settings.customAllowedDomains,
-            sinkholeGeositeAds = hasGeositeDat && adBlock.anyAdBlockListEnabled && adBlock.sinkholeGeositeAds
+            sinkholeGeositeAds = hasGeositeDat && adBlock.includeGeositeAds && adBlock.sinkholeGeositeAds,
+            strictAdBlockDnsGuard = settings.strictAdBlockDnsGuard
         )
     } else {
         XrayConfigBuilder.buildXrayConfigJson(
@@ -49,7 +50,7 @@ internal object VpnCoreLaunchSupport {
             useAdBlockDns = settings.useAdBlockDns,
             customBlockedDomains = settings.customBlockedDomains,
             filterListDomains = adBlock.cachedFilterDomains,
-            includeGeositeAds = adBlockOn && hasGeositeDat && adBlock.anyAdBlockListEnabled,
+            includeGeositeAds = adBlockOn && hasGeositeDat && adBlock.includeGeositeAds,
             includeDefaultDomains = adBlock.hkAdFreeEnabled,
             lowPowerMode = settings.lowPowerBatteryMode,
             enableTunInbound = !isProxyOnly,
@@ -64,7 +65,8 @@ internal object VpnCoreLaunchSupport {
             hasGeoIpData = hasGeoipDat,
             bypassGeoIpCountries = settings.bypassGeoIpCountries,
             customAllowedDomains = settings.customAllowedDomains,
-            sinkholeGeositeAds = adBlockOn && hasGeositeDat && adBlock.anyAdBlockListEnabled && adBlock.sinkholeGeositeAds
+            sinkholeGeositeAds = adBlockOn && hasGeositeDat && adBlock.includeGeositeAds && adBlock.sinkholeGeositeAds,
+            strictAdBlockDnsGuard = settings.strictAdBlockDnsGuard
         )
     }
 

@@ -37,6 +37,8 @@ import androidx.compose.ui.unit.sp
 import com.opsdeck.app.ui.components.AppCard
 import com.opsdeck.app.ui.theme.AppColors
 import com.opsdeck.app.ui.theme.AppTextStyles
+import com.opsdeck.app.vpn.AdBlockDomainInspection
+import com.opsdeck.app.vpn.AdBlockDomainVerdict
 import com.opsdeck.app.vpn.AdBlockListManager
 import com.opsdeck.app.vpn.PerAppProxyMode
 import com.opsdeck.app.vpn.VpnSettings
@@ -48,6 +50,14 @@ fun LazyListScope.vpnAdBlockSectionItems(
     cachedEligibleByListId: Map<String, Int> = emptyMap(),
     listErrorsById: Map<String, String> = emptyMap(),
     adBlockCapReached: Boolean = false,
+    geositeAdsCount: Int = 0,
+    domainCheckInput: String = "",
+    onDomainCheckInputChange: (String) -> Unit = {},
+    domainInspection: AdBlockDomainInspection? = null,
+    isInspectingDomain: Boolean = false,
+    onCheckDomainClick: () -> Unit = {},
+    onQuickAllowDomain: (String) -> Unit = {},
+    onQuickBlockDomain: (String) -> Unit = {},
     isUpdatingLists: Boolean,
     customListUrlInput: String,
     onCustomListUrlInputChange: (String) -> Unit,
@@ -57,8 +67,12 @@ fun LazyListScope.vpnAdBlockSectionItems(
     onCustomAllowedDomainInputChange: (String) -> Unit = {},
     isAdBlockOnlyRunning: Boolean = false,
     onToggleBlockAdOnly: (Boolean) -> Unit = {},
+    onToggleBlockAdOnlyAllApps: (Boolean) -> Unit = {},
     onToggleAdBlock: (Boolean) -> Unit,
     onToggleAdBlockDns: (Boolean) -> Unit,
+    onToggleStrictDnsGuard: (Boolean) -> Unit = {},
+    onToggleAutoApplyRefresh: (Boolean) -> Unit = {},
+    onToggleGeositeAds: (Boolean) -> Unit = {},
     onUpdateListsClick: () -> Unit,
     onToggleBuiltinList: (listId: String, checked: Boolean) -> Unit,
     onAddCustomListUrl: () -> Unit,
@@ -129,9 +143,30 @@ fun LazyListScope.vpnAdBlockSectionItems(
                 }
             }
 
+            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth().toggleable(value = settings.effectiveAdBlockOnlyAllApps, role = Role.Switch, onValueChange = onToggleBlockAdOnlyAllApps),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Block Ad Only filters all apps", style = MaterialTheme.typography.bodyMedium, color = AppColors.textPrimary)
+                    Text("Ignore VPN Per-App filter when running Block Ad Only", style = MaterialTheme.typography.bodySmall, color = AppColors.textSecondary)
+                }
+                Switch(checked = settings.effectiveAdBlockOnlyAllApps, onCheckedChange = null)
+            }
+
             if (settings.perAppMode != PerAppProxyMode.ALL_APPS) {
                 Spacer(Modifier.height(8.dp))
-                val perAppWarning = when (settings.perAppMode) {
+                val perAppWarning = if (settings.effectiveAdBlockOnlyAllApps) {
+                    when (settings.perAppMode) {
+                        PerAppProxyMode.ONLY_SELECTED ->
+                            "Block Ad Only filters all apps. VPN + AdBlock only filters ${settings.selectedAppPackages.size} selected app(s)."
+                        PerAppProxyMode.BYPASS_SELECTED ->
+                            "Block Ad Only filters all apps. VPN + AdBlock bypasses ${settings.selectedAppPackages.size} app(s)."
+                        PerAppProxyMode.ALL_APPS -> ""
+                    }
+                } else when (settings.perAppMode) {
                     PerAppProxyMode.ONLY_SELECTED -> if (settings.selectedAppPackages.isEmpty()) {
                         "Per-App Proxy is 'Only Selected (0 apps)' — Block Ad Only & VPN cannot start until apps are selected or switched to All Apps."
                     } else {
@@ -182,18 +217,59 @@ fun LazyListScope.vpnAdBlockSectionItems(
 
                 Spacer(Modifier.height(8.dp))
                 Row(
+                    modifier = Modifier.fillMaxWidth().toggleable(value = settings.strictAdBlockDnsGuard, role = Role.Switch, onValueChange = onToggleStrictDnsGuard),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Strict DNS Guard (DoT & DoH)", style = MaterialTheme.typography.bodyMedium, color = AppColors.textPrimary)
+                        Text("Block external port 853 & browser DoH endpoints so apps cannot bypass AdBlock", style = MaterialTheme.typography.bodySmall, color = AppColors.textSecondary)
+                    }
+                    Switch(checked = settings.strictAdBlockDnsGuard, onCheckedChange = null)
+                }
+
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth().toggleable(value = settings.adBlockAutoApplyRefresh, role = Role.Switch, onValueChange = onToggleAutoApplyRefresh),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Auto-apply list updates when idle", style = MaterialTheme.typography.bodyMedium, color = AppColors.textPrimary)
+                        Text("Quietly reload active tunnel when screen is off after Wi-Fi refresh", style = MaterialTheme.typography.bodySmall, color = AppColors.textSecondary)
+                    }
+                    Switch(checked = settings.adBlockAutoApplyRefresh, onCheckedChange = null)
+                }
+
+                Spacer(Modifier.height(8.dp))
+                val isGeositeOn = settings.effectiveGeositeAdsEnabled
+                val geositeLabel = if (geositeAdsCount > 0) "Xray Geosite Ads · $geositeAdsCount rules" else "Xray Geosite Ads"
+                Row(
+                    modifier = Modifier.fillMaxWidth().toggleable(value = isGeositeOn, role = Role.Switch, onValueChange = onToggleGeositeAds),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(geositeLabel, style = MaterialTheme.typography.bodyMedium, color = AppColors.textPrimary)
+                        Text("Bundled geosite:category-ads-all database (offline)", style = MaterialTheme.typography.bodySmall, color = AppColors.textSecondary)
+                    }
+                    Switch(checked = isGeositeOn, onCheckedChange = null)
+                }
+
+                Spacer(Modifier.height(8.dp))
+                Row(
                     modifier = Modifier.fillMaxWidth().toggleable(value = AdBlockListManager.LIST_GLOBAL_AD_FREE in enabledAdBlockSet, role = Role.Switch, onValueChange = { checked -> onToggleBuiltinList(AdBlockListManager.LIST_GLOBAL_AD_FREE, checked) }),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Global Ad-Free · ${AdBlockListManager.BUILTIN_GLOBAL_AD_DOMAINS.size} domains",
+                            text = "Global Ad-Free · ${AdBlockListManager.GLOBAL_AD_FREE_EFFECTIVE_COUNT} domains",
                             style = MaterialTheme.typography.bodyMedium,
                             color = AppColors.textPrimary
                         )
                         Text(
-                            text = "Google/Meta & international mobile ad SDKs (offline)",
+                            text = "Google/Meta, Xray defaults & international mobile ad SDKs (offline)",
                             style = MaterialTheme.typography.bodySmall,
                             color = AppColors.textSecondary
                         )
@@ -323,6 +399,75 @@ fun LazyListScope.vpnAdBlockSectionItems(
 
         item(key = "adblock_custom_inputs") {
             AppCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = domainCheckInput,
+                        onValueChange = onDomainCheckInputChange,
+                        modifier = Modifier.weight(1f),
+                        singleLine = true,
+                        label = { Text("Test a domain", fontSize = 12.sp) },
+                        placeholder = { Text("ads.example.com", fontSize = 11.sp) },
+                        isError = domainCheckInput.isNotBlank() && AdBlockListManager.normalizeCustomDomain(domainCheckInput) == null
+                    )
+                    OutlinedButton(
+                        onClick = onCheckDomainClick,
+                        enabled = !isInspectingDomain && AdBlockListManager.normalizeCustomDomain(domainCheckInput) != null
+                    ) {
+                        if (isInspectingDomain) {
+                            CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+                        } else {
+                            Text("Check")
+                        }
+                    }
+                }
+                if (domainInspection != null && domainInspection.verdict != AdBlockDomainVerdict.INVALID) {
+                    Spacer(Modifier.height(6.dp))
+                    val summaryText = when (domainInspection.verdict) {
+                        AdBlockDomainVerdict.ALLOWED_BY_USER -> "Allowed by User Allowlist"
+                        AdBlockDomainVerdict.BLOCKED_CUSTOM -> "Blocked by ${domainInspection.matchedSources.joinToString(", ")}"
+                        AdBlockDomainVerdict.BLOCKED_FILTER -> "Blocked by ${domainInspection.matchedSources.joinToString(", ")}"
+                        AdBlockDomainVerdict.NOT_BLOCKED -> if (domainInspection.matchedSources.isNotEmpty()) {
+                            "Not blocked · ${domainInspection.matchedSources.joinToString(", ")}"
+                        } else {
+                            "Not blocked by current rules"
+                        }
+                        AdBlockDomainVerdict.INVALID -> ""
+                    }
+                    val summaryColor = when (domainInspection.verdict) {
+                        AdBlockDomainVerdict.ALLOWED_BY_USER -> AppColors.success
+                        AdBlockDomainVerdict.BLOCKED_CUSTOM, AdBlockDomainVerdict.BLOCKED_FILTER -> AppColors.warning
+                        AdBlockDomainVerdict.NOT_BLOCKED, AdBlockDomainVerdict.INVALID -> AppColors.textSecondary
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "${domainInspection.normalizedDomain} · $summaryText",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = summaryColor,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        val isBlocked = domainInspection.verdict == AdBlockDomainVerdict.BLOCKED_CUSTOM ||
+                            domainInspection.verdict == AdBlockDomainVerdict.BLOCKED_FILTER
+                        OutlinedButton(
+                            onClick = {
+                                if (isBlocked) onQuickAllowDomain(domainInspection.normalizedDomain)
+                                else onQuickBlockDomain(domainInspection.normalizedDomain)
+                            },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                        ) {
+                            Text(if (isBlocked) "Allow" else "Block", fontSize = 11.sp)
+                        }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,

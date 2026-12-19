@@ -53,6 +53,7 @@ import com.opsdeck.app.ui.components.softTint
 import com.opsdeck.app.ui.theme.AppColors
 import com.opsdeck.app.ui.theme.AppTextStyles
 import com.opsdeck.app.ui.theme.Spacing
+import com.opsdeck.app.vpn.AdBlockDomainInspector
 import com.opsdeck.app.vpn.PerAppProxyMode
 import com.opsdeck.app.vpn.OpsDeckVpnService
 import com.opsdeck.app.vpn.VpnConnectionState
@@ -248,10 +249,17 @@ fun VpnHeroPowerCard(
                     StatusChip(text = cfBadge, level = StatusLevel.OK)
                 }
                 if (displayedAdBlock) {
-                    StatusChip(text = "AdBlock", level = StatusLevel.OK)
+                    val adBlockChipLabel = if (isConnected && runtime.adBlockDomainCount > 0) {
+                        "AdBlock · ${AdBlockDomainInspector.formatCompactRuleCount(runtime.adBlockDomainCount)}"
+                    } else {
+                        "AdBlock"
+                    }
+                    StatusChip(text = adBlockChipLabel, level = StatusLevel.OK)
                 }
                 StatusChip(
-                    text = when (settings.perAppMode) {
+                    text = if (isConnected && runtime.perAppSummary.isNotBlank()) {
+                        runtime.perAppSummary
+                    } else when (settings.perAppMode) {
                         PerAppProxyMode.ALL_APPS -> "All Apps"
                         PerAppProxyMode.BYPASS_SELECTED -> "Bypass ${settings.selectedAppPackages.size}"
                         PerAppProxyMode.ONLY_SELECTED -> "Only ${settings.selectedAppPackages.size}"

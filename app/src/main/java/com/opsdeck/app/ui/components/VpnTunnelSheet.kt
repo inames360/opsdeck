@@ -59,6 +59,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.opsdeck.app.model.FleetNode
 import com.opsdeck.app.ui.theme.AppColors
 import com.opsdeck.app.ui.theme.Spacing
+import com.opsdeck.app.ui.vpn.VpnAdBlockController
 import com.opsdeck.app.ui.vpn.VpnHeroPowerCard
 import com.opsdeck.app.ui.vpn.VpnRoutingAndBatteryCard
 import com.opsdeck.app.ui.vpn.VpnLatencyHistoryCard
@@ -66,12 +67,11 @@ import com.opsdeck.app.ui.vpn.VpnPerAppController
 import com.opsdeck.app.ui.vpn.VpnPerAppOverlayDialogs
 import com.opsdeck.app.ui.vpn.VpnServerSwitchRuleCard
 import com.opsdeck.app.ui.vpn.VpnViewModel
-import com.opsdeck.app.ui.vpn.vpnAdBlockSectionItems
+import com.opsdeck.app.ui.vpn.vpnAdBlockSectionFromController
 import com.opsdeck.app.ui.vpn.vpnConfigSectionItems
 import com.opsdeck.app.ui.vpn.vpnPerAppSectionItems
 import com.opsdeck.app.vpn.DEFAULT_FLEET_VPN_PROFILES
 import com.opsdeck.app.vpn.OpsDeckVpnService
-import com.opsdeck.app.vpn.PerAppProxyMode
 import com.opsdeck.app.vpn.VpnConnectionState
 import com.opsdeck.app.vpn.VpnProfile
 import com.opsdeck.app.vpn.VpnRoutingMode
@@ -138,9 +138,7 @@ fun VpnControlPanel(
     var qrProfileToShare by remember { mutableStateOf<VpnProfile?>(null) }
     var showSniTesterDialog by remember { mutableStateOf(false) }
     var showRecoverySheet by remember { mutableStateOf(false) }
-    var customDomainInput by remember { mutableStateOf("") }
-    var customAllowedDomainInput by remember { mutableStateOf("") }
-    var customListUrlInput by remember { mutableStateOf("") }
+    val adBlockController = remember { VpnAdBlockController() }
     val perAppController = remember { VpnPerAppController() }
     // Survive the VPN-permission round trip even if the activity is recreated meanwhile
     var pendingStartProfileId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -674,83 +672,15 @@ fun VpnControlPanel(
                 onRequestDeleteProfile = { confirmDeleteProfile = it }
             )
 
-            VpnSubTab.ADBLOCK -> vpnAdBlockSectionItems(
-                settings = settings,
+            VpnSubTab.ADBLOCK -> vpnAdBlockSectionFromController(
+                uiState = uiState,
+                runtime = runtime,
                 enabledAdBlockSet = enabledAdBlockSet,
-                isAdBlockOnlyRunning = (runtime.state == VpnConnectionState.CONNECTED || runtime.state == VpnConnectionState.CONNECTING) &&
-                    runtime.activeProfileId == OpsDeckVpnService.PROFILE_ID_ADBLOCK_ONLY,
+                controller = adBlockController,
+                vpnViewModel = vpnViewModel,
+                context = context,
+                messenger = messenger,
                 onToggleBlockAdOnly = { enable -> requestBlockAdOnly(enable) },
-                cachedCountsByListId = uiState.cachedCountsByListId,
-                cachedEligibleByListId = uiState.cachedEligibleByListId,
-                listErrorsById = uiState.adBlockListErrors,
-                adBlockCapReached = uiState.adBlockCapReached,
-                isUpdatingLists = uiState.isUpdatingLists,
-                customListUrlInput = customListUrlInput,
-                onCustomListUrlInputChange = { customListUrlInput = it },
-                customDomainInput = customDomainInput,
-                onCustomDomainInputChange = { customDomainInput = it },
-                customAllowedDomainInput = customAllowedDomainInput,
-                onCustomAllowedDomainInputChange = { customAllowedDomainInput = it },
-                onToggleAdBlock = { vpnViewModel.persistSettings(settings.copy(adBlockEnabled = it)) },
-                onToggleAdBlockDns = { vpnViewModel.persistSettings(settings.copy(useAdBlockDns = it)) },
-                onUpdateListsClick = {
-                    vpnViewModel.updateAdBlockLists { okCount, totalLists, totalDomains ->
-                        val msg = if (okCount == 0 && totalLists > 0) {
-                            "Failed to update remote lists (0/$totalLists) — keeping cached domains"
-                        } else {
-                            "Updated $okCount/$totalLists lists ($totalDomains domains cached)"
-                        }
-                        messenger.notify(context, msg, if (okCount == totalLists && totalLists > 0) FeedbackLevel.SUCCESS else FeedbackLevel.WARNING)
-                    }
-                },
-                onToggleBuiltinList = { listId, checked ->
-                    val updated = if (checked) (settings.enabledAdBlockListIds + listId).distinct() else settings.enabledAdBlockListIds - listId
-                    vpnViewModel.persistSettings(settings.copy(enabledAdBlockListIds = updated))
-                },
-                onAddCustomListUrl = {
-                    val clean = customListUrlInput.trim()
-                    if (clean.startsWith("http://") || clean.startsWith("https://")) {
-                        vpnViewModel.persistSettings(settings.copy(customAdBlockListUrls = (settings.customAdBlockListUrls + clean).distinct()))
-                        customListUrlInput = ""
-                    }
-                },
-                onRemoveCustomListUrl = { url ->
-                    vpnViewModel.persistSettings(settings.copy(customAdBlockListUrls = settings.customAdBlockListUrls - url))
-                },
-                onAddCustomDomain = {
-                    val clean = com.opsdeck.app.vpn.AdBlockListManager.normalizeCustomDomain(customDomainInput)
-                    if (clean != null) {
-                        vpnViewModel.persistSettings(
-                            settings.copy(
-                                customBlockedDomains = (settings.customBlockedDomains + clean).distinct(),
-                                customAllowedDomains = settings.customAllowedDomains - clean
-                            )
-                        )
-                        customDomainInput = ""
-                    }
-                },
-                onRemoveCustomDomain = { domain ->
-                    vpnViewModel.persistSettings(settings.copy(customBlockedDomains = settings.customBlockedDomains - domain))
-                },
-                onAddCustomAllowedDomain = {
-                    val clean = com.opsdeck.app.vpn.AdBlockListManager.normalizeCustomDomain(customAllowedDomainInput)
-                    if (clean != null) {
-                        vpnViewModel.persistSettings(
-                            settings.copy(
-                                customAllowedDomains = (settings.customAllowedDomains + clean).distinct(),
-                                customBlockedDomains = settings.customBlockedDomains - clean
-                            )
-                        )
-                        customAllowedDomainInput = ""
-                    }
-                },
-                onRemoveCustomAllowedDomain = { domain ->
-                    vpnViewModel.persistSettings(settings.copy(customAllowedDomains = settings.customAllowedDomains - domain))
-                },
-                onSwitchPerAppToAllApps = {
-                    vpnViewModel.persistSettings(settings.copy(perAppMode = PerAppProxyMode.ALL_APPS))
-                    messenger.notify(context, "Per-App Proxy set to All Apps", FeedbackLevel.INFO)
-                },
                 onOpenPerAppTab = { activeSubTabName = VpnSubTab.APPS.name }
             )
 

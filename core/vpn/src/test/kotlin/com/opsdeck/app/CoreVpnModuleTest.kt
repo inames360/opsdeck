@@ -270,4 +270,81 @@ class CoreVpnModuleTest {
         }.getAsJsonArray("ip").map { it.asString }
         assertTrue("1.0.0.1 fallback bootstrap must route direct", "1.0.0.1" in directBootstrapIps)
     }
+
+    @Test
+    fun `dns sinkhole budget is 2500, DoH canary is sinkholed, strict DNS guard is tun-in scoped, and geosite toggle works`() {
+        assertEquals(2_500, XrayAdBlockConfigSupport.DNS_SINKHOLE_MAX_DOMAINS)
+        val bulk1200 = (1..1200).map { "ad-$it.example.org" }
+        val bulk3000 = (1..3000).map { "bulk-$it.example.org" }
+
+        val adOnlyJson = XrayConfigBuilder.buildAdBlockOnlyConfigJson(
+            useAdBlockDns = true,
+            filterListDomains = bulk1200,
+            includeGeositeAds = false,
+            includeDefaultDomains = false,
+            strictAdBlockDnsGuard = true
+        )
+        val adOnlyRoot = JsonParser.parseString(adOnlyJson).asJsonObject
+        val adOnlyHosts = adOnlyRoot.getAsJsonObject("dns").getAsJsonObject("hosts")
+        assertTrue("All 1200 bulk domains should fit under 2500 DNS sinkhole budget", adOnlyHosts.has("domain:ad-1200.example.org"))
+        assertEquals("0.0.0.0", adOnlyHosts.get("full:use-application-dns.net")?.asString)
+        assertFalse("geosite ads omitted when includeGeositeAds=false", adOnlyHosts.has("geosite:category-ads-all"))
+
+        val adOnlyRules = adOnlyRoot.getAsJsonObject("routing").getAsJsonArray("rules").map { it.asJsonObject }
+        val lanDirectIdx = adOnlyRules.indexOfFirst { r ->
+            r.get("outboundTag")?.asString == "direct" &&
+                r.getAsJsonArray("ip")?.any { it.asString == "192.168.0.0/16" } == true
+        }
+        val dotGuardIdx = adOnlyRules.indexOfFirst { r ->
+            r.get("outboundTag")?.asString == "block" &&
+                r.get("port")?.asString == "853" &&
+                r.getAsJsonArray("inboundTag")?.any { it.asString == "tun-in" } == true
+        }
+        val dohGuardIdx = adOnlyRules.indexOfFirst { r ->
+            r.get("outboundTag")?.asString == "block" &&
+                r.get("port")?.asString == "443" &&
+                r.getAsJsonArray("inboundTag")?.any { it.asString == "tun-in" } == true &&
+                r.getAsJsonArray("domain")?.any { it.asString == "domain:dns.google" } == true
+        }
+        assertTrue("Strict DoT guard must follow LAN direct bypass", lanDirectIdx in 0 until dotGuardIdx)
+        assertTrue("Strict DoH guard must follow LAN direct bypass", lanDirectIdx in 0 until dohGuardIdx)
+        assertFalse("geosite routing rule omitted when includeGeositeAds=false", adOnlyJson.contains("geosite:category-ads-all"))
+
+        val vpnJson = XrayConfigBuilder.buildXrayConfigJson(
+            vlessUri = uri,
+            routingMode = VpnRoutingMode.BYPASS_LAN_AND_PRIVATE,
+            adBlockEnabled = true,
+            useAdBlockDns = true,
+            filterListDomains = bulk3000,
+            includeDefaultDomains = false,
+            includeGeositeAds = false,
+            customAllowedDomains = listOf("use-application-dns.net"),
+            strictAdBlockDnsGuard = true
+        )
+        val vpnRoot = JsonParser.parseString(vpnJson).asJsonObject
+        val vpnHosts = vpnRoot.getAsJsonObject("dns").getAsJsonObject("hosts")
+        assertFalse("Explicitly allowlisted DoH canary must not be sinkholed", vpnHosts.has("full:use-application-dns.net"))
+        val domainHostCount = vpnHosts.keySet().count { it.startsWith("domain:") }
+        assertEquals("DNS sinkhole must cap at 2500 domains", 2_500, domainHostCount)
+
+        val vpnRules = vpnRoot.getAsJsonObject("routing").getAsJsonArray("rules").map { it.asJsonObject }
+        val vpnLanIdx = vpnRules.indexOfFirst { r ->
+            r.get("outboundTag")?.asString == "direct" &&
+                r.getAsJsonArray("ip")?.any { it.asString == "192.168.0.0/16" } == true
+        }
+        val vpnDotGuardIdx = vpnRules.indexOfFirst { r ->
+            r.get("outboundTag")?.asString == "block" &&
+                r.get("port")?.asString == "853" &&
+                r.getAsJsonArray("inboundTag")?.any { it.asString == "tun-in" } == true
+        }
+        val vpnDohGuard = vpnRules.firstOrNull { r ->
+            r.get("outboundTag")?.asString == "block" &&
+                r.get("port")?.asString == "443" &&
+                r.getAsJsonArray("inboundTag")?.any { it.asString == "tun-in" } == true &&
+                r.getAsJsonArray("domain")?.any { it.asString == "domain:cloudflare-dns.com" } == true
+        }
+        assertTrue("VPN strict DoT guard must follow LAN direct bypass", vpnLanIdx in 0 until vpnDotGuardIdx)
+        assertNotNull("VPN strict DoH guard must be scoped to tun-in", vpnDohGuard)
+        assertFalse("VPN strict DoH guard must never match dns-internal", vpnDohGuard!!.getAsJsonArray("inboundTag").any { it.asString == "dns-internal" })
+    }
 }
