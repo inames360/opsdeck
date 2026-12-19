@@ -153,16 +153,25 @@ class Rc10VpnAdBlockImprovementsTest {
         assertTrue(restored.strictAdBlockDnsGuard)
         assertTrue(restored.adBlockAutoApplyRefresh)
 
-        // Default constructor uses true for round-trip parity; legacy JSON missing keys decodes null -> true.
+        // Default constructor uses true for round-trip parity; omitted legacy keys decode as true,
+        // and explicit JSON null values decode as null and sanitize back to true.
         assertEquals(true, VpnSettings().adBlockOnlyAllApps)
         assertEquals(true, VpnSettings().geositeAdsEnabled)
-        val legacyDecoded = Gson().fromJson("""{"adBlockEnabled":true}""", VpnSettings::class.java)
-        assertEquals(null, legacyDecoded.adBlockOnlyAllApps)
-        assertEquals(null, legacyDecoded.geositeAdsEnabled)
-        val sanitized = prefs.sanitizeDecodedVpnSettings(legacyDecoded)
-        assertTrue(sanitized.effectiveAdBlockOnlyAllApps)
-        assertTrue(sanitized.effectiveGeositeAdsEnabled)
-        assertFalse(sanitized.strictAdBlockDnsGuard)
-        assertFalse(sanitized.adBlockAutoApplyRefresh)
+        val omittedKeys = Gson().fromJson("""{"adBlockEnabled":true}""", VpnSettings::class.java)
+        val sanitizedOmitted = prefs.sanitizeDecodedVpnSettings(omittedKeys)
+        assertTrue(sanitizedOmitted.effectiveAdBlockOnlyAllApps)
+        assertTrue(sanitizedOmitted.effectiveGeositeAdsEnabled)
+        assertFalse(sanitizedOmitted.strictAdBlockDnsGuard)
+        assertFalse(sanitizedOmitted.adBlockAutoApplyRefresh)
+
+        val explicitNulls = Gson().fromJson(
+            """{"adBlockEnabled":true,"adBlockOnlyAllApps":null,"geositeAdsEnabled":null}""",
+            VpnSettings::class.java
+        )
+        assertEquals(null, explicitNulls.adBlockOnlyAllApps)
+        assertEquals(null, explicitNulls.geositeAdsEnabled)
+        val sanitizedNulls = prefs.sanitizeDecodedVpnSettings(explicitNulls)
+        assertEquals(true, sanitizedNulls.adBlockOnlyAllApps)
+        assertEquals(true, sanitizedNulls.geositeAdsEnabled)
     }
 }
