@@ -215,7 +215,7 @@ internal fun VpnRoutingAndBatteryCard(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text("Proxy addresses", style = MaterialTheme.typography.labelMedium, color = AppColors.textPrimary)
-                        IconButton(onClick = { lanRefreshNonce++ }, modifier = Modifier.size(36.dp)) {
+                        IconButton(onClick = { lanRefreshNonce++ }) {
                             Icon(Icons.Default.Refresh, contentDescription = "Refresh LAN addresses", tint = AppColors.primary, modifier = Modifier.size(18.dp))
                         }
                     }

@@ -65,8 +65,10 @@ class AdBlockListManagerTest {
         assertTrue(cnDomains.contains("adashx.m.taobao.com"))
         assertTrue(cnDomains.contains("open.e.kuaishou.com"))
         assertTrue(cnDomains.contains("adservice.sigmob.cn"))
+        assertTrue(cnDomains.contains("ad.jiguang.cn"))
+        assertTrue(cnDomains.contains("stats.jpush.cn"))
 
-        // Must never block shared video, cover image, MTOP, or login/risk roots
+        // Must never block shared video, cover image, MTOP, or login/risk/push/share roots
         val protectedRoots = listOf(
             "byteimg.com",
             "douyinpic.com",
@@ -78,7 +80,15 @@ class AdBlockListManagerTest {
             "acs.m.taobao.com",
             "xhscdn.com",
             "yximgs.com",
-            "p3-tt.byteimg.com"
+            "p3-tt.byteimg.com",
+            "open.snssdk.com",
+            "baichuan-sdk.taobao.com",
+            "jpush.cn",
+            "jpush.io",
+            "jiguang.cn",
+            "getui.cn",
+            "api.share.mob.com",
+            "biz.weibo.com"
         )
         for (safe in protectedRoots) {
             assertFalse("CN list must not block $safe", cnDomains.contains(safe))
