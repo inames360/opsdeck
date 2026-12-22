@@ -15,10 +15,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.opsdeck.app.model.FleetNode
 import com.opsdeck.app.ui.theme.AppColors
 import com.opsdeck.app.ui.vpn.RealitySniTesterDialog
@@ -189,62 +191,64 @@ internal fun VpnTunnelOverlayDialogs(
         )
     }
 
-    val recoveryRuntime = OpsDeckVpnService.state.value
-    val recoveryActiveRunning = connectionState == VpnConnectionState.CONNECTED || connectionState == VpnConnectionState.CONNECTING
-    val recoveryProfile = (if (recoveryActiveRunning && recoveryRuntime.activeProfileId != OpsDeckVpnService.PROFILE_ID_ADBLOCK_ONLY) {
-        settings.profiles.find { it.id == recoveryRuntime.activeProfileId }
-    } else null) ?: settings.activeProfile
+    if (showRecoverySheet || showSniTesterDialog) {
+        val recoveryRuntime by OpsDeckVpnService.state.collectAsStateWithLifecycle()
+        val recoveryActiveRunning = connectionState == VpnConnectionState.CONNECTED || connectionState == VpnConnectionState.CONNECTING
+        val recoveryProfile = (if (recoveryActiveRunning && recoveryRuntime.activeProfileId != OpsDeckVpnService.PROFILE_ID_ADBLOCK_ONLY) {
+            settings.profiles.find { it.id == recoveryRuntime.activeProfileId }
+        } else null) ?: settings.activeProfile
 
-    if (showRecoverySheet) {
-        VpnRecoverySheet(
-            activeProfileName = recoveryRuntime.activeProfileName.ifBlank { recoveryProfile?.name.orEmpty() },
-            probeTestUrl = settings.probeTestUrl.ifBlank { VpnServerSwitchEngine.DEFAULT_PROBE_URL },
-            onReconnect = { onRequestConnect(recoveryProfile?.id, false) },
-            onOpenSniTester = onOpenSniTester,
-            onEditActiveProfile = onEditActiveProfile,
-            onDismiss = onDismissRecovery
-        )
-    }
+        if (showRecoverySheet) {
+            VpnRecoverySheet(
+                activeProfileName = recoveryRuntime.activeProfileName.ifBlank { recoveryProfile?.name.orEmpty() },
+                probeTestUrl = settings.probeTestUrl.ifBlank { VpnServerSwitchEngine.DEFAULT_PROBE_URL },
+                onReconnect = { onRequestConnect(recoveryProfile?.id, false) },
+                onOpenSniTester = onOpenSniTester,
+                onEditActiveProfile = onEditActiveProfile,
+                onDismiss = onDismissRecovery
+            )
+        }
 
-    if (showSniTesterDialog) {
-        val parsedRecovery = recoveryProfile?.vlessUri?.let { XrayConfigBuilder.parseProxyUri(it) }
-        val isRealityProfile = recoveryProfile != null && parsedRecovery?.security.equals("reality", ignoreCase = true)
-        val recoveryNode = if (isRealityProfile) {
-            nodes.firstOrNull { it.hostname.equals(recoveryProfile?.nodeHostname.orEmpty(), ignoreCase = true) }
-        } else null
-        RealitySniTesterDialog(
-            initialCustomDomains = if (isRealityProfile) parsedRecovery?.sni.orEmpty() else "",
-            targetHostname = if (isRealityProfile) (recoveryNode?.hostname ?: recoveryProfile?.nodeHostname.orEmpty()) else "",
-            actionLabel = if (isRealityProfile) "apply to App" else "copy",
-            onApplyAppAndServer = if (isRealityProfile && recoveryProfile != null && recoveryNode != null) {
-                { chosenDomain ->
-                    RealitySniServerUpdater.updateServerAndAppSni(context, recoveryNode, chosenDomain, recoveryProfile.id)
-                }
-            } else null,
-            onSelectDomain = { domain ->
-                if (isRealityProfile && recoveryProfile != null) {
-                    val latest = vpnViewModel.uiState.value.settings.profiles.find { it.id == recoveryProfile.id } ?: recoveryProfile
-                    val updatedUri = RealitySniServerUpdater.replaceSniInUri(latest.vlessUri, domain)
-                    if (updatedUri != null && updatedUri != latest.vlessUri) {
-                        vpnViewModel.saveProfile(
-                            latest.copy(
-                                vlessUri = updatedUri,
-                                lastRealDelayMs = VpnServerSwitchEngine.DELAY_UNTESTED,
-                                lastDelayCheckedAtMs = 0L
-                            ),
-                            isNew = false,
-                            markDirtyIfConnected = true
-                        )
+        if (showSniTesterDialog) {
+            val parsedRecovery = recoveryProfile?.vlessUri?.let { XrayConfigBuilder.parseProxyUri(it) }
+            val isRealityProfile = recoveryProfile != null && parsedRecovery?.security.equals("reality", ignoreCase = true)
+            val recoveryNode = if (isRealityProfile) {
+                nodes.firstOrNull { it.hostname.equals(recoveryProfile?.nodeHostname.orEmpty(), ignoreCase = true) }
+            } else null
+            RealitySniTesterDialog(
+                initialCustomDomains = if (isRealityProfile) parsedRecovery?.sni.orEmpty() else "",
+                targetHostname = if (isRealityProfile) (recoveryNode?.hostname ?: recoveryProfile?.nodeHostname.orEmpty()) else "",
+                actionLabel = if (isRealityProfile) "apply to App" else "copy",
+                onApplyAppAndServer = if (isRealityProfile && recoveryProfile != null && recoveryNode != null) {
+                    { chosenDomain ->
+                        RealitySniServerUpdater.updateServerAndAppSni(context, recoveryNode, chosenDomain, recoveryProfile.id)
                     }
-                    messenger.notify(context, "Updated SNI for ${latest.name} to $domain", FeedbackLevel.SUCCESS)
-                } else {
-                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                    cm?.setPrimaryClip(ClipData.newPlainText("REALITY SNI", domain))
-                    messenger.notify(context, "Copied SNI: $domain", FeedbackLevel.SUCCESS)
-                }
-                onDismissSniTester()
-            },
-            onDismiss = onDismissSniTester
-        )
+                } else null,
+                onSelectDomain = { domain ->
+                    if (isRealityProfile && recoveryProfile != null) {
+                        val latest = vpnViewModel.uiState.value.settings.profiles.find { it.id == recoveryProfile.id } ?: recoveryProfile
+                        val updatedUri = RealitySniServerUpdater.replaceSniInUri(latest.vlessUri, domain)
+                        if (updatedUri != null && updatedUri != latest.vlessUri) {
+                            vpnViewModel.saveProfile(
+                                latest.copy(
+                                    vlessUri = updatedUri,
+                                    lastRealDelayMs = VpnServerSwitchEngine.DELAY_UNTESTED,
+                                    lastDelayCheckedAtMs = 0L
+                                ),
+                                isNew = false,
+                                markDirtyIfConnected = true
+                            )
+                        }
+                        messenger.notify(context, "Updated SNI for ${latest.name} to $domain", FeedbackLevel.SUCCESS)
+                    } else {
+                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                        cm?.setPrimaryClip(ClipData.newPlainText("REALITY SNI", domain))
+                        messenger.notify(context, "Copied SNI: $domain", FeedbackLevel.SUCCESS)
+                    }
+                    onDismissSniTester()
+                },
+                onDismiss = onDismissSniTester
+            )
+        }
     }
 }
