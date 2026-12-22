@@ -8,8 +8,8 @@ internal object VpnHealthPolicy {
 
     /** What the service does when the post-connect probe through the live core fails. */
     enum class DegradedAction {
-        /** Manual Strict Lock: never switch; release the dead tunnel and surface ERROR. */
-        STOP_WITH_ERROR,
+        /** Manual Strict Lock: never switch and never drop TUN/core; mark DEGRADED and recover automatically. */
+        STAY_DEGRADED,
         /** Failover-capable rules: mark DEGRADED and run the evaluate/switch path immediately. */
         FORCE_FAILOVER_CHECK
     }
@@ -30,12 +30,12 @@ internal object VpnHealthPolicy {
         if (delayMs > 0L) VpnHealth.OK else VpnHealth.DEGRADED
 
     fun actionOnDegraded(rule: VpnServerSwitchRule): DegradedAction =
-        if (rule == VpnServerSwitchRule.MANUAL_STRICT) DegradedAction.STOP_WITH_ERROR
+        if (rule == VpnServerSwitchRule.MANUAL_STRICT) DegradedAction.STAY_DEGRADED
         else DegradedAction.FORCE_FAILOVER_CHECK
 
-    /** Manual Strict keeps its historic quick 450 ms verify; other rules give the core ~2 s to settle. */
+    /** Give underlying network binding a brief settle window before post-connect verification. */
     fun postConnectProbeDelayMs(rule: VpnServerSwitchRule): Long =
-        if (rule == VpnServerSwitchRule.MANUAL_STRICT) 450L else 2_000L
+        if (rule == VpnServerSwitchRule.MANUAL_STRICT) 1_500L else 2_000L
 
     /**
      * After an automatic server switch, event-driven checks (failed probe/ping, network change) only verify the live

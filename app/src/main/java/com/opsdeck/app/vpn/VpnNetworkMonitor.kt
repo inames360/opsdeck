@@ -25,9 +25,16 @@ internal class VpnNetworkMonitor(
     private var lastAppliedOrder: List<Network>? = null
     @Volatile
     private var activeCallback: ConnectivityManager.NetworkCallback? = null
+    @Volatile
+    private var activeDefaultCallback: ConnectivityManager.NetworkCallback? = null
 
     fun snapshotNetworks(): Array<Network>? = synchronized(lock) {
-        trackedNetworks.toTypedArray().takeIf { it.isNotEmpty() }
+        lastAppliedOrder?.take(1)?.toTypedArray()?.takeIf { it.isNotEmpty() }
+    }
+
+    fun isPrimaryValidated(): Boolean = synchronized(lock) {
+        val primary = lastAppliedOrder?.firstOrNull() ?: return@synchronized true
+        primary in validatedNetworks
     }
 
     fun start() {
@@ -86,7 +93,7 @@ internal class VpnNetworkMonitor(
             }
         }
 
-        synchronized(lock) {
+        val registered = synchronized(lock) {
             trackedNetworks.clear()
             validatedNetworks.clear()
             captivePortalNetworks.clear()
@@ -94,25 +101,56 @@ internal class VpnNetworkMonitor(
             runCatching {
                 cm.registerNetworkCallback(req, cb)
                 activeCallback = cb
+                true
             }.onFailure { err ->
                 activeCallback = null
                 SafeLog.w(TAG, "registerNetworkCallback skipped: ${err.message}")
+            }.getOrDefault(false)
+        }
+        if (registered) {
+            val defaultCb = object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    applyIfChanged(cm, cb)
+                }
+
+                override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
+                    if (networkCapabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return
+                    applyIfChanged(cm, cb)
+                }
+
+                override fun onLost(network: Network) {
+                    applyIfChanged(cm, cb)
+                }
+            }
+            synchronized(lock) {
+                if (activeCallback === cb) {
+                    runCatching {
+                        cm.registerDefaultNetworkCallback(defaultCb)
+                        activeDefaultCallback = defaultCb
+                    }.onFailure { err ->
+                        activeDefaultCallback = null
+                        SafeLog.w(TAG, "registerDefaultNetworkCallback skipped: ${err.message}")
+                    }
+                }
             }
         }
     }
 
     fun stop() {
-        val cb = synchronized(lock) {
+        val (cb, defaultCb) = synchronized(lock) {
             trackedNetworks.clear()
             validatedNetworks.clear()
             captivePortalNetworks.clear()
             lastAppliedOrder = null
-            val current = activeCallback ?: return
+            val current = activeCallback
+            val currentDefault = activeDefaultCallback
             activeCallback = null
-            current
+            activeDefaultCallback = null
+            current to currentDefault
         }
         val cm = connectivityManager ?: return
-        runCatching { cm.unregisterNetworkCallback(cb) }
+        if (defaultCb != null) runCatching { cm.unregisterNetworkCallback(defaultCb) }
+        if (cb != null) runCatching { cm.unregisterNetworkCallback(cb) }
     }
 
     private fun applyIfChanged(cm: ConnectivityManager, sourceCb: ConnectivityManager.NetworkCallback) {
@@ -137,6 +175,21 @@ internal class VpnNetworkMonitor(
 
     companion object {
         private const val TAG = "VpnNetworkMonitor"
+
+        fun resolveCurrentPrimaryNetworks(
+            cm: ConnectivityManager?,
+            fallback: Array<Network>? = null
+        ): Array<Network>? {
+            val active = runCatching { cm?.activeNetwork }.getOrNull()
+            val caps = active?.let { runCatching { cm?.getNetworkCapabilities(it) }.getOrNull() }
+            if (active != null && caps != null &&
+                !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
+                !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL)
+            ) {
+                return arrayOf(active)
+            }
+            return fallback
+        }
 
         /**
          * Pure-JVM testable ordering policy:

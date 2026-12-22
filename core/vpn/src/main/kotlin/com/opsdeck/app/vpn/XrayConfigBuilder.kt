@@ -85,8 +85,8 @@ object XrayConfigBuilder {
     private fun tunLevelPolicy(lowPowerMode: Boolean): JsonObject = JsonObject().apply {
         add("8", JsonObject().apply {
             addProperty("connIdle", TUN_CONN_IDLE_SECONDS)
+            addProperty("handshake", 10)
             if (lowPowerMode) {
-                addProperty("handshake", 8)
                 addProperty("uplinkOnly", 2)
                 addProperty("downlinkOnly", 5)
                 addProperty("bufferSize", 512)

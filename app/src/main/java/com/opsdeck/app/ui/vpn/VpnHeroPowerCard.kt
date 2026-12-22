@@ -282,7 +282,14 @@ fun VpnHeroPowerCard(
                                     val pingSessionId = runtime.sessionId
                                     val coreGen = XrayCoreBridge.currentGeneration()
                                     val delayMs = withContext(Dispatchers.IO) {
-                                        XrayCoreBridge.measureDelay(probeUrl, expectedGeneration = coreGen)
+                                        com.opsdeck.app.vpn.VpnServiceRuntimeSupport.probeLiveTunnelDelay(
+                                            primaryUrl = probeUrl,
+                                            coreGeneration = coreGen,
+                                            isStillLive = {
+                                                val s = OpsDeckVpnService.state.value
+                                                s.state == VpnConnectionState.CONNECTED && s.sessionId == pingSessionId
+                                            }
+                                        )
                                     }
                                     // Updates snapshot.health; a failure also triggers an immediate failover check
                                     OpsDeckVpnService.updateMeasuredDelay(delayMs, context, pingSessionId)

@@ -199,6 +199,35 @@ object VpnServiceRuntimeSupport {
         return OpsDeckVpnService.LocalHttpProxyEndpoint(port = port, username = "sbx", password = password)
     }
 
+    internal const val STALE_NEGATIVE_CACHE_MAX_AGE_MS = 90_000L
+
+    internal suspend fun probeLiveTunnelDelay(
+        primaryUrl: String,
+        coreGeneration: Long? = null,
+        extraRetryOnPrimary: Boolean = false,
+        retrySettleMs: Long = 1_200L,
+        isStillLive: () -> Boolean = { true }
+    ): Long {
+        val url = primaryUrl.ifBlank { VpnServerSwitchEngine.DEFAULT_PROBE_URL }
+        val first = XrayCoreBridge.measureDelay(url, expectedGeneration = coreGeneration)
+        if (first > 0L || !isStillLive()) return first
+        val coreMatches = XrayCoreBridge.isRunning() &&
+            (coreGeneration == null || XrayCoreBridge.currentGeneration() == coreGeneration)
+        if (!coreMatches) return first
+        delay(retrySettleMs)
+        if (!isStillLive()) return -1L
+        val fallbackUrl = if (url == VpnServerSwitchEngine.FALLBACK_PROBE_URL) {
+            VpnServerSwitchEngine.DEFAULT_PROBE_URL
+        } else {
+            VpnServerSwitchEngine.FALLBACK_PROBE_URL
+        }
+        val second = XrayCoreBridge.measureDelay(fallbackUrl, expectedGeneration = coreGeneration)
+        if (second > 0L || !extraRetryOnPrimary || !isStillLive()) return second
+        delay(1_500L)
+        if (!isStillLive()) return -1L
+        return XrayCoreBridge.measureDelay(url, expectedGeneration = coreGeneration)
+    }
+
     internal suspend fun probePostConnectDelay(
         testUrl: String,
         rule: VpnServerSwitchRule,
@@ -207,18 +236,14 @@ object VpnServiceRuntimeSupport {
     ): Long {
         delay(VpnHealthPolicy.postConnectProbeDelayMs(rule))
         if (!isStillLive()) return -1L
-        var delayMs = XrayCoreBridge.measureDelay(testUrl, expectedGeneration = coreGeneration)
-        if (delayMs <= 0L) {
-            delay(800L)
-            if (!isStillLive()) return -1L
-            val fallbackUrl = if (testUrl == VpnServerSwitchEngine.FALLBACK_PROBE_URL) {
-                VpnServerSwitchEngine.DEFAULT_PROBE_URL
-            } else {
-                VpnServerSwitchEngine.FALLBACK_PROBE_URL
-            }
-            delayMs = XrayCoreBridge.measureDelay(fallbackUrl, expectedGeneration = coreGeneration)
-        }
-        return delayMs
+        val delayMs = probeLiveTunnelDelay(
+            primaryUrl = testUrl,
+            coreGeneration = coreGeneration,
+            extraRetryOnPrimary = false,
+            retrySettleMs = 900L,
+            isStillLive = isStillLive
+        )
+        return if (delayMs <= 0L && XrayCoreBridge.hasRecentProxyDownlink()) 120L else delayMs
     }
 
     internal data class InitialProfileResolution(
@@ -237,7 +262,8 @@ object VpnServiceRuntimeSupport {
         requestedProfileId: String?,
         isAdBlockOnly: Boolean,
         honorSwitchRule: Boolean,
-        switchReason: String
+        switchReason: String,
+        nowMs: Long = System.currentTimeMillis()
     ): InitialProfileResolution {
         if (isAdBlockOnly) {
             return InitialProfileResolution(
@@ -251,16 +277,20 @@ object VpnServiceRuntimeSupport {
         var initialMeasuredDelay = -1L
         var persistId: String? = null
 
-        val currentUntested = profile != null &&
-            profile.lastRealDelayMs == VpnServerSwitchEngine.DELAY_UNTESTED &&
-            XrayConfigBuilder.parseProxyUri(profile.vlessUri) != null
-        val keepUntestedSelection = currentUntested && (
+        val syncedProfiles = settings.profiles.filter { VpnServerSwitchEngine.isSyncedProfile(it) }
+        val cachedDelays = syncedProfiles.associate { p ->
+            val staleNegative = p.lastRealDelayMs <= 0L &&
+                (p.lastDelayCheckedAtMs <= 0L || (nowMs - p.lastDelayCheckedAtMs) > STALE_NEGATIVE_CACHE_MAX_AGE_MS)
+            p.id to if (staleNegative) VpnServerSwitchEngine.DELAY_UNTESTED else p.lastRealDelayMs
+        }
+        val selectedProfile = profile
+        val selectedSynced = selectedProfile != null && VpnServerSwitchEngine.isSyncedProfile(selectedProfile)
+        val keepManualSelection = selectedSynced && (
             settings.switchRule == VpnServerSwitchRule.MANUAL_FAILOVER ||
-                settings.switchRule == VpnServerSwitchRule.SMART_STICKY
+                (settings.switchRule == VpnServerSwitchRule.SMART_STICKY &&
+                    (cachedDelays[selectedProfile.id] ?: VpnServerSwitchEngine.DELAY_UNTESTED) == VpnServerSwitchEngine.DELAY_UNTESTED)
             )
-        if (honorSwitchRule && settings.switchRule != VpnServerSwitchRule.MANUAL_STRICT && !keepUntestedSelection) {
-            val syncedProfiles = settings.profiles.filter { VpnServerSwitchEngine.isSyncedProfile(it) }
-            val cachedDelays = syncedProfiles.associate { it.id to it.lastRealDelayMs }
+        if (honorSwitchRule && settings.switchRule != VpnServerSwitchRule.MANUAL_STRICT && !keepManualSelection) {
             if (cachedDelays.values.any { it > 0L }) {
                 val decision = VpnServerSwitchEngine.evaluateSwitchRule(
                     settings = settings,

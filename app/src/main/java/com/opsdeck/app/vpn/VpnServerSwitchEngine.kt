@@ -23,8 +23,12 @@ object VpnServerSwitchEngine {
     const val FALLBACK_PROBE_URL = "https://connectivitycheck.gstatic.com/generate_204"
     const val DELAY_UNTESTED = -1L
     const val DELAY_UNREACHABLE = -2L
+    const val LIVE_SWITCH_MIN_MARGIN_MS = 20L
     private const val SINGLE_PROBE_TIMEOUT_MS = 16_000L
     private const val MAX_CONCURRENT_PROBES = 2
+
+    internal fun liveSwitchJitterMarginMs(currentDelayMs: Long): Long =
+        maxOf(LIVE_SWITCH_MIN_MARGIN_MS, (currentDelayMs * 12L) / 100L)
 
     @Volatile
     var lastProbeError: String = ""
@@ -144,8 +148,7 @@ object VpnServerSwitchEngine {
                 val liveFallback = XrayCoreBridge.measureDelay(FALLBACK_PROBE_URL, expectedGeneration = coreGen)
                 if (liveFallback > 0L) return liveFallback
             }
-            lastProbeError = "${profile.name} live tunnel unreachable"
-            return DELAY_UNREACHABLE
+            // Fall through to a fresh-socket probe so a stale pooled connection on the live core does not falsely mark this server offline.
         }
         // Fast TCP pre-check (2.5s) so intermittently powered-off servers fail fast instead of blocking 16s
         val endpoint = XrayConfigBuilder.resolveProbeEndpoint(profile.vlessUri, profile.cdnAddressOverride, profile.cdnPortOverride) ?: run {
@@ -198,7 +201,8 @@ object VpnServerSwitchEngine {
     fun evaluateSwitchRule(
         settings: VpnSettings,
         currentProfileId: String?,
-        measuredDelaysMs: Map<String, Long>
+        measuredDelaysMs: Map<String, Long>,
+        liveTunnelActive: Boolean = false
     ): SwitchDecision {
         val synced = settings.profiles.filter { isSyncedProfile(it) }
         if (synced.isEmpty()) {
@@ -237,34 +241,54 @@ object VpnServerSwitchEngine {
                         measuredDelaysMs = measuredDelaysMs
                     )
                 } else {
-                    val switched = current?.id != best.first.id
-                    SwitchDecision(
-                        targetProfile = best.first,
-                        shouldSwitch = switched,
-                        reason = if (switched) {
-                            "Auto Best MS: ${best.first.name} (${best.second} ms)"
-                        } else {
-                            "Already on fastest server (${best.second} ms)"
-                        },
-                        measuredDelaysMs = measuredDelaysMs
-                    )
+                    val margin = if (current != null) liveSwitchJitterMarginMs(currentDelay) else 0L
+                    if (liveTunnelActive && isCurrentHealthy && current != null && best.first.id != current.id && (currentDelay - best.second) < margin) {
+                        SwitchDecision(
+                            targetProfile = current,
+                            shouldSwitch = false,
+                            reason = "Auto Best MS: staying on ${current.name} ($currentDelay ms, within ${margin} ms anti-flap margin)",
+                            measuredDelaysMs = measuredDelaysMs
+                        )
+                    } else {
+                        val switched = current?.id != best.first.id
+                        SwitchDecision(
+                            targetProfile = best.first,
+                            shouldSwitch = switched,
+                            reason = if (switched) {
+                                "Auto Best MS: ${best.first.name} (${best.second} ms)"
+                            } else {
+                                "Already on fastest server (${best.second} ms)"
+                            },
+                            measuredDelaysMs = measuredDelaysMs
+                        )
+                    }
                 }
             }
 
             VpnServerSwitchRule.COUNTRY_BEST -> {
                 val bestInCountry = fastestOf(countryProfiles)
                 if (bestInCountry != null) {
-                    val switched = current?.id != bestInCountry.first.id
-                    SwitchDecision(
-                        targetProfile = bestInCountry.first,
-                        shouldSwitch = switched,
-                        reason = if (switched) {
-                            "Country Best ($targetCountry): ${bestInCountry.first.name} (${bestInCountry.second} ms)"
-                        } else {
-                            "Already on fastest $targetCountry server (${bestInCountry.second} ms)"
-                        },
-                        measuredDelaysMs = measuredDelaysMs
-                    )
+                    val margin = if (current != null) liveSwitchJitterMarginMs(currentDelay) else 0L
+                    if (liveTunnelActive && isCurrentHealthy && current != null && inferCountryCode(current) == targetCountry && bestInCountry.first.id != current.id && (currentDelay - bestInCountry.second) < margin) {
+                        SwitchDecision(
+                            targetProfile = current,
+                            shouldSwitch = false,
+                            reason = "Country Best ($targetCountry): staying on ${current.name} ($currentDelay ms, within ${margin} ms anti-flap margin)",
+                            measuredDelaysMs = measuredDelaysMs
+                        )
+                    } else {
+                        val switched = current?.id != bestInCountry.first.id
+                        SwitchDecision(
+                            targetProfile = bestInCountry.first,
+                            shouldSwitch = switched,
+                            reason = if (switched) {
+                                "Country Best ($targetCountry): ${bestInCountry.first.name} (${bestInCountry.second} ms)"
+                            } else {
+                                "Already on fastest $targetCountry server (${bestInCountry.second} ms)"
+                            },
+                            measuredDelaysMs = measuredDelaysMs
+                        )
+                    }
                 } else {
                     val fallbackInCountry = current?.takeIf { inferCountryCode(it) == targetCountry }
                         ?: countryProfiles.firstOrNull()
@@ -322,17 +346,27 @@ object VpnServerSwitchEngine {
             VpnServerSwitchRule.COUNTRY_FALLBACK_GLOBAL -> {
                 val bestInCountry = fastestOf(countryProfiles)
                 if (bestInCountry != null) {
-                    val switched = current?.id != bestInCountry.first.id
-                    SwitchDecision(
-                        targetProfile = bestInCountry.first,
-                        shouldSwitch = switched,
-                        reason = if (switched) {
-                            "Country ($targetCountry) best: ${bestInCountry.first.name} (${bestInCountry.second} ms)"
-                        } else {
-                            "Already on fastest $targetCountry server (${bestInCountry.second} ms)"
-                        },
-                        measuredDelaysMs = measuredDelaysMs
-                    )
+                    val margin = if (current != null) liveSwitchJitterMarginMs(currentDelay) else 0L
+                    if (liveTunnelActive && isCurrentHealthy && current != null && inferCountryCode(current) == targetCountry && bestInCountry.first.id != current.id && (currentDelay - bestInCountry.second) < margin) {
+                        SwitchDecision(
+                            targetProfile = current,
+                            shouldSwitch = false,
+                            reason = "Country ($targetCountry): staying on ${current.name} ($currentDelay ms, within ${margin} ms anti-flap margin)",
+                            measuredDelaysMs = measuredDelaysMs
+                        )
+                    } else {
+                        val switched = current?.id != bestInCountry.first.id
+                        SwitchDecision(
+                            targetProfile = bestInCountry.first,
+                            shouldSwitch = switched,
+                            reason = if (switched) {
+                                "Country ($targetCountry) best: ${bestInCountry.first.name} (${bestInCountry.second} ms)"
+                            } else {
+                                "Already on fastest $targetCountry server (${bestInCountry.second} ms)"
+                            },
+                            measuredDelaysMs = measuredDelaysMs
+                        )
+                    }
                 } else {
                     val bestGlobal = fastestOf(synced)
                     if (bestGlobal != null) {

@@ -68,6 +68,7 @@ internal class VpnTrafficMonitor(
         var consecutiveCoreDownTicks = 0
         var consecutiveIdleTicks = 0
         var lastHadNonZeroRates = true
+        val sessionStartedMonoMs = monotonicNowMs()
 
         while (isActive && isLiveSession(sessionId)) {
             // Truly suspend with 0 CPU wakeups while screen is off (resumes immediately on ACTION_SCREEN_ON)
@@ -84,6 +85,25 @@ internal class VpnTrafficMonitor(
                     delay(10_000L)
                 }
                 if (!isActive || !isLiveSession(sessionId)) break
+                if (!XrayCoreBridge.isRunning()) {
+                    consecutiveCoreDownTicks++
+                    val nowWatchdog = monotonicNowMs()
+                    if (coreWatchdogRecoveries < 3 && isCooldownElapsed(lastCoreWatchdogRecoveryMs, nowWatchdog, 60_000L)) {
+                        coreWatchdogRecoveries++
+                        lastCoreWatchdogRecoveryMs = nowWatchdog
+                        com.opsdeck.app.model.SafeLog.w(
+                            TAG,
+                            "Xray core stopped while screen was off — auto-recovering ($profileName, attempt $coreWatchdogRecoveries/3)"
+                        )
+                        VpnEventTimeline.record(
+                            kind = VpnEventKind.WATCHDOG,
+                            profileName = profileName,
+                            detail = "Core stopped while screen was off — auto-recovering ($coreWatchdogRecoveries/3)"
+                        )
+                        onWatchdogRecover(profileId)
+                        break
+                    }
+                }
                 consecutiveIdleTicks = 0
                 // Drain Xray's reset-on-read counters into the totals (not the rate) before the next sample
                 val pending = XrayCoreBridge.queryOutboundTrafficStats()
@@ -135,6 +155,9 @@ internal class VpnTrafficMonitor(
                 }
             } else {
                 consecutiveCoreDownTicks = 0
+                if (coreWatchdogRecoveries > 0 && (monotonicNowMs() - sessionStartedMonoMs) >= 300_000L) {
+                    coreWatchdogRecoveries = 0
+                }
             }
 
             val xrayStats = XrayCoreBridge.queryOutboundTrafficStats()

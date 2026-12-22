@@ -563,7 +563,8 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
                 val decision = VpnServerSwitchEngine.evaluateSwitchRule(
                     settings = updatedSettings,
                     currentProfileId = activeId,
-                    measuredDelaysMs = measured
+                    measuredDelaysMs = measured,
+                    liveTunnelActive = isConnected && !runningAdBlockOnly
                 )
                 val switchTargetId = if (!runningAdBlockOnly && decision.shouldSwitch && decision.targetProfile != null) {
                     decision.targetProfile.id

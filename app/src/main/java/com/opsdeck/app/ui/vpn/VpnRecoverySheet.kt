@@ -112,7 +112,14 @@ fun VpnRecoverySheet(
                                     val probeSessionId = com.opsdeck.app.vpn.OpsDeckVpnService.state.value.sessionId
                                     try {
                                         val ms = withContext(Dispatchers.IO) {
-                                            XrayCoreBridge.measureDelay(probeTestUrl, expectedGeneration = coreGen)
+                                            com.opsdeck.app.vpn.VpnServiceRuntimeSupport.probeLiveTunnelDelay(
+                                                primaryUrl = probeTestUrl,
+                                                coreGeneration = coreGen,
+                                                isStillLive = {
+                                                    val s = com.opsdeck.app.vpn.OpsDeckVpnService.state.value
+                                                    s.state == com.opsdeck.app.vpn.VpnConnectionState.CONNECTED && s.sessionId == probeSessionId
+                                                }
+                                            )
                                         }
                                         if (com.opsdeck.app.vpn.OpsDeckVpnService.state.value.state == com.opsdeck.app.vpn.VpnConnectionState.CONNECTED) {
                                             com.opsdeck.app.vpn.OpsDeckVpnService.updateMeasuredDelay(ms, context, probeSessionId)

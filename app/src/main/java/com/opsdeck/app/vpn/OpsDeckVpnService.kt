@@ -104,6 +104,7 @@ class OpsDeckVpnService : VpnService() {
             isNetworkDropDetected = { networkDropDetected },
             clearNetworkDropDetected = { networkDropDetected = false },
             isUnderlyingNetworkAvailable = { underlyingNetworkAvailable },
+            isUnderlyingNetworkValidated = { networkMonitor?.isPrimaryValidated() ?: true },
             currentSwitchRule = { _state.value.switchRule },
             isLiveSession = ::isLiveSession,
             updateSessionState = ::updateSessionState,
@@ -121,29 +122,6 @@ class OpsDeckVpnService : VpnService() {
                         honorSwitchRule = false,
                         switchReason = reason
                     )
-                }
-            },
-            onManualLockUnreachable = { sessionId, startId, profileName, checkedAt ->
-                tunnelMutex.withLock {
-                    if (!isLiveSession(sessionId)) return@withLock
-                    val snap = _state.value
-                    stopCoreAndTunOnly()
-                    VpnEventTimeline.record(VpnEventKind.ERROR, profileName, "Manual Lock: server unreachable after connect")
-                    startRequests.coreStartFailed(
-                        startId,
-                        snap.copy(
-                            state = VpnConnectionState.ERROR,
-                            lastDelayMs = VpnServerSwitchEngine.DELAY_UNREACHABLE,
-                            lastAutoCheckMs = checkedAt,
-                            proxyRxBytesPerSec = 0L,
-                            proxyTxBytesPerSec = 0L,
-                            directRxBytesPerSec = 0L,
-                            directTxBytesPerSec = 0L,
-                            health = VpnHealth.DEGRADED,
-                            statusMessage = "Manual Lock: $profileName unreachable — switch server or tap to retry"
-                        )
-                    )
-                    VpnNotificationFactory.cancelLiveMetricsNotification(applicationContext)
                 }
             }
         )
@@ -436,7 +414,9 @@ class OpsDeckVpnService : VpnService() {
                     closeTunInterface(expected = pfd)
                     return@withLock
                 }
-                if (prevNets != null) runCatching { setUnderlyingNetworks(prevNets) }
+                val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+                val initialNets = VpnNetworkMonitor.resolveCurrentPrimaryNetworks(cm, prevNets)
+                runCatching { setUnderlyingNetworks(initialNets) }
                 pfd.fd
             }
 
@@ -465,6 +445,9 @@ class OpsDeckVpnService : VpnService() {
             }
 
             if (result.isSuccess) {
+                if (resolvedReason.isNotBlank()) {
+                    autoSwitchCoordinator.lastAutoSwitchAtMs = System.currentTimeMillis()
+                }
                 val sessionId = sessionCounter.incrementAndGet()
                 // Success keeps the started foreground service alive (Proxy Only has no TUN bind to keep it up)
                 startRequests.connected(VpnCoreLaunchSupport.connectedSnapshot(
@@ -578,12 +561,14 @@ class OpsDeckVpnService : VpnService() {
                 val hasNetworks = !nets.isNullOrEmpty()
                 if (hasNetworks) underlyingNetworkAvailable = true
                 if (handoffTracker.onOrderChanged(nets?.firstOrNull()?.networkHandle, hasNetworks)) {
-                    // Transport regained or handed off (e.g. Wi-Fi <-> 5G): verify tunnel immediately
+                    // Transport regained or handed off (e.g. Wi-Fi <-> 5G): clear pre-handoff proof-of-life and re-verify
+                    XrayCoreBridge.clearRecentProxyActivity()
                     networkDropDetected = true
                     autoSwitchWakeSignal.trySend(Unit)
                 }
             },
             onNetworkLost = {
+                XrayCoreBridge.clearRecentProxyActivity()
                 underlyingNetworkAvailable = false
                 networkDropDetected = true
                 handoffTracker.onAllNetworksLost()

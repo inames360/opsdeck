@@ -32,8 +32,8 @@ class VpnHealthPolicyTest {
     }
 
     @Test
-    fun degradedAction_strictStopsAllOtherRulesFailOverImmediately() {
-        assertEquals(DegradedAction.STOP_WITH_ERROR, VpnHealthPolicy.actionOnDegraded(VpnServerSwitchRule.MANUAL_STRICT))
+    fun degradedAction_strictStaysDegradedAllOtherRulesFailOverImmediately() {
+        assertEquals(DegradedAction.STAY_DEGRADED, VpnHealthPolicy.actionOnDegraded(VpnServerSwitchRule.MANUAL_STRICT))
         VpnServerSwitchRule.entries.filter { it != VpnServerSwitchRule.MANUAL_STRICT }.forEach { rule ->
             assertEquals(rule.name, DegradedAction.FORCE_FAILOVER_CHECK, VpnHealthPolicy.actionOnDegraded(rule))
         }
@@ -72,8 +72,8 @@ class VpnHealthPolicyTest {
     }
 
     @Test
-    fun postConnectProbeDelay_keepsStrictFastAndGivesOthersSettleTime() {
-        assertEquals(450L, VpnHealthPolicy.postConnectProbeDelayMs(VpnServerSwitchRule.MANUAL_STRICT))
+    fun postConnectProbeDelay_givesStrictAndOthersSettleTime() {
+        assertEquals(1_500L, VpnHealthPolicy.postConnectProbeDelayMs(VpnServerSwitchRule.MANUAL_STRICT))
         assertTrue(VpnHealthPolicy.postConnectProbeDelayMs(VpnServerSwitchRule.AUTO_BEST_MS) in 1_000L..5_000L)
     }
 

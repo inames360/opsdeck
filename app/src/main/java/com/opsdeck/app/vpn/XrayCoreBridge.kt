@@ -57,9 +57,27 @@ object XrayCoreBridge {
     private val startGeneration = AtomicLong(0L)
     private val lastGenerationChangeMs = AtomicLong(0L)
     private val lastGenerationChangeMonoMs = AtomicLong(0L)
+    private val hasProxyRxSample = AtomicBoolean(false)
+    private val lastProxyRxMonoMs = AtomicLong(0L)
 
     internal fun monotonicNowMs(): Long = System.nanoTime() / 1_000_000L
     private val stopping = AtomicBoolean(false)
+
+    fun clearRecentProxyActivity() {
+        hasProxyRxSample.set(false)
+    }
+
+    internal fun recordProxyDownlinkActivity(nowMonoMs: Long = monotonicNowMs()) {
+        lastProxyRxMonoMs.set(nowMonoMs)
+        hasProxyRxSample.set(true)
+    }
+
+    fun hasRecentProxyDownlink(withinMs: Long = 8_000L, nowMonoMs: Long = monotonicNowMs()): Boolean =
+        hasProxyRxSample.get() && (nowMonoMs - lastProxyRxMonoMs.get()) in 0L..withinMs
+
+    /** Test-only hook replacing live `controller.measureDelay`. */
+    @Volatile
+    internal var liveDelayProbeOverride: ((String, Long?) -> Long)? = null
 
     /**
      * Test-only hook replacing `Libv2ray.newCoreController` + `startLoop`.
@@ -180,6 +198,7 @@ object XrayCoreBridge {
         onStatus: (code: Long, message: String) -> Unit = { _, _ -> }
     ): Result<Unit> {
         stop()
+        clearRecentProxyActivity()
         val gen = startGeneration.incrementAndGet()
         lastGenerationChangeMs.set(System.currentTimeMillis())
         lastGenerationChangeMonoMs.set(monotonicNowMs())
@@ -203,6 +222,7 @@ object XrayCoreBridge {
         onStatus: (code: Long, message: String) -> Unit = { _, _ -> }
     ): Result<Unit> {
         stop()
+        clearRecentProxyActivity()
         val gen = startGeneration.incrementAndGet()
         lastGenerationChangeMs.set(System.currentTimeMillis())
         lastGenerationChangeMonoMs.set(monotonicNowMs())
@@ -244,6 +264,7 @@ object XrayCoreBridge {
 
     private fun detachActiveCore(): CoreController? {
         stopping.set(true)
+        clearRecentProxyActivity()
         startGeneration.incrementAndGet()
         lastGenerationChangeMs.set(System.currentTimeMillis())
         lastGenerationChangeMonoMs.set(monotonicNowMs())
@@ -293,6 +314,7 @@ object XrayCoreBridge {
     ): Long {
         val genBefore = expectedGeneration ?: startGeneration.get()
         if (expectedGeneration != null && startGeneration.get() != expectedGeneration) return -1L
+        liveDelayProbeOverride?.let { return it(testUrl, expectedGeneration) }
         val controller = activeControllerRef.get() ?: return -1L
         var future: java.util.concurrent.Future<Long>? = null
         return try {
@@ -387,14 +409,19 @@ object XrayCoreBridge {
      * Returns exact per-outbound byte deltas for `proxy` and `direct` without TUN double-counting.
      */
     fun queryOutboundTrafficStats(): OutboundStatsDelta {
-        outboundStatsOverride?.let { return it() }
-        val controller = activeControllerRef.get() ?: return OutboundStatsDelta()
-        return try {
-            parseOutboundStatsRaw(controller.queryAllOutboundTrafficStats().orEmpty())
-        } catch (e: Throwable) {
-            com.opsdeck.app.model.SafeLog.d("XrayCoreBridge", "L348: ${e.javaClass.simpleName}")
-            OutboundStatsDelta()
+        val delta = outboundStatsOverride?.invoke() ?: run {
+            val controller = activeControllerRef.get() ?: return OutboundStatsDelta()
+            try {
+                parseOutboundStatsRaw(controller.queryAllOutboundTrafficStats().orEmpty())
+            } catch (e: Throwable) {
+                com.opsdeck.app.model.SafeLog.d("XrayCoreBridge", "L348: ${e.javaClass.simpleName}")
+                OutboundStatsDelta()
+            }
         }
+        if (delta.proxyRxBytes > 0L) {
+            recordProxyDownlinkActivity()
+        }
+        return delta
     }
 
     internal fun parseOutboundStatsRaw(raw: String): OutboundStatsDelta {
