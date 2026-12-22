@@ -17,6 +17,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -149,7 +150,7 @@ class VpnStabilityAndHandoffHardeningTest {
         runCurrent()
         assertEquals(1, probeCalls.get())
         assertEquals(VpnHealth.OK, healths.last())
-        assertEquals(null, switched.get())
+        assertNull(switched.get())
         job.cancel()
     }
 
@@ -320,7 +321,7 @@ class VpnStabilityAndHandoffHardeningTest {
     fun `networkMonitor snapshotNetworks returns only the single primary ordered network`() {
         val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
         val monitor = VpnNetworkMonitor(cm, onOrderChanged = {}, onNetworkLost = {})
-        assertEquals(null, monitor.snapshotNetworks())
+        assertNull(monitor.snapshotNetworks())
         assertTrue(monitor.isPrimaryValidated())
 
         val field = VpnNetworkMonitor::class.java.getDeclaredField("lastAppliedOrder").apply { isAccessible = true }

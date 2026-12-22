@@ -242,7 +242,7 @@ object VpnServerSwitchEngine {
                     )
                 } else {
                     val margin = if (current != null) liveSwitchJitterMarginMs(currentDelay) else 0L
-                    if (liveTunnelActive && isCurrentHealthy && current != null && best.first.id != current.id && (currentDelay - best.second) < margin) {
+                    if (liveTunnelActive && current != null && currentDelay > 0L && best.first.id != current.id && (currentDelay - best.second) < margin) {
                         SwitchDecision(
                             targetProfile = current,
                             shouldSwitch = false,
@@ -269,7 +269,7 @@ object VpnServerSwitchEngine {
                 val bestInCountry = fastestOf(countryProfiles)
                 if (bestInCountry != null) {
                     val margin = if (current != null) liveSwitchJitterMarginMs(currentDelay) else 0L
-                    if (liveTunnelActive && isCurrentHealthy && current != null && inferCountryCode(current) == targetCountry && bestInCountry.first.id != current.id && (currentDelay - bestInCountry.second) < margin) {
+                    if (liveTunnelActive && current != null && currentDelay > 0L && inferCountryCode(current) == targetCountry && bestInCountry.first.id != current.id && (currentDelay - bestInCountry.second) < margin) {
                         SwitchDecision(
                             targetProfile = current,
                             shouldSwitch = false,
@@ -347,7 +347,7 @@ object VpnServerSwitchEngine {
                 val bestInCountry = fastestOf(countryProfiles)
                 if (bestInCountry != null) {
                     val margin = if (current != null) liveSwitchJitterMarginMs(currentDelay) else 0L
-                    if (liveTunnelActive && isCurrentHealthy && current != null && inferCountryCode(current) == targetCountry && bestInCountry.first.id != current.id && (currentDelay - bestInCountry.second) < margin) {
+                    if (liveTunnelActive && current != null && currentDelay > 0L && inferCountryCode(current) == targetCountry && bestInCountry.first.id != current.id && (currentDelay - bestInCountry.second) < margin) {
                         SwitchDecision(
                             targetProfile = current,
                             shouldSwitch = false,
