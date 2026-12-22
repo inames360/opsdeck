@@ -199,13 +199,13 @@ class Rc4VpnBatteryLoopTest {
 
     @Test
     fun `failed forced check during switch cooldown defers full failover until cooldown expires`() = runTest {
-        val onDropSettings = settings(VpnAutoCheckInterval.ON_DISCONNECT_ONLY.minutes).copy(
+        val neverSettings = settings(VpnAutoCheckInterval.NEVER.minutes).copy(
             switchRule = VpnServerSwitchRule.MANUAL_FAILOVER
         )
-        val h = harness(onDropSettings, networkAvailable = true)
+        val h = harness(neverSettings, networkAvailable = true)
         h.coordinator.lastAutoSwitchAtMs = base
-        h.force.set(true)
         val job = h.coordinator.launchAutoSwitchLoop("alpha", sessionId = 1L, coreGeneration = -1L)
+        h.force.set(true)
         runCurrent()
         assertEquals("forced check inside cooldown runs live-only verification first", 1, h.healthWrites.get())
         advanceTimeBy(119_000L)
@@ -213,7 +213,7 @@ class Rc4VpnBatteryLoopTest {
         assertEquals("must wait out switch cooldown before retrying full failover", 1, h.healthWrites.get())
         advanceTimeBy(2_000L)
         runCurrent()
-        assertEquals("deferred full failover check must run once cooldown expires even in On Drop mode", 2, h.healthWrites.get())
+        assertEquals("deferred full failover check must run once cooldown expires even in Never mode", 2, h.healthWrites.get())
         job.cancel()
     }
 }
