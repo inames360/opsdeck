@@ -27,10 +27,12 @@ import com.opsdeck.app.ui.vpn.VpnRecoverySheet
 import com.opsdeck.app.ui.vpn.VpnViewModel
 import com.opsdeck.app.vpn.DEFAULT_FLEET_VPN_PROFILES
 import com.opsdeck.app.vpn.OpsDeckVpnService
+import com.opsdeck.app.vpn.RealitySniServerUpdater
 import com.opsdeck.app.vpn.VpnConnectionState
 import com.opsdeck.app.vpn.VpnProfile
 import com.opsdeck.app.vpn.VpnServerSwitchEngine
 import com.opsdeck.app.vpn.VpnSettings
+import com.opsdeck.app.vpn.XrayConfigBuilder
 
 /**
  * Overlay dialogs and sheets (profile editor, delete confirm, QR share, recovery, REALITY SNI tester)
@@ -74,17 +76,19 @@ internal fun VpnTunnelOverlayDialogs(
                 val runningAdBlockOnly = activeRunning &&
                     runtimeSnap.activeProfileId == OpsDeckVpnService.PROFILE_ID_ADBLOCK_ONLY
                 val isEditingActive = currentEditing != null && !runningAdBlockOnly &&
-                    (runtimeSnap.activeProfileId == saved.id || settings.activeProfile?.id == saved.id)
+                    (if (activeRunning) runtimeSnap.activeProfileId == saved.id else settings.activeProfile?.id == saved.id)
                 val endpointChanged = currentEditing != null && (
                     currentEditing.cdnAddressOverride.trim() != saved.cdnAddressOverride.trim() ||
                         currentEditing.cdnPortOverride != saved.cdnPortOverride ||
-                        currentEditing.vlessUri.trim() != saved.vlessUri.trim()
+                        currentEditing.vlessUri.trim() != saved.vlessUri.trim() ||
+                        currentEditing.routingModeOverride != saved.routingModeOverride ||
+                        currentEditing.adBlockOverride != saved.adBlockOverride
                     )
                 val shouldAutoReconnect = activeRunning && isEditingActive && endpointChanged
                 vpnViewModel.saveProfile(
                     saved = saved,
                     isNew = currentEditing == null,
-                    markDirtyIfConnected = !shouldAutoReconnect
+                    markDirtyIfConnected = isEditingActive && !shouldAutoReconnect
                 )
                 if (shouldAutoReconnect) {
                     onRequestConnect(saved.id, false)
@@ -185,11 +189,17 @@ internal fun VpnTunnelOverlayDialogs(
         )
     }
 
+    val recoveryRuntime = OpsDeckVpnService.state.value
+    val recoveryActiveRunning = connectionState == VpnConnectionState.CONNECTED || connectionState == VpnConnectionState.CONNECTING
+    val recoveryProfile = (if (recoveryActiveRunning && recoveryRuntime.activeProfileId != OpsDeckVpnService.PROFILE_ID_ADBLOCK_ONLY) {
+        settings.profiles.find { it.id == recoveryRuntime.activeProfileId }
+    } else null) ?: settings.activeProfile
+
     if (showRecoverySheet) {
         VpnRecoverySheet(
-            activeProfileName = settings.activeProfile?.name.orEmpty(),
+            activeProfileName = recoveryRuntime.activeProfileName.ifBlank { recoveryProfile?.name.orEmpty() },
             probeTestUrl = settings.probeTestUrl.ifBlank { VpnServerSwitchEngine.DEFAULT_PROBE_URL },
-            onReconnect = { onRequestConnect(settings.activeProfile?.id, false) },
+            onReconnect = { onRequestConnect(recoveryProfile?.id, false) },
             onOpenSniTester = onOpenSniTester,
             onEditActiveProfile = onEditActiveProfile,
             onDismiss = onDismissRecovery
@@ -197,12 +207,41 @@ internal fun VpnTunnelOverlayDialogs(
     }
 
     if (showSniTesterDialog) {
+        val parsedRecovery = recoveryProfile?.vlessUri?.let { XrayConfigBuilder.parseProxyUri(it) }
+        val isRealityProfile = recoveryProfile != null && parsedRecovery?.security.equals("reality", ignoreCase = true)
+        val recoveryNode = if (isRealityProfile) {
+            nodes.firstOrNull { it.hostname.equals(recoveryProfile?.nodeHostname.orEmpty(), ignoreCase = true) }
+        } else null
         RealitySniTesterDialog(
-            actionLabel = "copy",
+            initialCustomDomains = if (isRealityProfile) parsedRecovery?.sni.orEmpty() else "",
+            targetHostname = if (isRealityProfile) (recoveryNode?.hostname ?: recoveryProfile?.nodeHostname.orEmpty()) else "",
+            actionLabel = if (isRealityProfile) "apply to App" else "copy",
+            onApplyAppAndServer = if (isRealityProfile && recoveryProfile != null && recoveryNode != null) {
+                { chosenDomain ->
+                    RealitySniServerUpdater.updateServerAndAppSni(context, recoveryNode, chosenDomain, recoveryProfile.id)
+                }
+            } else null,
             onSelectDomain = { domain ->
-                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                cm?.setPrimaryClip(ClipData.newPlainText("REALITY SNI", domain))
-                messenger.notify(context, "Copied SNI: $domain", FeedbackLevel.SUCCESS)
+                if (isRealityProfile && recoveryProfile != null) {
+                    val latest = vpnViewModel.uiState.value.settings.profiles.find { it.id == recoveryProfile.id } ?: recoveryProfile
+                    val updatedUri = RealitySniServerUpdater.replaceSniInUri(latest.vlessUri, domain)
+                    if (updatedUri != null && updatedUri != latest.vlessUri) {
+                        vpnViewModel.saveProfile(
+                            latest.copy(
+                                vlessUri = updatedUri,
+                                lastRealDelayMs = VpnServerSwitchEngine.DELAY_UNTESTED,
+                                lastDelayCheckedAtMs = 0L
+                            ),
+                            isNew = false,
+                            markDirtyIfConnected = true
+                        )
+                    }
+                    messenger.notify(context, "Updated SNI for ${latest.name} to $domain", FeedbackLevel.SUCCESS)
+                } else {
+                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                    cm?.setPrimaryClip(ClipData.newPlainText("REALITY SNI", domain))
+                    messenger.notify(context, "Copied SNI: $domain", FeedbackLevel.SUCCESS)
+                }
                 onDismissSniTester()
             },
             onDismiss = onDismissSniTester

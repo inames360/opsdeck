@@ -27,8 +27,15 @@ internal class VpnProfileEditorFields(initialParsed: ParsedVlessConfig?) {
     )
     var flow by mutableStateOf(initialParsed?.flow?.ifBlank { "none" } ?: "none")
 
+    private fun normalizeEditorNetwork(raw: String?): String = when (raw?.trim()?.lowercase()) {
+        null, "", "raw" -> "tcp"
+        "http" -> "h2"
+        "splithttp" -> "xhttp"
+        else -> raw.trim().lowercase()
+    }
+
     // Transport
-    var network by mutableStateOf((initialParsed?.network ?: "tcp").let { raw -> if (raw == "raw") "tcp" else raw })
+    var network by mutableStateOf(normalizeEditorNetwork(initialParsed?.network))
     var headerType by mutableStateOf(initialParsed?.headerType?.ifBlank { "none" } ?: "none")
     var httpHost by mutableStateOf(initialParsed?.hostHeader ?: "")
     var path by mutableStateOf(
@@ -64,7 +71,7 @@ internal class VpnProfileEditorFields(initialParsed: ParsedVlessConfig?) {
             else -> p.encryption.ifBlank { "none" }
         }
         flow = p.flow.ifBlank { "none" }
-        network = if (p.network == "raw") "tcp" else p.network.ifBlank { "tcp" }
+        network = normalizeEditorNetwork(p.network)
         headerType = p.headerType.ifBlank { "none" }
         httpHost = p.hostHeader
         path = if (p.network == "grpc") p.serviceName else p.path

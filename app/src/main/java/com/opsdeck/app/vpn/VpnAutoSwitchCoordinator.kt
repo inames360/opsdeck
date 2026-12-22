@@ -62,6 +62,8 @@ internal class VpnAutoSwitchCoordinator(
             var lastCheckAtMs = clock()
             // All-servers-down backoff runs here, outside the probe tracker, so workers are not starved meanwhile
             var pendingBackoffMs = 0L
+            // When a failover-rule live check fails inside the post-switch cooldown, re-run FULL once cooldown ends.
+            var deferredFailoverDueAtMs = 0L
 
             while (isActive && isLiveSession(sessionId)) {
                 if (pendingBackoffMs > 0L) {
@@ -70,21 +72,30 @@ internal class VpnAutoSwitchCoordinator(
                     delay(backoff)
                     if (!isActive || !isLiveSession(sessionId)) break
                 }
-                // Pending forced check / network change: skip the interval wait entirely
-                if (!forceCheckRequested.get() && !isNetworkDropDetected()) {
+                // Pending forced check / network change / expired deferred failover: skip the interval wait
+                val nowWait = clock()
+                if (!forceCheckRequested.get() && !isNetworkDropDetected() &&
+                    !(deferredFailoverDueAtMs > 0L && nowWait >= deferredFailoverDueAtMs)
+                ) {
                     val snapSettings = readSettings()
                     val snapMode = VpnAutoCheckInterval.fromMinutes(snapSettings.autoCheckIntervalMinutes)
                     val isInteractive = pm?.isInteractive ?: true
                     val isPowerSaveOrDoze = (pm?.isPowerSaveMode == true) || (pm?.isDeviceIdleMode == true)
-                    val nextSleepMs = VpnHealthPolicy.computeNextAutoSwitchSleepMs(
+                    val baseSleepMs = VpnHealthPolicy.computeNextAutoSwitchSleepMs(
                         rule = snapSettings.switchRule,
                         mode = snapMode,
                         intervalMinutes = snapSettings.autoCheckIntervalMinutes,
-                        nowMs = clock(),
+                        nowMs = nowWait,
                         lastCheckAtMs = lastCheckAtMs,
                         isScreenInteractive = isInteractive,
                         isPowerSaveOrDoze = isPowerSaveOrDoze
                     )
+                    val nextSleepMs = if (deferredFailoverDueAtMs > 0L) {
+                        val rem = (deferredFailoverDueAtMs - nowWait).coerceAtLeast(1_000L)
+                        if (baseSleepMs != null) minOf(baseSleepMs, rem) else rem
+                    } else {
+                        baseSleepMs
+                    }
                     if (nextSleepMs == null) {
                         wakeSignal.receive()
                     } else {
@@ -103,7 +114,9 @@ internal class VpnAutoSwitchCoordinator(
                 val checkMode = VpnAutoCheckInterval.fromMinutes(settings.autoCheckIntervalMinutes)
                 val now = clock()
                 val intervalMs = settings.autoCheckIntervalMinutes.coerceAtLeast(1) * 60_000L
-                val forced = forceCheckRequested.getAndSet(false)
+                val dueDeferred = deferredFailoverDueAtMs > 0L && now >= deferredFailoverDueAtMs
+                if (dueDeferred) deferredFailoverDueAtMs = 0L
+                val forced = forceCheckRequested.getAndSet(false) || dueDeferred
                 val gate = VpnHealthPolicy.gateAutoCheck(
                     rule = settings.switchRule,
                     mode = checkMode,
@@ -136,8 +149,14 @@ internal class VpnAutoSwitchCoordinator(
                 trackProbeEnter()
                 try {
                     if (gate == VpnHealthPolicy.AutoCheckGate.LIVE_ONLY) {
-                        // Manual Strict Lock: verify the live tunnel only, never switch
+                        // Manual Strict Lock or post-switch cooldown: verify the live tunnel only, never switch now
                         val liveMs = XrayCoreBridge.measureDelay(testUrl, expectedGeneration = coreGeneration)
+                        if (liveMs > 0L) {
+                            deferredFailoverDueAtMs = 0L
+                        } else if (settings.switchRule.usesPeriodicCheck && lastAutoSwitchAtMs > 0L) {
+                            val cooldownEnd = lastAutoSwitchAtMs + VpnHealthPolicy.SWITCH_COOLDOWN_MS
+                            if (cooldownEnd > now) deferredFailoverDueAtMs = cooldownEnd
+                        }
                         applySessionHealth(sessionId) {
                             it.copy(
                                 lastDelayMs = if (liveMs > 0L) liveMs else it.lastDelayMs,
@@ -155,6 +174,7 @@ internal class VpnAutoSwitchCoordinator(
                     if (gate == VpnHealthPolicy.AutoCheckGate.QUICK_THEN_FULL) {
                         val aliveMs = XrayCoreBridge.measureDelay(testUrl, expectedGeneration = coreGeneration)
                         if (aliveMs > 0L) {
+                            deferredFailoverDueAtMs = 0L
                             applySessionHealth(sessionId) {
                                 it.copy(lastDelayMs = aliveMs, lastAutoCheckMs = now, health = VpnHealth.OK)
                             }
@@ -166,6 +186,7 @@ internal class VpnAutoSwitchCoordinator(
 
                     val liveDelay = quickFailedDelay ?: XrayCoreBridge.measureDelay(testUrl, expectedGeneration = coreGeneration)
                     val normalizedLive = if (liveDelay > 0L) liveDelay else VpnServerSwitchEngine.DELAY_UNREACHABLE
+                    if (normalizedLive > 0L) deferredFailoverDueAtMs = 0L
 
                     // When screen is off and current tunnel is still healthy, avoid probing all servers to save battery
                     if (pm != null && !pm.isInteractive && normalizedLive > 0L) {
@@ -236,6 +257,7 @@ internal class VpnAutoSwitchCoordinator(
                             )
                         }
                         if (!isActive || !isLiveSession(sessionId)) break
+                        deferredFailoverDueAtMs = 0L
                         lastAutoSwitchAtMs = checkedAt
                         SafeLog.i(TAG, "Auto-switching VPN server: ${decision.reason}")
                         onSwitchToProfile(sessionId, nextTarget.id, decision.reason)

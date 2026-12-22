@@ -127,15 +127,10 @@ class OpsDeckVpnService : VpnService() {
                 tunnelMutex.withLock {
                     if (!isLiveSession(sessionId)) return@withLock
                     val snap = _state.value
-                    unregisterUnderlyingNetworkCallback()
-                    autoSwitchJob?.cancel()
-                    autoSwitchJob = null
-                    metricsJob?.cancel()
-                    metricsJob = null
-                    XrayCoreBridge.stop()
-                    activeLocalHttpProxy = LocalHttpProxyEndpoint(10809)
-                    closeTunInterface()
-                    publishState(
+                    stopCoreAndTunOnly()
+                    VpnEventTimeline.record(VpnEventKind.ERROR, profileName, "Manual Lock: server unreachable after connect")
+                    startRequests.coreStartFailed(
+                        startId,
                         snap.copy(
                             state = VpnConnectionState.ERROR,
                             lastDelayMs = VpnServerSwitchEngine.DELAY_UNREACHABLE,
@@ -148,8 +143,7 @@ class OpsDeckVpnService : VpnService() {
                             statusMessage = "Manual Lock: $profileName unreachable — switch server or tap to retry"
                         )
                     )
-                    syncStatusSurfaces()
-                    finishStartRequest(startId)
+                    VpnNotificationFactory.cancelLiveMetricsNotification(applicationContext)
                 }
             }
         )
@@ -368,7 +362,7 @@ class OpsDeckVpnService : VpnService() {
             adBlockOn = adBlockOn,
             adBlockDomainCount = abInputs?.totalDomainCount ?: 0,
             lowPower = settings.lowPowerBatteryMode,
-            perAppSummary = plan.apps.summary
+            perAppSummary = plan.scopeSummary
         )
         publishState(VpnCoreLaunchSupport.connectingSnapshot(labels))
 
@@ -390,8 +384,9 @@ class OpsDeckVpnService : VpnService() {
             val prevNets = networkMonitor?.snapshotNetworks()
             // Make-before-break: keep the old TUN up (no reader -> packets drop, never leak) until the new one is established.
             stopCoreKeepTun()
-            val lanPorts = VpnServiceRuntimeSupport.selectLanProxyPorts(settings.allowLanProxy, isProxyOnly)
-            val localProxy = if (isAdBlockOnly) LocalHttpProxyEndpoint(10809) else VpnServiceRuntimeSupport.selectLocalHttpProxyEndpoint(isProxyOnly, lanPorts.portSet)
+            val endpoints = VpnServiceRuntimeSupport.allocateSessionProxyEndpoints(settings.allowLanProxy, isAdBlockOnly, isProxyOnly)
+            val lanPorts = endpoints.lanPorts
+            val localProxy = endpoints.localHttp
             activeLocalHttpProxy = localProxy
 
             val resolvedAb = abInputs ?: VpnServiceRuntimeSupport.AdBlockRuntimeInputs(emptyList(), false, false, 0)
@@ -406,7 +401,8 @@ class OpsDeckVpnService : VpnService() {
                 adBlock = resolvedAb,
                 localProxy = localProxy,
                 hasGeoipDat = hasGeoipDat,
-                lanPorts = lanPorts
+                lanPorts = lanPorts,
+                localSocksPort = endpoints.localSocksPort
             )
             // Release cached filter-list references before Go allocates its domain matcher.
             abInputs = null
@@ -474,7 +470,8 @@ class OpsDeckVpnService : VpnService() {
                 startRequests.connected(VpnCoreLaunchSupport.connectedSnapshot(
                     labels = labels.copy(lanSocksPort = lanPorts.socksPort, lanHttpPort = lanPorts.httpPort),
                     statusMessage = VpnCoreLaunchSupport.connectedStatusMessage(
-                        isAdBlockOnly, isProxyOnly, routingMode, adBlockOn, settings.lowPowerBatteryMode, lanPorts.httpPort
+                        isAdBlockOnly, isProxyOnly, routingMode, adBlockOn, settings.lowPowerBatteryMode,
+                        lanPorts.httpPort, endpoints.localSocksPort, localProxy.port
                     ),
                     nowMs = System.currentTimeMillis(),
                     initialMeasuredDelay = initialMeasuredDelay,
@@ -497,7 +494,8 @@ class OpsDeckVpnService : VpnService() {
                     adBlockOn = adBlockOn,
                     perAppSummary = labels.perAppSummary,
                     lowPower = settings.lowPowerBatteryMode,
-                    updateNotification = settings.showLiveMetricsNotification
+                    updateNotification = settings.showLiveMetricsNotification,
+                    hasTunInterface = !isProxyOnly
                 )
                 if (!isAdBlockOnly) {
                     val coreGen = XrayCoreBridge.currentGeneration()
@@ -548,7 +546,8 @@ class OpsDeckVpnService : VpnService() {
         adBlockOn: Boolean,
         perAppSummary: String,
         lowPower: Boolean,
-        updateNotification: Boolean = true
+        updateNotification: Boolean = true,
+        hasTunInterface: Boolean = true
     ) {
         metricsJob?.cancel()
         metricsJob = trafficMonitor.start(
@@ -559,7 +558,8 @@ class OpsDeckVpnService : VpnService() {
             adBlockOn = adBlockOn,
             perAppSummary = perAppSummary,
             lowPower = lowPower,
-            updateNotification = updateNotification
+            updateNotification = updateNotification,
+            hasTunInterface = hasTunInterface
         )
     }
 

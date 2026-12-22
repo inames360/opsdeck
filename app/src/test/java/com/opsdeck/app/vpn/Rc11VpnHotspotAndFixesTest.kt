@@ -128,4 +128,84 @@ class Rc11VpnHotspotAndFixesTest {
         )
         assertEquals("Block Ad Only · Direct internet (no VPN proxy) · LAN :10809", adOnlyWithLan)
     }
+
+    @Test
+    fun proxyOnlyTrafficTrackerDoesNotDoubleSubtractProxyBytes() {
+        val tracker = VpnTrafficTracker(0L, 0L, 0L, 0L, 0L, hasTunInterface = false)
+        // Without tun0, 2000B proxy traffic counts once in UID and once in total TrafficStats; 500B is bypassed direct.
+        val sample = tracker.recordSample(
+            nowUidRx = 2000L,
+            nowUidTx = 0L,
+            nowTotRx = 2500L,
+            nowTotTx = 0L,
+            xrayProxyRxDelta = 2000L,
+            xrayProxyTxDelta = 0L,
+            xrayDirectRxDelta = 0L,
+            xrayDirectTxDelta = 0L,
+            nowMs = 1_000L
+        )
+        assertEquals(2000L, sample.proxyRxBytesPerSec)
+        assertEquals(500L, sample.directRxBytesPerSec)
+        assertEquals(500L, sample.directTotalRxBytes)
+    }
+
+    @Test
+    fun canonicalProfileKeyDistinguishesCdnPathsAndSniWhileIgnoringRemarks() {
+        val base = "vless://11111111-2222-3333-4444-555555555555@198.51.100.10:443?type=ws&security=tls&sni=a.example.net&host=a.example.net&path=%2Falpha#One"
+        val renamed = "vless://11111111-2222-3333-4444-555555555555@198.51.100.10:443?type=ws&security=tls&sni=a.example.net&host=a.example.net&path=%2Falpha#Two"
+        val otherPath = "vless://11111111-2222-3333-4444-555555555555@198.51.100.10:443?type=ws&security=tls&sni=a.example.net&host=a.example.net&path=%2Fbeta#Beta"
+        val otherSni = "vless://11111111-2222-3333-4444-555555555555@198.51.100.10:443?type=ws&security=tls&sni=b.example.net&host=a.example.net&path=%2Falpha#B"
+
+        assertEquals(VpnSubscriptionImporter.canonicalProfileKey(base), VpnSubscriptionImporter.canonicalProfileKey(renamed))
+        assertTrue(VpnSubscriptionImporter.canonicalProfileKey(base) != VpnSubscriptionImporter.canonicalProfileKey(otherPath))
+        assertTrue(VpnSubscriptionImporter.canonicalProfileKey(base) != VpnSubscriptionImporter.canonicalProfileKey(otherSni))
+    }
+
+    @Test
+    fun widgetAndTunnelPlanDistinguishAdBlockOnlyAndProxyOnlyModes() {
+        val adBlockSnap = VpnRuntimeSnapshot(
+            state = VpnConnectionState.CONNECTED,
+            activeProfileId = OpsDeckVpnService.PROFILE_ID_ADBLOCK_ONLY,
+            activeProfileName = "Block Ad Only",
+            health = VpnHealth.OK
+        )
+        assertEquals(
+            "AdBlock Active" to "Direct internet (no VPN)",
+            VpnStatusWidgetProvider.formatWidgetStatus(adBlockSnap, "")
+        )
+
+        val proxyProfile = VpnProfile(
+            id = "p1",
+            name = "Proxy",
+            vlessUri = "vless://11111111-2222-3333-4444-555555555555@198.51.100.10:443?security=tls#Proxy"
+        )
+        val proxyPlan = TunnelRouter.plan(
+            VpnSettings(profiles = listOf(proxyProfile), activeProfileId = "p1", tunnelMode = VpnTunnelMode.PROXY_ONLY, perAppMode = PerAppProxyMode.ONLY_SELECTED, selectedAppPackages = listOf("com.example.app")),
+            proxyProfile,
+            isAdBlockOnly = false
+        )
+        assertEquals("Local Proxy", proxyPlan.scopeSummary)
+
+        val tunPlan = TunnelRouter.plan(
+            VpnSettings(profiles = listOf(proxyProfile), activeProfileId = "p1", tunnelMode = VpnTunnelMode.TUN_VPN, perAppMode = PerAppProxyMode.ONLY_SELECTED, selectedAppPackages = listOf("com.example.app")),
+            proxyProfile,
+            isAdBlockOnly = false
+        )
+        assertEquals("Only 1 app(s)", tunPlan.scopeSummary)
+    }
+
+    @Test
+    fun sanitizeDecodedVpnSettingsRejectsLoopbackAndPrivateProbeUrls() {
+        val prefs = AppContainer.get(ctx).securityPreferences
+        listOf(
+            """{"probeTestUrl":"http://localhost/generate_204"}""",
+            """{"probeTestUrl":"http://192.168.1.1/generate_204"}""",
+            """{"probeTestUrl":"file:///etc/passwd"}"""
+        ).forEach { json ->
+            val decoded = Gson().fromJson(json, VpnSettings::class.java)
+            assertEquals(VpnServerSwitchEngine.DEFAULT_PROBE_URL, prefs.sanitizeDecodedVpnSettings(decoded).probeTestUrl)
+        }
+        val valid = Gson().fromJson("""{"probeTestUrl":"https://connectivitycheck.gstatic.com/generate_204"}""", VpnSettings::class.java)
+        assertEquals("https://connectivitycheck.gstatic.com/generate_204", prefs.sanitizeDecodedVpnSettings(valid).probeTestUrl)
+    }
 }

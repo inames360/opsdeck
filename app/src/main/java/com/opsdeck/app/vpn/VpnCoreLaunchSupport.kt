@@ -31,7 +31,8 @@ internal object VpnCoreLaunchSupport {
         adBlock: VpnServiceRuntimeSupport.AdBlockRuntimeInputs,
         localProxy: OpsDeckVpnService.LocalHttpProxyEndpoint,
         hasGeoipDat: Boolean = hasGeositeDat,
-        lanPorts: VpnServiceRuntimeSupport.LanProxyPorts = VpnServiceRuntimeSupport.LanProxyPorts()
+        lanPorts: VpnServiceRuntimeSupport.LanProxyPorts = VpnServiceRuntimeSupport.LanProxyPorts(),
+        localSocksPort: Int = 0
     ): String = if (isAdBlockOnly) {
         XrayConfigBuilder.buildAdBlockOnlyConfigJson(
             useAdBlockDns = settings.useAdBlockDns,
@@ -68,7 +69,7 @@ internal object VpnCoreLaunchSupport {
             localHttpProxyPort = localProxy.port,
             localHttpProxyUser = localProxy.username,
             localHttpProxyPassword = localProxy.password,
-            localSocksProxyPort = VpnServiceRuntimeSupport.selectLocalSocksPort(isProxyOnly, lanPorts.portSet + localProxy.port),
+            localSocksProxyPort = if (localSocksPort > 0) localSocksPort else VpnServiceRuntimeSupport.selectLocalSocksPort(isProxyOnly, lanPorts.portSet + localProxy.port),
             hasGeoIpData = hasGeoipDat,
             bypassGeoIpCountries = settings.bypassGeoIpCountries,
             customAllowedDomains = settings.customAllowedDomains,
@@ -106,12 +107,14 @@ internal object VpnCoreLaunchSupport {
         routingMode: VpnRoutingMode,
         adBlockOn: Boolean,
         lowPower: Boolean,
-        lanHttpPort: Int = 0
+        lanHttpPort: Int = 0,
+        proxySocksPort: Int = 10808,
+        proxyHttpPort: Int = 10809
     ): String = buildString {
         if (isAdBlockOnly) {
             append("Block Ad Only · Direct internet (no VPN proxy)")
         } else {
-            append(if (isProxyOnly) "Proxy Only (:10808/:10809) · " else "Connected · ")
+            append(if (isProxyOnly) "Proxy Only (:$proxySocksPort/:$proxyHttpPort) · " else "Connected · ")
             append(routingMode.label)
             if (adBlockOn) append(" · AdBlock ON")
             if (lowPower) append(" · Low Power")

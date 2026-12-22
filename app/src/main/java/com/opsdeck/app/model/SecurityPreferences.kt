@@ -508,7 +508,7 @@ class SecurityPreferences(context: Context) {
             preferredCountryCode = base.preferredCountryCode ?: "",
             autoCheckIntervalMinutes = com.opsdeck.app.vpn.VpnAutoCheckInterval.fromMinutes(base.autoCheckIntervalMinutes).minutes,
             hysteresisMarginMs = if (base.hysteresisMarginMs >= 10) base.hysteresisMarginMs else 40,
-            probeTestUrl = base.probeTestUrl?.ifBlank { com.opsdeck.app.vpn.VpnServerSwitchEngine.DEFAULT_PROBE_URL } ?: com.opsdeck.app.vpn.VpnServerSwitchEngine.DEFAULT_PROBE_URL,
+            probeTestUrl = base.probeTestUrl?.trim()?.takeIf { com.opsdeck.app.vpn.XrayConfigBuilder.isValidProbeTestUrl(it) } ?: com.opsdeck.app.vpn.VpnServerSwitchEngine.DEFAULT_PROBE_URL,
             tunnelMode = base.tunnelMode ?: com.opsdeck.app.vpn.VpnTunnelMode.TUN_VPN,
             tunMtu = if (base.tunMtu in listOf(1280, 1400, 1500)) base.tunMtu else com.opsdeck.app.vpn.VpnSettings().tunMtu,
             schemaVersion = com.opsdeck.app.vpn.VpnSettings.CURRENT_SCHEMA_VERSION

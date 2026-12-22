@@ -41,13 +41,37 @@ internal object XrayAdBlockConfigSupport {
         }
     )
 
-    fun buildLanLoopbackGuardRule(inboundTags: List<String>): JsonObject = JsonObject().apply {
-        addProperty("type", "field")
-        add("inboundTag", JsonArray().apply { inboundTags.forEach { add(it) } })
-        // 0.0.0.0/8 and ::/128 also reach loopback services on Linux, so they are blocked with loopback itself.
-        add("ip", JsonArray().apply { add("127.0.0.0/8"); add("0.0.0.0/8"); add("::1/128"); add("::/128") })
-        addProperty("outboundTag", "block")
-    }
+    /**
+     * Blocks both local/VPS `localhost` names and all loopback / unspecified / IPv4-mapped loopback
+     * IP ranges so unauthenticated LAN/hotspot clients can never reach phone-local or VPS-local services.
+     */
+    fun buildLanLoopbackGuardRules(inboundTags: List<String>): List<JsonObject> = listOf(
+        JsonObject().apply {
+            addProperty("type", "field")
+            add("inboundTag", JsonArray().apply { inboundTags.forEach { add(it) } })
+            add("domain", JsonArray().apply {
+                add("localhost")
+                add("domain:localhost")
+                add("full:ip6-localhost")
+                add("full:ip6-loopback")
+            })
+            addProperty("outboundTag", "block")
+        },
+        JsonObject().apply {
+            addProperty("type", "field")
+            add("inboundTag", JsonArray().apply { inboundTags.forEach { add(it) } })
+            // 0.0.0.0/8, ::/128, and IPv4-mapped IPv6 loopback/unspecified also hit local services on Linux.
+            add("ip", JsonArray().apply {
+                add("127.0.0.0/8")
+                add("0.0.0.0/8")
+                add("::1/128")
+                add("::/128")
+                add("::ffff:127.0.0.0/104")
+                add("::ffff:0.0.0.0/104")
+            })
+            addProperty("outboundTag", "block")
+        }
+    )
 
     val STRICT_DOH_BYPASS_DOMAINS: List<String> = listOf(
         "dns.google",

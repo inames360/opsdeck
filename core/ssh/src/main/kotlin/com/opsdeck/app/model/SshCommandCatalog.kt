@@ -41,6 +41,7 @@ object SshCommandCatalog {
         fi
         if [ -n "${'$'}CONTENT" ]; then
             UUID=""; XPATH=""; SNI=""; SID=""; PBK=""; FLOW=""; NET=""; PORT=""; PRIV=""
+            SEC=""; TLS_SNI=""; WS_PATH=""; WS_HOST=""; XHOST_HDR=""; GRPC_SVC=""
             if command -v jq >/dev/null 2>&1; then
                 IB='[.inbounds[]? | select(.protocol == "vless")][0]'
                 UUID=$(printf '%s' "${'$'}CONTENT" | jq -r "${'$'}IB | .settings.clients[0].id // empty" 2>/dev/null)
@@ -48,13 +49,22 @@ object SshCommandCatalog {
                 PORT=$(printf '%s' "${'$'}CONTENT" | jq -r "${'$'}IB | .port // empty" 2>/dev/null)
                 NET=$(printf '%s' "${'$'}CONTENT" | jq -r "${'$'}IB | .streamSettings.network // empty" 2>/dev/null)
                 [ "${'$'}NET" = "raw" ] && NET="tcp"
+                SEC=$(printf '%s' "${'$'}CONTENT" | jq -r "${'$'}IB | .streamSettings.security // empty" 2>/dev/null)
+                TLS_SNI=$(printf '%s' "${'$'}CONTENT" | jq -r "${'$'}IB | .streamSettings.tlsSettings.serverName // empty" 2>/dev/null)
                 XPATH=$(printf '%s' "${'$'}CONTENT" | jq -r "${'$'}IB | .streamSettings.xhttpSettings.path // empty" 2>/dev/null)
+                XHOST_HDR=$(printf '%s' "${'$'}CONTENT" | jq -r "${'$'}IB | .streamSettings.xhttpSettings.host // empty" 2>/dev/null)
+                WS_PATH=$(printf '%s' "${'$'}CONTENT" | jq -r "${'$'}IB | .streamSettings.wsSettings.path // empty" 2>/dev/null)
+                WS_HOST=$(printf '%s' "${'$'}CONTENT" | jq -r "${'$'}IB | .streamSettings.wsSettings.headers.Host // empty" 2>/dev/null)
+                GRPC_SVC=$(printf '%s' "${'$'}CONTENT" | jq -r "${'$'}IB | .streamSettings.grpcSettings.serviceName // empty" 2>/dev/null)
                 SNI=$(printf '%s' "${'$'}CONTENT" | jq -r "${'$'}IB | .streamSettings.realitySettings.serverNames[0] // empty" 2>/dev/null)
                 SID=$(printf '%s' "${'$'}CONTENT" | jq -r "${'$'}IB | .streamSettings.realitySettings.shortIds[0] // empty" 2>/dev/null)
                 PRIV=$(printf '%s' "${'$'}CONTENT" | jq -r "${'$'}IB | .streamSettings.realitySettings.privateKey // empty" 2>/dev/null)
             else
                 UUID=$(printf '%s' "${'$'}CONTENT" | grep -oE '"id"[[:space:]]*:[[:space:]]*"[^"]+"' | head -n1 | sed -E 's/.*"([^"]+)"/\1/')
                 FLOW=$(printf '%s' "${'$'}CONTENT" | grep -oE '"flow"[[:space:]]*:[[:space:]]*"[^"]+"' | head -n1 | sed -E 's/.*"([^"]+)"/\1/')
+                PORT=$(printf '%s' "${'$'}CONTENT" | grep -oE '"port"[[:space:]]*:[[:space:]]*[0-9]+' | head -n1 | sed -E 's/.*:[[:space:]]*([0-9]+)/\1/')
+                NET=$(printf '%s' "${'$'}CONTENT" | grep -oE '"network"[[:space:]]*:[[:space:]]*"[^"]+"' | head -n1 | sed -E 's/.*"([^"]+)"/\1/')
+                [ "${'$'}NET" = "raw" ] && NET="tcp"
                 XPATH=$(printf '%s' "${'$'}CONTENT" | grep -oE '"path"[[:space:]]*:[[:space:]]*"[^"]+"' | head -n1 | sed -E 's/.*"([^"]+)"/\1/')
                 SNI=$(printf '%s' "${'$'}CONTENT" | grep -oE '"serverNames"[[:space:]]*:[[:space:]]*\[[[:space:]]*"[^"]+"' | head -n1 | sed -E 's/.*"([^"]+)"/\1/')
                 SID=$(printf '%s' "${'$'}CONTENT" | grep -oE '"shortIds"[[:space:]]*:[[:space:]]*\[[[:space:]]*"[^"]+"' | head -n1 | sed -E 's/.*"([^"]+)"/\1/')
@@ -77,12 +87,43 @@ object SshCommandCatalog {
                     [ "${'$'}{NET:-tcp}" = "xhttp" ] && [ -n "${'$'}XPATH" ] && LINK="${'$'}LINK&path=${'$'}XPATH"
                     echo "${'$'}LINK#${'$'}NODE_HOST-reality"
                 else
+                    EFF_NET="${'$'}{NET:-xhttp}"
+                    EFF_SEC="${'$'}{SEC:-tls}"
                     P=${'$'}{XPATH:-/xhttp}
-                    if [ -n "${'$'}DNS_DOMAIN" ]; then
+                    if [ "${'$'}EFF_NET" = "xhttp" ] && [ -n "${'$'}DNS_DOMAIN" ]; then
                         XHOST="${'$'}NODE_HOST.${'$'}DNS_DOMAIN"
                         echo "vless://${'$'}UUID@${'$'}XHOST:443?type=xhttp&security=tls&sni=${'$'}XHOST&host=${'$'}XHOST&path=${'$'}P#${'$'}NODE_HOST-xhttp"
                     else
-                        echo "vless://${'$'}UUID@${'$'}DIAL_IP:${'$'}{PORT:-443}?type=xhttp&security=tls&path=${'$'}P#${'$'}NODE_HOST-xhttp"
+                        DIAL_HOST="${'$'}DIAL_IP"
+                        EFF_PORT="${'$'}{PORT:-443}"
+                        if [ -n "${'$'}DNS_DOMAIN" ] && [ "${'$'}EFF_SEC" = "tls" ]; then
+                            XHOST="${'$'}NODE_HOST.${'$'}DNS_DOMAIN"
+                            DIAL_HOST="${'$'}XHOST"
+                        fi
+                        LINK="vless://${'$'}UUID@${'$'}DIAL_HOST:${'$'}EFF_PORT?type=${'$'}EFF_NET&security=${'$'}EFF_SEC"
+                        if [ -n "${'$'}TLS_SNI" ]; then
+                            LINK="${'$'}LINK&sni=${'$'}TLS_SNI"
+                        elif [ -n "${'$'}DNS_DOMAIN" ] && [ "${'$'}EFF_SEC" = "tls" ]; then
+                            LINK="${'$'}LINK&sni=${'$'}XHOST"
+                        fi
+                        case "${'$'}EFF_NET" in
+                            ws)
+                                [ -n "${'$'}WS_HOST" ] && LINK="${'$'}LINK&host=${'$'}WS_HOST"
+                                [ -n "${'$'}{WS_PATH:-${'$'}XPATH}" ] && LINK="${'$'}LINK&path=${'$'}{WS_PATH:-${'$'}XPATH}"
+                                ;;
+                            grpc)
+                                [ -n "${'$'}GRPC_SVC" ] && LINK="${'$'}LINK&serviceName=${'$'}GRPC_SVC"
+                                ;;
+                            xhttp|splithttp)
+                                [ -n "${'$'}XHOST_HDR" ] && LINK="${'$'}LINK&host=${'$'}XHOST_HDR"
+                                [ -n "${'$'}XPATH" ] && LINK="${'$'}LINK&path=${'$'}XPATH"
+                                ;;
+                            *)
+                                [ -n "${'$'}XPATH" ] && LINK="${'$'}LINK&path=${'$'}XPATH"
+                                ;;
+                        esac
+                        [ -n "${'$'}FLOW" ] && LINK="${'$'}LINK&flow=${'$'}FLOW"
+                        echo "${'$'}LINK#${'$'}NODE_HOST-${'$'}EFF_NET"
                     fi
                 fi
                 exit 0

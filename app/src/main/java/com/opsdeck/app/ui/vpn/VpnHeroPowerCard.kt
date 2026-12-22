@@ -262,6 +262,8 @@ fun VpnHeroPowerCard(
                 StatusChip(
                     text = if (isConnected && runtime.perAppSummary.isNotBlank()) {
                         runtime.perAppSummary
+                    } else if (!settings.adBlockOnlyMode && settings.tunnelMode == com.opsdeck.app.vpn.VpnTunnelMode.PROXY_ONLY) {
+                        "Local Proxy"
                     } else when (settings.perAppMode) {
                         PerAppProxyMode.ALL_APPS -> "All Apps"
                         PerAppProxyMode.BYPASS_SELECTED -> "Bypass ${settings.selectedAppPackages.size}"

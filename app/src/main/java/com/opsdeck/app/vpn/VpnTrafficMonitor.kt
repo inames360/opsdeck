@@ -49,7 +49,8 @@ internal class VpnTrafficMonitor(
         adBlockOn: Boolean,
         perAppSummary: String,
         lowPower: Boolean,
-        updateNotification: Boolean = true
+        updateNotification: Boolean = true,
+        hasTunInterface: Boolean = true
     ): Job = scope.launch {
         val uid = Process.myUid()
         val pm = appContext.getSystemService(Context.POWER_SERVICE) as? PowerManager
@@ -59,7 +60,8 @@ internal class VpnTrafficMonitor(
             initialUidTx = TrafficStats.getUidTxBytes(uid),
             initialTotRx = TrafficStats.getTotalRxBytes(),
             initialTotTx = TrafficStats.getTotalTxBytes(),
-            initialTimeMs = monotonicNowMs()
+            initialTimeMs = monotonicNowMs(),
+            hasTunInterface = hasTunInterface
         )
         var lastNotifLine = ""
         var lastNotifPushMs = 0L

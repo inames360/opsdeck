@@ -275,11 +275,7 @@ fun VpnServerSwitchRuleCard(
                     placeholder = { Text("https://cp.cloudflare.com/generate_204", fontSize = 11.sp) }
                 )
                 val isCustomUrlValid = remember(customUrlDraft) {
-                    val t = customUrlDraft.trim()
-                    val parsed = runCatching { java.net.URI(t) }.getOrNull()
-                    val scheme = parsed?.scheme?.lowercase()
-                    val host = parsed?.host?.trim().orEmpty()
-                    (scheme == "http" || scheme == "https") && host.isNotEmpty() && (host.contains('.') || host.equals("localhost", ignoreCase = true))
+                    com.opsdeck.app.vpn.XrayConfigBuilder.isValidProbeTestUrl(customUrlDraft)
                 }
                 OutlinedButton(
                     onClick = {

@@ -53,17 +53,27 @@ object VpnSubscriptionImporter {
     }
 
     /**
-     * Canonical deduplication identity (`protocol|host|port|credential|network|security`) ignoring
-     * volatile `#remark` fragments so subscription refreshes never duplicate existing servers or
-     * overwrite per-profile CDN/routing/AdBlock overrides.
+     * Canonical deduplication identity including SNI/Host/path/serviceName/flow while ignoring volatile
+     * `#remark` fragments so subscription refreshes never duplicate existing servers or drop CDN siblings.
      */
     fun canonicalProfileKey(rawUri: String): String {
         val parsed = XrayConfigBuilder.parseProxyUri(rawUri)
         return if (parsed != null) canonicalProfileKey(parsed) else rawUri.substringBefore('#').trim()
     }
 
-    internal fun canonicalProfileKey(parsed: ParsedVlessConfig): String =
-        "${parsed.protocol.lowercase()}|${parsed.address.trim().lowercase()}|${parsed.port}|${parsed.uuid.trim()}|${parsed.network.lowercase()}|${parsed.security.lowercase()}"
+    internal fun canonicalProfileKey(parsed: ParsedVlessConfig): String = listOf(
+        parsed.protocol.lowercase(),
+        parsed.address.trim().lowercase(),
+        parsed.port.toString(),
+        parsed.uuid.trim(),
+        parsed.network.lowercase(),
+        parsed.security.lowercase(),
+        parsed.sni.trim().lowercase(),
+        parsed.hostHeader.trim().lowercase(),
+        parsed.path.trim(),
+        parsed.serviceName.trim(),
+        parsed.flow.trim().lowercase()
+    ).joinToString("|")
 
     private fun extractValidUris(text: String): List<String> =
         text.lines()

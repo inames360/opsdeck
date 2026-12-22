@@ -34,6 +34,10 @@ object Base64Compat {
         return out.toString()
     }
 
+    /** URL-safe RFC 4648 §5 Base64 without `=` padding (required by SIP002 `ss://` userinfo). */
+    fun encodeUrlSafeNoPadding(input: ByteArray): String =
+        encodeToString(input).replace('+', '-').replace('/', '_').trimEnd('=')
+
     fun decode(encoded: String): ByteArray {
         val cleaned = encoded.trim().filter { !it.isWhitespace() && it != '=' }
         if (cleaned.isEmpty()) return ByteArray(0)

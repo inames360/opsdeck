@@ -58,6 +58,7 @@ data class TunnelPlan(
 ) {
     val adBlockOn: Boolean get() = adBlock != null
     val isAdBlockOnly: Boolean get() = mode == TunnelTrafficMode.ADBLOCK_ONLY
+    val scopeSummary: String get() = if (routing.isProxyOnly) "Local Proxy" else apps.summary
 }
 
 /** What an entry point (Home card, tile, widget, boot, consent activity) should ask the service to start. */

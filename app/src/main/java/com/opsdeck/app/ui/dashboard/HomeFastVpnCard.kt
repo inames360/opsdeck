@@ -98,6 +98,7 @@ fun HomeFastVpnCard(onOpenVpn: () -> Unit) {
     }
 
     val isConnected = runtime.state == VpnConnectionState.CONNECTED
+    val isAdBlockOnlyConnected = isConnected && runtime.activeProfileId == OpsDeckVpnService.PROFILE_ID_ADBLOCK_ONLY
     val isConnecting = runtime.state == VpnConnectionState.CONNECTING
 
     AppCard(
@@ -124,6 +125,7 @@ fun HomeFastVpnCard(onOpenVpn: () -> Unit) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = when {
+                        isAdBlockOnlyConnected -> "AdBlock ON · Direct Internet"
                         isConnected && runtime.health == com.opsdeck.app.vpn.VpnHealth.DEGRADED ->
                             "VPN ON · No traffic · ${runtime.activeProfileName}"
                         isConnected -> "VPN ON · ${runtime.activeProfileName}"
@@ -140,6 +142,8 @@ fun HomeFastVpnCard(onOpenVpn: () -> Unit) {
                 )
                 Text(
                     text = when {
+                        isAdBlockOnlyConnected ->
+                            "Direct ↓${OpsDeckVpnService.formatRate(runtime.directRxBytesPerSec)} · Local ad filter (no VPN)"
                         isConnected -> buildString {
                             append("Proxy ↓${OpsDeckVpnService.formatRate(runtime.proxyRxBytesPerSec)} · Direct ↓${OpsDeckVpnService.formatRate(runtime.directRxBytesPerSec)}")
                             if (runtime.lastDelayMs > 0L) append(" · ${runtime.lastDelayMs}ms")

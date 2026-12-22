@@ -12,7 +12,8 @@ class VpnTrafficTracker(
     initialUidTx: Long,
     initialTotRx: Long,
     initialTotTx: Long,
-    initialTimeMs: Long
+    initialTimeMs: Long,
+    private val hasTunInterface: Boolean = true
 ) {
     data class TrafficSample(
         val proxyRxBytesPerSec: Long,
@@ -101,8 +102,8 @@ class VpnTrafficTracker(
 
         val xrayAllRx = pRxDelta + xDirectRx
         val xrayAllTx = pTxDelta + xDirectTx
-        val bypassedDirectRx = (totRxDelta - uidRxDelta - xrayAllRx).coerceAtLeast(0L)
-        val bypassedDirectTx = (totTxDelta - uidTxDelta - xrayAllTx).coerceAtLeast(0L)
+        val bypassedDirectRx = if (hasTunInterface) (totRxDelta - uidRxDelta - xrayAllRx).coerceAtLeast(0L) else (totRxDelta - uidRxDelta).coerceAtLeast(0L)
+        val bypassedDirectTx = if (hasTunInterface) (totTxDelta - uidTxDelta - xrayAllTx).coerceAtLeast(0L) else (totTxDelta - uidTxDelta).coerceAtLeast(0L)
         val dRxDelta = xDirectRx + bypassedDirectRx
         val dTxDelta = xDirectTx + bypassedDirectTx
 

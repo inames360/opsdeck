@@ -57,6 +57,11 @@ class CoreSshModuleTest {
 
         val unsafeDomainCmd = SshCommandCatalog.extractXrayVlessUri("edge-a", "198.51.100.13", "example.net;id")
         assertTrue(unsafeDomainCmd.contains("DNS_DOMAIN='example.net;id'"))
+        assertTrue(cmd.contains("PORT=\$(printf '%s' \"\$CONTENT\" | grep -oE"))
+        assertTrue(cmd.contains("NET=\$(printf '%s' \"\$CONTENT\" | grep -oE"))
+        assertTrue(cmd.contains("WS_PATH="))
+        assertTrue(cmd.contains("GRPC_SVC="))
+        assertTrue(cmd.contains("EFF_NET=\"\${NET:-xhttp}\""))
     }
 
     @Test

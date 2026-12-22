@@ -65,6 +65,7 @@ fun VpnRecoverySheet(
     onEditActiveProfile: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
     val events by VpnEventTimeline.events.collectAsStateWithLifecycle()
     var isProbing by remember { mutableStateOf(false) }
@@ -108,9 +109,13 @@ fun VpnRecoverySheet(
                                     isProbing = true
                                     probeResult = null
                                     val coreGen = XrayCoreBridge.currentGeneration()
+                                    val probeSessionId = com.opsdeck.app.vpn.OpsDeckVpnService.state.value.sessionId
                                     try {
                                         val ms = withContext(Dispatchers.IO) {
                                             XrayCoreBridge.measureDelay(probeTestUrl, expectedGeneration = coreGen)
+                                        }
+                                        if (com.opsdeck.app.vpn.OpsDeckVpnService.state.value.state == com.opsdeck.app.vpn.VpnConnectionState.CONNECTED) {
+                                            com.opsdeck.app.vpn.OpsDeckVpnService.updateMeasuredDelay(ms, context, probeSessionId)
                                         }
                                         probeResult = if (ms > 0L) "Tunnel healthy · $ms ms" else "Tunnel unreachable — try Reconnect, SNI, or CF Clean IP"
                                     } finally {

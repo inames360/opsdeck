@@ -521,14 +521,34 @@ class CoreVpnModuleTest {
         assertEquals(10809, lanHttp.get("port")?.asInt)
         assertFalse(lanHttp.has("settings"))
         val tunRules = tunLan.getAsJsonObject("routing").getAsJsonArray("rules").map { it.asJsonObject }
-        val tunGuard = tunRules.firstOrNull { r ->
+        val guardDomains = listOf("localhost", "domain:localhost", "full:ip6-localhost", "full:ip6-loopback")
+        val guardIps = listOf("127.0.0.0/8", "0.0.0.0/8", "::1/128", "::/128", "::ffff:127.0.0.0/104", "::ffff:0.0.0.0/104")
+        val tunDomainGuard = tunRules.firstOrNull { r ->
             r.get("outboundTag")?.asString == "block" &&
+                r.has("domain") &&
                 r.getAsJsonArray("inboundTag")?.map { it.asString } == listOf("lan-socks-in", "lan-http-in")
         }
-        assertNotNull("Expected loopback SSRF guard for LAN inbounds in TUN mode", tunGuard)
-        val guardIps = listOf("127.0.0.0/8", "0.0.0.0/8", "::1/128", "::/128")
-        assertEquals(guardIps, tunGuard!!.getAsJsonArray("ip").map { it.asString })
-        assertEquals("IPIfNonMatch", tunLan.getAsJsonObject("routing").get("domainStrategy")?.asString)
+        val tunIpGuard = tunRules.firstOrNull { r ->
+            r.get("outboundTag")?.asString == "block" &&
+                r.has("ip") &&
+                r.getAsJsonArray("inboundTag")?.map { it.asString } == listOf("lan-socks-in", "lan-http-in")
+        }
+        assertNotNull("Expected domain loopback SSRF guard for LAN inbounds in TUN mode", tunDomainGuard)
+        assertNotNull("Expected IP loopback SSRF guard for LAN inbounds in TUN mode", tunIpGuard)
+        assertEquals(guardDomains, tunDomainGuard!!.getAsJsonArray("domain").map { it.asString })
+        assertEquals(guardIps, tunIpGuard!!.getAsJsonArray("ip").map { it.asString })
+        assertEquals("AsIs", tunLan.getAsJsonObject("routing").get("domainStrategy")?.asString)
+
+        val tunBypassLan = JsonParser.parseString(
+            XrayConfigBuilder.buildXrayConfigJson(
+                vlessUri = uri,
+                routingMode = VpnRoutingMode.BYPASS_LAN_AND_PRIVATE,
+                adBlockEnabled = false,
+                enableTunInbound = true,
+                allowLanProxy = true
+            )
+        ).asJsonObject
+        assertEquals("IPIfNonMatch", tunBypassLan.getAsJsonObject("routing").get("domainStrategy")?.asString)
 
         // PROXY_ONLY with allowLanProxy = true exposes socks-in and http-in on 0.0.0.0 with SSRF guard
         val proxyLan = JsonParser.parseString(
@@ -544,10 +564,13 @@ class CoreVpnModuleTest {
         assertEquals("0.0.0.0", proxyInbounds.first { it.get("tag")?.asString == "http-in" }.get("listen")?.asString)
         assertFalse(proxyInbounds.any { it.get("tag")?.asString?.startsWith("lan-") == true })
         val proxyRules = proxyLan.getAsJsonObject("routing").getAsJsonArray("rules").map { it.asJsonObject }
-        assertEquals(listOf("socks-in", "http-in"), proxyRules.first().getAsJsonArray("inboundTag").map { it.asString })
-        assertEquals("block", proxyRules.first().get("outboundTag")?.asString)
-        assertEquals(guardIps, proxyRules.first().getAsJsonArray("ip").map { it.asString })
-        assertEquals("IPIfNonMatch", proxyLan.getAsJsonObject("routing").get("domainStrategy")?.asString)
+        assertEquals(listOf("socks-in", "http-in"), proxyRules[0].getAsJsonArray("inboundTag").map { it.asString })
+        assertEquals("block", proxyRules[0].get("outboundTag")?.asString)
+        assertEquals(guardDomains, proxyRules[0].getAsJsonArray("domain").map { it.asString })
+        assertEquals(listOf("socks-in", "http-in"), proxyRules[1].getAsJsonArray("inboundTag").map { it.asString })
+        assertEquals("block", proxyRules[1].get("outboundTag")?.asString)
+        assertEquals(guardIps, proxyRules[1].getAsJsonArray("ip").map { it.asString })
+        assertEquals("AsIs", proxyLan.getAsJsonObject("routing").get("domainStrategy")?.asString)
 
         // Block Ad Only with allowLanProxy = true appends LAN inbounds and places SSRF guard before private direct rule
         val adOnlyLan = JsonParser.parseString(
@@ -565,6 +588,7 @@ class CoreVpnModuleTest {
         val adOnlyRules = adOnlyLan.getAsJsonObject("routing").getAsJsonArray("rules").map { it.asJsonObject }
         val adOnlyGuardIdx = adOnlyRules.indexOfFirst { r ->
             r.get("outboundTag")?.asString == "block" &&
+                r.has("ip") &&
                 r.getAsJsonArray("inboundTag")?.map { it.asString } == listOf("lan-socks-in", "lan-http-in")
         }
         val adOnlyPrivateDirectIdx = adOnlyRules.indexOfFirst { r ->
@@ -572,5 +596,64 @@ class CoreVpnModuleTest {
                 r.getAsJsonArray("ip")?.any { it.asString == "127.0.0.0/8" } == true
         }
         assertTrue("SSRF guard must precede private direct rule", adOnlyGuardIdx in 0 until adOnlyPrivateDirectIdx)
+        assertEquals("IPIfNonMatch", adOnlyLan.getAsJsonObject("routing").get("domainStrategy")?.asString)
+    }
+
+    @Test
+    fun `shadowsocks uses URL-safe unpadded Base64, vmess preserves extended fields, and probe URL validator rejects local hosts`() {
+        listOf("ab?c>", "abc?d>").forEach { pw ->
+            val ssCfg = com.opsdeck.app.vpn.ParsedVlessConfig(
+                uuid = pw, address = "198.51.100.10", port = 8388, network = "raw", security = "none",
+                sni = "", fingerprint = "", publicKey = "", shortId = "", flow = "", path = "",
+                hostHeader = "", serviceName = "", remark = "SS", protocol = "shadowsocks", method = "aes-256-gcm"
+            )
+            val ssUri = XrayConfigBuilder.buildProxyUri(ssCfg)
+            val userInfo = ssUri.removePrefix("ss://").substringBefore("@")
+            assertFalse("SIP002 userinfo must not contain '/': $ssUri", '/' in userInfo)
+            assertFalse("SIP002 userinfo must not contain '+': $ssUri", '+' in userInfo)
+            assertFalse("SIP002 userinfo must not contain '=': $ssUri", '=' in userInfo)
+            val parsedSs = XrayConfigBuilder.parseProxyUri(ssUri)
+            assertNotNull(parsedSs)
+            assertEquals(pw, parsedSs?.uuid)
+        }
+
+        val vmessCfg = com.opsdeck.app.vpn.ParsedVlessConfig(
+            uuid = "11111111-2222-3333-4444-555555555555", address = "198.51.100.10", port = 443,
+            network = "grpc", security = "tls", sni = "vmess.example.net", fingerprint = "chrome",
+            publicKey = "", shortId = "", flow = "", path = "", hostHeader = "", serviceName = "grpc-svc",
+            remark = "VMess", protocol = "vmess", method = "auto", grpcMode = "multi",
+            authority = "auth.example.net", allowInsecure = true, finalMaskJson = """{"udp":[]}"""
+        )
+        val parsedVmess = XrayConfigBuilder.parseProxyUri(XrayConfigBuilder.buildProxyUri(vmessCfg))
+        assertNotNull(parsedVmess)
+        assertEquals("grpc-svc", parsedVmess?.serviceName)
+        assertEquals("", parsedVmess?.path)
+        assertEquals("multi", parsedVmess?.grpcMode)
+        assertEquals("auth.example.net", parsedVmess?.authority)
+        assertEquals(true, parsedVmess?.allowInsecure)
+        assertEquals("""{"udp":[]}""", parsedVmess?.finalMaskJson)
+
+        val vmessXhttp = vmessCfg.copy(network = "xhttp", serviceName = "", path = "/xh", xhttpMode = "stream-up", grpcMode = "gun", authority = "")
+        val parsedVmessXhttp = XrayConfigBuilder.parseProxyUri(XrayConfigBuilder.buildProxyUri(vmessXhttp))
+        assertEquals("/xh", parsedVmessXhttp?.path)
+        assertEquals("stream-up", parsedVmessXhttp?.xhttpMode)
+
+        assertTrue(XrayConfigBuilder.isValidProbeTestUrl("https://cp.cloudflare.com/generate_204"))
+        assertTrue(XrayConfigBuilder.isValidProbeTestUrl("http://198.51.100.10/generate_204"))
+        listOf(
+            "http://localhost/generate_204",
+            "https://sub.localhost/generate_204",
+            "http://nas.local/204",
+            "http://127.0.0.1/204",
+            "http://192.168.1.1/204",
+            "http://10.0.0.1/204",
+            "http://100.64.0.1/204",
+            "http://[::1]/204",
+            "http://[::ffff:127.0.0.1]/204",
+            "file:///etc/passwd",
+            "not-a-url"
+        ).forEach { bad ->
+            assertFalse("Expected probe URL to be rejected: $bad", XrayConfigBuilder.isValidProbeTestUrl(bad))
+        }
     }
 }

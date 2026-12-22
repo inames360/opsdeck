@@ -292,7 +292,7 @@ object XrayConfigBuilder {
             addProperty("outboundTag", "dns-out")
         })
         if (allowLanProxy) {
-            rules.add(XrayAdBlockConfigSupport.buildLanLoopbackGuardRule(listOf("lan-socks-in", "lan-http-in")))
+            XrayAdBlockConfigSupport.buildLanLoopbackGuardRules(listOf("lan-socks-in", "lan-http-in")).forEach { rules.add(it) }
         }
         if (allowedSet.isNotEmpty()) {
             rules.add(buildAllowlistRoutingRule(allowedSet, outboundTag = "direct"))
@@ -646,10 +646,10 @@ object XrayConfigBuilder {
                 addProperty("outboundTag", "dns-out")
             })
             if (allowLanProxy) {
-                rules.add(XrayAdBlockConfigSupport.buildLanLoopbackGuardRule(listOf("lan-socks-in", "lan-http-in")))
+                XrayAdBlockConfigSupport.buildLanLoopbackGuardRules(listOf("lan-socks-in", "lan-http-in")).forEach { rules.add(it) }
             }
         } else if (allowLanProxy) {
-            rules.add(XrayAdBlockConfigSupport.buildLanLoopbackGuardRule(listOf("socks-in", "http-in")))
+            XrayAdBlockConfigSupport.buildLanLoopbackGuardRules(listOf("socks-in", "http-in")).forEach { rules.add(it) }
         }
 
         var streamedAdBlockDomains: String? = null
@@ -769,7 +769,7 @@ object XrayConfigBuilder {
                 // geosite rules so regional CDN/edge sites without a geosite entry still go direct.
                 addProperty(
                     "domainStrategy",
-                    if (hasAnyGeoBypass || allowLanProxy) "IPIfNonMatch" else "AsIs"
+                    if (hasAnyGeoBypass || (allowLanProxy && routingMode.bypassesLan)) "IPIfNonMatch" else "AsIs"
                 )
                 add("rules", rules)
             })
@@ -833,6 +833,9 @@ object XrayConfigBuilder {
 
     fun validateProfileConfig(cfg: ParsedVlessConfig): String? =
         XrayOutboundBuilder.validateProfileConfig(cfg)
+
+    fun isValidProbeTestUrl(raw: String): Boolean =
+        XrayOutboundBuilder.isValidProbeTestUrl(raw)
 
     private fun buildProxyOutbound(cfg: ParsedVlessConfig): JsonObject =
         XrayOutboundBuilder.buildProxyOutbound(cfg)

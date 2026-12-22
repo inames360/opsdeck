@@ -56,12 +56,17 @@ object ProxyUriCodec {
                     addProperty("sni", cfg.sni.trim())
                     addProperty("fp", cfg.fingerprint.trim())
                     if (cfg.alpn.isNotBlank()) addProperty("alpn", cfg.alpn.trim())
+                    if ((netParam == "xhttp" || netParam == "splithttp") && cfg.xhttpMode.isNotBlank()) addProperty("mode", cfg.xhttpMode.trim())
+                    if (netParam == "grpc" && cfg.grpcMode.equals("multi", ignoreCase = true)) addProperty("mode", "multi")
+                    if (netParam == "grpc" && cfg.authority.isNotBlank()) addProperty("authority", cfg.authority.trim())
+                    if (cfg.allowInsecure) addProperty("allowInsecure", true)
+                    if (cfg.finalMaskJson.isNotBlank()) addProperty("fm", cfg.finalMaskJson.trim())
                 }
                 "vmess://" + Base64Compat.encodeToString(obj.toString().toByteArray(Charsets.UTF_8))
             }
             "shadowsocks" -> {
                 val method = cfg.method.trim().ifEmpty { "aes-256-gcm" }
-                val userInfo = Base64Compat.encodeToString("$method:${cfg.uuid.trim()}".toByteArray(Charsets.UTF_8))
+                val userInfo = Base64Compat.encodeUrlSafeNoPadding("$method:${cfg.uuid.trim()}".toByteArray(Charsets.UTF_8))
                 "ss://$userInfo@$hostFormatted:$port$remarkEnc"
             }
             "trojan" -> {
@@ -230,6 +235,7 @@ object ProxyUriCodec {
         if (address.isEmpty() || uuid.isEmpty()) null else {
             val rawNet = str("net").lowercase().ifEmpty { "tcp" }
             val normalizedNet = if (rawNet == "tcp") "raw" else rawNet
+            val isGrpc = normalizedNet == "grpc"
             val sec = str("tls").lowercase().ifEmpty { "none" }
             val remark = str("ps").ifEmpty { "$address:$port" }
             ParsedVlessConfig(
@@ -243,14 +249,20 @@ object ProxyUriCodec {
                 publicKey = "",
                 shortId = "",
                 flow = "",
-                path = str("path"),
+                path = if (isGrpc) "" else str("path"),
                 hostHeader = str("host"),
-                serviceName = str("path"),
+                serviceName = if (isGrpc) str("serviceName").ifEmpty { str("path") } else "",
                 remark = remark,
                 protocol = "vmess",
                 headerType = str("type").lowercase().ifEmpty { "none" },
                 method = str("scy").ifEmpty { "auto" },
-                alpn = str("alpn")
+                finalMaskJson = str("fm"),
+                alpn = str("alpn"),
+                xhttpMode = if (normalizedNet == "xhttp" || normalizedNet == "splithttp") str("mode") else "",
+                grpcMode = if (isGrpc) str("mode").lowercase().ifEmpty { "gun" } else "gun",
+                authority = if (isGrpc) str("authority") else "",
+                allowInsecure = obj.get("allowInsecure")?.takeIf { it.isJsonPrimitive }?.asString
+                    ?.let { it == "1" || it.equals("true", ignoreCase = true) } ?: false
             )
         }
     } catch (e: Exception) {

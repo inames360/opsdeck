@@ -249,9 +249,13 @@ class VpnStatusWidgetProvider : AppWidgetProvider() {
                 .take(26)
             return when (snapshot.state) {
                 VpnConnectionState.CONNECTED -> {
-                    val sub = if (snapshot.lastDelayMs > 0L) "$shortName · ${snapshot.lastDelayMs}ms"
-                    else shortName.ifBlank { "Xray-core active" }
-                    VpnHealthPolicy.widgetConnectedTitle(snapshot.health) to sub
+                    if (snapshot.activeProfileId == OpsDeckVpnService.PROFILE_ID_ADBLOCK_ONLY) {
+                        "AdBlock Active" to "Direct internet (no VPN)"
+                    } else {
+                        val sub = if (snapshot.lastDelayMs > 0L) "$shortName · ${snapshot.lastDelayMs}ms"
+                        else shortName.ifBlank { "Xray-core active" }
+                        VpnHealthPolicy.widgetConnectedTitle(snapshot.health) to sub
+                    }
                 }
                 VpnConnectionState.CONNECTING -> "Connecting…" to shortName.ifBlank { "Starting Xray…" }
                 VpnConnectionState.ERROR -> "VPN Error" to snapshot.statusMessage.ifBlank { "Tap to inspect" }

@@ -130,10 +130,41 @@ object VpnServiceRuntimeSupport {
         return candidate
     }
 
+    internal data class SessionProxyEndpoints(
+        val lanPorts: LanProxyPorts,
+        val localHttp: OpsDeckVpnService.LocalHttpProxyEndpoint,
+        val localSocksPort: Int
+    )
+
+    internal fun allocateSessionProxyEndpoints(
+        allowLanProxy: Boolean,
+        isAdBlockOnly: Boolean,
+        isProxyOnly: Boolean
+    ): SessionProxyEndpoints {
+        val lanPorts = selectLanProxyPorts(allowLanProxy, isProxyOnly)
+        return when {
+            isAdBlockOnly -> SessionProxyEndpoints(lanPorts, OpsDeckVpnService.LocalHttpProxyEndpoint(10809), 10808)
+            isProxyOnly && lanPorts.isActive -> SessionProxyEndpoints(
+                lanPorts = lanPorts,
+                localHttp = OpsDeckVpnService.LocalHttpProxyEndpoint(lanPorts.httpPort),
+                localSocksPort = lanPorts.socksPort
+            )
+            isProxyOnly -> {
+                val http = selectLocalHttpProxyEndpoint(isProxyOnly = true)
+                val socks = selectLocalSocksPort(isProxyOnly = true, avoidPorts = setOf(http.port))
+                SessionProxyEndpoints(lanPorts, http, socks)
+            }
+            else -> {
+                val http = selectLocalHttpProxyEndpoint(isProxyOnly = false, avoidPorts = lanPorts.portSet)
+                val socks = selectLocalSocksPort(isProxyOnly = false, avoidPorts = lanPorts.portSet + http.port)
+                SessionProxyEndpoints(lanPorts, http, socks)
+            }
+        }
+    }
+
     /** Allocates LAN-exposed SOCKS5/HTTP ports when sharing VPN to hotspot/LAN devices. */
     internal fun selectLanProxyPorts(allowLanProxy: Boolean, isProxyOnly: Boolean): LanProxyPorts {
         if (!allowLanProxy) return LanProxyPorts()
-        if (isProxyOnly) return LanProxyPorts(socksPort = 10808, httpPort = 10809)
         val wildcard = InetAddress.getByName("0.0.0.0")
         val socksPort = if (canBindPort(wildcard, 10808)) 10808 else pickFreePort(wildcard, emptySet(), 10818)
         val httpPort = if (10809 != socksPort && canBindPort(wildcard, 10809)) {
@@ -144,25 +175,24 @@ object VpnServiceRuntimeSupport {
         return LanProxyPorts(socksPort = socksPort, httpPort = httpPort)
     }
 
-    /** Proxy Only keeps the documented :10808; in TUN mode fall back to a free port if busy or reserved for LAN. */
+    /** Prefers :10808 and falls back to a free port if busy or reserved (including in Proxy Only mode). */
     internal fun selectLocalSocksPort(isProxyOnly: Boolean, avoidPorts: Set<Int> = emptySet()): Int {
-        if (isProxyOnly) return 10808
-        val loopback = InetAddress.getByName("127.0.0.1")
-        if (10808 !in avoidPorts && canBindPort(loopback, 10808)) return 10808
-        return pickFreePort(loopback, avoidPorts, fallback = 10808)
+        val bindAddr = InetAddress.getByName("127.0.0.1")
+        if (10808 !in avoidPorts && canBindPort(bindAddr, 10808)) return 10808
+        return pickFreePort(bindAddr, avoidPorts, fallback = if (isProxyOnly) 10818 else 10808)
     }
 
     internal fun selectLocalHttpProxyEndpoint(
         isProxyOnly: Boolean,
         avoidPorts: Set<Int> = emptySet()
     ): OpsDeckVpnService.LocalHttpProxyEndpoint {
-        if (isProxyOnly) return OpsDeckVpnService.LocalHttpProxyEndpoint(port = 10809)
         val loopback = InetAddress.getByName("127.0.0.1")
         val port = if (10809 !in avoidPorts && canBindPort(loopback, 10809)) {
             10809
         } else {
-            pickFreePort(loopback, avoidPorts, fallback = 10809)
+            pickFreePort(loopback, avoidPorts, fallback = if (isProxyOnly) 10819 else 10809)
         }
+        if (isProxyOnly) return OpsDeckVpnService.LocalHttpProxyEndpoint(port = port)
         val secretBytes = ByteArray(12)
         SecureRandom().nextBytes(secretBytes)
         val password = secretBytes.joinToString("") { "%02x".format(it) }

@@ -359,6 +359,8 @@ fun VpnControlPanel(
     }
 
     val isConnected = connectionState == VpnConnectionState.CONNECTED
+    val effectiveActiveProfile = (if (isConnected) settings.profiles.find { it.id == runtime.activeProfileId } else null)
+        ?: settings.activeProfile
     val parsedUrisById = remember(settings.profiles) {
         settings.profiles.associate { it.id to XrayConfigBuilder.parseVlessUri(it.vlessUri) }
     }
@@ -396,7 +398,7 @@ fun VpnControlPanel(
                     if (runtime.activeProfileId == OpsDeckVpnService.PROFILE_ID_ADBLOCK_ONLY) {
                         requestBlockAdOnly(true)
                     } else {
-                        requestConnect(settings.activeProfile?.id, honorSwitchRule = false)
+                        requestConnect(effectiveActiveProfile?.id, honorSwitchRule = false)
                     }
                 },
                 modifier = Modifier.fillMaxWidth(),
@@ -719,7 +721,7 @@ fun VpnControlPanel(
         onDismissQr = { qrProfileToShare = null },
         onOpenSniTester = { showSniTesterDialog = true },
         onEditActiveProfile = {
-            settings.activeProfile?.let { editingProfile = it } ?: run { activeSubTabName = VpnSubTab.CONFIG.name }
+            effectiveActiveProfile?.let { editingProfile = it } ?: run { activeSubTabName = VpnSubTab.CONFIG.name }
         },
         onDismissRecovery = { showRecoverySheet = false },
         onDismissSniTester = { showSniTesterDialog = false }
