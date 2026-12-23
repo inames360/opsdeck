@@ -195,7 +195,7 @@ dependencies {
     // Real SSH, SFTP and JSON parsing (Upgraded to latest JSch for modern ciphers like chacha20-poly1305)
     implementation("com.github.mwiede:jsch:2.28.8")
     implementation("org.bouncycastle:bcprov-jdk18on:1.80")
-    implementation("com.google.code.gson:gson:2.10.1")
+    implementation("com.google.code.gson:gson:2.15.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     // Real QR encoding for the proxy share dialog (pure Java, no transitive dependencies)
     implementation("com.google.zxing:core:3.5.3")
