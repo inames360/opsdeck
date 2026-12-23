@@ -198,7 +198,7 @@ dependencies {
     implementation("com.google.code.gson:gson:2.10.1")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     // Real QR encoding for the proxy share dialog (pure Java, no transitive dependencies)
-    implementation("com.google.zxing:core:3.5.3")
+    implementation("com.google.zxing:core:3.6.0")
     // Local native AARs (drop libv2ray.aar from 2dust/AndroidLibXrayLite Releases into app/libs/)
     implementation(fileTree(mapOf("dir" to "libs", "include" to listOf("*.aar", "*.jar"))))
 
