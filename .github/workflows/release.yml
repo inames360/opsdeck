@@ -156,7 +156,7 @@ jobs:
             gh release delete "${RELEASE_TAG}" -y >/dev/null 2>&1 || true
           fi
           gh release create "${RELEASE_TAG}" dist/*.apk dist/*.zip dist/SHA256SUMS.txt \
-            --title "${RELEASE_TITLE}" --notes-file dist/RELEASE_NOTES.md --prerelease --verify-tag
+            --title "OpsDeck v${VERSION_NAME} (pre-release)" --notes-file dist/RELEASE_NOTES.md --prerelease --verify-tag
 
           # Prune any older non-OpsDeck-pre releases and tags
           gh release list --limit 100 --json tagName --jq '.[].tagName' | while read -r old_tag; do
