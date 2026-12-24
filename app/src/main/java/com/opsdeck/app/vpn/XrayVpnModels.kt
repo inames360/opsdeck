@@ -156,6 +156,8 @@ data class VpnSettings(
     @SerializedName("adBlockLastUpdatedMs") val adBlockLastUpdatedMs: Long = 0L,
     @SerializedName("customBlockedDomains") val customBlockedDomains: List<String> = emptyList(),
     @SerializedName("customAllowedDomains") val customAllowedDomains: List<String> = emptyList(),
+    /** Off by default: exempts the JPush / Getui push hosts that ad lists block. */
+    @SerializedName("keepPushServices") val keepPushServices: Boolean = false,
     @SerializedName("perAppMode") val perAppMode: PerAppProxyMode = PerAppProxyMode.ALL_APPS,
     @SerializedName("selectedAppPackages") val selectedAppPackages: List<String> = emptyList(),
     @SerializedName("customPerAppPresets") val customPerAppPresets: List<CustomPerAppPreset> = emptyList(),
@@ -202,6 +204,10 @@ data class VpnSettings(
 
     /** Default-on: Block Ad Only filters every app without mutating the VPN's Per-App Proxy selection. */
     val effectiveAdBlockOnlyAllApps: Boolean get() = adBlockOnlyAllApps ?: true
+
+    /** The user's allowlist plus the push hosts when [keepPushServices] is on. */
+    val effectiveAllowedDomains: List<String>
+        get() = if (keepPushServices) customAllowedDomains + AdBlockListSafety.PUSH_SERVICE_DOMAINS else customAllowedDomains
 
     /** Default-on: bundled `geosite:category-ads-all` database; nullable for safe legacy Gson decode. */
     val effectiveGeositeAdsEnabled: Boolean get() = geositeAdsEnabled ?: true

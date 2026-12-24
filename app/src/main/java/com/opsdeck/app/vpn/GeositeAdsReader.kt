@@ -96,6 +96,25 @@ object GeositeAdsReader {
         return parsed
     }
 
+    /**
+     * The [domains] that Xray routes direct through `geosite:cn`. Google and AI services stay out because the config
+     * pins them to the proxy ahead of the China rule. Streams `geosite.dat`, so call it off the main thread.
+     */
+    fun findCnDomains(context: Context, domains: Set<String>): Set<String> {
+        if (domains.isEmpty()) return emptySet()
+        val file = File(context.filesDir, "geosite.dat")
+        if (!file.exists() || file.length() <= 0L) return emptySet()
+        return runCatching {
+            fun matching(code: String, candidates: Set<String>): Set<String> {
+                if (candidates.isEmpty()) return emptySet()
+                val set = BufferedInputStream(file.inputStream(), 32 * 1024).use { parseCategoryAdsAll(it, code) }
+                return candidates.filterTo(LinkedHashSet()) { set.matches(it) }
+            }
+            val cn = matching("CN", domains)
+            cn - matching("GOOGLE", cn) - matching("CATEGORY-AI-!CN", cn)
+        }.getOrDefault(emptySet())
+    }
+
     private fun readCachedIndex(cacheFile: File, expectedMeta: String): GeositeAdsSet? {
         if (!cacheFile.exists()) return null
         return runCatching {

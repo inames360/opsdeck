@@ -442,7 +442,9 @@ object VpnServiceRuntimeSupport {
         val includeGeositeAds: Boolean,
         val totalDomainCount: Int,
         val sinkholeGeositeAds: Boolean = includeGeositeAds,
-        val blockedRegexPatterns: List<String> = emptyList()
+        val blockedRegexPatterns: List<String> = emptyList(),
+        /** Allowed domains found in `geosite:cn`, resolved only when an allowlist exists. */
+        val cnAllowedDomains: Set<String> = emptySet()
     )
 
     internal fun resolveAdBlockRuntimeInputs(
@@ -456,13 +458,13 @@ object VpnServiceRuntimeSupport {
             context = appCtx,
             enabledListIds = settings.enabledAdBlockListIds,
             customUrls = settings.customAdBlockListUrls,
-            customAllowedDomains = settings.customAllowedDomains
+            customAllowedDomains = settings.effectiveAllowedDomains
         )
         val hkAdFreeEnabled = AdBlockListManager.LIST_GLOBAL_AD_FREE in settings.enabledAdBlockListIds
         val cnAdFreeEnabled = AdBlockListManager.LIST_CN_AD_FREE in settings.enabledAdBlockListIds
         val blockedRegexPatterns = if (cnAdFreeEnabled) AdBlockListManager.BUILTIN_CN_REGEX_PATTERNS else emptyList()
         val geositeAdsOn = settings.effectiveGeositeAdsEnabled
-        val allowedSet = settings.customAllowedDomains.mapNotNull { AdBlockListManager.normalizeCustomDomain(it) }.toSet()
+        val allowedSet = settings.effectiveAllowedDomains.mapNotNull { AdBlockListManager.normalizeCustomDomain(it) }.toSet()
         val merged = LinkedHashSet<String>()
         if (hkAdFreeEnabled) merged.addAll(XrayConfigBuilder.DEFAULT_ADBLOCK_DOMAINS)
         merged.addAll(cachedFilterDomains)
@@ -491,6 +493,9 @@ object VpnServiceRuntimeSupport {
             }
             !overlapsGeosite
         }
+        // Global mode never bypasses China, so skip the geosite scan there.
+        val mayBypassChina = settings.defaultRoutingMode != VpnRoutingMode.GLOBAL_NO_ROUTING ||
+            settings.profiles.any { it.routingModeOverride != null }
         val totalDomainCount = listDomainCount + blockedRegexPatterns.size + (if (geositeAdsOn) geositeAds.size else 0)
         return AdBlockRuntimeInputs(
             cachedFilterDomains = cachedFilterDomains,
@@ -498,7 +503,8 @@ object VpnServiceRuntimeSupport {
             includeGeositeAds = geositeAdsOn,
             totalDomainCount = totalDomainCount,
             sinkholeGeositeAds = sinkholeGeositeAds,
-            blockedRegexPatterns = blockedRegexPatterns
+            blockedRegexPatterns = blockedRegexPatterns,
+            cnAllowedDomains = if (mayBypassChina) GeositeAdsReader.findCnDomains(appCtx, allowedSet) else emptySet()
         )
     }
 }

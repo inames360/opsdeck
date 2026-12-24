@@ -35,6 +35,12 @@ object AdBlockDomainInspector {
         val domain = AdBlockListManager.normalizeCustomDomain(rawInput)
             ?: return AdBlockDomainInspection(rawInput.trim(), AdBlockDomainVerdict.INVALID)
 
+        if (settings.keepPushServices &&
+            AdBlockListManager.isDomainMatchedBySubtree(domain, AdBlockListSafety.PUSH_SERVICE_DOMAINS.toSet())
+        ) {
+            return AdBlockDomainInspection(domain, AdBlockDomainVerdict.ALLOWED_BY_USER, listOf("Keep push services"))
+        }
+
         val userAllowed = settings.customAllowedDomains
             .mapNotNull { AdBlockListManager.normalizeCustomDomain(it) }
             .toSet()
@@ -73,8 +79,8 @@ object AdBlockDomainInspector {
 
         // Candidate suffixes for exact/parent matching against cached remote lists and cross-list @@ exceptions.
         val suffixes = buildDomainSuffixes(domain)
-        val remoteSources = mutableListOf<String>()
-        var crossListAllowed = false
+        val remoteMatches = mutableListOf<Pair<String, Set<String>>>()
+        val listAllowed = HashSet<String>()
         val remoteEntries = AdBlockListManager.BUILTIN_LISTS
             .filter { it.id in settings.enabledAdBlockListIds && it.url.isNotBlank() }
             .map { it.id to it.name } +
@@ -85,7 +91,7 @@ object AdBlockDomainInspector {
         for ((id, label) in remoteEntries) {
             val file = AdBlockListManager.cacheFileForListId(appCtx, id)
             if (!file.exists()) continue
-            var matchedList = false
+            val matchedRules = HashSet<String>()
             runCatching {
                 file.useLines { lines ->
                     for (rawLine in lines) {
@@ -93,25 +99,26 @@ object AdBlockDomainInspector {
                         if (line.isEmpty()) continue
                         if (line.startsWith(AdBlockListManager.ALLOW_META_PREFIX)) {
                             val allowed = line.removePrefix(AdBlockListManager.ALLOW_META_PREFIX).trim()
-                            if (allowed in suffixes) crossListAllowed = true
+                            if (allowed in suffixes) listAllowed.add(allowed)
                             continue
                         }
                         if (line.startsWith("#")) continue
-                        if (!matchedList && line in suffixes) matchedList = true
+                        if (line in suffixes && !AdBlockListSafety.isUnsafeListRule(line)) matchedRules.add(line)
                     }
                 }
             }
-            if (matchedList) remoteSources += label
+            if (matchedRules.isNotEmpty()) remoteMatches += label to matchedRules
         }
 
-        if (!crossListAllowed) {
-            sources += remoteSources
+        // An `@@` exception removes the rules at or below it; a blocked parent above it still blocks this domain.
+        remoteMatches.forEach { (label, rules) ->
+            if (rules.any { !AdBlockListManager.isDomainMatchedBySubtree(it, listAllowed) }) sources += label
         }
 
         return when {
             blockedCustom -> AdBlockDomainInspection(domain, AdBlockDomainVerdict.BLOCKED_CUSTOM, sources)
             sources.isNotEmpty() -> AdBlockDomainInspection(domain, AdBlockDomainVerdict.BLOCKED_FILTER, sources)
-            crossListAllowed -> AdBlockDomainInspection(
+            listAllowed.isNotEmpty() -> AdBlockDomainInspection(
                 domain,
                 AdBlockDomainVerdict.NOT_BLOCKED,
                 listOf("Allowlisted by filter list @@ exception")

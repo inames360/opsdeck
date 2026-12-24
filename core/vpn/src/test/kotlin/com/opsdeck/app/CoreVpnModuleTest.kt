@@ -273,10 +273,10 @@ class CoreVpnModuleTest {
     }
 
     @Test
-    fun `dns sinkhole budget is 2500, DoH canary is sinkholed, strict DNS guard is tun-in scoped, and geosite toggle works`() {
-        assertEquals(2_500, XrayAdBlockConfigSupport.DNS_SINKHOLE_MAX_DOMAINS)
+    fun `dns sinkhole budget is 20000, DoH canary is sinkholed, strict DNS guard is tun-in scoped, and geosite toggle works`() {
+        assertEquals(20_000, XrayAdBlockConfigSupport.DNS_SINKHOLE_MAX_DOMAINS)
         val bulk1200 = (1..1200).map { "ad-$it.example.org" }
-        val bulk3000 = (1..3000).map { "bulk-$it.example.org" }
+        val bulk21000 = (1..21_000).map { "bulk-$it.example.org" }
 
         val adOnlyJson = XrayConfigBuilder.buildAdBlockOnlyConfigJson(
             useAdBlockDns = true,
@@ -287,7 +287,7 @@ class CoreVpnModuleTest {
         )
         val adOnlyRoot = JsonParser.parseString(adOnlyJson).asJsonObject
         val adOnlyHosts = adOnlyRoot.getAsJsonObject("dns").getAsJsonObject("hosts")
-        assertTrue("All 1200 bulk domains should fit under 2500 DNS sinkhole budget", adOnlyHosts.has("domain:ad-1200.example.org"))
+        assertTrue("All 1200 bulk domains should fit under the DNS sinkhole budget", adOnlyHosts.has("domain:ad-1200.example.org"))
         assertEquals("0.0.0.0", adOnlyHosts.get("full:use-application-dns.net")?.asString)
         assertFalse("geosite ads omitted when includeGeositeAds=false", adOnlyHosts.has("geosite:category-ads-all"))
 
@@ -316,7 +316,7 @@ class CoreVpnModuleTest {
             routingMode = VpnRoutingMode.BYPASS_LAN_AND_PRIVATE,
             adBlockEnabled = true,
             useAdBlockDns = true,
-            filterListDomains = bulk3000,
+            filterListDomains = bulk21000,
             includeDefaultDomains = false,
             includeGeositeAds = false,
             customAllowedDomains = listOf("use-application-dns.net"),
@@ -326,7 +326,7 @@ class CoreVpnModuleTest {
         val vpnHosts = vpnRoot.getAsJsonObject("dns").getAsJsonObject("hosts")
         assertFalse("Explicitly allowlisted DoH canary must not be sinkholed", vpnHosts.has("full:use-application-dns.net"))
         val domainHostCount = vpnHosts.keySet().count { it.startsWith("domain:") }
-        assertEquals("DNS sinkhole must cap at 2500 domains", 2_500, domainHostCount)
+        assertEquals("DNS sinkhole must cap at 20000 domains", 20_000, domainHostCount)
 
         val vpnRules = vpnRoot.getAsJsonObject("routing").getAsJsonArray("rules").map { it.asJsonObject }
         val vpnLanIdx = vpnRules.indexOfFirst { r ->
@@ -347,6 +347,64 @@ class CoreVpnModuleTest {
         assertTrue("VPN strict DoT guard must follow LAN direct bypass", vpnLanIdx in 0 until vpnDotGuardIdx)
         assertNotNull("VPN strict DoH guard must be scoped to tun-in", vpnDohGuard)
         assertFalse("VPN strict DoH guard must never match dns-internal", vpnDohGuard!!.getAsJsonArray("inboundTag").any { it.asString == "dns-internal" })
+    }
+
+    @Test
+    fun `allowing a subdomain moves its blocked parent from the DNS sinkhole to the routing block`() {
+        val configs = listOf(
+            XrayConfigBuilder.buildAdBlockOnlyConfigJson(
+                customBlockedDomains = listOf("blocked.example.com"),
+                customAllowedDomains = listOf("app.adjust.com")
+            ),
+            XrayConfigBuilder.buildXrayConfigJson(
+                vlessUri = uri,
+                customBlockedDomains = listOf("blocked.example.com"),
+                customAllowedDomains = listOf("app.adjust.com")
+            )
+        )
+        configs.forEach { json ->
+            val root = JsonParser.parseString(json).asJsonObject
+            val hosts = root.getAsJsonObject("dns").getAsJsonObject("hosts")
+            assertFalse("domain:adjust.com would also answer 0.0.0.0 for app.adjust.com", hosts.has("domain:adjust.com"))
+            assertTrue(hosts.has("domain:blocked.example.com"))
+            assertTrue(hosts.has("domain:appsflyer.com"))
+            val rules = root.getAsJsonObject("routing").getAsJsonArray("rules").map { it.asJsonObject }
+            fun domainsOf(i: Int) = rules[i].getAsJsonArray("domain").map { it.asString }
+            val allowIdx = rules.indices.first { rules[it].has("domain") && "domain:app.adjust.com" in domainsOf(it) }
+            val blockIdx = rules.indices.first { rules[it].has("domain") && "domain:adjust.com" in domainsOf(it) }
+            assertEquals("block", rules[blockIdx].get("outboundTag").asString)
+            assertTrue(allowIdx < blockIdx)
+        }
+    }
+
+    @Test
+    fun `allowed China and HK domains stay direct in bypass mode and use the proxy in global mode`() {
+        fun build(mode: VpnRoutingMode) = JsonParser.parseString(
+            XrayConfigBuilder.buildXrayConfigJson(
+                vlessUri = uri,
+                routingMode = mode,
+                hasGeoData = true,
+                customAllowedDomains = listOf("log.example.cn", "shop.example.hk", "branch.io"),
+                cnAllowedDomains = setOf("log.example.cn")
+            )
+        ).asJsonObject
+        fun outboundOf(root: com.google.gson.JsonObject, domain: String) = root.getAsJsonObject("routing").getAsJsonArray("rules")
+            .map { it.asJsonObject }
+            .first { r -> r.getAsJsonArray("domain")?.any { it.asString == "domain:$domain" } == true }
+            .get("outboundTag").asString
+        fun allowDns(root: com.google.gson.JsonObject) = root.getAsJsonObject("dns").getAsJsonArray("servers")
+            .filter { it.isJsonObject && it.asJsonObject.get("address").asString == "1.1.1.1" }
+            .flatMap { s -> s.asJsonObject.getAsJsonArray("domains").map { it.asString } }
+
+        val bypass = build(VpnRoutingMode.BYPASS_LAN_CN_HK)
+        assertEquals("direct", outboundOf(bypass, "log.example.cn"))
+        assertEquals("direct", outboundOf(bypass, "shop.example.hk"))
+        assertEquals("proxy", outboundOf(bypass, "branch.io"))
+        assertEquals(setOf("domain:shop.example.hk", "domain:branch.io"), allowDns(bypass).toSet())
+
+        val global = build(VpnRoutingMode.GLOBAL_NO_ROUTING)
+        listOf("log.example.cn", "shop.example.hk", "branch.io").forEach { assertEquals("proxy", outboundOf(global, it)) }
+        assertEquals(3, allowDns(global).size)
     }
 
     @Test

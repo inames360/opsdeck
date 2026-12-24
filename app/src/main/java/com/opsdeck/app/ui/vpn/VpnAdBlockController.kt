@@ -85,6 +85,7 @@ fun LazyListScope.vpnAdBlockSectionFromController(
         onToggleAdBlock = { vpnViewModel.persistSettings(settings.copy(adBlockEnabled = it)) },
         onToggleAdBlockDns = { vpnViewModel.persistSettings(settings.copy(useAdBlockDns = it)) },
         onToggleStrictDnsGuard = { vpnViewModel.persistSettings(settings.copy(strictAdBlockDnsGuard = it)) },
+        onToggleKeepPushServices = { vpnViewModel.persistSettings(settings.copy(keepPushServices = it)) },
         onToggleAutoApplyRefresh = { vpnViewModel.persistSettings(settings.copy(adBlockAutoApplyRefresh = it)) },
         onToggleGeositeAds = { vpnViewModel.persistSettings(settings.copy(geositeAdsEnabled = it)) },
         onUpdateListsClick = {

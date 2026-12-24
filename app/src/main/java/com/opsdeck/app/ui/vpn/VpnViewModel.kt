@@ -147,13 +147,13 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         val rulesChanged = listsChanged ||
-            updated.customAllowedDomains != previousSettings.customAllowedDomains ||
+            updated.effectiveAllowedDomains != previousSettings.effectiveAllowedDomains ||
             updated.customBlockedDomains != previousSettings.customBlockedDomains ||
             updated.effectiveGeositeAdsEnabled != previousSettings.effectiveGeositeAdsEnabled
         if (rulesChanged && _uiState.value.domainInspection != null) {
             clearDomainInspection()
         }
-        if (listsChanged || updated.customAllowedDomains != previousSettings.customAllowedDomains) {
+        if (listsChanged || updated.effectiveAllowedDomains != previousSettings.effectiveAllowedDomains) {
             refreshAdBlockCounts()
         }
         val geositeChanged = updated.effectiveGeositeAdsEnabled != previousSettings.effectiveGeositeAdsEnabled
@@ -197,7 +197,7 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
                 context = appContext,
                 enabledListIds = cur.enabledAdBlockListIds,
                 customUrls = cur.customAdBlockListUrls,
-                customAllowedDomains = cur.customAllowedDomains
+                customAllowedDomains = cur.effectiveAllowedDomains
             ).capReached
             val geositeCount = runCatching { GeositeAdsReader.loadOrBuildAdsSet(appContext).size }.getOrDefault(0)
             _uiState.update {

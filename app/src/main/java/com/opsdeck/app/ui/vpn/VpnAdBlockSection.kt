@@ -71,6 +71,7 @@ fun LazyListScope.vpnAdBlockSectionItems(
     onToggleAdBlock: (Boolean) -> Unit,
     onToggleAdBlockDns: (Boolean) -> Unit,
     onToggleStrictDnsGuard: (Boolean) -> Unit = {},
+    onToggleKeepPushServices: (Boolean) -> Unit = {},
     onToggleAutoApplyRefresh: (Boolean) -> Unit = {},
     onToggleGeositeAds: (Boolean) -> Unit = {},
     onUpdateListsClick: () -> Unit,
@@ -226,6 +227,19 @@ fun LazyListScope.vpnAdBlockSectionItems(
                         Text("Block external port 853, DoH & app HTTPDNS so apps cannot bypass AdBlock", style = MaterialTheme.typography.bodySmall, color = AppColors.textSecondary)
                     }
                     Switch(checked = settings.strictAdBlockDnsGuard, onCheckedChange = null)
+                }
+
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth().toggleable(value = settings.keepPushServices, role = Role.Switch, onValueChange = onToggleKeepPushServices),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Keep push services (JPush, Getui)", style = MaterialTheme.typography.bodyMedium, color = AppColors.textPrimary)
+                        Text("Turn on if Chinese apps miss notifications. Geosite ads are then blocked on connect, not at DNS", style = MaterialTheme.typography.bodySmall, color = AppColors.textSecondary)
+                    }
+                    Switch(checked = settings.keepPushServices, onCheckedChange = null)
                 }
 
                 Spacer(Modifier.height(8.dp))

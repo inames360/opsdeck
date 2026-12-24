@@ -9,7 +9,11 @@ import com.google.gson.JsonObject
  */
 internal object XrayAdBlockConfigSupport {
 
-    const val DNS_SINKHOLE_MAX_DOMAINS = 2_500
+    /**
+     * Covers the whole default list set (about 13,000 domains after geosite dedupe) at no measurable core memory
+     * cost; 60,000 entries cost about 20 MB. Domains past the cap are still blocked by the routing rule.
+     */
+    const val DNS_SINKHOLE_MAX_DOMAINS = 20_000
     const val DOH_CANARY_DOMAIN = "use-application-dns.net"
     const val DEFAULT_LAN_SOCKS_PORT = 10808
     const val DEFAULT_LAN_HTTP_PORT = 10809
@@ -137,6 +141,27 @@ internal object XrayAdBlockConfigSupport {
     private val VALID_ADBLOCK_DOMAIN_REGEX =
         Regex("""^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$""")
 
+    /**
+     * Strict parents of every allowed domain. `dns.hosts` has no exceptions and `domain:x` also answers for every
+     * subdomain, so sinkholing one of these would still break the allowed subdomain.
+     */
+    private fun parentsOfAllowed(allowedSet: Set<String>): Set<String> {
+        if (allowedSet.isEmpty()) return emptySet()
+        val out = HashSet<String>()
+        for (allowed in allowedSet) {
+            var dot = allowed.indexOf('.')
+            while (dot > 0 && dot + 1 < allowed.length) {
+                out.add(allowed.substring(dot + 1))
+                dot = allowed.indexOf('.', dot + 1)
+            }
+        }
+        return out
+    }
+
+    /**
+     * Domains answered with `0.0.0.0`. Leaves out allowed domains and any blocked parent of an allowed domain; that
+     * parent stays blocked by the routing rule, which runs after the explicit allow rule.
+     */
     fun collectDnsSinkholeDomains(
         customBlockedDomains: List<String>,
         baseDomains: List<String>,
@@ -146,12 +171,14 @@ internal object XrayAdBlockConfigSupport {
     ): Set<String> {
         val cap = maxDomains.coerceAtLeast(0)
         if (cap == 0) return emptySet()
+        val allowedParents = parentsOfAllowed(allowedSet)
         return LinkedHashSet<String>(minOf(cap, 2_560)).apply {
             fun take(src: List<String>) {
                 for (i in src.indices) {
                     if (size >= cap) return
                     val clean = sanitizeAdBlockDomain(src[i]) ?: continue
                     if (allowedSet.isNotEmpty() && isDomainAllowed(clean, allowedSet)) continue
+                    if (clean in allowedParents) continue
                     add(clean)
                 }
             }

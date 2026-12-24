@@ -204,6 +204,7 @@ object AdBlockListManager {
     private const val META_FORMAT_PREFIX = "# format_v="
     private const val META_GEOSITE_DEDUPED_PREFIX = "# geosite_deduped="
     private const val META_ELIGIBLE_PREFIX = "# total_eligible="
+    private const val META_RAW_ELIGIBLE_PREFIX = "# raw_eligible="
     private const val META_ALLOW_PREFIX = "# allow="
     internal const val ALLOW_META_PREFIX = META_ALLOW_PREFIX
     private val REMOTE_LOAD_PRIORITY: Map<String, Int> = mapOf(
@@ -277,7 +278,7 @@ object AdBlockListManager {
             }
 
             forEachExtractedDomain(line) { candidate ->
-                if (candidate !in IGNORED_HOSTS && DOMAIN_REGEX.matches(candidate)) {
+                if (candidate !in IGNORED_HOSTS && DOMAIN_REGEX.matches(candidate) && !AdBlockListSafety.isUnsafeListRule(candidate)) {
                     rawEligibleCount++
                     if (!excludeMatchedBy.matchesSubtree(candidate)) {
                         allEligible.add(candidate)
@@ -499,6 +500,15 @@ object AdBlockListManager {
         return remoteListIds(enabledListIds, customUrls).filter { (attempts[it]?.failureCount ?: 0) > 0 }
     }
 
+    /** Rule count before geosite dedupe from the last good download, or 0 when unknown (no cache or an older cache). */
+    private fun readRawEligibleCount(file: File): Int = runCatching {
+        file.useLines { lines ->
+            lines.takeWhile { it.startsWith("#") }
+                .firstOrNull { it.startsWith(META_RAW_ELIGIBLE_PREFIX) }
+                ?.removePrefix(META_RAW_ELIGIBLE_PREFIX)?.trim()?.toIntOrNull()
+        }
+    }.getOrNull() ?: 0
+
     fun getCachedDomainCount(context: Context, listId: String): Int =
         getCachedDomainStats(context, listId).first
 
@@ -609,7 +619,7 @@ object AdBlockListManager {
                             continue
                         }
                         if (clean.startsWith("#")) continue
-                        if (clean in bundledMerged) continue
+                        if (clean in bundledMerged || AdBlockListSafety.isUnsafeListRule(clean)) continue
                         if (bundledMerged.size + remoteMerged.size >= maxTotalDomains) {
                             if (clean !in remoteMerged) capReached = true
                             continue
@@ -724,6 +734,10 @@ object AdBlockListManager {
                             throw IllegalStateException("Parsed 0 valid domains; keeping previous cache")
                         }
                         val targetFile = cacheFileForId(context, list.id)
+                        val previousRaw = readRawEligibleCount(targetFile)
+                        if (AdBlockListSafety.isSuspiciousShrink(previousRaw, parsed.rawEligibleCount, System.currentTimeMillis() - targetFile.lastModified())) {
+                            throw IllegalStateException("List shrank from $previousRaw to ${parsed.rawEligibleCount} rules; keeping previous cache")
+                        }
                         // Unique temp file: the background refresh worker and a manual "Update lists" may run together
                         val tmpFile = File.createTempFile(targetFile.name, ".tmp", targetFile.parentFile)
                         try {
@@ -733,6 +747,9 @@ object AdBlockListManager {
                                 writer.newLine()
                                 writer.write(META_GEOSITE_DEDUPED_PREFIX)
                                 writer.write(if (excludeGeositeAds) "1" else "0")
+                                writer.newLine()
+                                writer.write(META_RAW_ELIGIBLE_PREFIX)
+                                writer.write(parsed.rawEligibleCount.toString())
                                 writer.newLine()
                                 if (parsed.totalEligibleCount > domains.size) {
                                     writer.write(META_ELIGIBLE_PREFIX)

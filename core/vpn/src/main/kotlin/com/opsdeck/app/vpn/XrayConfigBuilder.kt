@@ -378,7 +378,9 @@ object XrayConfigBuilder {
         blockedRegexPatterns: List<String> = emptyList(),
         allowLanProxy: Boolean = false,
         lanSocksPort: Int = XrayAdBlockConfigSupport.DEFAULT_LAN_SOCKS_PORT,
-        lanHttpPort: Int = XrayAdBlockConfigSupport.DEFAULT_LAN_HTTP_PORT
+        lanHttpPort: Int = XrayAdBlockConfigSupport.DEFAULT_LAN_HTTP_PORT,
+        /** Allowed domains that belong to China: they keep the direct route and AliDNS while CN bypass is on. */
+        cnAllowedDomains: Set<String> = emptySet()
     ): String {
         val rawParsed = parseProxyUri(vlessUri)
             ?: throw IllegalArgumentException("Unsupported or invalid proxy URI (supported: vless://, vmess://, trojan://, ss://)")
@@ -418,6 +420,12 @@ object XrayConfigBuilder {
             host.isNotEmpty() && !host.contains(":") && !host.matches(Regex("""^\d+\.\d+\.\d+\.\d+$"""))
         }
         val allowedSet = if (adBlockEnabled) normalizeAllowedSet(customAllowedDomains) else emptySet()
+        // Allowing a domain must only undo the ad block, not pull a bypassed China / HK domain into the proxy.
+        val cnDirectAllowed = if (hasCnGeoBypass && hasGeoData) allowedSet.filterTo(LinkedHashSet()) { it in cnAllowedDomains } else emptySet()
+        val directAllowed = if (hasHkGeoBypass) cnDirectAllowed + allowedSet.filter { it.endsWith(".hk") } else cnDirectAllowed
+        val proxyAllowed = allowedSet - directAllowed
+        // China domains are answered by the geosite:cn AliDNS server instead.
+        val allowDnsDomains = allowedSet - cnDirectAllowed
         val dnsSinkholeDomains = if (adBlockEnabled) {
             XrayAdBlockConfigSupport.collectDnsSinkholeDomains(
                 customBlockedDomains = customBlockedDomains,
@@ -476,8 +484,8 @@ object XrayConfigBuilder {
                             addProperty("skipFallback", true)
                         })
                     }
-                    if (adBlockEnabled && useAdBlockDns && allowedSet.isNotEmpty()) {
-                        add(buildAllowlistDnsServer(allowedSet))
+                    if (adBlockEnabled && useAdBlockDns && allowDnsDomains.isNotEmpty()) {
+                        add(buildAllowlistDnsServer(allowDnsDomains))
                     }
                     if (hasGeoData) {
                         add(JsonObject().apply {
@@ -654,8 +662,11 @@ object XrayConfigBuilder {
 
         var streamedAdBlockDomains: String? = null
         if (adBlockEnabled) {
-            if (allowedSet.isNotEmpty()) {
-                rules.add(buildAllowlistRoutingRule(allowedSet, outboundTag = "proxy"))
+            if (directAllowed.isNotEmpty()) {
+                rules.add(buildAllowlistRoutingRule(directAllowed, outboundTag = "direct"))
+            }
+            if (proxyAllowed.isNotEmpty()) {
+                rules.add(buildAllowlistRoutingRule(proxyAllowed, outboundTag = "proxy"))
             }
             val baseDomains = if (includeDefaultDomains) DEFAULT_ADBLOCK_DOMAINS else emptyList()
             val serialized = serializeBlockedDomainsArrayJson(
