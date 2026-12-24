@@ -60,6 +60,8 @@ object ProxyUriCodec {
                     if (netParam == "grpc" && cfg.grpcMode.equals("multi", ignoreCase = true)) addProperty("mode", "multi")
                     if (netParam == "grpc" && cfg.authority.isNotBlank()) addProperty("authority", cfg.authority.trim())
                     if (cfg.allowInsecure) addProperty("allowInsecure", true)
+                    if (cfg.pinnedCertSha256.isNotBlank()) addProperty("pcs", cfg.pinnedCertSha256.trim())
+                    if (cfg.verifyCertName.isNotBlank()) addProperty("vcn", cfg.verifyCertName.trim())
                     if (cfg.finalMaskJson.isNotBlank()) addProperty("fm", cfg.finalMaskJson.trim())
                 }
                 "vmess://" + Base64Compat.encodeToString(obj.toString().toByteArray(Charsets.UTF_8))
@@ -94,6 +96,8 @@ object ProxyUriCodec {
                 if (netParam == "grpc" && cfg.grpcMode.equals("multi", ignoreCase = true)) q.add("mode=multi")
                 if (netParam == "grpc" && cfg.authority.isNotBlank()) q.add("authority=${urlEnc(cfg.authority.trim())}")
                 if (cfg.allowInsecure) q.add("allowInsecure=1")
+                if (cfg.pinnedCertSha256.isNotBlank()) q.add("pcs=${urlEnc(cfg.pinnedCertSha256.trim())}")
+                if (cfg.verifyCertName.isNotBlank()) q.add("vcn=${urlEnc(cfg.verifyCertName.trim())}")
                 if (cfg.finalMaskJson.isNotBlank()) q.add("fm=${urlEnc(cfg.finalMaskJson.trim())}")
                 "trojan://${urlEnc(cfg.uuid.trim())}@$hostFormatted:$port?${q.joinToString("&")}$remarkEnc"
             }
@@ -128,6 +132,8 @@ object ProxyUriCodec {
                 if (netParam == "grpc" && cfg.grpcMode.equals("multi", ignoreCase = true)) q.add("mode=multi")
                 if (netParam == "grpc" && cfg.authority.isNotBlank()) q.add("authority=${urlEnc(cfg.authority.trim())}")
                 if (cfg.allowInsecure) q.add("allowInsecure=1")
+                if (cfg.pinnedCertSha256.isNotBlank()) q.add("pcs=${urlEnc(cfg.pinnedCertSha256.trim())}")
+                if (cfg.verifyCertName.isNotBlank()) q.add("vcn=${urlEnc(cfg.verifyCertName.trim())}")
                 if (cfg.finalMaskJson.isNotBlank()) q.add("fm=${urlEnc(cfg.finalMaskJson.trim())}")
                 "vless://${urlEnc(cfg.uuid.trim())}@$hostFormatted:$port?${q.joinToString("&")}$remarkEnc"
             }
@@ -214,7 +220,9 @@ object ProxyUriCodec {
                 xhttpMode = if (normalizedNet == "xhttp" || normalizedNet == "splithttp") params["mode"].orEmpty() else "",
                 grpcMode = if (normalizedNet == "grpc") params["mode"].orEmpty().lowercase().ifEmpty { "gun" } else "gun",
                 authority = params["authority"].orEmpty(),
-                allowInsecure = params["allowinsecure"].orEmpty().let { it == "1" || it.equals("true", ignoreCase = true) }
+                allowInsecure = params["allowinsecure"].orEmpty().let { it == "1" || it.equals("true", ignoreCase = true) },
+                pinnedCertSha256 = params["pcs"].orEmpty(),
+                verifyCertName = params["vcn"].orEmpty()
             )
         }
     } catch (e: Exception) {
@@ -262,7 +270,9 @@ object ProxyUriCodec {
                 grpcMode = if (isGrpc) str("mode").lowercase().ifEmpty { "gun" } else "gun",
                 authority = if (isGrpc) str("authority") else "",
                 allowInsecure = obj.get("allowInsecure")?.takeIf { it.isJsonPrimitive }?.asString
-                    ?.let { it == "1" || it.equals("true", ignoreCase = true) } ?: false
+                    ?.let { it == "1" || it.equals("true", ignoreCase = true) } ?: false,
+                pinnedCertSha256 = str("pcs"),
+                verifyCertName = str("vcn")
             )
         }
     } catch (e: Exception) {
@@ -309,7 +319,9 @@ object ProxyUriCodec {
                 xhttpMode = if (normalizedNet == "xhttp" || normalizedNet == "splithttp") params["mode"].orEmpty() else "",
                 grpcMode = if (normalizedNet == "grpc") params["mode"].orEmpty().lowercase().ifEmpty { "gun" } else "gun",
                 authority = params["authority"].orEmpty(),
-                allowInsecure = params["allowinsecure"].orEmpty().let { it == "1" || it.equals("true", ignoreCase = true) }
+                allowInsecure = params["allowinsecure"].orEmpty().let { it == "1" || it.equals("true", ignoreCase = true) },
+                pinnedCertSha256 = params["pcs"].orEmpty(),
+                verifyCertName = params["vcn"].orEmpty()
             )
         }
     } catch (e: Exception) {

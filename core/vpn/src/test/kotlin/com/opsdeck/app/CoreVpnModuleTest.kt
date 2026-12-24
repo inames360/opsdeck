@@ -750,3 +750,63 @@ class CoreVpnModuleTest {
         const val FLAT_TEST_ID = "11111111-2222-3333-4444-555555555555"
     }
 }
+
+/** Profiles that Xray 26.x rejects at startup, or that current REALITY servers drop. */
+class XrayRemovedFeatureTest {
+    private val id = "11111111-2222-3333-4444-555555555555"
+    private val pin = "ab".repeat(32)
+
+    private fun proxy(uri: String) = com.google.gson.JsonParser.parseString(
+        com.opsdeck.app.vpn.XrayConfigBuilder.buildXrayConfigJson(uri)
+    ).asJsonObject.getAsJsonArray("outbounds").map { it.asJsonObject }.first { it.get("tag").asString == "proxy" }
+
+    private fun tls(uri: String, key: String = "tlsSettings") = proxy(uri).getAsJsonObject("streamSettings").getAsJsonObject(key)
+
+    private fun error(uri: String) =
+        runCatching { com.opsdeck.app.vpn.XrayConfigBuilder.buildXrayConfigJson(uri) }.exceptionOrNull()?.message.orEmpty()
+
+    @org.junit.Test
+    fun `certificate pins replace allowInsecure and survive a round trip`() {
+        val link = "vless://$id@a.example.net:443?security=tls&type=ws&allowInsecure=1&pcs=$pin&vcn=b.example.net#x"
+        val settings = tls(link)
+        org.junit.Assert.assertFalse(settings.has("allowInsecure"))
+        org.junit.Assert.assertEquals(pin, settings.get("pinnedPeerCertSha256").asString)
+        org.junit.Assert.assertEquals("b.example.net", settings.get("verifyPeerCertByName").asString)
+        for (proto in listOf("vless", "trojan", "vmess")) {
+            val cfg = com.opsdeck.app.vpn.ProxyUriCodec.parseProxyUri(link)!!.copy(protocol = proto)
+            val back = com.opsdeck.app.vpn.ProxyUriCodec.parseProxyUri(com.opsdeck.app.vpn.ProxyUriCodec.buildProxyUri(cfg))!!
+            org.junit.Assert.assertEquals(proto, pin to "b.example.net", back.pinnedCertSha256 to back.verifyCertName)
+        }
+        org.junit.Assert.assertTrue(error(link.replace(pin, "abcd")).contains("pcs"))
+    }
+
+    @org.junit.Test
+    fun `fingerprints that REALITY servers drop fall back to chrome while TLS keeps them`() {
+        fun fp(name: String, sec: String, key: String) =
+            tls("vless://$id@a.example.net:443?security=$sec&type=tcp&pbk=PubKey%2B%2F%3D&spx=abc&fp=$name", key).get("fingerprint").asString
+        for (name in listOf("edge", "android", "ios", "360", "qq", "randomized", "unsafe", "bogus")) {
+            org.junit.Assert.assertEquals(name, "chrome", fp(name, "reality", "realitySettings"))
+        }
+        org.junit.Assert.assertEquals("safari", fp("Safari", "reality", "realitySettings"))
+        org.junit.Assert.assertEquals("ios", fp("ios", "tls", "tlsSettings"))
+        org.junit.Assert.assertEquals("chrome", fp("bogus", "tls", "tlsSettings"))
+        val reality = tls("vless://$id@a.example.net:443?security=reality&type=tcp&pbk=PubKey%2B%2F%3D&spx=abc", "realitySettings")
+        org.junit.Assert.assertEquals("PubKey-_", reality.get("publicKey").asString)
+        org.junit.Assert.assertEquals("/abc", reality.get("spiderX").asString)
+    }
+
+    @org.junit.Test
+    fun `flow none is dropped and unsupported settings are explained before start`() {
+        fun link(q: String) = "vless://$id@a.example.net:443?$q"
+        org.junit.Assert.assertFalse(proxy(link("security=tls&type=ws&flow=none")).getAsJsonObject("settings").has("flow"))
+        org.junit.Assert.assertEquals(
+            "xtls-rprx-vision",
+            proxy(link("security=tls&type=tcp&flow=XTLS-RPRX-VISION")).getAsJsonObject("settings").get("flow").asString
+        )
+        org.junit.Assert.assertTrue(error(link("security=tls&type=tcp&flow=xtls-rprx-direct")).contains("xtls-rprx-vision"))
+        org.junit.Assert.assertTrue(error(link("security=xtls&type=tcp")).contains("Unsupported security"))
+        org.junit.Assert.assertTrue(error(link("security=reality&type=ws&pbk=k")).contains("REALITY works only"))
+        val rc4 = com.opsdeck.app.model.Base64Compat.encodeUrlSafeNoPadding("rc4-md5:pw".toByteArray())
+        org.junit.Assert.assertTrue(error("ss://$rc4@a.example.net:8388").contains("rc4-md5"))
+    }
+}

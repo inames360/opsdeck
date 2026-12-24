@@ -31,7 +31,7 @@ import androidx.compose.ui.unit.dp
 import com.opsdeck.app.ui.theme.AppColors
 
 internal val VPN_FLOW_OPTIONS = listOf("none", "xtls-rprx-vision", "xtls-rprx-vision-udp443")
-internal val VPN_NETWORK_OPTIONS = listOf("tcp", "xhttp", "ws", "grpc", "h2", "httpupgrade")
+internal val VPN_NETWORK_OPTIONS = listOf("tcp", "xhttp", "ws", "grpc", "httpupgrade")
 internal val VPN_HEADER_TYPE_OPTIONS = listOf("none", "http")
 internal val VPN_SECURITY_OPTIONS = listOf("none", "tls", "reality")
 internal val VPN_FINGERPRINT_OPTIONS = listOf(

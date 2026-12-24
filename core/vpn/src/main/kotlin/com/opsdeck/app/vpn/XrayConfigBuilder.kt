@@ -40,8 +40,12 @@ data class ParsedVlessConfig(
     val grpcMode: String = "gun",
     /** Optional gRPC :authority header override. */
     val authority: String = "",
-    /** Whether TLS certificate verification is skipped (default false). */
-    val allowInsecure: Boolean = false
+    /** `allowInsecure` from the share link. Kept for round trips only: Xray no longer supports skipping verification. */
+    val allowInsecure: Boolean = false,
+    /** Comma-separated SHA-256 pins of the server certificate (`pcs`); accepts a self-signed certificate. */
+    val pinnedCertSha256: String = "",
+    /** Comma-separated names to verify the certificate against instead of the SNI (`vcn`). */
+    val verifyCertName: String = ""
 )
 
 object XrayConfigBuilder {

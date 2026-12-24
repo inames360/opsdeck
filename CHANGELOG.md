@@ -6,7 +6,11 @@ stage*100 + N` (stage 0 = pre, 1 = rc, 2 = final). Pre-releases up to 1.0.0-pre.
 `major*1_000_000 + minor*10_000 + patch*100 + N`, which had no room after pre.99.
 
 ## 1.0.0-rc.13 (versionCode 10000113) — 2026-12-24 — RELEASE CANDIDATE
-Five usability fixes from a UI/UX review. Not checked on a device.
+Usability fixes from a UI/UX review, plus an audit of the Xray 26.12.22 update. Not checked on a device.
+- Xray: REALITY servers since Xray 26.9.9 drop the edge, android, ios, 360, qq and some randomized fingerprints. Profiles with those now connect as chrome, and the editor offers only the ones that work.
+- Xray: links with `allowInsecure=1` no longer stop the core from starting. The certificate is always verified, because Xray removed the option; self-signed servers need a certificate pin (`pcs`, optionally `vcn`) in the link, which is now supported.
+- Xray: `flow=none`, a padded REALITY key, a spiderX without `/`, an unknown fingerprint and an upper-case flow or XHTTP mode no longer break a profile.
+- Xray: settings that the core has removed (h2 transport, XTLS, old Shadowsocks ciphers, old flows, REALITY over WebSocket) now give a clear message. The editor no longer offers h2.
 - VPN card: shows when the saved mode is Block Ad Only instead of a server name, has a "VPN / Ads only, no VPN" selector while disconnected, and reads "Ads Blocked · No VPN" instead of "Protected" in that mode. Picking a server switches back to VPN.
 - Cloud IP rotation: Auto-Rotate now asks first, names the IP that is given up and what gets updated, sits below the options that control it, and shows "Requesting a new IP" instead of the old address.
 - Alerts: "Sync UFW" asks before reloading the firewall, like the same action in node details.
