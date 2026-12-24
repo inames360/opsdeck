@@ -22,6 +22,7 @@ internal object AdBlockBuiltinDomains {
         "an.facebook.com",
         "pixel.facebook.com",
         // Portal & native-content ad networks
+        "popin.cc",
         "api.popin.cc",
         "rlog.popin.cc",
         "api.dable.io",
@@ -51,6 +52,7 @@ internal object AdBlockBuiltinDomains {
         "amazon-adsystem.com",
         "ads.twitter.com",
         "ads.linkedin.com",
+        "ct.pinterest.com",
         "ads-sg.tiktok.com",
         "analytics.tiktok.com",
         // Mobile In-App Ad Mediation SDKs
@@ -432,7 +434,77 @@ internal object AdBlockBuiltinDomains {
         "metrics2.data.hicloud.com",
         "adx-drcn.op.dbankcloud.cn",
         "events-drcn.op.dbankcloud.cn",
-        "recommend-drcn.hms.dbankcloud.cn"
+        "recommend-drcn.hms.dbankcloud.cn",
+        // 2026-12-24 refresh: each host resolves and is on at least two independent public lists
+        // ByteDance
+        "pangolin.snssdk.com",
+        "applog.snssdk.com",
+        "log3-normal-hl.toutiaoapi.com",
+        // Kuaishou
+        "e.kuaishou.cn",
+        "ulog.v6.gifshow.com",
+        // Tencent
+        "ssp.qq.com",
+        "gdtimg.com",
+        "ugdtimg.com",
+        "dmplog.qq.com",
+        "pingjs.qq.com",
+        "omgid.qq.com",
+        "applog.reader.qq.com",
+        // Baidu
+        "ada.baidu.com",
+        "nadvideo.baidu.com",
+        "kstj.baidu.com",
+        "cstm.baidu.com",
+        "hao123union.baidu.com",
+        "fclick.baidu.com",
+        "imgstat.baidu.com",
+        // Alibaba / Youku / Amap
+        "adashbc.m.taobao.com",
+        "adashx4yt.m.taobao.com",
+        "adashx.ut.youku.com",
+        "adashx.ut.amap.com",
+        "h-adashx.ut.youku.com",
+        "h-adashx4yt.ut.taobao.com",
+        "lstat.youku.com",
+        // JD & Pinduoduo
+        "mercury.jd.com",
+        "cm.jd.com",
+        "adim.pinduoduo.com",
+        "ta.yangkeduo.com",
+        "cmta.yangkeduo.com",
+        // NetEase
+        "iadmusicmatvideo.music.126.net",
+        "admusicpic.music.126.net",
+        "analytics.163.com",
+        "adgeo.163.com",
+        "clientlog.music.163.com",
+        "crashlytics.163.com",
+        // Sina / Weibo
+        "sax.sina.cn",
+        "saxn.sina.com.cn",
+        "wbapp.mobile.sina.cn",
+        "sdkapp.mobile.sina.cn",
+        "sdkclick.mobile.sina.cn",
+        "pfp.sina.com.cn",
+        "slog.sina.com.cn",
+        "ad.us.sinaimg.cn",
+        // Ximalaya & Kugou
+        "adbehavior.ximalaya.com",
+        "adwbs.ximalaya.com",
+        "xdcs-collector.ximalaya.com",
+        "exceptionlog.kugou.com",
+        "tj.kugou.com",
+        // Vivo
+        "stsdk.vivo.com.cn",
+        "st-sentinel.vivo.com.cn",
+        "asia-ex-adlog.vivoglobal.com",
+        "stsdk.vivoglobal.com",
+        // Honor & Xiaomi
+        "ads-drcn.platform.hihonorcloud.com",
+        "stat.pandora.xiaomi.com",
+        "tracking.eu.miui.com",
+        "stats.music.xiaomi.com"
     )
 
     val CN_REGEX_PATTERNS: List<String> = listOf(

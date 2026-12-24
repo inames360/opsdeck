@@ -79,7 +79,7 @@ class VpnCoreLogicTest {
         val trojanOut = JsonParser.parseString(XrayConfigBuilder.buildXrayConfigJson(trojanUri))
             .asJsonObject.getAsJsonArray("outbounds")[0].asJsonObject
         assertEquals("trojan", trojanOut.get("protocol").asString)
-        assertEquals("mySecretPass", trojanOut.getAsJsonObject("settings").getAsJsonArray("servers")[0].asJsonObject.get("password").asString)
+        assertEquals("mySecretPass", trojanOut.getAsJsonObject("settings").get("password").asString)
 
         // 3. Shadowsocks (SIP002)
         val ssCreds = Base64.getEncoder().encodeToString("aes-256-gcm:ssPass123".toByteArray(Charsets.UTF_8))
@@ -87,7 +87,7 @@ class VpnCoreLogicTest {
         val ssOut = JsonParser.parseString(XrayConfigBuilder.buildXrayConfigJson(ssUri))
             .asJsonObject.getAsJsonArray("outbounds")[0].asJsonObject
         assertEquals("shadowsocks", ssOut.get("protocol").asString)
-        assertEquals("aes-256-gcm", ssOut.getAsJsonObject("settings").getAsJsonArray("servers")[0].asJsonObject.get("method").asString)
+        assertEquals("aes-256-gcm", ssOut.getAsJsonObject("settings").get("method").asString)
     }
 
     @Test
@@ -247,8 +247,8 @@ class VpnCoreLogicTest {
         val probeJson = XrayConfigBuilder.buildProbeConfigJson(xhttpUri, resolvedAddressOverride = "104.21.10.20")
         assertNotNull(probeJson)
         val out = JsonParser.parseString(probeJson).asJsonObject.getAsJsonArray("outbounds")[0].asJsonObject
-        val vnext = out.getAsJsonObject("settings").getAsJsonArray("vnext")[0].asJsonObject
-        assertEquals("104.21.10.20", vnext.get("address").asString)
+        val settings = out.getAsJsonObject("settings")
+        assertEquals("104.21.10.20", settings.get("address").asString)
         val stream = out.getAsJsonObject("streamSettings")
         assertEquals("alpha.example.net", stream.getAsJsonObject("tlsSettings").get("serverName").asString)
         assertEquals("alpha.example.net", stream.getAsJsonObject("xhttpSettings").get("host").asString)
@@ -264,7 +264,8 @@ class VpnCoreLogicTest {
         )
         val root = JsonParser.parseString(jsonStr).asJsonObject
         val proxyOut = root.getAsJsonArray("outbounds")[0].asJsonObject
-        assertFalse(proxyOut.getAsJsonObject("mux").get("enabled").asBoolean)
+        assertFalse("Xray 26.12 ignores the legacy mux block", proxyOut.has("mux"))
+        assertFalse(proxyOut.getAsJsonObject("settings").has("multiplex"))
         val rulesStr = root.getAsJsonObject("routing").getAsJsonArray("rules").toString()
         assertTrue(rulesStr.contains("geoip:cn"))
         assertTrue(rulesStr.contains("geosite:cn"))

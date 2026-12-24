@@ -39,7 +39,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: app/libs/libv2ray.aar
-          key: libv2ray-aar-v26.11.9-cdfef1462182
+          key: libv2ray-aar-v26.12.22-6dd2e2a0d7a0
 
       - name: Ensure libv2ray.aar
         run: chmod +x scripts/fetch-libv2ray.sh && scripts/fetch-libv2ray.sh
@@ -156,7 +156,7 @@ jobs:
             gh release delete "${RELEASE_TAG}" -y >/dev/null 2>&1 || true
           fi
           gh release create "${RELEASE_TAG}" dist/*.apk dist/*.zip dist/SHA256SUMS.txt \
-            --title "${RELEASE_TITLE}" --notes-file dist/RELEASE_NOTES.md --prerelease --verify-tag
+            --title "OpsDeck v${VERSION_NAME} (pre-release)" --notes-file dist/RELEASE_NOTES.md --prerelease --verify-tag
 
           # Prune any older non-OpsDeck-pre releases and tags
           gh release list --limit 100 --json tagName --jq '.[].tagName' | while read -r old_tag; do

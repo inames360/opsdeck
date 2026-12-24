@@ -23,12 +23,12 @@ class Pre94FinalPublicReadinessTest {
         assertTrue("scripts/fetch-libv2ray.sh must exist", script.exists())
         val content = script.readText()
         assertFalse("scripts/fetch-libv2ray.sh must use LF line endings", content.contains("\r\n"))
-        assertTrue(content.contains("https://github.com/2dust/AndroidLibXrayLite/releases/download/v26.11.9/libv2ray.aar"))
-        assertTrue(content.contains("cdfef146218233a31a8b52c8b1016557730d3b63fc121d4c84cacea50e669155"))
+        assertTrue(content.contains("https://github.com/2dust/AndroidLibXrayLite/releases/download/v26.12.22/libv2ray.aar"))
+        assertTrue(content.contains("6dd2e2a0d7a07713790b96109020667594db920153c5a0e924a7dbfa166330e0"))
 
         listOf(".github/workflows/android-ci.yml", ".github/workflows/release.yml").forEach { wf ->
             val wfText = File(root, wf).readText()
-            assertTrue("$wf missing libv2ray cache key", wfText.contains("libv2ray-aar-v26.11.9-cdfef1462182"))
+            assertTrue("$wf missing libv2ray cache key", wfText.contains("libv2ray-aar-v26.12.22-6dd2e2a0d7a0"))
             assertTrue("$wf missing scripts/fetch-libv2ray.sh", wfText.contains("scripts/fetch-libv2ray.sh"))
         }
     }

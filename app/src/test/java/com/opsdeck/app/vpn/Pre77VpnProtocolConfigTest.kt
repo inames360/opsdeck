@@ -63,21 +63,21 @@ class Pre77VpnProtocolConfigTest {
         val withoutCdn = JsonParser.parseString(
             XrayConfigBuilder.buildXrayConfigJson(uri, cdnAddressOverride = "", cdnPortOverride = 0)
         ).asJsonObject.getAsJsonArray("outbounds")[0].asJsonObject
-        val vnextOff = withoutCdn.getAsJsonObject("settings").getAsJsonArray("vnext")[0].asJsonObject
-        assertEquals("origin.example.net", vnextOff.get("address").asString)
-        assertEquals(443, vnextOff.get("port").asInt)
+        val settingsOff = withoutCdn.getAsJsonObject("settings")
+        assertEquals("origin.example.net", settingsOff.get("address").asString)
+        assertEquals(443, settingsOff.get("port").asInt)
 
         val withCdn = JsonParser.parseString(
             XrayConfigBuilder.buildXrayConfigJson(uri, cdnAddressOverride = "104.16.1.1", cdnPortOverride = 2053)
         ).asJsonObject.getAsJsonArray("outbounds")[0].asJsonObject
-        val vnextOn = withCdn.getAsJsonObject("settings").getAsJsonArray("vnext")[0].asJsonObject
-        assertEquals("104.16.1.1", vnextOn.get("address").asString)
-        assertEquals(2053, vnextOn.get("port").asInt)
+        val settingsOn = withCdn.getAsJsonObject("settings")
+        assertEquals("104.16.1.1", settingsOn.get("address").asString)
+        assertEquals(2053, settingsOn.get("port").asInt)
         val streamOn = withCdn.getAsJsonObject("streamSettings")
         assertEquals("origin.example.net", streamOn.getAsJsonObject("tlsSettings").get("serverName").asString)
         assertEquals(
             "origin.example.net",
-            streamOn.getAsJsonObject("wsSettings").getAsJsonObject("headers").get("Host").asString
+            streamOn.getAsJsonObject("wsSettings").get("host").asString
         )
         assertFalse(streamOn.getAsJsonObject("tlsSettings").get("allowInsecure").asBoolean)
     }
