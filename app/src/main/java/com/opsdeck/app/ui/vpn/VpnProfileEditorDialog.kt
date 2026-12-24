@@ -58,6 +58,7 @@ import com.opsdeck.app.vpn.VpnServerSwitchEngine
 import com.opsdeck.app.vpn.CloudflareEdgeResult
 import com.opsdeck.app.vpn.RealitySniServerUpdater
 import com.opsdeck.app.vpn.XrayConfigBuilder
+import com.opsdeck.app.vpn.XrayOutboundBuilder
 import kotlinx.coroutines.launch
 import com.google.gson.JsonParser
 import java.util.UUID
@@ -509,7 +510,7 @@ fun VpnProfileEditorDialog(
                                     EditorDropdownRow(
                                         label = "Fingerprint",
                                         selected = fingerprint,
-                                        options = VPN_FINGERPRINT_OPTIONS,
+                                        options = if (security == "reality") XrayOutboundBuilder.REALITY_FINGERPRINTS else VPN_FINGERPRINT_OPTIONS,
                                         onSelect = { fingerprint = it }
                                     )
                                 }

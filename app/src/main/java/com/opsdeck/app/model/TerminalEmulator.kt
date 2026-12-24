@@ -79,6 +79,17 @@ class TerminalEmulator(columns: Int = 80, rows: Int = 24) {
     private var hasDigitInParam = false
     private var oscLength = 0
     private var csiLength = 0
+    private var isDecPrivate = false
+
+    /** DECCKM (`ESC [ ? 1 h`): full-screen programs turn this on and then expect `ESC O A` arrow keys. */
+    @Volatile
+    var applicationCursorKeys = false
+        private set
+
+    /** A new shell always starts with normal cursor keys. */
+    fun resetInputModes() {
+        applicationCursorKeys = false
+    }
 
     enum class State { NORMAL, ESCAPE, CSI, OSC, CHARSET }
 
@@ -129,6 +140,7 @@ class TerminalEmulator(columns: Int = 80, rows: Int = 24) {
                             currentParam = 0
                             hasDigitInParam = false
                             csiLength = 0
+                            isDecPrivate = false
                         }
                         ']' -> {
                             state = State.OSC
@@ -178,11 +190,15 @@ class TerminalEmulator(columns: Int = 80, rows: Int = 24) {
                             hasDigitInParam = false
                         }
                         c in '?'..'?' || c == '>' || c == '!' || c in ' '..'/' -> {
-                            // Ignore DEC private mode & intermediate CSI bytes (e.g. \x1b[?2004h)
+                            // Intermediate bytes are skipped; '?' marks a DEC private mode (e.g. \x1b[?2004h)
+                            if (c == '?') isDecPrivate = true
                         }
                         else -> {
                             if (hasDigitInParam && params.size < MAX_CSI_PARAMS) {
                                 params.add(currentParam)
+                            }
+                            if (isDecPrivate && (c == 'h' || c == 'l') && 1 in params) {
+                                applicationCursorKeys = c == 'h'
                             }
                             handleCSI(c, params)
                             state = State.NORMAL

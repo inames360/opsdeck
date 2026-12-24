@@ -121,6 +121,8 @@ fun MigrateIpDialog(
     }
 
     var isMigrating by remember { mutableStateOf(false) }
+    var confirmAutoRotate by remember { mutableStateOf(false) }
+    var isRequestingCloudIp by remember { mutableStateOf(false) }
     val liveSteps = remember { mutableStateListOf<MigrationStepResult>() }
     var migrationResult by remember { mutableStateOf<NodeMigrationResult?>(null) }
     var migratedFromIp by remember { mutableStateOf("") }
@@ -131,6 +133,7 @@ fun MigrateIpDialog(
         liveSteps.clear()
         migrationResult = null
         migratedFromIp = node.publicIp
+        isRequestingCloudIp = true
 
         scope.launch {
             try {
@@ -169,6 +172,7 @@ fun MigrateIpDialog(
                 )
                 liveSteps.add(cloudStep)
                 newIpAddress = rotated.newPublicIp
+                isRequestingCloudIp = false
 
                 val result = fleetRepo.migrateNodeIp(
                     context = context,
@@ -208,6 +212,7 @@ fun MigrateIpDialog(
                 )
             } finally {
                 isMigrating = false
+                isRequestingCloudIp = false
             }
         }
     }
@@ -265,6 +270,21 @@ fun MigrateIpDialog(
         !derpAutoSynced
     }
 
+    if (confirmAutoRotate) {
+        ConfirmActionDialog(
+            title = "Replace ${node.hostname}'s public IP?",
+            message = autoRotateConfirmMessage(
+                oldIp = node.publicIp,
+                providerLabel = autoRotateProviderLabel.orEmpty(),
+                dnsRecord = node.cloudflareDns.record.takeIf { updateCloudflareDns }.orEmpty(),
+                syncVpnProfiles = syncVpnProfiles
+            ),
+            confirmLabel = "Replace IP",
+            onConfirm = { startAutoRotateAndMigrate() },
+            onDismiss = { confirmAutoRotate = false }
+        )
+    }
+
     AlertDialog(
         onDismissRequest = { if (!isMigrating) onDismiss() },
         icon = { Icon(imageVector = Icons.Default.Router, contentDescription = null, tint = AppColors.primary) },
@@ -319,26 +339,6 @@ fun MigrateIpDialog(
                             style = MaterialTheme.typography.bodyMedium,
                             color = AppColors.textPrimary
                         )
-                    }
-
-                    if (targetType == IpTargetType.PUBLIC_IP && autoRotateProviderLabel != null) {
-                        if (canAutoRotateCloud) {
-                            FilledTonalButton(
-                                onClick = { startAutoRotateAndMigrate() },
-                                enabled = !isMigrating,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Icon(imageVector = Icons.Default.CloudSync, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(8.dp))
-                                Text("Auto-Rotate via $autoRotateProviderLabel")
-                            }
-                        } else {
-                            Text(
-                                text = "Tip: Configure $autoRotateProviderLabel API key in Settings -> Cloud Auto-Re-IP for 1-tap automatic IP rotation, or enter a new IP manually below.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = AppColors.textMuted
-                            )
-                        }
                     }
 
                     OutlinedTextField(
@@ -428,6 +428,26 @@ fun MigrateIpDialog(
                             color = AppColors.textPrimary
                         )
                     }
+
+                    if (targetType == IpTargetType.PUBLIC_IP && autoRotateProviderLabel != null) {
+                        if (canAutoRotateCloud) {
+                            FilledTonalButton(
+                                onClick = { confirmAutoRotate = true },
+                                enabled = !isMigrating,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Icon(imageVector = Icons.Default.CloudSync, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text("Auto-Rotate via $autoRotateProviderLabel")
+                            }
+                        } else {
+                            Text(
+                                text = "Tip: Configure $autoRotateProviderLabel API key in Settings -> Cloud Auto-Re-IP for 1-tap automatic IP rotation, or enter a new IP manually above.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = AppColors.textMuted
+                            )
+                        }
+                    }
                 } else {
                     // Progress & Results View
                     if (isMigrating) {
@@ -437,7 +457,11 @@ fun MigrateIpDialog(
                         ) {
                             CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
                             Text(
-                                text = "Migrating IP to $newIpAddress...",
+                                text = if (isRequestingCloudIp) {
+                                    "Requesting a new IP to replace $migratedFromIp…"
+                                } else {
+                                    "Migrating IP to $newIpAddress…"
+                                },
                                 style = MaterialTheme.typography.titleMedium,
                                 color = AppColors.primary
                             )
@@ -593,4 +617,17 @@ fun MigrateIpDialog(
     if (showAclSheet) {
         TailscaleAclSheet(onDismiss = { showAclSheet = false })
     }
+}
+
+/** Says what the one-tap cloud rotation gives up and what it updates, using the options ticked in the dialog. */
+internal fun autoRotateConfirmMessage(
+    oldIp: String,
+    providerLabel: String,
+    dnsRecord: String,
+    syncVpnProfiles: Boolean
+): String = buildString {
+    append("$providerLabel releases $oldIp and assigns a new address. You may not be able to get $oldIp back, ")
+    append("and connections through it drop.\n\n")
+    append(if (dnsRecord.isNotBlank()) "DNS: $dnsRecord is updated.\n" else "DNS: not updated.\n")
+    append(if (syncVpnProfiles) "VPN profiles: linked profiles are updated." else "VPN profiles: not updated.")
 }

@@ -25,19 +25,16 @@ class Pre77VpnProtocolConfigTest {
     }
 
     @Test
-    fun h2AndGrpcMultiModeWithAuthorityBuildValidStreamSettingsAndRoundTrip() {
+    fun removedH2IsExplainedAndGrpcMultiModeWithAuthorityBuildsValidStreamSettings() {
         val h2Uri = "vless://11111111-2222-3333-4444-555555555555@h2.example.net:443" +
             "?security=tls&type=h2&host=a.example.net,b.example.net&path=h2path&alpn=h2,%20,http/1.1&allowInsecure=1#H2"
-        val h2Stream = JsonParser.parseString(XrayConfigBuilder.buildXrayConfigJson(h2Uri)).asJsonObject
-            .getAsJsonArray("outbounds")[0].asJsonObject
-            .getAsJsonObject("streamSettings")
+        val h2Err = runCatching { XrayConfigBuilder.buildXrayConfigJson(h2Uri) }.exceptionOrNull()
+        assertTrue("Xray refuses to start with h2", h2Err?.message.orEmpty().contains("XHTTP"))
 
-        assertEquals("h2", h2Stream.get("network").asString)
-        val httpSettings = h2Stream.getAsJsonObject("httpSettings")
-        assertEquals("/h2path", httpSettings.get("path").asString)
-        assertEquals(listOf("a.example.net", "b.example.net"), httpSettings.getAsJsonArray("host").map { it.asString })
-        val tlsSettings = h2Stream.getAsJsonObject("tlsSettings")
-        assertTrue(tlsSettings.get("allowInsecure").asBoolean)
+        val tlsSettings = JsonParser.parseString(XrayConfigBuilder.buildXrayConfigJson(h2Uri.replace("type=h2", "type=xhttp")))
+            .asJsonObject.getAsJsonArray("outbounds")[0].asJsonObject
+            .getAsJsonObject("streamSettings").getAsJsonObject("tlsSettings")
+        assertFalse("Xray refuses to start with allowInsecure", tlsSettings.has("allowInsecure"))
         assertEquals(listOf("h2", "http/1.1"), tlsSettings.getAsJsonArray("alpn").map { it.asString })
 
         val grpcUri = "trojan://secretPass@grpc.example.net:443" +
@@ -79,7 +76,7 @@ class Pre77VpnProtocolConfigTest {
             "origin.example.net",
             streamOn.getAsJsonObject("wsSettings").get("host").asString
         )
-        assertFalse(streamOn.getAsJsonObject("tlsSettings").get("allowInsecure").asBoolean)
+        assertFalse(streamOn.getAsJsonObject("tlsSettings").has("allowInsecure"))
     }
 
     @Test

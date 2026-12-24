@@ -49,6 +49,21 @@ internal val TerminalKeyboardOptions = KeyboardOptions(
     keyboardType = KeyboardType.Ascii
 )
 
+/** Escape sequence for an arrow key, or null for any other key. */
+internal fun terminalArrowSequence(key: String, applicationCursorKeys: Boolean): String? {
+    val final = when (key) {
+        "↑" -> 'A'
+        "↓" -> 'B'
+        "→" -> 'C'
+        "←" -> 'D'
+        else -> return null
+    }
+    return "\u001B" + (if (applicationCursorKeys) "O" else "[") + final
+}
+
+/** Arrows go to the server (shell history, vim, htop) unless a command is being typed in the input row. */
+internal fun arrowsGoToShell(isConnected: Boolean, commandInput: String): Boolean = isConnected && commandInput.isEmpty()
+
 /**
  * Keyboard accessory key strip and command prompt input row extracted from [ActionsScreen].
  */
@@ -66,7 +81,7 @@ internal fun TerminalAccessoryAndCommandBar(
         enter = expandVertically(),
         exit = shrinkVertically()
     ) {
-        val accessoryKeys = remember { listOf("ESC", "TAB", "CTRL+C", "CTRL+B", "CTRL+D", "CTRL+Z", "↑", "↓", "|", "/") }
+        val accessoryKeys = remember { listOf("ESC", "TAB", "↑", "↓", "←", "→", "CTRL+C", "CTRL+B", "CTRL+D", "CTRL+Z", "|", "/") }
         LazyRow(
             modifier = Modifier
                 .fillMaxWidth()
@@ -75,7 +90,11 @@ internal fun TerminalAccessoryAndCommandBar(
         ) {
             items(accessoryKeys, key = { it }) { key ->
                 // Control keys only reach a live shell; dim them instead of silently dropping the tap
-                val keyEnabled = isConnected || !key.startsWith("CTRL+")
+                val keyEnabled = when {
+                    key.startsWith("CTRL+") -> isConnected
+                    key == "←" || key == "→" -> arrowsGoToShell(isConnected, commandInput)
+                    else -> true
+                }
                 Surface(
                     modifier = Modifier
                         .heightIn(min = 48.dp)

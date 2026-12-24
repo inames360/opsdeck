@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.RestartAlt
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -73,7 +74,7 @@ private fun String.severityLabel(): String = when (uppercase()) {
 }
 
 /** Quick fixes that interrupt service get a confirmation step before running. */
-private val disruptiveQuickFixes = setOf("Reboot Node")
+private val disruptiveQuickFixes = setOf("Reboot Node", "Sync UFW")
 
 @Composable
 fun HealthAlertsSheet(
@@ -296,11 +297,16 @@ fun HealthAlertsSheet(
     }
 
     pendingConfirmation?.let { (alert, incidentId) ->
+        val isFirewall = alert.quickFixAction == "Sync UFW"
         ConfirmActionDialog(
-            title = "Reboot ${alert.hostname}?",
-            message = "All SSH and proxy sessions on ${alert.hostname} disconnect until it comes back online.",
-            confirmLabel = "Reboot",
-            icon = Icons.Default.RestartAlt,
+            title = if (isFirewall) "Reload firewall on ${alert.hostname}?" else "Reboot ${alert.hostname}?",
+            message = if (isFirewall) {
+                "If a saved ufw rule blocks SSH, you can lose access to ${alert.hostname}."
+            } else {
+                "All SSH and proxy sessions on ${alert.hostname} disconnect until it comes back online."
+            },
+            confirmLabel = if (isFirewall) "Reload" else "Reboot",
+            icon = if (isFirewall) Icons.Default.Warning else Icons.Default.RestartAlt,
             onConfirm = { runQuickFix(alert, incidentId ?: alert.id) },
             onDismiss = { pendingConfirmation = null }
         )

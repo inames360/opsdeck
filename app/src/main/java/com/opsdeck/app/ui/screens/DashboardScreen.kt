@@ -210,7 +210,7 @@ fun DashboardScreen(
                                     color = AppColors.textPrimary
                                 )
                                 Text(
-                                    text = "No data is bundled with this build. Import an opsdeck-config.json in Config, or add nodes in Fleet.",
+                                    text = "No data is bundled with this build. Import an opsdeck-config.json in Settings › Backup, or add servers in Nodes.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = AppColors.textSecondary
                                 )

@@ -21,7 +21,20 @@ import java.util.concurrent.atomic.AtomicInteger
  */
 object XrayOutboundBuilder {
 
-    private val SUPPORTED_NETWORKS = setOf("raw", "tcp", "ws", "grpc", "h2", "http", "httpupgrade", "xhttp", "splithttp")
+    private val SUPPORTED_NETWORKS = setOf("raw", "tcp", "ws", "grpc", "httpupgrade", "xhttp", "splithttp")
+    private val REALITY_NETWORKS = setOf("raw", "tcp", "xhttp", "splithttp", "grpc")
+    private val SHADOWSOCKS_CIPHERS = setOf(
+        "aes-128-gcm", "aead_aes_128_gcm", "aes-256-gcm", "aead_aes_256_gcm",
+        "chacha20-poly1305", "aead_chacha20_poly1305", "chacha20-ietf-poly1305",
+        "xchacha20-poly1305", "aead_xchacha20_poly1305", "xchacha20-ietf-poly1305",
+        "2022-blake3-aes-128-gcm", "2022-blake3-aes-256-gcm", "2022-blake3-chacha20-poly1305"
+    )
+    private val PRESET_FINGERPRINTS = setOf(
+        "chrome", "firefox", "safari", "ios", "android", "edge", "360", "qq", "random", "randomized", "randomizednoalpn"
+    )
+
+    /** TLS fingerprints that REALITY servers accept. Since Xray 26.9.9 they reject hellos without X25519MLKEM768. */
+    val REALITY_FINGERPRINTS: List<String> = listOf("chrome", "firefox", "safari", "random")
     private val PROBE_DNS_TX_ID = AtomicInteger(1)
     private val PROBE_DNS_SERVERS = listOf("223.5.5.5", "1.0.0.1")
     private val dnsExecutor = Executors.newCachedThreadPool { r ->
@@ -34,18 +47,57 @@ object XrayOutboundBuilder {
         if (cfg.uuid.isBlank()) return "Proxy credential (UUID or password) is missing"
         val proto = cfg.protocol.trim().lowercase()
         val net = cfg.network.trim().lowercase()
+        if (proto != "shadowsocks" && net in setOf("h2", "http")) {
+            return "Xray removed the HTTP/2 (h2) transport. Switch the server and this profile to XHTTP"
+        }
         if (proto != "shadowsocks" && net.isNotEmpty() && net !in SUPPORTED_NETWORKS) {
             return "Unsupported transport network '${cfg.network}'"
         }
         val sec = cfg.security.trim().lowercase()
+        if (proto != "shadowsocks" && sec !in setOf("", "none", "tls", "reality")) {
+            return "Unsupported security '${cfg.security}' (use tls or reality)"
+        }
         if ((proto == "vless" || proto == "trojan") && sec == "reality" && cfg.publicKey.isBlank()) {
             return "REALITY profile is missing a public key (pbk)"
         }
-        if (proto == "shadowsocks" && cfg.method.isBlank()) {
-            return "Shadowsocks profile is missing an encryption cipher"
+        if (proto != "shadowsocks" && sec == "reality" && net.isNotEmpty() && net !in REALITY_NETWORKS) {
+            return "REALITY works only with TCP, XHTTP or gRPC, not '${cfg.network}'"
+        }
+        if (proto == "vless" && normalizeFlow(cfg.flow).let { it.isNotEmpty() && it !in VISION_FLOWS }) {
+            return "Unsupported flow '${cfg.flow}' (use xtls-rprx-vision)"
+        }
+        if (sec == "tls" && cfg.pinnedCertSha256.split(',').map { it.trim() }.any { it.isNotEmpty() && !isSha256Hex(it) }) {
+            return "Certificate pin (pcs) must be a SHA-256 value of 64 hex digits"
+        }
+        if (proto == "shadowsocks") {
+            if (cfg.method.isBlank()) return "Shadowsocks profile is missing an encryption cipher"
+            if (cfg.method.trim().lowercase() !in SHADOWSOCKS_CIPHERS) {
+                return "Xray does not support the Shadowsocks cipher '${cfg.method}'"
+            }
         }
         return null
     }
+
+    private val VISION_FLOWS = setOf("xtls-rprx-vision", "xtls-rprx-vision-udp443")
+
+    private fun normalizeFlow(raw: String): String = raw.trim().lowercase().takeIf { it != "none" }.orEmpty()
+
+    private fun isSha256Hex(raw: String): Boolean =
+        raw.replace(":", "").let { hex -> hex.length == 64 && hex.all { it in '0'..'9' || it.lowercaseChar() in 'a'..'f' } }
+
+    /**
+     * Fingerprint name that Xray accepts. Unknown names stop the core at startup, and REALITY servers since 26.9.9
+     * drop the older browser hellos, so both fall back to chrome.
+     */
+    internal fun effectiveFingerprint(raw: String, security: String): String {
+        val name = raw.trim().lowercase()
+        val accepted = if (security == "reality") name in REALITY_FINGERPRINTS else name in PRESET_FINGERPRINTS
+        return if (accepted || name in MODERN_FINGERPRINTS) name else "chrome"
+    }
+
+    private val MODERN_FINGERPRINTS = setOf(
+        "hellofirefox_148", "hellochrome_131", "hellochrome_133", "hellochrome_155", "hellosafari_26_3"
+    )
 
     private fun normalizePath(rawPath: String, defaultPath: String = "/"): String {
         val trimmed = rawPath.trim()
@@ -264,7 +316,6 @@ object XrayOutboundBuilder {
         val rawNet = cfg.network.trim().lowercase().ifEmpty { "raw" }
         val normalizedNetwork = when (rawNet) {
             "splithttp" -> "xhttp"
-            "http" -> "h2"
             else -> rawNet
         }
         val cleanHostHeader = cfg.hostHeader.trim()
@@ -277,10 +328,13 @@ object XrayOutboundBuilder {
             "reality" -> {
                 add("realitySettings", JsonObject().apply {
                     addProperty("serverName", cleanSni.ifEmpty { cfg.address.trim() })
-                    addProperty("fingerprint", cfg.fingerprint.trim().ifEmpty { "chrome" })
-                    if (cfg.publicKey.isNotBlank()) addProperty("publicKey", cfg.publicKey.trim())
+                    addProperty("fingerprint", effectiveFingerprint(cfg.fingerprint, sec))
+                    if (cfg.publicKey.isNotBlank()) {
+                        // Xray decodes this as unpadded URL-safe base64 only
+                        addProperty("publicKey", cfg.publicKey.trim().trimEnd('=').replace('+', '-').replace('/', '_'))
+                    }
                     addProperty("shortId", cfg.shortId.trim())
-                    addProperty("spiderX", cfg.spiderX.trim())
+                    addProperty("spiderX", cfg.spiderX.trim().let { if (it.isEmpty()) it else normalizePath(it) })
                     if (cfg.mldsa65Verify.isNotBlank()) {
                         addProperty("mldsa65Verify", cfg.mldsa65Verify.trim())
                     }
@@ -289,12 +343,14 @@ object XrayOutboundBuilder {
             "tls" -> {
                 add("tlsSettings", JsonObject().apply {
                     addProperty("serverName", cleanSni.ifEmpty { cleanHostHeader.ifEmpty { cfg.address.trim() } })
-                    addProperty("fingerprint", cfg.fingerprint.trim().ifEmpty { "chrome" })
+                    addProperty("fingerprint", effectiveFingerprint(cfg.fingerprint, sec))
                     val alpnList = cfg.alpn.split(',').map { it.trim() }.filter { it.isNotEmpty() }
                     if (alpnList.isNotEmpty()) {
                         add("alpn", JsonArray().apply { alpnList.forEach { add(it) } })
                     }
-                    addProperty("allowInsecure", cfg.allowInsecure)
+                    // Xray refuses to start with "allowInsecure"; pinning replaces it for self-signed certificates
+                    if (cfg.pinnedCertSha256.isNotBlank()) addProperty("pinnedPeerCertSha256", cfg.pinnedCertSha256.trim())
+                    if (cfg.verifyCertName.isNotBlank()) addProperty("verifyPeerCertByName", cfg.verifyCertName.trim())
                 })
             }
         }
@@ -304,7 +360,7 @@ object XrayOutboundBuilder {
                 add("xhttpSettings", JsonObject().apply {
                     addProperty("path", normalizePath(cfg.path, "/xhttp"))
                     if (cleanHostHeader.isNotEmpty()) addProperty("host", cleanHostHeader)
-                    addProperty("mode", cfg.xhttpMode.trim().ifEmpty { "auto" })
+                    addProperty("mode", cfg.xhttpMode.trim().lowercase().ifEmpty { "auto" })
                 })
             }
             "ws" -> {
@@ -322,15 +378,6 @@ object XrayOutboundBuilder {
                     val authority = cfg.authority.trim().ifEmpty { cleanHostHeader }
                     if (authority.isNotEmpty()) {
                         addProperty("authority", authority)
-                    }
-                })
-            }
-            "h2" -> {
-                add("httpSettings", JsonObject().apply {
-                    addProperty("path", normalizePath(cfg.path, "/"))
-                    val hosts = cleanHostHeader.split(',').map { it.trim() }.filter { it.isNotEmpty() }
-                    if (hosts.isNotEmpty()) {
-                        add("host", JsonArray().apply { hosts.forEach { add(it) } })
                     }
                 })
             }
@@ -392,12 +439,12 @@ object XrayOutboundBuilder {
                 else -> {
                     val net = cfg.network.trim().lowercase()
                     val sec = cfg.security.trim().lowercase()
-                    val isVisionFlow = cfg.flow.startsWith("xtls-rprx-vision", ignoreCase = true)
+                    val flow = normalizeFlow(cfg.flow)
                     val supportsVision = (net == "raw" || net == "tcp") && (sec == "tls" || sec == "reality")
                     addProperty("id", cfg.uuid.trim())
                     addProperty("encryption", cfg.encryption.trim().ifBlank { "none" })
-                    if (cfg.flow.isNotBlank() && (!isVisionFlow || supportsVision)) {
-                        addProperty("flow", cfg.flow.trim())
+                    if (flow.isNotEmpty() && (flow !in VISION_FLOWS || supportsVision)) {
+                        addProperty("flow", flow)
                     }
                 }
             }

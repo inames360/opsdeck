@@ -359,6 +359,11 @@ fun VpnControlPanel(
     }
 
     val isConnected = connectionState == VpnConnectionState.CONNECTED
+    val isAdBlockOnlyMode = if (isConnected) {
+        runtime.activeProfileId == OpsDeckVpnService.PROFILE_ID_ADBLOCK_ONLY
+    } else {
+        settings.adBlockOnlyMode
+    }
     val effectiveActiveProfile = (if (isConnected) settings.profiles.find { it.id == runtime.activeProfileId } else null)
         ?: settings.activeProfile
     val parsedUrisById = remember(settings.profiles) {
@@ -427,7 +432,10 @@ fun VpnControlPanel(
                             else if (settings.adBlockOnlyMode) requestBlockAdOnly(true)
                             else requestConnect(settings.activeProfile?.id, honorSwitchRule = true)
                         },
-                        onOpenRecovery = { showRecoverySheet = true }
+                        onOpenRecovery = { showRecoverySheet = true },
+                        onSelectAdBlockOnly = { adOnly ->
+                            vpnViewModel.persistSettings(settings.copy(adBlockOnlyMode = adOnly), markDirtyIfConnected = false)
+                        }
                     )
                 }
 
@@ -503,7 +511,8 @@ fun VpnControlPanel(
                     }
                 } else {
                     items(items = settings.profiles, key = { "vpn_quick_${it.id}" }) { profile ->
-                        val isSelected = profile.id == settings.activeProfile?.id
+                        // Block Ad Only uses no server, so none is highlighted in that mode
+                        val isSelected = !isAdBlockOnlyMode && profile.id == settings.activeProfile?.id
                         val isSynced = parsedUrisById[profile.id] != null
                         val isRowSyncing = profile.id in uiState.syncingProfileIds
                         val linkedNode = findLinkedNode(profile)
@@ -517,7 +526,14 @@ fun VpnControlPanel(
                                 onClick = {
                                     // While connected, requestConnect validates the server and only then saves the selection
                                     if (isConnected) requestConnect(profile.id, honorSwitchRule = false)
-                                    else vpnViewModel.persistSettings(settings.copy(activeProfileId = profile.id), markDirtyIfConnected = false)
+                                    else vpnViewModel.persistSettings(
+                                        settings.copy(
+                                            activeProfileId = profile.id,
+                                            // Picking a server means VPN; leave a start that is already in progress alone
+                                            adBlockOnlyMode = settings.adBlockOnlyMode && connectionState == VpnConnectionState.CONNECTING
+                                        ),
+                                        markDirtyIfConnected = false
+                                    )
                                 },
                                 leadingIcon = if (isSynced) {
                                     { Icon(Icons.Default.CheckCircle, contentDescription = "Synced", tint = AppColors.success, modifier = Modifier.size(14.dp)) }

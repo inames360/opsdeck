@@ -58,6 +58,8 @@ internal class VpnProfileEditorFields(initialParsed: ParsedVlessConfig?) {
     var grpcMode by mutableStateOf(initialParsed?.grpcMode?.ifBlank { "gun" } ?: "gun")
     var authority by mutableStateOf(initialParsed?.authority ?: "")
     var allowInsecure by mutableStateOf(initialParsed?.allowInsecure ?: false)
+    private var pinnedCertSha256 = initialParsed?.pinnedCertSha256.orEmpty()
+    private var verifyCertName = initialParsed?.verifyCertName.orEmpty()
 
     /** Copies a parsed share link into the fields; the profile name is the caller's. */
     fun applyParsed(p: ParsedVlessConfig) {
@@ -88,6 +90,8 @@ internal class VpnProfileEditorFields(initialParsed: ParsedVlessConfig?) {
         grpcMode = p.grpcMode.ifBlank { "gun" }
         authority = p.authority
         allowInsecure = p.allowInsecure
+        pinnedCertSha256 = p.pinnedCertSha256
+        verifyCertName = p.verifyCertName
     }
 
     /** Share link built from the fields, or "" while address or UUID is empty. [name] becomes the remark. */
@@ -124,7 +128,9 @@ internal class VpnProfileEditorFields(initialParsed: ParsedVlessConfig?) {
             xhttpMode = if (isXhttp) xhttpMode.trim() else "",
             grpcMode = if (isGrpc) grpcMode.trim().ifEmpty { "gun" } else "gun",
             authority = if (isGrpc) authority.trim() else "",
-            allowInsecure = allowInsecure
+            allowInsecure = allowInsecure,
+            pinnedCertSha256 = pinnedCertSha256,
+            verifyCertName = verifyCertName
         )
         return XrayConfigBuilder.buildProxyUri(cfg)
     }

@@ -52,6 +52,8 @@ import com.opsdeck.app.ui.components.level
 import com.opsdeck.app.ui.components.rememberAppMessenger
 import com.opsdeck.app.ui.components.rememberErrorBoundary
 import com.opsdeck.app.ui.components.rememberPhoneStatus
+import com.opsdeck.app.ui.screens.CONFIG_SECTION_ALL
+import com.opsdeck.app.ui.screens.CONFIG_SECTION_BACKUP
 import com.opsdeck.app.ui.screens.DashboardAction
 import com.opsdeck.app.ui.screens.SecurityLockScreen
 import com.opsdeck.app.ui.screens.ToolsSegment
@@ -117,6 +119,7 @@ fun MainScreen(
     var currentTabName by rememberSaveable { mutableStateOf(NavTab.DASHBOARD.name) }
     val currentTab = NavTab.entries.find { it.name == currentTabName } ?: NavTab.DASHBOARD
     var showSettings by rememberSaveable { mutableStateOf(false) }
+    var settingsSection by rememberSaveable { mutableStateOf(CONFIG_SECTION_ALL) }
     var isTerminalFullScreen by rememberSaveable { mutableStateOf(false) }
     var toolsSegmentName by rememberSaveable { mutableStateOf(ToolsSegment.MAINTENANCE.name) }
     var fleetRegionFilter by rememberSaveable { mutableStateOf<String?>(null) }
@@ -451,7 +454,10 @@ fun MainScreen(
                         triggerSslCertProbe()
                     },
                     onOpenAlerts = { showHealthAlertsSheet = true },
-                    onOpenSettings = { showSettings = true }
+                    onOpenSettings = {
+                        settingsSection = CONFIG_SECTION_ALL
+                        showSettings = true
+                    }
                 )
             },
             bottomBar = {
@@ -539,7 +545,8 @@ fun MainScreen(
                                 onLiveRefreshChange = {
                                     liveRefreshSeconds = it
                                     securityPrefs.liveRefreshSeconds = it
-                                }
+                                },
+                                initialSection = settingsSection
                             )
                         } else {
                             MainScreenTabContent(
@@ -588,6 +595,10 @@ fun MainScreen(
                                     currentTabName = NavTab.NODES.name
                                 },
                                 onSelectTab = { currentTabName = it.name },
+                                onOpenConfigImport = {
+                                    settingsSection = CONFIG_SECTION_BACKUP
+                                    showSettings = true
+                                },
                                 onOpenSsl = { showSslSheet = true },
                                 onOpenDns = { showDnsSheet = true },
                                 onDashboardAction = { handleDashboardAction(it) },

@@ -6,6 +6,26 @@ import org.junit.Test
 class TerminalEmulatorTest {
 
     @Test
+    fun `application cursor mode follows DECCKM and nothing else`() {
+        val term = TerminalEmulator(20, 2)
+        assertEquals(false, term.applicationCursorKeys)
+        term.append("\u001B[1h\u001B[?2004h\u001B[?25l")
+        assertEquals(false, term.applicationCursorKeys)
+        term.append("\u001B[?1")
+        term.append("h")
+        assertEquals(true, term.applicationCursorKeys)
+        term.append("\u001B[1l\u001B[?25h")
+        term.clear()
+        assertEquals("clearing the local screen must not change the live program's key mode", true, term.applicationCursorKeys)
+        term.append("\u001B[?1l")
+        assertEquals(false, term.applicationCursorKeys)
+        term.append("\u001B[?1;2004h")
+        assertEquals(true, term.applicationCursorKeys)
+        term.resetInputModes()
+        assertEquals(false, term.applicationCursorKeys)
+    }
+
+    @Test
     fun `charset designation sequences are not printed`() {
         val term = TerminalEmulator(20, 2)
 

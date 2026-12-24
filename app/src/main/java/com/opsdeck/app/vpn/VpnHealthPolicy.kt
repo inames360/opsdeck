@@ -122,8 +122,9 @@ internal object VpnHealthPolicy {
         current.state == VpnConnectionState.CONNECTED && current.sessionId == sessionId
 
     /** In-app hero title for a given state/health. */
-    fun heroTitle(state: VpnConnectionState, health: VpnHealth): String = when (state) {
-        VpnConnectionState.CONNECTED -> when (health) {
+    fun heroTitle(state: VpnConnectionState, health: VpnHealth, isAdBlockOnly: Boolean = false): String = when (state) {
+        // Block Ad Only has no VPN server, so it must never read as "Protected"
+        VpnConnectionState.CONNECTED -> if (isAdBlockOnly) "Ads Blocked · No VPN" else when (health) {
             VpnHealth.DEGRADED -> "Connected · No Traffic"
             VpnHealth.VERIFYING -> "Verifying…"
             VpnHealth.OK -> "Protected"
