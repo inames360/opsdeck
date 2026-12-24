@@ -92,6 +92,8 @@ import com.opsdeck.app.ui.terminal.TerminalMuxBar
 import com.opsdeck.app.ui.terminal.TerminalAccessoryAndCommandBar
 import com.opsdeck.app.ui.terminal.TerminalStartupCommandDialog
 import com.opsdeck.app.ui.terminal.TerminalTabStrip
+import com.opsdeck.app.ui.terminal.arrowsGoToShell
+import com.opsdeck.app.ui.terminal.terminalArrowSequence
 import com.opsdeck.app.ui.theme.AppColors
 import com.opsdeck.app.ui.theme.DarkAppPalette
 
@@ -350,6 +352,12 @@ fun ActionsScreen(
 
     fun handleSpecialKey(key: String) {
         view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+        if (arrowsGoToShell(isConnected, commandInput)) {
+            terminalArrowSequence(key, termSession.emulator.applicationCursorKeys)?.let {
+                actionsViewModel.writeToShell(it, appendCarriageReturn = false, sessionId = termSession.sessionId)
+                return
+            }
+        }
         when (key) {
             "CTRL+C" -> {
                 if (isConnected) actionsViewModel.writeToShell("\u0003", appendCarriageReturn = false, sessionId = termSession.sessionId)

@@ -77,6 +77,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+internal const val CONFIG_SECTION_ALL = "All"
+
+/** Settings section that holds config import, export and the encrypted backup. */
+internal const val CONFIG_SECTION_BACKUP = "Backup"
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ConfigScreen(
@@ -95,6 +100,7 @@ fun ConfigScreen(
     onLiveRefreshChange: (Int) -> Unit = {},
     sharedWorkUiState: FleetWorkUiState? = null,
     onBackupRestored: () -> Unit = {},
+    initialSection: String = CONFIG_SECTION_ALL,
     configViewModel: ConfigViewModel = viewModel()
 ) {
     val context = LocalContext.current
@@ -145,12 +151,12 @@ fun ConfigScreen(
         )
     }
 
-    var selectedSection by rememberSaveable { mutableStateOf("All") }
-    val configSections = remember { listOf("All", "General", "Security & SSH", "Network & Cloud", "Backup") }
-    val showGeneral = selectedSection == "All" || selectedSection == "General"
-    val showSecurity = selectedSection == "All" || selectedSection == "Security & SSH"
-    val showNetwork = selectedSection == "All" || selectedSection == "Network & Cloud"
-    val showBackup = selectedSection == "All" || selectedSection == "Backup"
+    var selectedSection by rememberSaveable(initialSection) { mutableStateOf(initialSection) }
+    val configSections = remember { listOf(CONFIG_SECTION_ALL, "General", "Security & SSH", "Network & Cloud", CONFIG_SECTION_BACKUP) }
+    val showGeneral = selectedSection == CONFIG_SECTION_ALL || selectedSection == "General"
+    val showSecurity = selectedSection == CONFIG_SECTION_ALL || selectedSection == "Security & SSH"
+    val showNetwork = selectedSection == CONFIG_SECTION_ALL || selectedSection == "Network & Cloud"
+    val showBackup = selectedSection == CONFIG_SECTION_ALL || selectedSection == CONFIG_SECTION_BACKUP
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -161,7 +167,8 @@ fun ConfigScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
+                    // Backup is the last chip: start scrolled to it when Settings opens there
+                    .horizontalScroll(rememberScrollState(initial = if (initialSection == CONFIG_SECTION_BACKUP) Int.MAX_VALUE else 0)),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {

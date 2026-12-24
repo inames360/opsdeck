@@ -92,6 +92,7 @@ internal fun MainScreenTabContent(
     onOpenNode: (FleetNode) -> Unit,
     onOpenNodesWithFilter: (String?) -> Unit,
     onSelectTab: (NavTab) -> Unit,
+    onOpenConfigImport: () -> Unit,
     onOpenSsl: () -> Unit,
     onOpenDns: () -> Unit,
     onDashboardAction: (DashboardAction) -> Unit,
@@ -145,7 +146,7 @@ internal fun MainScreenTabContent(
                     onOpenRegion = { regionCode -> onOpenNodesWithFilter(regionCode) },
                     onOpenTerminal = onOpenTerminal,
                     onOpenVpn = { onSelectTab(NavTab.VPN) },
-                    onOpenConfigImport = { onSelectTab(NavTab.TOOLS) }
+                    onOpenConfigImport = onOpenConfigImport
                 )
                 NavTab.NODES -> FleetScreen(
                     nodes = nodeList,
@@ -255,9 +256,11 @@ internal fun MainScreenSettingsContent(
     onOpenNocRequested: () -> Unit,
     onFleetInventoryReloaded: (List<FleetNode>) -> Unit,
     onThemeModeChange: (ThemeMode) -> Unit,
-    onLiveRefreshChange: (Int) -> Unit
+    onLiveRefreshChange: (Int) -> Unit,
+    initialSection: String
 ) {
     ConfigScreen(
+        initialSection = initialSection,
         isLockEnabled = isLockEnabled,
         onToggleLock = onToggleLock,
         onChangePinRequested = onChangePinRequested,

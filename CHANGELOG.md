@@ -5,6 +5,14 @@ All notable changes to OpsDeck are documented here. Versions follow `MAJOR.MINOR
 stage*100 + N` (stage 0 = pre, 1 = rc, 2 = final). Pre-releases up to 1.0.0-pre.99 used
 `major*1_000_000 + minor*10_000 + patch*100 + N`, which had no room after pre.99.
 
+## 1.0.0-rc.13 (versionCode 10000113) — 2026-12-24 — RELEASE CANDIDATE
+Five usability fixes from a UI/UX review. Not checked on a device.
+- VPN card: shows when the saved mode is Block Ad Only instead of a server name, has a "VPN / Ads only, no VPN" selector while disconnected, and reads "Ads Blocked · No VPN" instead of "Protected" in that mode. Picking a server switches back to VPN.
+- Cloud IP rotation: Auto-Rotate now asks first, names the IP that is given up and what gets updated, sits below the options that control it, and shows "Requesting a new IP" instead of the old address.
+- Alerts: "Sync UFW" asks before reloading the firewall, like the same action in node details.
+- Home: "Import Config" opens Settings › Backup, where the import is, instead of Tools.
+- Terminal: arrow keys (now including ← and →) go to the server when the input row is empty, so shell history, vim and htop can be navigated; application cursor mode is supported. While a command is typed, ↑/↓ still browse the app's history.
+
 ## 1.0.0-rc.12 (versionCode 10000112) — 2026-12-24 — RELEASE CANDIDATE
 Xray core v26.12.22, AdBlock fixes and refreshed rules. Not checked on a device.
 - Xray core: bundled core updated from AndroidLibXrayLite v26.11.9 to v26.12.22, which also brings newer `geosite.dat` / `geoip.dat`. The new core refuses the nested `vnext` / `servers` outbound form, so VLESS, VMess, Trojan and Shadowsocks outbounds are now written with flat `settings`; the ignored `mux` block is gone and WebSocket uses its own `host` field.

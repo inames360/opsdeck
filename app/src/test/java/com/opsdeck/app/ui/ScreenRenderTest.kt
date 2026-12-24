@@ -218,6 +218,30 @@ class ScreenRenderTest {
 
     @Test fun speedLight() = render("speed", ThemeMode.LIGHT) { WithChrome(NavTab.TOOLS) { Tools(ToolsSegment.PERFORMANCE) } }
 
+    private fun hero(adBlockOnly: Boolean): @Composable () -> Unit = {
+        WithChrome(NavTab.VPN) {
+            com.opsdeck.app.ui.vpn.VpnHeroPowerCard(
+                settings = com.opsdeck.app.vpn.VpnSettings(
+                    profiles = listOf(com.opsdeck.app.vpn.VpnProfile(id = "p1", name = "Primary", vlessUri = "")),
+                    activeProfileId = "p1",
+                    adBlockOnlyMode = adBlockOnly
+                ),
+                onToggleConnect = {}
+            )
+        }
+    }
+    @Test fun vpnHeroDark() = render("vpn_hero", ThemeMode.DARK, hero(adBlockOnly = false))
+    @Test fun vpnHeroAdsOnlyDark() = render("vpn_hero_ads_only", ThemeMode.DARK, hero(adBlockOnly = true))
+    @Test fun terminalKeysDark() = render("terminal_keys", ThemeMode.DARK) {
+        com.opsdeck.app.ui.terminal.TerminalAccessoryAndCommandBar(true, true, "", {}, {}, {})
+    }
+    @Test fun settingsBackupDark() {
+        androidx.work.testing.WorkManagerTestInitHelper.initializeTestWorkManager(composeRule.activity.applicationContext)
+        render("settings_backup", ThemeMode.DARK) {
+            com.opsdeck.app.ui.screens.ConfigScreen(initialSection = com.opsdeck.app.ui.screens.CONFIG_SECTION_BACKUP)
+        }
+    }
+
     @Test fun settingsDark() = renderSettings(ThemeMode.DARK)
     @Test fun settingsLight() = renderSettings(ThemeMode.LIGHT)
 

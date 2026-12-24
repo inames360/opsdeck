@@ -25,6 +25,9 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -75,7 +78,8 @@ import kotlinx.coroutines.withContext
 fun VpnHeroPowerCard(
     settings: VpnSettings,
     onToggleConnect: (currentlyActive: Boolean) -> Unit,
-    onOpenRecovery: () -> Unit = {}
+    onOpenRecovery: () -> Unit = {},
+    onSelectAdBlockOnly: (Boolean) -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -88,6 +92,16 @@ fun VpnHeroPowerCard(
     val isDegraded = isConnected && runtime.health == VpnHealth.DEGRADED
     val isVerifying = isConnected && runtime.health == VpnHealth.VERIFYING
     val isConnecting = runtime.state == VpnConnectionState.CONNECTING
+    // A running session shows its own mode; otherwise show the mode the power button would start
+    val isAdBlockOnly = if (isConnected || isConnecting) {
+        runtime.activeProfileId == OpsDeckVpnService.PROFILE_ID_ADBLOCK_ONLY
+    } else {
+        settings.adBlockOnlyMode
+    }
+    val powerLabel = when {
+        isConnected -> if (isAdBlockOnly) "Stop ad blocking" else "Disconnect VPN"
+        else -> if (isAdBlockOnly) "Start ad blocking without VPN" else "Connect VPN"
+    }
     val accentColor = when (runtime.state) {
         VpnConnectionState.CONNECTED -> if (isDegraded) AppColors.warning else AppColors.success
         VpnConnectionState.CONNECTING -> AppColors.warning
@@ -125,8 +139,7 @@ fun VpnHeroPowerCard(
                         role = Role.Button,
                         onClickLabel = when {
                             isConnecting -> "Cancel connecting"
-                            isConnected -> "Disconnect VPN"
-                            else -> "Connect VPN"
+                            else -> powerLabel
                         }
                     ) {
                         if (!isConnected && !isConnecting && !isCoreAvailable) {
@@ -155,7 +168,7 @@ fun VpnHeroPowerCard(
                     } else {
                         Icon(
                             imageVector = Icons.Default.PowerSettingsNew,
-                            contentDescription = if (isConnected) "Disconnect VPN" else "Connect VPN",
+                            contentDescription = powerLabel,
                             tint = AppColors.onStatus,
                             modifier = Modifier.size(34.dp)
                         )
@@ -165,7 +178,7 @@ fun VpnHeroPowerCard(
 
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    text = VpnHealthPolicy.heroTitle(runtime.state, runtime.health),
+                    text = VpnHealthPolicy.heroTitle(runtime.state, runtime.health, isAdBlockOnly),
                     style = MaterialTheme.typography.titleLarge,
                     color = when (runtime.state) {
                         VpnConnectionState.CONNECTED -> when {
@@ -180,6 +193,7 @@ fun VpnHeroPowerCard(
                 )
                 Text(
                     text = when {
+                        isAdBlockOnly -> "Block Ad Only · direct internet"
                         isConnected -> runtime.activeProfileName
                         settings.activeProfile != null -> settings.activeProfile?.name.orEmpty()
                         else -> "No VPN profiles configured — import a config or add a server"
@@ -204,19 +218,36 @@ fun VpnHeroPowerCard(
                 }
             }
 
+            if (!isConnected && !isConnecting) {
+                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                    listOf(false to "VPN", true to "Ads only, no VPN").forEachIndexed { index, (adOnly, label) ->
+                        SegmentedButton(
+                            selected = isAdBlockOnly == adOnly,
+                            onClick = { if (isAdBlockOnly != adOnly) onSelectAdBlockOnly(adOnly) },
+                            shape = SegmentedButtonDefaults.itemShape(index = index, count = 2)
+                        ) {
+                            Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            }
+
             val displayedProfile = (if (isConnected) settings.profiles.find { it.id == runtime.activeProfileId } else null)
                 ?: settings.activeProfile
             val displayedRouting = if (isConnected) runtime.routingMode else settings.effectiveRoutingMode(displayedProfile)
-            val displayedAdBlock = if (isConnected) runtime.adBlockEnabled else settings.effectiveAdBlock(displayedProfile)
+            val displayedAdBlock = isAdBlockOnly || if (isConnected) runtime.adBlockEnabled else settings.effectiveAdBlock(displayedProfile)
 
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                StatusChip(
-                    text = settings.switchRule.shortLabel,
-                    level = StatusLevel.OK
-                )
+                // Switch rule, routing and CDN only apply to a proxy server
+                if (!isAdBlockOnly) {
+                    StatusChip(
+                        text = settings.switchRule.shortLabel,
+                        level = StatusLevel.OK
+                    )
+                }
                 val baseRoutingLabel = when (displayedRouting) {
                     VpnRoutingMode.GLOBAL_NO_ROUTING -> "No Routing"
                     VpnRoutingMode.BYPASS_LAN_AND_PRIVATE -> "Split LAN"
@@ -235,17 +266,19 @@ fun VpnHeroPowerCard(
                     extraGeo.size == 1 -> "$baseRoutingLabel + ${extraGeo.first()}"
                     else -> "$baseRoutingLabel + ${extraGeo.size} GeoIP"
                 }
-                StatusChip(
-                    text = routingChipLabel,
-                    level = StatusLevel.OK
-                )
+                if (!isAdBlockOnly) {
+                    StatusChip(
+                        text = routingChipLabel,
+                        level = StatusLevel.OK
+                    )
+                }
                 val cfBadge = remember(displayedProfile?.cdnAddressOverride, displayedProfile?.cdnPortOverride, displayedProfile?.vlessUri) {
                     val uriPort = displayedProfile?.vlessUri
                         ?.let { com.opsdeck.app.vpn.XrayConfigBuilder.parseProxyUri(it)?.port }
                         ?: 443
                     displayedProfile?.cfOverrideBadgeLabel(defaultPort = uriPort)
                 }
-                if (cfBadge != null) {
+                if (cfBadge != null && !isAdBlockOnly) {
                     StatusChip(text = cfBadge, level = StatusLevel.OK)
                 }
                 if (displayedAdBlock) {

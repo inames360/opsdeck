@@ -229,6 +229,7 @@ class PersistentTerminalSession(
         }
         rememberAdHocTarget(target)
         synchronized(emulatorLock) {
+            emulator.resetInputModes()
             if (clearBuffer || isSwitchingHost || terminalText.text.isBlank()) {
                 emulator.clear()
             }
@@ -245,6 +246,7 @@ class PersistentTerminalSession(
                 autoReconnect = true,
                 onStatusChange = { status, reconnecting ->
                     if (gen == sessionGen.get()) {
+                        if (reconnecting) emulator.resetInputModes()
                         runOnUi {
                             if (gen == sessionGen.get()) {
                                 statusText = status
