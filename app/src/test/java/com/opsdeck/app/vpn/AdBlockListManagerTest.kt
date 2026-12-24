@@ -68,6 +68,14 @@ class AdBlockListManagerTest {
         assertTrue(cnDomains.contains("ad.jiguang.cn"))
         assertTrue(cnDomains.contains("stats.jpush.cn"))
 
+        assertTrue(cnDomains.contains("pangolin.snssdk.com"))
+        assertTrue(cnDomains.contains("ssp.qq.com"))
+        assertTrue(cnDomains.contains("sax.sina.cn"))
+        assertTrue(globalDomains.contains("popin.cc"))
+        assertEquals("CN list must not contain duplicates", cnDomains.size, cnDomains.toSet().size)
+        assertEquals("Global list must not contain duplicates", globalDomains.size, globalDomains.toSet().size)
+        (cnDomains + globalDomains).forEach { assertEquals(it, XrayConfigBuilder.sanitizeAdBlockDomain(it)) }
+
         // Must never block shared video, cover image, MTOP, or login/risk/push/share roots
         val protectedRoots = listOf(
             "byteimg.com",
@@ -88,7 +96,10 @@ class AdBlockListManagerTest {
             "jiguang.cn",
             "getui.cn",
             "api.share.mob.com",
-            "biz.weibo.com"
+            "biz.weibo.com",
+            "umeng.com",
+            "tongji.baidu.com",
+            "analytics.google.com"
         )
         for (safe in protectedRoots) {
             assertFalse("CN list must not block $safe", cnDomains.contains(safe))

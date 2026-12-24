@@ -310,11 +310,7 @@ object XrayOutboundBuilder {
             "ws" -> {
                 add("wsSettings", JsonObject().apply {
                     addProperty("path", normalizePath(cfg.path, "/"))
-                    if (cleanHostHeader.isNotEmpty()) {
-                        add("headers", JsonObject().apply {
-                            addProperty("Host", cleanHostHeader)
-                        })
-                    }
+                    if (cleanHostHeader.isNotEmpty()) addProperty("host", cleanHostHeader)
                 })
             }
             "grpc" -> {
@@ -371,77 +367,46 @@ object XrayOutboundBuilder {
         }
     }
 
-    fun buildProxyOutbound(cfg: ParsedVlessConfig): JsonObject = when (cfg.protocol.trim().lowercase()) {
-        "vmess" -> {
-            val user = JsonObject().apply {
-                addProperty("id", cfg.uuid.trim())
-                addProperty("security", cfg.method.trim().ifEmpty { "auto" })
-            }
-            val vnext = JsonObject().apply {
-                addProperty("address", cfg.address.trim())
-                addProperty("port", cfg.port)
-                add("users", JsonArray().apply { add(user) })
-            }
-            JsonObject().apply {
-                addProperty("tag", "proxy")
-                addProperty("protocol", "vmess")
-                add("settings", JsonObject().apply { add("vnext", JsonArray().apply { add(vnext) }) })
-                add("streamSettings", buildStreamSettings(cfg))
-            }
+    /**
+     * Builds the `proxy` outbound with flat `settings` (`address`, `port`, credentials directly inside).
+     * Xray-core 26.12 rejects the older nested `settings.vnext` / `settings.servers` form at startup.
+     */
+    fun buildProxyOutbound(cfg: ParsedVlessConfig): JsonObject {
+        val protocol = when (val raw = cfg.protocol.trim().lowercase()) {
+            "vmess", "trojan", "shadowsocks" -> raw
+            else -> "vless"
         }
-        "trojan" -> {
-            val server = JsonObject().apply {
-                addProperty("address", cfg.address.trim())
-                addProperty("port", cfg.port)
-                addProperty("password", cfg.uuid.trim())
-            }
-            JsonObject().apply {
-                addProperty("tag", "proxy")
-                addProperty("protocol", "trojan")
-                add("settings", JsonObject().apply { add("servers", JsonArray().apply { add(server) }) })
-                add("streamSettings", buildStreamSettings(cfg))
-            }
-        }
-        "shadowsocks" -> {
-            val server = JsonObject().apply {
-                addProperty("address", cfg.address.trim())
-                addProperty("port", cfg.port)
-                addProperty("method", cfg.method.trim().lowercase().ifEmpty { "aes-256-gcm" })
-                addProperty("password", cfg.uuid)
-            }
-            JsonObject().apply {
-                addProperty("tag", "proxy")
-                addProperty("protocol", "shadowsocks")
-                add("settings", JsonObject().apply { add("servers", JsonArray().apply { add(server) }) })
-            }
-        }
-        else -> {
-            val net = cfg.network.trim().lowercase()
-            val sec = cfg.security.trim().lowercase()
-            val isVisionFlow = cfg.flow.startsWith("xtls-rprx-vision", ignoreCase = true)
-            val supportsVision = (net == "raw" || net == "tcp") && (sec == "tls" || sec == "reality")
-            val user = JsonObject().apply {
-                addProperty("id", cfg.uuid.trim())
-                addProperty("encryption", cfg.encryption.trim().ifBlank { "none" })
-                if (cfg.flow.isNotBlank() && (!isVisionFlow || supportsVision)) {
-                    addProperty("flow", cfg.flow.trim())
+        val settings = JsonObject().apply {
+            addProperty("address", cfg.address.trim())
+            addProperty("port", cfg.port)
+            when (protocol) {
+                "vmess" -> {
+                    addProperty("id", cfg.uuid.trim())
+                    addProperty("security", cfg.method.trim().ifEmpty { "auto" })
+                }
+                "trojan" -> addProperty("password", cfg.uuid.trim())
+                "shadowsocks" -> {
+                    addProperty("method", cfg.method.trim().lowercase().ifEmpty { "aes-256-gcm" })
+                    addProperty("password", cfg.uuid)
+                }
+                else -> {
+                    val net = cfg.network.trim().lowercase()
+                    val sec = cfg.security.trim().lowercase()
+                    val isVisionFlow = cfg.flow.startsWith("xtls-rprx-vision", ignoreCase = true)
+                    val supportsVision = (net == "raw" || net == "tcp") && (sec == "tls" || sec == "reality")
+                    addProperty("id", cfg.uuid.trim())
+                    addProperty("encryption", cfg.encryption.trim().ifBlank { "none" })
+                    if (cfg.flow.isNotBlank() && (!isVisionFlow || supportsVision)) {
+                        addProperty("flow", cfg.flow.trim())
+                    }
                 }
             }
-            val vnext = JsonObject().apply {
-                addProperty("address", cfg.address.trim())
-                addProperty("port", cfg.port)
-                add("users", JsonArray().apply { add(user) })
-            }
-            JsonObject().apply {
-                addProperty("tag", "proxy")
-                addProperty("protocol", "vless")
-                add("settings", JsonObject().apply { add("vnext", JsonArray().apply { add(vnext) }) })
-                add("streamSettings", buildStreamSettings(cfg))
-                add("mux", JsonObject().apply {
-                    addProperty("enabled", false)
-                    addProperty("concurrency", -1)
-                })
-            }
+        }
+        return JsonObject().apply {
+            addProperty("tag", "proxy")
+            addProperty("protocol", protocol)
+            add("settings", settings)
+            if (protocol != "shadowsocks") add("streamSettings", buildStreamSettings(cfg))
         }
     }
 }

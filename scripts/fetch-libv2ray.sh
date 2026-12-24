@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-URL="https://github.com/2dust/AndroidLibXrayLite/releases/download/v26.11.9/libv2ray.aar"
-SHA256="cdfef146218233a31a8b52c8b1016557730d3b63fc121d4c84cacea50e669155"
+URL="https://github.com/2dust/AndroidLibXrayLite/releases/download/v26.12.22/libv2ray.aar"
+SHA256="6dd2e2a0d7a07713790b96109020667594db920153c5a0e924a7dbfa166330e0"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
@@ -21,7 +21,7 @@ if [ -f "${TARGET}" ]; then
 fi
 
 rm -f "${TMP_TARGET}"
-echo "Fetching pinned libv2ray.aar (v26.11.9)..."
+echo "Fetching pinned libv2ray.aar (v26.12.22)..."
 curl -fsSL "${URL}" -o "${TMP_TARGET}"
 
 DOWNLOADED_SHA256="$(sha256sum "${TMP_TARGET}" | awk '{print $1}')"

@@ -72,8 +72,7 @@ class ArchitectureRefactorVerificationTest {
         val wsJson = XrayConfigBuilder.buildXrayConfigJson(vlessUri = wsUri)
         val wsRoot = JsonParser.parseString(wsJson).asJsonObject
         val wsUser = wsRoot.getAsJsonArray("outbounds")[0].asJsonObject
-            .getAsJsonObject("settings").getAsJsonArray("vnext")[0].asJsonObject
-            .getAsJsonArray("users")[0].asJsonObject
+            .getAsJsonObject("settings")
         assertNull("xtls-rprx-vision must not be emitted on ws transport", wsUser.get("flow"))
 
         val xhttpUri = "vless://11111111-2222-3333-4444-555555555555@example.com:443?encryption=none&security=tls&sni=example.com&type=xhttp&mode=packet-up&path=/xh#XhttpNode"

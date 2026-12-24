@@ -714,4 +714,39 @@ class CoreVpnModuleTest {
             assertFalse("Expected probe URL to be rejected: $bad", XrayConfigBuilder.isValidProbeTestUrl(bad))
         }
     }
+
+    @Test
+    fun proxyOutboundsUseFlatSettingsRequiredByXray2612() {
+        val ssCreds = java.util.Base64.getEncoder().encodeToString("aes-256-gcm:ssPass123".toByteArray())
+        val vmess = java.util.Base64.getEncoder().encodeToString(
+            """{"v":"2","ps":"n","add":"vm.example.net","port":"8443","id":"$FLAT_TEST_ID","scy":"auto","net":"ws","path":"/ws","tls":"tls"}"""
+                .toByteArray()
+        )
+        val expected = mapOf(
+            "vless://$FLAT_TEST_ID@vl.example.net:443?encryption=none&security=reality&sni=a.example.net&pbk=k&sid=01&type=tcp&flow=xtls-rprx-vision#n" to
+                mapOf("address" to "vl.example.net", "port" to "443", "id" to FLAT_TEST_ID, "encryption" to "none", "flow" to "xtls-rprx-vision"),
+            "vmess://$vmess" to
+                mapOf("address" to "vm.example.net", "port" to "8443", "id" to FLAT_TEST_ID, "security" to "auto"),
+            "trojan://pass@tr.example.net:443?security=tls&sni=tr.example.net&type=tcp#n" to
+                mapOf("address" to "tr.example.net", "port" to "443", "password" to "pass"),
+            "ss://$ssCreds@ss.example.net:8388#n" to
+                mapOf("address" to "ss.example.net", "port" to "8388", "method" to "aes-256-gcm", "password" to "ssPass123")
+        )
+        expected.forEach { (uri, fields) ->
+            listOf(
+                XrayConfigBuilder.buildXrayConfigJson(vlessUri = uri),
+                XrayConfigBuilder.buildProbeConfigJson(uri, resolvedAddressOverride = "104.21.10.20").orEmpty()
+            ).forEachIndexed { index, json ->
+                val proxy = JsonParser.parseString(json).asJsonObject.getAsJsonArray("outbounds")[0].asJsonObject
+                val settings = proxy.getAsJsonObject("settings").entrySet().associate { it.key to it.value.asString }
+                // The probe config dials a resolved IP, so only compare the rest there.
+                if (index == 0) assertEquals(fields, settings) else assertEquals(fields - "address", settings - "address")
+                assertFalse(proxy.has("mux"))
+            }
+        }
+    }
+
+    private companion object {
+        const val FLAT_TEST_ID = "11111111-2222-3333-4444-555555555555"
+    }
 }
