@@ -154,7 +154,7 @@ fun SafeLogWarningsCard(modifier: Modifier = Modifier) {
                     label = {
                         Text(
                             text = f.label,
-                            fontSize = 11.sp,
+                            fontSize = 12.sp,
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
                         )
                     }
@@ -179,7 +179,7 @@ fun SafeLogWarningsCard(modifier: Modifier = Modifier) {
             ) {
                 Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(14.dp))
                 Spacer(Modifier.width(4.dp))
-                Text("Copy", fontSize = 11.sp)
+                Text("Copy", fontSize = 12.sp)
             }
             OutlinedButton(
                 onClick = {
@@ -191,7 +191,7 @@ fun SafeLogWarningsCard(modifier: Modifier = Modifier) {
             ) {
                 Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(14.dp))
                 Spacer(Modifier.width(4.dp))
-                Text("JSON", fontSize = 11.sp)
+                Text("JSON", fontSize = 12.sp)
             }
             OutlinedButton(
                 onClick = {
@@ -216,7 +216,7 @@ fun SafeLogWarningsCard(modifier: Modifier = Modifier) {
             ) {
                 Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(14.dp))
                 Spacer(Modifier.width(4.dp))
-                Text("Share", fontSize = 11.sp)
+                Text("Share", fontSize = 12.sp)
             }
             Spacer(Modifier.weight(1f))
             if (allEntries.isNotEmpty()) {
@@ -230,7 +230,7 @@ fun SafeLogWarningsCard(modifier: Modifier = Modifier) {
                 ) {
                     Icon(Icons.Default.DeleteSweep, contentDescription = null, tint = AppColors.danger, modifier = Modifier.size(15.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text("Clear", fontSize = 11.sp, color = AppColors.danger)
+                    Text("Clear", fontSize = 12.sp, color = AppColors.danger)
                 }
             }
         }
@@ -301,27 +301,27 @@ private fun LogEntryRow(
             Text(
                 text = entry.level.shortTag,
                 style = AppTextStyles.mono,
-                fontSize = 11.sp,
+                fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
                 color = levelColor
             )
             Text(
                 text = timeText,
                 style = AppTextStyles.mono,
-                fontSize = 11.sp,
+                fontSize = 12.sp,
                 color = AppColors.textMuted
             )
             Text(
                 text = "[${entry.tag}]",
                 style = AppTextStyles.mono,
-                fontSize = 11.sp,
+                fontSize = 12.sp,
                 color = AppColors.textSecondary
             )
             if (entry.stackTrace.isNotBlank()) {
                 Spacer(Modifier.weight(1f))
                 Text(
                     text = if (expanded) "Hide trace" else "Trace",
-                    fontSize = 11.sp,
+                    fontSize = 12.sp,
                     color = AppColors.primary
                 )
             }
@@ -329,14 +329,14 @@ private fun LogEntryRow(
         Text(
             text = entry.message,
             style = AppTextStyles.mono,
-            fontSize = 11.sp,
+            fontSize = 12.sp,
             color = AppColors.textPrimary
         )
         if (expanded && entry.stackTrace.isNotBlank()) {
             Text(
                 text = entry.stackTrace,
                 style = AppTextStyles.mono,
-                fontSize = 11.sp,
+                fontSize = 12.sp,
                 color = AppColors.textMuted,
                 modifier = Modifier.padding(top = 4.dp)
             )

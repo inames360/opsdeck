@@ -122,7 +122,7 @@ fun LocalPortForwardCard(node: FleetNode) {
                         ) {
                             Icon(Icons.Default.OpenInBrowser, contentDescription = null, modifier = Modifier.size(14.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("Open", fontSize = 11.sp)
+                            Text("Open", fontSize = 12.sp)
                         }
                         OutlinedButton(
                             onClick = {
@@ -158,7 +158,7 @@ fun LocalPortForwardCard(node: FleetNode) {
                             Icon(Icons.Default.VpnKey, contentDescription = null, modifier = Modifier.size(14.dp))
                         }
                         Spacer(Modifier.width(4.dp))
-                        Text("Start", fontSize = 11.sp)
+                        Text("Start", fontSize = 12.sp)
                     }
                 }
             }

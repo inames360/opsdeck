@@ -138,7 +138,7 @@ fun ConfigCloudReIpCard(reloadKey: Int = 0) {
                     leadingIcon = if (ready) {
                         { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(14.dp), tint = AppColors.success) }
                     } else null,
-                    label = { Text(label, fontSize = 11.sp) }
+                    label = { Text(label, fontSize = 12.sp) }
                 )
             }
             FilterChip(
@@ -150,7 +150,7 @@ fun ConfigCloudReIpCard(reloadKey: Int = 0) {
                 leadingIcon = if (settings.gcpAccount.isConfigured) {
                     { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(14.dp), tint = AppColors.success) }
                 } else null,
-                label = { Text("GCP", fontSize = 11.sp) }
+                label = { Text("GCP", fontSize = 12.sp) }
             )
         }
 
@@ -164,7 +164,7 @@ fun ConfigCloudReIpCard(reloadKey: Int = 0) {
             OutlinedTextField(
                 value = newRegionInput,
                 onValueChange = { newRegionInput = it.trim().lowercase() },
-                label = { Text("Add OCI region (e.g. eu-frankfurt-1)", fontSize = 11.sp) },
+                label = { Text("Add OCI region (e.g. eu-frankfurt-1)", fontSize = 12.sp) },
                 singleLine = true,
                 textStyle = AppTextStyles.mono,
                 modifier = Modifier.weight(1f)
@@ -204,8 +204,8 @@ fun ConfigCloudReIpCard(reloadKey: Int = 0) {
                         ociFingerprint = parsed.fingerprint
                     }
                 },
-                label = { Text("Quick paste ~/.oci/config snippet (optional)", fontSize = 11.sp) },
-                placeholder = { Text("user=ocid1.user...\nfingerprint=aa:bb...\ntenancy=ocid1.tenancy...", fontSize = 11.sp) },
+                label = { Text("Quick paste ~/.oci/config snippet (optional)", fontSize = 12.sp) },
+                placeholder = { Text("user=ocid1.user...\nfingerprint=aa:bb...\ntenancy=ocid1.tenancy...", fontSize = 12.sp) },
                 maxLines = 3,
                 textStyle = AppTextStyles.mono,
                 modifier = Modifier.fillMaxWidth()
@@ -214,7 +214,7 @@ fun ConfigCloudReIpCard(reloadKey: Int = 0) {
             OutlinedTextField(
                 value = ociTenancy,
                 onValueChange = { ociTenancy = it },
-                label = { Text("Tenancy OCID ($selectedTab)", fontSize = 11.sp) },
+                label = { Text("Tenancy OCID ($selectedTab)", fontSize = 12.sp) },
                 singleLine = true,
                 textStyle = AppTextStyles.mono,
                 modifier = Modifier.fillMaxWidth()
@@ -223,7 +223,7 @@ fun ConfigCloudReIpCard(reloadKey: Int = 0) {
             OutlinedTextField(
                 value = ociUser,
                 onValueChange = { ociUser = it },
-                label = { Text("User OCID", fontSize = 11.sp) },
+                label = { Text("User OCID", fontSize = 12.sp) },
                 singleLine = true,
                 textStyle = AppTextStyles.mono,
                 modifier = Modifier.fillMaxWidth()
@@ -232,7 +232,7 @@ fun ConfigCloudReIpCard(reloadKey: Int = 0) {
             OutlinedTextField(
                 value = ociFingerprint,
                 onValueChange = { ociFingerprint = it },
-                label = { Text("API Key Fingerprint", fontSize = 11.sp) },
+                label = { Text("API Key Fingerprint", fontSize = 12.sp) },
                 singleLine = true,
                 textStyle = AppTextStyles.mono,
                 modifier = Modifier.fillMaxWidth()
@@ -241,7 +241,7 @@ fun ConfigCloudReIpCard(reloadKey: Int = 0) {
             OutlinedTextField(
                 value = ociCompartment,
                 onValueChange = { ociCompartment = it },
-                label = { Text("Compartment OCID (optional, defaults to Tenancy)", fontSize = 11.sp) },
+                label = { Text("Compartment OCID (optional, defaults to Tenancy)", fontSize = 12.sp) },
                 singleLine = true,
                 textStyle = AppTextStyles.mono,
                 modifier = Modifier.fillMaxWidth()
@@ -250,8 +250,8 @@ fun ConfigCloudReIpCard(reloadKey: Int = 0) {
             OutlinedTextField(
                 value = ociPem,
                 onValueChange = { ociPem = it },
-                label = { Text("OCI API Private Key (PEM)", fontSize = 11.sp) },
-                placeholder = { Text("-----BEGIN PRIVATE KEY-----\n...", fontSize = 11.sp) },
+                label = { Text("OCI API Private Key (PEM)", fontSize = 12.sp) },
+                placeholder = { Text("-----BEGIN PRIVATE KEY-----\n...", fontSize = 12.sp) },
                 minLines = 3,
                 maxLines = 5,
                 textStyle = AppTextStyles.mono,
@@ -329,8 +329,8 @@ fun ConfigCloudReIpCard(reloadKey: Int = 0) {
             OutlinedTextField(
                 value = gcpJson,
                 onValueChange = { gcpJson = it },
-                label = { Text("GCP Service Account JSON Key", fontSize = 11.sp) },
-                placeholder = { Text("{\"type\":\"service_account\",\"project_id\":...,\"private_key\":...}", fontSize = 11.sp) },
+                label = { Text("GCP Service Account JSON Key", fontSize = 12.sp) },
+                placeholder = { Text("{\"type\":\"service_account\",\"project_id\":...,\"private_key\":...}", fontSize = 12.sp) },
                 minLines = 4,
                 maxLines = 6,
                 textStyle = AppTextStyles.mono,
@@ -341,8 +341,8 @@ fun ConfigCloudReIpCard(reloadKey: Int = 0) {
                 OutlinedTextField(
                     value = gcpZone,
                     onValueChange = { gcpZone = it },
-                    label = { Text("Zone", fontSize = 11.sp) },
-                    placeholder = { Text("europe-west4-a", fontSize = 11.sp) },
+                    label = { Text("Zone", fontSize = 12.sp) },
+                    placeholder = { Text("europe-west4-a", fontSize = 12.sp) },
                     singleLine = true,
                     textStyle = AppTextStyles.mono,
                     modifier = Modifier.weight(1f)
@@ -350,8 +350,8 @@ fun ConfigCloudReIpCard(reloadKey: Int = 0) {
                 OutlinedTextField(
                     value = gcpInstance,
                     onValueChange = { gcpInstance = it },
-                    label = { Text("Instance Name", fontSize = 11.sp) },
-                    placeholder = { Text("instance-name", fontSize = 11.sp) },
+                    label = { Text("Instance Name", fontSize = 12.sp) },
+                    placeholder = { Text("instance-name", fontSize = 12.sp) },
                     singleLine = true,
                     textStyle = AppTextStyles.mono,
                     modifier = Modifier.weight(1f)

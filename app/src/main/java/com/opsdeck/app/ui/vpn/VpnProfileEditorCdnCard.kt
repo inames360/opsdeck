@@ -105,7 +105,7 @@ internal fun VpnProfileEditorCdnOverrideCard(
                 if (isTestingCfEdges) {
                     CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
                 } else {
-                    Text("Find Fast IP", fontSize = 11.sp)
+                    Text("Find Fast IP", fontSize = 12.sp)
                 }
             }
         }
@@ -125,7 +125,7 @@ internal fun VpnProfileEditorCdnOverrideCard(
                     FilterChip(
                         selected = cdnAddressOverride.trim() == hit.ip,
                         onClick = { onCdnAddressChange(hit.ip) },
-                        label = { Text("${hit.ip} · ${hit.rttMs}ms", fontSize = 11.sp) }
+                        label = { Text("${hit.ip} · ${hit.rttMs}ms", fontSize = 12.sp) }
                     )
                 }
             }
@@ -138,13 +138,13 @@ internal fun VpnProfileEditorCdnOverrideCard(
             FilterChip(
                 selected = cdnPortOverride == 0,
                 onClick = { onCdnPortChange(0) },
-                label = { Text("Default", fontSize = 11.sp) }
+                label = { Text("Default", fontSize = 12.sp) }
             )
             CloudflareEdgeTester.CLOUDFLARE_HTTPS_PORTS.forEach { cfPort ->
                 FilterChip(
                     selected = cdnPortOverride == cfPort,
                     onClick = { onCdnPortChange(cfPort) },
-                    label = { Text("$cfPort", fontSize = 11.sp) }
+                    label = { Text("$cfPort", fontSize = 12.sp) }
                 )
             }
         }

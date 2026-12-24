@@ -110,7 +110,7 @@ fun ConfigInteractiveRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(modifier = Modifier.weight(1f)) {
-            Text(text = label, style = MaterialTheme.typography.labelSmall, color = AppColors.textMuted, fontSize = 11.sp)
+            Text(text = label, style = MaterialTheme.typography.labelSmall, color = AppColors.textMuted, fontSize = 12.sp)
             // An empty secret shows "Not set" instead of mask dots, so nobody assumes a token is saved
             Text(
                 text = if (isSet) value else "Not set",

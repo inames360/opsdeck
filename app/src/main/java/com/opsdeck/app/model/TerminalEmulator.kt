@@ -408,6 +408,10 @@ class TerminalEmulator(columns: Int = 80, rows: Int = 24) {
         }
     }
 
+    /** Plain text of the line the cursor is on. */
+    @Synchronized
+    fun cursorLineText(): String = String(grid[cursorY.coerceIn(0, rows - 1)]).trimEnd()
+
     @Synchronized
     fun clear() {
         for (r in 0 until rows) {

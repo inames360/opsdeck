@@ -32,7 +32,8 @@ internal object VpnCoreLaunchSupport {
         localProxy: OpsDeckVpnService.LocalHttpProxyEndpoint,
         hasGeoipDat: Boolean = hasGeositeDat,
         lanPorts: VpnServiceRuntimeSupport.LanProxyPorts = VpnServiceRuntimeSupport.LanProxyPorts(),
-        localSocksPort: Int = 0
+        localSocksPort: Int = 0,
+        blockedSitesLogPath: String? = null
     ): String = if (isAdBlockOnly) {
         XrayConfigBuilder.buildAdBlockOnlyConfigJson(
             useAdBlockDns = settings.useAdBlockDns,
@@ -48,7 +49,8 @@ internal object VpnCoreLaunchSupport {
             blockedRegexPatterns = adBlock.blockedRegexPatterns,
             allowLanProxy = lanPorts.isActive,
             lanSocksPort = if (lanPorts.socksPort > 0) lanPorts.socksPort else 10808,
-            lanHttpPort = if (lanPorts.httpPort > 0) lanPorts.httpPort else 10809
+            lanHttpPort = if (lanPorts.httpPort > 0) lanPorts.httpPort else 10809,
+            blockedSitesLogPath = blockedSitesLogPath
         )
     } else {
         XrayConfigBuilder.buildXrayConfigJson(
@@ -79,7 +81,8 @@ internal object VpnCoreLaunchSupport {
             cnAllowedDomains = adBlock.cnAllowedDomains,
             allowLanProxy = lanPorts.isActive,
             lanSocksPort = if (lanPorts.socksPort > 0) lanPorts.socksPort else 10808,
-            lanHttpPort = if (lanPorts.httpPort > 0) lanPorts.httpPort else 10809
+            lanHttpPort = if (lanPorts.httpPort > 0) lanPorts.httpPort else 10809,
+            blockedSitesLogPath = blockedSitesLogPath
         )
     }
 

@@ -1,5 +1,17 @@
 package com.opsdeck.app.ui
 
+import com.opsdeck.app.R
+import androidx.compose.ui.res.stringResource
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.opsdeck.app.ui.components.LocalAppMessenger
+import com.opsdeck.app.ui.vpn.VpnViewModel
+import com.opsdeck.app.ui.vpn.runLatencyTest
+import com.opsdeck.app.ui.vpn.vpnTitleRes
+import com.opsdeck.app.vpn.OpsDeckVpnService
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
@@ -89,6 +101,8 @@ internal fun MainScreenTopBar(
             },
             colors = TopAppBarDefaults.topAppBarColors(containerColor = AppColors.background)
         )
+    } else if (currentTab == NavTab.VPN) {
+        VpnTopBar(context = context, alertCount = incidentCount, onOpenAlerts = onOpenAlerts, onOpenSettings = onOpenSettings)
     } else {
         AppTopBar(
             title = currentTab.title,
@@ -104,6 +118,35 @@ internal fun MainScreenTopBar(
             onOpenSettings = onOpenSettings
         )
     }
+}
+
+/** On the VPN tab the bar is about the VPN: its state instead of the node count, and refresh tests server latency. */
+@Composable
+private fun VpnTopBar(context: Context, alertCount: Int, onOpenAlerts: () -> Unit, onOpenSettings: () -> Unit) {
+    val vpnViewModel: VpnViewModel = viewModel()
+    val uiState by vpnViewModel.uiState.collectAsStateWithLifecycle()
+    val messenger = LocalAppMessenger.current
+    // Speed updates arrive every few seconds; only a new title redraws the bar
+    val statusFlow = remember {
+        OpsDeckVpnService.state.map { snapshot ->
+            vpnTitleRes(
+                snapshot.state,
+                snapshot.health,
+                snapshot.activeProfileId == OpsDeckVpnService.PROFILE_ID_ADBLOCK_ONLY
+            )
+        }.distinctUntilChanged()
+    }
+    val status by statusFlow.collectAsStateWithLifecycle(initialValue = R.string.vpn_title_off)
+    AppTopBar(
+        title = NavTab.VPN.title,
+        subtitle = stringResource(status),
+        isRefreshing = uiState.isProbingDelays,
+        alertCount = alertCount,
+        onRefresh = { runLatencyTest(vpnViewModel, context, messenger) },
+        onOpenAlerts = onOpenAlerts,
+        onOpenSettings = onOpenSettings,
+        refreshLabel = stringResource(R.string.vpn_test_latency)
+    )
 }
 
 /**

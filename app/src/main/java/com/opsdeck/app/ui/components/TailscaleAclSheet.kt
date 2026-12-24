@@ -288,7 +288,7 @@ fun TailscaleAclSheet(
                                         )
                                         Text(
                                             text = if (entry.ipv4.isNotBlank()) "IPv4: ${entry.ipv4}" else "IPv4: DNS-only",
-                                            style = AppTextStyles.mono.copy(fontSize = 11.sp),
+                                            style = AppTextStyles.mono.copy(fontSize = 12.sp),
                                             color = AppColors.primary
                                         )
                                     }
@@ -329,7 +329,7 @@ fun TailscaleAclSheet(
                     value = policyText,
                     onValueChange = { aclViewModel.updatePolicyText(it) },
                     label = { Text("Tailnet Policy File (HuJSON)") },
-                    textStyle = AppTextStyles.mono.copy(fontSize = 11.5.sp),
+                    textStyle = AppTextStyles.mono.copy(fontSize = 12.sp),
                     keyboardOptions = KeyboardOptions(
                         autoCorrectEnabled = false,
                         capitalization = KeyboardCapitalization.None

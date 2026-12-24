@@ -274,12 +274,12 @@ fun LazyListScope.vpnPerAppSectionItems(
                     FilterChip(
                         selected = presetApplyMode == PerAppPresetApplyMode.REPLACE,
                         onClick = { onSelectPresetApplyMode(PerAppPresetApplyMode.REPLACE) },
-                        label = { Text("Replace", fontSize = 11.sp) }
+                        label = { Text("Replace", fontSize = 12.sp) }
                     )
                     FilterChip(
                         selected = presetApplyMode == PerAppPresetApplyMode.MERGE,
                         onClick = { onSelectPresetApplyMode(PerAppPresetApplyMode.MERGE) },
-                        label = { Text("+ Add", fontSize = 11.sp) }
+                        label = { Text("+ Add", fontSize = 12.sp) }
                     )
                 }
             }
@@ -327,7 +327,7 @@ fun LazyListScope.vpnPerAppSectionItems(
                         label = {
                             Text(
                                 text = chipText,
-                                fontSize = 11.sp,
+                                fontSize = 12.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -419,7 +419,7 @@ fun LazyListScope.vpnPerAppSectionItems(
                             label = {
                                 Text(
                                     text = "${customPreset.name} · $modeTag ($matchedCount)",
-                                    fontSize = 11.sp,
+                                    fontSize = 12.sp,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -473,7 +473,7 @@ fun LazyListScope.vpnPerAppSectionItems(
                         label = { Text("Search apps (${selectedPackagesSet.size} selected)", fontSize = 12.sp) }
                     )
                     TextButton(onClick = onToggleShowSystemApps) {
-                        Text(if (showSystemApps) "User only" else "+ System", fontSize = 11.sp)
+                        Text(if (showSystemApps) "User only" else "+ System", fontSize = 12.sp)
                     }
                 }
 
@@ -489,7 +489,7 @@ fun LazyListScope.vpnPerAppSectionItems(
                         label = {
                             Text(
                                 "Selected (${selectedPackagesSet.size})",
-                                fontSize = 11.sp,
+                                fontSize = 12.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -501,7 +501,7 @@ fun LazyListScope.vpnPerAppSectionItems(
                         enabled = selectedPackagesSet.isNotEmpty(),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
                     ) {
-                        Text("Save preset", fontSize = 11.sp)
+                        Text("Save preset", fontSize = 12.sp)
                     }
                     TextButton(
                         onClick = onRequestClearSelectedApps,
@@ -510,7 +510,7 @@ fun LazyListScope.vpnPerAppSectionItems(
                     ) {
                         Text(
                             "Clear",
-                            fontSize = 11.sp,
+                            fontSize = 12.sp,
                             color = if (selectedPackagesSet.isNotEmpty()) AppColors.danger else AppColors.textMuted
                         )
                     }
@@ -574,7 +574,7 @@ fun LazyListScope.vpnPerAppSectionItems(
                         Text(
                             subtitle,
                             fontFamily = FontFamily.Monospace,
-                            fontSize = 11.sp,
+                            fontSize = 12.sp,
                             color = AppColors.textMuted,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis

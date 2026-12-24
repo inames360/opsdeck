@@ -49,7 +49,8 @@ fun AppTopBar(
     alertCount: Int,
     onRefresh: () -> Unit,
     onOpenAlerts: () -> Unit,
-    onOpenSettings: () -> Unit
+    onOpenSettings: () -> Unit,
+    refreshLabel: String = "Refresh all nodes"
 ) {
     TopAppBar(
         title = {
@@ -75,7 +76,7 @@ fun AppTopBar(
                 if (isRefreshing) {
                     CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
                 } else {
-                    Icon(imageVector = Icons.Default.Refresh, contentDescription = "Refresh all nodes")
+                    Icon(imageVector = Icons.Default.Refresh, contentDescription = refreshLabel)
                 }
             }
             IconButton(onClick = onOpenAlerts) {

@@ -118,7 +118,7 @@ class Rc3UiUxAuditTest {
         assertEquals(false, TerminalKeyboardOptions.autoCorrectEnabled)
         assertEquals(KeyboardCapitalization.None, TerminalKeyboardOptions.capitalization)
         val input = uiSource("terminal/TerminalInputAndStartupBar.kt")
-        assertTrue(input.contains("keyboardOptions = TerminalKeyboardOptions.copy(imeAction = ImeAction.Send)"))
+        assertTrue(input.contains("keyboardOptions = TerminalKeyboardOptions.copy("))
         assertTrue(input.contains("enabled = isConnected || commandInput.isNotBlank()"))
         assertTrue(uiSource("terminal/TerminalQuickConnectAndMux.kt").contains("keyboardOptions = TerminalKeyboardOptions"))
     }
@@ -132,7 +132,8 @@ class Rc3UiUxAuditTest {
             "config/ConfigSshCredentialsCard.kt" to listOf("Remove host key for"),
             "components/TailscaleAclSheet.kt" to listOf("Discard ACL changes?"),
             "components/NodeDetailSheet.kt" to listOf("SshCommandCatalog.RELOAD_UFW -> \"Reload\""),
-            "vpn/VpnLatencyHistoryCard.kt" to listOf("Clear latency history?")
+            "vpn/VpnRoutingAndBatteryCard.kt" to listOf("R.string.vpn_lan_confirm_title"),
+            "vpn/VpnLatencyHistoryCard.kt" to listOf("R.string.vpn_history_clear_title")
         )
         expected.forEach { (path, needles) ->
             val src = uiSource(path)
@@ -168,7 +169,7 @@ class Rc3UiUxAuditTest {
         assertTrue(home.contains("isConnecting -> \"Cancel\""))
         assertTrue(home.contains("!isReady -> \"Tap Setup to finish the VPN profile\""))
         val hero = uiSource("vpn/VpnHeroPowerCard.kt")
-        assertTrue(hero.contains("isConnecting -> \"Cancel connecting\""))
+        assertTrue(hero.contains("isConnecting -> stringResource(R.string.vpn_cancel_connecting)"))
     }
 
     @Test

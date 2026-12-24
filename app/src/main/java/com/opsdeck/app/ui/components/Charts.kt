@@ -65,7 +65,7 @@ fun TimeSeriesChart(
     val gridColor = AppColors.chartGrid
     val labelColor = AppColors.textMuted
     val measurer = rememberTextMeasurer()
-    val labelStyle = remember(labelColor) { TextStyle(fontSize = 11.sp, color = labelColor) }
+    val labelStyle = remember(labelColor) { TextStyle(fontSize = 12.sp, color = labelColor) }
     val linePath = remember { Path() }
     val areaPath = remember { Path() }
 

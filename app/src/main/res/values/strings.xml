@@ -3,6 +3,14 @@
     <string name="vpn_widget_description">Toggle Xray-core VPN and view live server status</string>
     <string name="vpn_widget_title_app">OpsDeck VPN</string>
     <string name="vpn_widget_status_off">VPN Off</string>
-    <string name="vpn_widget_subtitle_default">Tap Connect to start Xray</string>
+    <string name="vpn_widget_subtitle_default">Tap Connect to start</string>
     <string name="vpn_widget_action_connect">Connect</string>
+    <string name="vpn_widget_action_on">ON</string>
+    <string name="vpn_widget_error">VPN Error</string>
+    <string name="vpn_widget_adblock">AdBlock Active</string>
+    <string name="vpn_widget_direct">Direct internet (no VPN)</string>
+    <string name="vpn_widget_protected">VPN Protected</string>
+    <string name="vpn_widget_verifying">VPN Verifying…</string>
+    <string name="vpn_widget_no_traffic">VPN Connected · No traffic</string>
+    <string name="vpn_widget_inspect">Tap to inspect</string>
 </resources>

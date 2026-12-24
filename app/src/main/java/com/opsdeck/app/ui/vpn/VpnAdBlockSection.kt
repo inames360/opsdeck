@@ -1,5 +1,7 @@
 package com.opsdeck.app.ui.vpn
 
+import com.opsdeck.app.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -38,8 +40,8 @@ import com.opsdeck.app.ui.components.AppCard
 import com.opsdeck.app.ui.theme.AppColors
 import com.opsdeck.app.ui.theme.AppTextStyles
 import com.opsdeck.app.vpn.AdBlockDomainInspection
-import com.opsdeck.app.vpn.AdBlockDomainVerdict
 import com.opsdeck.app.vpn.AdBlockListManager
+import com.opsdeck.app.vpn.BlockedSiteRecording
 import com.opsdeck.app.vpn.PerAppProxyMode
 import com.opsdeck.app.vpn.VpnSettings
 
@@ -83,8 +85,30 @@ fun LazyListScope.vpnAdBlockSectionItems(
     onAddCustomAllowedDomain: () -> Unit = {},
     onRemoveCustomAllowedDomain: (String) -> Unit = {},
     onSwitchPerAppToAllApps: () -> Unit = {},
-    onOpenPerAppTab: () -> Unit = {}
+    onOpenPerAppTab: () -> Unit = {},
+    recording: BlockedSiteRecording = BlockedSiteRecording(),
+    canRecordBlocked: Boolean = false,
+    onStartRecording: () -> Unit = {},
+    onStopRecording: () -> Unit = {}
 ) {
+    // First, because a broken site is the reason people come here
+    if (settings.usesAdBlockLists()) item(key = "adblock_fix_site") {
+        VpnBlockedSitesCard(
+            domainCheckInput = domainCheckInput,
+            onDomainCheckInputChange = onDomainCheckInputChange,
+            domainInspection = domainInspection,
+            isInspectingDomain = isInspectingDomain,
+            onCheckDomainClick = onCheckDomainClick,
+            onAllow = onQuickAllowDomain,
+            onBlock = onQuickBlockDomain,
+            recording = recording,
+            canRecord = canRecordBlocked,
+            allowedDomains = settings.customAllowedDomains,
+            onStartRecording = onStartRecording,
+            onStopRecording = onStopRecording
+        )
+    }
+
     item(key = "vpn_adblock_header") {
         AppCard {
             Row(
@@ -99,9 +123,9 @@ fun LazyListScope.vpnAdBlockSectionItems(
                 ) {
                     Icon(Icons.Default.Block, contentDescription = null, tint = AppColors.primary, modifier = Modifier.size(18.dp))
                     Column {
-                        Text("AdBlock & Filter Lists", style = MaterialTheme.typography.titleMedium, color = AppColors.textPrimary)
+                        Text(stringResource(R.string.adb_title), style = MaterialTheme.typography.titleMedium, color = AppColors.textPrimary)
                         Text(
-                            text = "Xray blackhole + bundled geosite ads + EasyList filters",
+                            text = stringResource(R.string.adb_subtitle),
                             style = MaterialTheme.typography.bodySmall,
                             color = AppColors.textSecondary
                         )
@@ -117,12 +141,12 @@ fun LazyListScope.vpnAdBlockSectionItems(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Block Ad Only (No VPN)", style = MaterialTheme.typography.bodyMedium, color = AppColors.textPrimary)
+                    Text(stringResource(R.string.adb_only_title), style = MaterialTheme.typography.bodyMedium, color = AppColors.textPrimary)
                     Text(
                         text = if (isAdBlockOnlyRunning) {
-                            "Active · Blocking ads locally with direct internet"
+                            stringResource(R.string.adb_only_active)
                         } else {
-                            "Filter ads on-device without routing traffic through a remote VPN server"
+                            stringResource(R.string.adb_only_hint)
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = if (isAdBlockOnlyRunning) AppColors.success else AppColors.textSecondary
@@ -138,8 +162,8 @@ fun LazyListScope.vpnAdBlockSectionItems(
                     )
                 ) {
                     Text(
-                        text = if (isAdBlockOnlyRunning) "Block Ad Only: ON" else "Block Ad Only",
-                        fontSize = 11.sp
+                        text = if (isAdBlockOnlyRunning) stringResource(R.string.adb_only_on) else stringResource(R.string.adb_only),
+                        fontSize = 12.sp
                     )
                 }
             }
@@ -151,8 +175,8 @@ fun LazyListScope.vpnAdBlockSectionItems(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Block Ad Only filters all apps", style = MaterialTheme.typography.bodyMedium, color = AppColors.textPrimary)
-                    Text("Ignore VPN Per-App filter when running Block Ad Only", style = MaterialTheme.typography.bodySmall, color = AppColors.textSecondary)
+                    Text(stringResource(R.string.adb_only_all_title), style = MaterialTheme.typography.bodyMedium, color = AppColors.textPrimary)
+                    Text(stringResource(R.string.adb_only_all_hint), style = MaterialTheme.typography.bodySmall, color = AppColors.textSecondary)
                 }
                 Switch(checked = settings.effectiveAdBlockOnlyAllApps, onCheckedChange = null)
             }
@@ -162,19 +186,19 @@ fun LazyListScope.vpnAdBlockSectionItems(
                 val perAppWarning = if (settings.effectiveAdBlockOnlyAllApps) {
                     when (settings.perAppMode) {
                         PerAppProxyMode.ONLY_SELECTED ->
-                            "Block Ad Only filters all apps. VPN + AdBlock only filters ${settings.selectedAppPackages.size} selected app(s)."
+                            stringResource(R.string.adb_scope_only, settings.selectedAppPackages.size)
                         PerAppProxyMode.BYPASS_SELECTED ->
-                            "Block Ad Only filters all apps. VPN + AdBlock bypasses ${settings.selectedAppPackages.size} app(s) — use All Apps + Split Routing (LAN+CN) to filter CN apps like Douyin over VPN."
+                            stringResource(R.string.adb_scope_bypass, settings.selectedAppPackages.size)
                         PerAppProxyMode.ALL_APPS -> ""
                     }
                 } else when (settings.perAppMode) {
                     PerAppProxyMode.ONLY_SELECTED -> if (settings.selectedAppPackages.isEmpty()) {
-                        "Per-App Proxy is 'Only Selected (0 apps)' — Block Ad Only & VPN cannot start until apps are selected or switched to All Apps."
+                        stringResource(R.string.adb_scope_empty)
                     } else {
-                        "Per-App scope active: only ${settings.selectedAppPackages.size} selected app(s) enter the tunnel — all other apps bypass AdBlock."
+                        stringResource(R.string.adb_scope_only_active, settings.selectedAppPackages.size)
                     }
                     PerAppProxyMode.BYPASS_SELECTED ->
-                        "Per-App scope active: ${settings.selectedAppPackages.size} bypassed app(s) skip AdBlock."
+                        stringResource(R.string.adb_scope_bypass_active, settings.selectedAppPackages.size)
                     PerAppProxyMode.ALL_APPS -> ""
                 }
                 Text(
@@ -191,13 +215,13 @@ fun LazyListScope.vpnAdBlockSectionItems(
                         onClick = onSwitchPerAppToAllApps,
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
                     ) {
-                        Text("Use All Apps", fontSize = 11.sp)
+                        Text(stringResource(R.string.adb_use_all_apps), fontSize = 12.sp)
                     }
                     OutlinedButton(
                         onClick = onOpenPerAppTab,
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
                     ) {
-                        Text("Edit Per-App", fontSize = 11.sp)
+                        Text(stringResource(R.string.adb_edit_per_app), fontSize = 12.sp)
                     }
                 }
             }
@@ -210,8 +234,8 @@ fun LazyListScope.vpnAdBlockSectionItems(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Ad-blocking DNS (ControlD 76.76.2.2)", style = MaterialTheme.typography.bodyMedium, color = AppColors.textPrimary)
-                        Text("Extra DNS-level ad & tracker filtering", style = MaterialTheme.typography.bodySmall, color = AppColors.textSecondary)
+                        Text(stringResource(R.string.adb_dns_title), style = MaterialTheme.typography.bodyMedium, color = AppColors.textPrimary)
+                        Text(stringResource(R.string.adb_dns_hint), style = MaterialTheme.typography.bodySmall, color = AppColors.textSecondary)
                     }
                     Switch(checked = settings.useAdBlockDns, onCheckedChange = null)
                 }
@@ -223,8 +247,8 @@ fun LazyListScope.vpnAdBlockSectionItems(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Strict DNS Guard (DoT, DoH & HTTPDNS)", style = MaterialTheme.typography.bodyMedium, color = AppColors.textPrimary)
-                        Text("Block external port 853, DoH & app HTTPDNS so apps cannot bypass AdBlock", style = MaterialTheme.typography.bodySmall, color = AppColors.textSecondary)
+                        Text(stringResource(R.string.adb_strict_title), style = MaterialTheme.typography.bodyMedium, color = AppColors.textPrimary)
+                        Text(stringResource(R.string.adb_strict_hint), style = MaterialTheme.typography.bodySmall, color = AppColors.textSecondary)
                     }
                     Switch(checked = settings.strictAdBlockDnsGuard, onCheckedChange = null)
                 }
@@ -236,8 +260,8 @@ fun LazyListScope.vpnAdBlockSectionItems(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Keep push services (JPush, Getui)", style = MaterialTheme.typography.bodyMedium, color = AppColors.textPrimary)
-                        Text("Turn on if Chinese apps miss notifications. Geosite ads are then blocked on connect, not at DNS", style = MaterialTheme.typography.bodySmall, color = AppColors.textSecondary)
+                        Text(stringResource(R.string.adb_push_title), style = MaterialTheme.typography.bodyMedium, color = AppColors.textPrimary)
+                        Text(stringResource(R.string.adb_push_hint), style = MaterialTheme.typography.bodySmall, color = AppColors.textSecondary)
                     }
                     Switch(checked = settings.keepPushServices, onCheckedChange = null)
                 }
@@ -249,15 +273,15 @@ fun LazyListScope.vpnAdBlockSectionItems(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Auto-apply list updates when idle", style = MaterialTheme.typography.bodyMedium, color = AppColors.textPrimary)
-                        Text("Quietly reload active tunnel when screen is off after Wi-Fi refresh", style = MaterialTheme.typography.bodySmall, color = AppColors.textSecondary)
+                        Text(stringResource(R.string.adb_auto_title), style = MaterialTheme.typography.bodyMedium, color = AppColors.textPrimary)
+                        Text(stringResource(R.string.adb_auto_hint), style = MaterialTheme.typography.bodySmall, color = AppColors.textSecondary)
                     }
                     Switch(checked = settings.adBlockAutoApplyRefresh, onCheckedChange = null)
                 }
 
                 Spacer(Modifier.height(8.dp))
                 val isGeositeOn = settings.effectiveGeositeAdsEnabled
-                val geositeLabel = if (geositeAdsCount > 0) "Xray Geosite Ads · $geositeAdsCount rules" else "Xray Geosite Ads"
+                val geositeLabel = if (geositeAdsCount > 0) stringResource(R.string.adb_geosite_count, geositeAdsCount) else stringResource(R.string.adb_geosite)
                 Row(
                     modifier = Modifier.fillMaxWidth().toggleable(value = isGeositeOn, role = Role.Switch, onValueChange = onToggleGeositeAds),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -265,7 +289,7 @@ fun LazyListScope.vpnAdBlockSectionItems(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(geositeLabel, style = MaterialTheme.typography.bodyMedium, color = AppColors.textPrimary)
-                        Text("Bundled geosite:category-ads-all database (offline)", style = MaterialTheme.typography.bodySmall, color = AppColors.textSecondary)
+                        Text(stringResource(R.string.adb_geosite_hint), style = MaterialTheme.typography.bodySmall, color = AppColors.textSecondary)
                     }
                     Switch(checked = isGeositeOn, onCheckedChange = null)
                 }
@@ -278,12 +302,12 @@ fun LazyListScope.vpnAdBlockSectionItems(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Global Ad-Free · ${AdBlockListManager.GLOBAL_AD_FREE_EFFECTIVE_COUNT} domains",
+                            text = stringResource(R.string.adb_global_title, AdBlockListManager.GLOBAL_AD_FREE_EFFECTIVE_COUNT),
                             style = MaterialTheme.typography.bodyMedium,
                             color = AppColors.textPrimary
                         )
                         Text(
-                            text = "Google/Meta, Xray defaults & international mobile ad SDKs (offline)",
+                            text = stringResource(R.string.adb_global_hint),
                             style = MaterialTheme.typography.bodySmall,
                             color = AppColors.textSecondary
                         )
@@ -299,12 +323,12 @@ fun LazyListScope.vpnAdBlockSectionItems(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "CN Apps Ad-Free · ${AdBlockListManager.BUILTIN_CN_AD_DOMAINS.size} domains + ${AdBlockListManager.BUILTIN_CN_REGEX_PATTERNS.size} patterns",
+                            text = stringResource(R.string.adb_cn_title, AdBlockListManager.BUILTIN_CN_AD_DOMAINS.size, AdBlockListManager.BUILTIN_CN_REGEX_PATTERNS.size),
                             style = MaterialTheme.typography.bodyMedium,
                             color = AppColors.textPrimary
                         )
                         Text(
-                            text = "Douyin/ByteDance, Kuaishou, Xiaohongshu, Tencent, Baidu, Alibaba, JD & CN SDKs (offline)",
+                            text = stringResource(R.string.adb_cn_hint),
                             style = MaterialTheme.typography.bodySmall,
                             color = AppColors.textSecondary
                         )
@@ -322,13 +346,13 @@ fun LazyListScope.vpnAdBlockSectionItems(
                         AdBlockListManager.BUILTIN_LISTS.any { it.id in enabledAdBlockSet && it.url.isNotBlank() }
                     val isStale = hasRemoteSelected && AdBlockListManager.isStale(settings.adBlockLastUpdatedMs)
                     val subtitle = if (!hasRemoteSelected) {
-                        "Offline lists active · no remote lists selected"
+                        stringResource(R.string.adb_offline_only)
                     } else {
-                        "${AdBlockListManager.formatFreshnessLabel(settings.adBlockLastUpdatedMs)} · Auto-updates on Wi-Fi every 3d"
+                        stringResource(R.string.adb_auto_update, adBlockFreshnessText(settings.adBlockLastUpdatedMs))
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Filter lists (${settings.enabledAdBlockListIds.size + settings.customAdBlockListUrls.size} selected)",
+                            text = stringResource(R.string.adb_lists_title, settings.enabledAdBlockListIds.size + settings.customAdBlockListUrls.size),
                             style = MaterialTheme.typography.labelLarge,
                             color = AppColors.textPrimary
                         )
@@ -346,18 +370,18 @@ fun LazyListScope.vpnAdBlockSectionItems(
                         if (isUpdatingLists) {
                             CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
                             Spacer(Modifier.width(6.dp))
-                            Text("Updating…", fontSize = 11.sp)
+                            Text(stringResource(R.string.adb_updating), fontSize = 12.sp)
                         } else {
                             Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(14.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("Update lists", fontSize = 11.sp)
+                            Text(stringResource(R.string.adb_update), fontSize = 12.sp)
                         }
                     }
                 }
                 if (adBlockCapReached) {
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        text = "60,000 global domain cap reached — later enabled lists are truncated. Disable overlapping lists for full coverage.",
+                        text = stringResource(R.string.adb_cap),
                         style = MaterialTheme.typography.bodySmall,
                         color = AppColors.warning
                     )
@@ -376,8 +400,8 @@ fun LazyListScope.vpnAdBlockSectionItems(
             val eligibleCount = cachedEligibleByListId[filterList.id] ?: cachedCount
             val countSuffix = when {
                 cachedCount <= 0 -> ""
-                eligibleCount > cachedCount -> " · kept $cachedCount of $eligibleCount"
-                else -> " · $cachedCount domains"
+                eligibleCount > cachedCount -> stringResource(R.string.adb_kept, cachedCount, eligibleCount)
+                else -> stringResource(R.string.adb_domains_suffix, cachedCount)
             }
             Row(
                 modifier = Modifier
@@ -391,6 +415,7 @@ fun LazyListScope.vpnAdBlockSectionItems(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Checkbox(checked = isChecked, onCheckedChange = null)
+                Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "${filterList.name}$countSuffix",
@@ -401,7 +426,7 @@ fun LazyListScope.vpnAdBlockSectionItems(
                     )
                     val listError = listErrorsById[filterList.id]
                     Text(
-                        text = if (!listError.isNullOrBlank()) "Error: $listError" else filterList.description,
+                        text = if (!listError.isNullOrBlank()) stringResource(R.string.adb_error, listError) else filterListDescriptionRes(filterList.id)?.let { stringResource(it) } ?: filterList.description,
                         style = MaterialTheme.typography.bodySmall,
                         color = if (!listError.isNullOrBlank()) AppColors.danger else AppColors.textSecondary,
                         maxLines = 1,
@@ -419,93 +444,24 @@ fun LazyListScope.vpnAdBlockSectionItems(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     OutlinedTextField(
-                        value = domainCheckInput,
-                        onValueChange = onDomainCheckInputChange,
-                        modifier = Modifier.weight(1f),
-                        singleLine = true,
-                        label = { Text("Test a domain", fontSize = 12.sp) },
-                        placeholder = { Text("ads.example.com", fontSize = 11.sp) },
-                        isError = domainCheckInput.isNotBlank() && AdBlockListManager.normalizeCustomDomain(domainCheckInput) == null
-                    )
-                    OutlinedButton(
-                        onClick = onCheckDomainClick,
-                        enabled = !isInspectingDomain && AdBlockListManager.normalizeCustomDomain(domainCheckInput) != null
-                    ) {
-                        if (isInspectingDomain) {
-                            CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
-                        } else {
-                            Text("Check")
-                        }
-                    }
-                }
-                if (domainInspection != null && domainInspection.verdict != AdBlockDomainVerdict.INVALID) {
-                    Spacer(Modifier.height(6.dp))
-                    val summaryText = when (domainInspection.verdict) {
-                        AdBlockDomainVerdict.ALLOWED_BY_USER -> "Allowed by User Allowlist"
-                        AdBlockDomainVerdict.BLOCKED_CUSTOM -> "Blocked by ${domainInspection.matchedSources.joinToString(", ")}"
-                        AdBlockDomainVerdict.BLOCKED_FILTER -> "Blocked by ${domainInspection.matchedSources.joinToString(", ")}"
-                        AdBlockDomainVerdict.NOT_BLOCKED -> if (domainInspection.matchedSources.isNotEmpty()) {
-                            "Not blocked · ${domainInspection.matchedSources.joinToString(", ")}"
-                        } else {
-                            "Not blocked by current rules"
-                        }
-                        AdBlockDomainVerdict.INVALID -> ""
-                    }
-                    val summaryColor = when (domainInspection.verdict) {
-                        AdBlockDomainVerdict.ALLOWED_BY_USER -> AppColors.success
-                        AdBlockDomainVerdict.BLOCKED_CUSTOM, AdBlockDomainVerdict.BLOCKED_FILTER -> AppColors.warning
-                        AdBlockDomainVerdict.NOT_BLOCKED, AdBlockDomainVerdict.INVALID -> AppColors.textSecondary
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = "${domainInspection.normalizedDomain} · $summaryText",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = summaryColor,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        val isBlocked = domainInspection.verdict == AdBlockDomainVerdict.BLOCKED_CUSTOM ||
-                            domainInspection.verdict == AdBlockDomainVerdict.BLOCKED_FILTER
-                        OutlinedButton(
-                            onClick = {
-                                if (isBlocked) onQuickAllowDomain(domainInspection.normalizedDomain)
-                                else onQuickBlockDomain(domainInspection.normalizedDomain)
-                            },
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-                        ) {
-                            Text(if (isBlocked) "Allow" else "Block", fontSize = 11.sp)
-                        }
-                    }
-                }
-                Spacer(Modifier.height(8.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedTextField(
                         value = customListUrlInput,
                         onValueChange = onCustomListUrlInputChange,
                         modifier = Modifier.weight(1f),
                         singleLine = true,
-                        label = { Text("Add custom list URL", fontSize = 12.sp) },
-                        placeholder = { Text("https://.../list.txt", fontSize = 11.sp) }
+                        label = { Text(stringResource(R.string.adb_add_url), fontSize = 12.sp) },
+                        placeholder = { Text("https://.../list.txt", fontSize = 12.sp) }
                     )
                     OutlinedButton(
                         onClick = onAddCustomListUrl,
                         enabled = AdBlockListManager.isValidRemoteListUrl(customListUrlInput)
                     ) {
-                        Text("Add")
+                        Text(stringResource(R.string.adb_add))
                     }
                 }
                 if (customListUrlInput.trim().startsWith("http://", ignoreCase = true)) {
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = "Plain http:// filter URLs are unencrypted — prefer https://",
+                        text = stringResource(R.string.adb_http_warning),
                         style = MaterialTheme.typography.bodySmall,
                         color = AppColors.warning
                     )
@@ -521,15 +477,15 @@ fun LazyListScope.vpnAdBlockSectionItems(
                         onValueChange = onCustomDomainInputChange,
                         modifier = Modifier.weight(1f),
                         singleLine = true,
-                        label = { Text("Block single domain", fontSize = 12.sp) },
-                        placeholder = { Text("ads.example.com", fontSize = 11.sp) },
+                        label = { Text(stringResource(R.string.adb_block_domain), fontSize = 12.sp) },
+                        placeholder = { Text("ads.example.com", fontSize = 12.sp) },
                         isError = customDomainInput.isNotBlank() && AdBlockListManager.normalizeCustomDomain(customDomainInput) == null
                     )
                     OutlinedButton(
                         onClick = onAddCustomDomain,
                         enabled = AdBlockListManager.normalizeCustomDomain(customDomainInput) != null
                     ) {
-                        Text("Block")
+                        Text(stringResource(R.string.adb_block))
                     }
                 }
                 Spacer(Modifier.height(8.dp))
@@ -543,15 +499,15 @@ fun LazyListScope.vpnAdBlockSectionItems(
                         onValueChange = onCustomAllowedDomainInputChange,
                         modifier = Modifier.weight(1f),
                         singleLine = true,
-                        label = { Text("Allow domain (never block)", fontSize = 12.sp) },
-                        placeholder = { Text("example.com", fontSize = 11.sp) },
+                        label = { Text(stringResource(R.string.adb_allow_domain), fontSize = 12.sp) },
+                        placeholder = { Text("example.com", fontSize = 12.sp) },
                         isError = customAllowedDomainInput.isNotBlank() && AdBlockListManager.normalizeCustomDomain(customAllowedDomainInput) == null
                     )
                     OutlinedButton(
                         onClick = onAddCustomAllowedDomain,
                         enabled = AdBlockListManager.normalizeCustomDomain(customAllowedDomainInput) != null
                     ) {
-                        Text("Allow")
+                        Text(stringResource(R.string.adb_allow))
                     }
                 }
             }
@@ -572,15 +528,15 @@ fun LazyListScope.vpnAdBlockSectionItems(
                             text = url,
                             style = AppTextStyles.mono,
                             color = AppColors.textSecondary,
-                            fontSize = 11.sp,
+                            fontSize = 12.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = when {
-                                !customError.isNullOrBlank() -> "Error: $customError"
-                                customCount > 0 -> "$customCount domains"
-                                else -> "Not downloaded yet"
+                                !customError.isNullOrBlank() -> stringResource(R.string.adb_error, customError)
+                                customCount > 0 -> stringResource(R.string.adb_domains, customCount)
+                                else -> stringResource(R.string.adb_not_downloaded)
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = if (!customError.isNullOrBlank()) AppColors.danger else AppColors.textSecondary,
@@ -589,7 +545,7 @@ fun LazyListScope.vpnAdBlockSectionItems(
                         )
                     }
                     IconButton(onClick = { onRemoveCustomListUrl(url) }) {
-                        Icon(Icons.Default.Close, contentDescription = "Remove list", tint = AppColors.danger, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Default.Close, contentDescription = stringResource(R.string.adb_remove_list), tint = AppColors.danger, modifier = Modifier.size(16.dp))
                     }
                 }
             }
@@ -612,7 +568,7 @@ fun LazyListScope.vpnAdBlockSectionItems(
                         modifier = Modifier.weight(1f)
                     )
                     IconButton(onClick = { onRemoveCustomDomain(domain) }) {
-                        Icon(Icons.Default.Close, contentDescription = "Unblock $domain", tint = AppColors.danger, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Default.Close, contentDescription = stringResource(R.string.adb_unblock, domain), tint = AppColors.danger, modifier = Modifier.size(16.dp))
                     }
                 }
             }
@@ -626,7 +582,7 @@ fun LazyListScope.vpnAdBlockSectionItems(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        "Allow · $domain",
+                        stringResource(R.string.adb_allow_row, domain),
                         style = AppTextStyles.mono,
                         color = AppColors.success,
                         fontSize = 12.sp,
@@ -635,7 +591,7 @@ fun LazyListScope.vpnAdBlockSectionItems(
                         modifier = Modifier.weight(1f)
                     )
                     IconButton(onClick = { onRemoveCustomAllowedDomain(domain) }) {
-                        Icon(Icons.Default.Close, contentDescription = "Remove $domain from allowlist", tint = AppColors.danger, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Default.Close, contentDescription = stringResource(R.string.adb_remove_allowed, domain), tint = AppColors.danger, modifier = Modifier.size(16.dp))
                     }
                 }
             }

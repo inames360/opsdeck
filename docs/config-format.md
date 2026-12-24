@@ -1,4 +1,4 @@
-# `opsdeck-config` — OpsDeck configuration file format (`1.0.0-rc.13`)
+# `opsdeck-config` — OpsDeck configuration file format (`1.0.0-rc.14`)
 
 OpsDeck exports and imports its whole configuration as one JSON document. The same format is used for an
 optional seed bundled by a private build (the public build bundles none and starts empty). Machine-readable schema:
@@ -16,7 +16,7 @@ optional seed bundled by a private build (the public build bundles none and star
   "format": "opsdeck-config",
   "schemaVersion": 2,
   "minReaderVersion": 1,
-  "appVersion": "1.0.0-rc.13",
+  "appVersion": "1.0.0-rc.14",
   "exportedAt": "2026-12-01T15:04:05Z",
   "sections": { "fleet.nodes": { "version": 1, "data": { "items": [] } } },
   "extensions": {},

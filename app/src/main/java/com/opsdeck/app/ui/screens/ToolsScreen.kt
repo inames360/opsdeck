@@ -21,7 +21,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import com.opsdeck.app.ui.theme.Spacing
 
 enum class ToolsSegment(val label: String, val icon: ImageVector) {
-    MAINTENANCE("Maint.", Icons.Default.Build),
+    MAINTENANCE("Tasks", Icons.Default.Build),
     PERFORMANCE("Speed", Icons.Default.Speed),
     TERMINAL("Terminal", Icons.Default.Terminal)
 }

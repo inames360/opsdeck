@@ -140,11 +140,11 @@ fun DockerComposeCard(
                 if (isScanning) {
                     CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
                     Spacer(Modifier.width(6.dp))
-                    Text("Scanning…", fontSize = 11.sp)
+                    Text("Scanning…", fontSize = 12.sp)
                 } else {
                     Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(14.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text(if (hasScanned) "Refresh" else "Scan Stacks", fontSize = 11.sp)
+                    Text(if (hasScanned) "Refresh" else "Scan Stacks", fontSize = 12.sp)
                 }
             }
         }
@@ -209,7 +209,7 @@ fun DockerComposeCard(
                         ) {
                             Icon(Icons.Default.CloudDownload, contentDescription = null, modifier = Modifier.size(14.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("Pull+Up", fontSize = 11.sp, maxLines = 1)
+                            Text("Pull+Up", fontSize = 12.sp, maxLines = 1)
                         }
                         OutlinedButton(
                             onClick = {
@@ -221,7 +221,7 @@ fun DockerComposeCard(
                         ) {
                             Icon(Icons.Default.RestartAlt, contentDescription = null, modifier = Modifier.size(14.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("Restart", fontSize = 11.sp, maxLines = 1)
+                            Text("Restart", fontSize = 12.sp, maxLines = 1)
                         }
                         OutlinedButton(
                             onClick = { logStack = stack },
@@ -230,7 +230,7 @@ fun DockerComposeCard(
                         ) {
                             Icon(Icons.Default.Description, contentDescription = null, modifier = Modifier.size(14.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("Logs", fontSize = 11.sp, maxLines = 1)
+                            Text("Logs", fontSize = 12.sp, maxLines = 1)
                         }
                     }
                 }

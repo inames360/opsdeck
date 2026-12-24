@@ -69,12 +69,12 @@ fun FleetSnippetsCard(
                 FilterChip(
                     selected = !broadcastAll,
                     onClick = { broadcastAll = false },
-                    label = { Text(selectedNode.hostname, fontSize = 11.sp) }
+                    label = { Text(selectedNode.hostname, fontSize = 12.sp) }
                 )
                 FilterChip(
                     selected = broadcastAll,
                     onClick = { broadcastAll = true },
-                    label = { Text("All Online (${allNodes.count { it.isOnline }})", fontSize = 11.sp) }
+                    label = { Text("All Online (${allNodes.count { it.isOnline }})", fontSize = 12.sp) }
                 )
             }
         }
@@ -102,7 +102,7 @@ fun FleetSnippetsCard(
                             modifier = Modifier.size(15.dp)
                         )
                     },
-                    label = { Text(snippet.name, fontSize = 11.sp) }
+                    label = { Text(snippet.name, fontSize = 12.sp) }
                 )
             }
         }

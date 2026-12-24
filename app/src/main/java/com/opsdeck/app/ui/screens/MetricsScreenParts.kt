@@ -190,7 +190,7 @@ internal fun ActiveBenchmarkProgressBanner(
             if (onCancelBenchmark != null) {
                 Spacer(modifier = Modifier.width(8.dp))
                 TextButton(onClick = onCancelBenchmark) {
-                    Text("Stop", color = AppColors.danger, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text("Stop", color = AppColors.danger, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }

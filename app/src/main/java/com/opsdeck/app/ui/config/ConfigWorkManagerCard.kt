@@ -148,7 +148,7 @@ fun ConfigWorkManagerCard(
                                     )
                                 }
                             },
-                            label = { Text("${mins}m", fontSize = 11.sp) }
+                            label = { Text("${mins}m", fontSize = 12.sp) }
                         )
                     }
                 }
@@ -183,7 +183,7 @@ fun ConfigWorkManagerCard(
                                 FleetWorkScheduler.scheduleAiAndSslWork(context, requireUnmeteredWifi = false)
                             }
                         },
-                        label = { Text("Any network", fontSize = 11.sp) }
+                        label = { Text("Any network", fontSize = 12.sp) }
                     )
                     FilterChip(
                         selected = wifiOnlySync,
@@ -199,7 +199,7 @@ fun ConfigWorkManagerCard(
                                 FleetWorkScheduler.scheduleAiAndSslWork(context, requireUnmeteredWifi = true)
                             }
                         },
-                        label = { Text("Wi-Fi only", fontSize = 11.sp) }
+                        label = { Text("Wi-Fi only", fontSize = 12.sp) }
                     )
                 }
             }
@@ -277,7 +277,7 @@ fun ConfigWorkManagerCard(
                     modifier = Modifier.weight(1f),
                     shape = RoundedCornerShape(8.dp)
                 ) {
-                    Text("Cancel jobs", color = AppColors.textPrimary, fontSize = 11.sp)
+                    Text("Cancel jobs", color = AppColors.textPrimary, fontSize = 12.sp)
                 }
                 Button(
                     onClick = {
@@ -292,7 +292,7 @@ fun ConfigWorkManagerCard(
                     Text(
                         text = if (workUiState.isRunning) "Syncing…" else "Sync now",
                         fontWeight = FontWeight.Bold,
-                        fontSize = 11.sp
+                        fontSize = 12.sp
                     )
                 }
             }
