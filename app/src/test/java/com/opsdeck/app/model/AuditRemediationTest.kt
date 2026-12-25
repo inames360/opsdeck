@@ -221,7 +221,8 @@ class AuditRemediationTest {
             includeDefaultDomains = true
         )
         assertTrue(json.contains("\"protocol\":\"freedom\""))
-        assertTrue(json.contains("\"protocol\":\"blackhole\""))
+        assertFalse("blackhole is deprecated in Xray", json.contains("blackhole"))
+        assertTrue(json.contains("\"action\":\"block\""))
         assertTrue(json.contains("\"protocol\":\"dns\""))
         assertTrue(json.contains("\"outboundTag\":\"dns-out\""))
         assertTrue(json.contains("\"mtu\":1400"))

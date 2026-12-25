@@ -50,12 +50,9 @@ class ArchitectureRefactorVerificationTest {
         val direct = outbounds.first { it.asJsonObject.get("tag").asString == "direct" }.asJsonObject
         assertEquals(
             "UseIPv4",
-            direct.getAsJsonObject("settings").get("domainStrategy").asString
+            direct.getAsJsonObject("streamSettings").getAsJsonObject("sockopt").get("domainStrategy").asString
         )
-        assertNull(
-            "streamSettings.sockopt.domainStrategy is invalid in bundled libv2ray.aar SocketConfig",
-            direct.getAsJsonObject("streamSettings")?.getAsJsonObject("sockopt")?.get("domainStrategy")
-        )
+        assertNull("freedom.domainStrategy is deprecated in Xray", direct.getAsJsonObject("settings")?.get("domainStrategy"))
 
         val inbounds = root.getAsJsonArray("inbounds")
         val socks = inbounds.first { it.asJsonObject.get("tag").asString == "socks-in" }.asJsonObject
