@@ -5,6 +5,10 @@ All notable changes to OpsDeck are documented here. Versions follow `MAJOR.MINOR
 stage*100 + N` (stage 0 = pre, 1 = rc, 2 = final). Pre-releases up to 1.0.0-pre.99 used
 `major*1_000_000 + minor*10_000 + patch*100 + N`, which had no room after pre.99.
 
+## 1.0.0-rc.18 (versionCode 10000118) — 2026-12-25 — RELEASE CANDIDATE
+- Auto-switch: new "Skip Hong Kong & China servers" switch, off by default. When it is on, automatic switching never picks a server tagged HK or CN, because many AI services refuse access from there. Servers you choose yourself, and a preferred country you set to HK or CN, still work. Servers without a country are listed on the card, because they cannot be recognised.
+- Auto-switch: when no server is reachable, the card now says why it did not switch.
+
 ## 1.0.0-rc.17 (versionCode 10000117) — 2026-12-25 — RELEASE CANDIDATE
 Fixes found by running the real Xray core and OpsDeck's own configuration in a simulated China / Hong Kong network. Not checked on a physical device.
 - Privacy: when a VPN server was entered by name instead of IP address, the name of every site you opened was also sent unencrypted to AliDNS (223.5.5.5), outside the VPN. AliDNS is now asked only for the server's own name and, in the China bypass modes, for Chinese sites.

@@ -77,6 +77,20 @@ object VpnServerSwitchEngine {
     fun availableCountries(profiles: List<VpnProfile>): List<String> =
         profiles.map { inferCountryCode(it) }.distinct()
 
+    private val HK_CN_CODES = setOf("HK", "HKG", "CN", "CHN")
+
+    /** True when automatic switching must not pick [profile]. A country the user chose as preferred is always allowed. */
+    fun isSkippedByAutoSwitch(settings: VpnSettings, profile: VpnProfile): Boolean {
+        if (!settings.autoSwitchSkipHkCn) return false
+        val code = inferCountryCode(profile)
+        val chosen = settings.switchRule.usesCountry && settings.preferredCountryCode.trim().uppercase() == code
+        return code in HK_CN_CODES && !chosen
+    }
+
+    /** Servers without a country tag: they cannot be recognised as Hong Kong or China. */
+    fun untaggedProfiles(profiles: List<VpnProfile>): List<VpnProfile> =
+        profiles.filter { isSyncedProfile(it) && inferCountryCode(it) == "OTHER" }
+
     fun isSyncedProfile(profile: VpnProfile): Boolean =
         XrayConfigBuilder.parseProxyUri(profile.vlessUri) != null
 
@@ -218,6 +232,11 @@ object VpnServerSwitchEngine {
             ?: synced.find { it.id == settings.activeProfileId }
         val currentDelay = current?.let { measuredDelaysMs[it.id] ?: DELAY_UNTESTED } ?: DELAY_UNTESTED
         val isCurrentHealthy = current != null && currentDelay > 0L
+        // Only automatic picks are limited; the current server may be one the user chose by hand
+        val allowed = synced.filterNot { isSkippedByAutoSwitch(settings, it) }
+        val isCurrentAllowed = current != null && current in allowed
+        val fallbackTarget = current ?: allowed.firstOrNull()
+        val skippedNote = if (allowed.size < synced.size) " (Hong Kong and China servers skipped)" else ""
 
         fun fastestOf(candidates: List<VpnProfile>): Pair<VpnProfile, Long>? =
             candidates
@@ -232,17 +251,18 @@ object VpnServerSwitchEngine {
 
         return when (settings.switchRule) {
             VpnServerSwitchRule.AUTO_BEST_MS -> {
-                val best = fastestOf(synced)
+                val best = fastestOf(allowed)
                 if (best == null) {
                     SwitchDecision(
-                        targetProfile = current ?: synced.first(),
+                        targetProfile = fallbackTarget,
                         shouldSwitch = false,
-                        reason = "All servers unreachable during latency test",
+                        reason = if (isCurrentHealthy) "Staying on ${current?.name}: no other server reachable$skippedNote"
+                        else "All servers unreachable during latency test$skippedNote",
                         measuredDelaysMs = measuredDelaysMs
                     )
                 } else {
                     val margin = if (current != null) liveSwitchJitterMarginMs(currentDelay) else 0L
-                    if (liveTunnelActive && current != null && currentDelay > 0L && best.first.id != current.id && (currentDelay - best.second) < margin) {
+                    if (liveTunnelActive && isCurrentAllowed && current != null && currentDelay > 0L && best.first.id != current.id && (currentDelay - best.second) < margin) {
                         SwitchDecision(
                             targetProfile = current,
                             shouldSwitch = false,
@@ -314,7 +334,7 @@ object VpnServerSwitchEngine {
                         measuredDelaysMs = measuredDelaysMs
                     )
                 } else {
-                    val bestBackup = fastestOf(synced.filter { it.id != current?.id })
+                    val bestBackup = fastestOf(allowed.filter { it.id != current?.id })
                     if (bestBackup != null) {
                         SwitchDecision(
                             targetProfile = bestBackup.first,
@@ -324,9 +344,9 @@ object VpnServerSwitchEngine {
                         )
                     } else {
                         SwitchDecision(
-                            targetProfile = current ?: synced.first(),
+                            targetProfile = fallbackTarget,
                             shouldSwitch = false,
-                            reason = "Manual server unreachable and no healthy backup found",
+                            reason = "Manual server unreachable and no healthy backup found$skippedNote",
                             measuredDelaysMs = measuredDelaysMs
                         )
                     }
@@ -368,7 +388,7 @@ object VpnServerSwitchEngine {
                         )
                     }
                 } else {
-                    val bestGlobal = fastestOf(synced)
+                    val bestGlobal = fastestOf(allowed)
                     if (bestGlobal != null) {
                         val switched = current?.id != bestGlobal.first.id
                         SwitchDecision(
@@ -379,9 +399,9 @@ object VpnServerSwitchEngine {
                         )
                     } else {
                         SwitchDecision(
-                            targetProfile = current ?: synced.first(),
+                            targetProfile = fallbackTarget,
                             shouldSwitch = false,
-                            reason = "$targetCountry and global backups unreachable",
+                            reason = "$targetCountry and global backups unreachable$skippedNote",
                             measuredDelaysMs = measuredDelaysMs
                         )
                     }
@@ -390,7 +410,7 @@ object VpnServerSwitchEngine {
 
             VpnServerSwitchRule.SMART_STICKY -> {
                 val margin = settings.hysteresisMarginMs.coerceAtLeast(10)
-                val best = fastestOf(synced)
+                val best = fastestOf(allowed)
                 if (!isCurrentHealthy) {
                     if (best != null) {
                         val switched = current?.id != best.first.id
@@ -402,9 +422,9 @@ object VpnServerSwitchEngine {
                         )
                     } else {
                         SwitchDecision(
-                            targetProfile = current ?: synced.first(),
+                            targetProfile = fallbackTarget,
                             shouldSwitch = false,
-                            reason = "Smart Sticky: no reachable servers found",
+                            reason = "Smart Sticky: no reachable servers found$skippedNote",
                             measuredDelaysMs = measuredDelaysMs
                         )
                     }

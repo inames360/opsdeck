@@ -28,6 +28,9 @@
     <string name="vpn_traffic_direct">直連</string>
     <string name="vpn_autoswitch">自動切換</string>
     <string name="vpn_preferred_country">偏好國家</string>
+    <string name="vpn_skip_hkcn">略過香港和中國伺服器</string>
+    <string name="vpn_skip_hkcn_sub">自動切換不會選用它們，因為很多 AI 服務不接受來自這些地區的連線。你仍可自行選用。</string>
+    <string name="vpn_skip_hkcn_untagged">以下伺服器未設定國家，因此不會略過：%1$s。請在「伺服器」中編輯並設定國家。</string>
     <string name="vpn_auto_latency_test">自動測試延遲</string>
     <string name="vpn_auto_latency_off">關閉 · 只在你點「測試延遲」時測試</string>
     <string name="vpn_auto_latency_drop">不定時測試，只在 VPN 斷線時測試備用伺服器</string>

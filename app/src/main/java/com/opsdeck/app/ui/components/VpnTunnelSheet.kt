@@ -580,6 +580,9 @@ fun VpnControlPanel(
                         onSelectCountry = { code ->
                             vpnViewModel.persistSettings(settings.copy(preferredCountryCode = code), markDirtyIfConnected = false)
                         },
+                        onToggleSkipHkCn = { on ->
+                            vpnViewModel.persistSettings(settings.copy(autoSwitchSkipHkCn = on), markDirtyIfConnected = false)
+                        },
                         onSelectInterval = { interval ->
                             vpnViewModel.persistSettings(settings.copy(autoCheckIntervalMinutes = interval.minutes), markDirtyIfConnected = false)
                         },

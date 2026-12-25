@@ -302,7 +302,7 @@ internal class VpnAutoSwitchCoordinator(
                             synced.filter { it.id != activeProfileId && VpnServerSwitchEngine.inferCountryCode(it) == c }
                         }
                         else -> synced.filter { it.id != activeProfileId }
-                    }
+                    }.filterNot { VpnServerSwitchEngine.isSkippedByAutoSwitch(settings, it) }
 
                     if (candidatesToProbe.isNotEmpty()) {
                         measured.putAll(probeProfiles(candidatesToProbe, testUrl))
@@ -321,7 +321,12 @@ internal class VpnAutoSwitchCoordinator(
                         // latencies (and the current server) and back off before retrying.
                         consecutiveAllDown = (consecutiveAllDown + 1).coerceAtMost(10)
                         applySessionHealth(sessionId) {
-                            it.copy(lastAutoCheckMs = checkedAt, switchRule = settings.switchRule, health = VpnHealth.DEGRADED)
+                            it.copy(
+                                lastAutoCheckMs = checkedAt,
+                                switchRule = settings.switchRule,
+                                lastSwitchReason = decision.reason,
+                                health = VpnHealth.DEGRADED
+                            )
                         }
                         pendingBackoffMs = VpnHealthPolicy.allDownBackoffMs(consecutiveAllDown - 1)
                         continue
