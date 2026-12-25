@@ -11,8 +11,15 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelectable
+import androidx.compose.ui.test.performSemanticsAction
+import com.opsdeck.app.R
+import com.opsdeck.app.model.AppContainer
 import com.opsdeck.app.model.FleetHealthMonitor
 import com.opsdeck.app.model.NodeBenchmarkResult
 import com.opsdeck.app.ui.components.AppBottomSheet
@@ -37,9 +44,12 @@ import com.opsdeck.app.ui.screens.SecurityLockScreen
 import com.opsdeck.app.ui.screens.ServicesScreen
 import com.opsdeck.app.ui.screens.ToolsScreen
 import com.opsdeck.app.ui.screens.ToolsSegment
+import com.opsdeck.app.ui.screens.VpnScreen
 import com.opsdeck.app.ui.theme.AppColors
 import com.opsdeck.app.ui.theme.OpsDeckTheme
 import com.opsdeck.app.ui.theme.ThemeMode
+import com.opsdeck.app.vpn.VpnProfile
+import com.opsdeck.app.vpn.VpnSettings
 import java.io.File
 import java.net.InetSocketAddress
 import java.net.Socket
@@ -61,6 +71,8 @@ import org.robolectric.annotation.GraphicsMode
 class ScreenRenderTest {
 
     companion object {
+        private const val TALL = "w400dp-h3000dp-xhdpi"
+
         /**
          * Safety interlock: some screens open SSH sessions on launch. Refuse to render unless outbound connections are
          * blocked (the Gradle render task points sockets at a dead local proxy).
@@ -84,7 +96,7 @@ class ScreenRenderTest {
     private val nodes = SampleFleetData.nodes()
     private val alerts = FleetHealthMonitor.generateAlerts(nodes)
 
-    private fun render(name: String, mode: ThemeMode, content: @Composable () -> Unit) {
+    private fun render(name: String, mode: ThemeMode, interact: () -> Unit = {}, content: @Composable () -> Unit) {
         composeRule.mainClock.autoAdvance = false
         composeRule.setContent {
             OpsDeckTheme(themeMode = mode) {
@@ -92,6 +104,13 @@ class ScreenRenderTest {
             }
         }
         composeRule.mainClock.advanceTimeBy(1_500)
+        interact()
+        // The clock is manual: publish state written by the interaction, then let it recompose and lay out
+        Snapshot.sendApplyNotifications()
+        repeat(3) {
+            composeRule.mainClock.advanceTimeBy(500)
+            composeRule.waitForIdle()
+        }
         val root = composeRule.activity.window.decorView.rootView
         val bitmap = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
@@ -230,8 +249,8 @@ class ScreenRenderTest {
             )
         }
     }
-    @Test fun vpnHeroDark() = render("vpn_hero", ThemeMode.DARK, hero(adBlockOnly = false))
-    @Test fun vpnHeroAdsOnlyDark() = render("vpn_hero_ads_only", ThemeMode.DARK, hero(adBlockOnly = true))
+    @Test fun vpnHeroDark() = render("vpn_hero", ThemeMode.DARK, content = hero(adBlockOnly = false))
+    @Test fun vpnHeroAdsOnlyDark() = render("vpn_hero_ads_only", ThemeMode.DARK, content = hero(adBlockOnly = true))
     @Test fun terminalKeysDark() = render("terminal_keys", ThemeMode.DARK) {
         com.opsdeck.app.ui.terminal.TerminalAccessoryAndCommandBar(true, true, "", {}, {}, {})
     }
@@ -276,12 +295,12 @@ class ScreenRenderTest {
     }
     @Test fun nodeDetailDark() = render("sheet_node", ThemeMode.DARK) {
         OverDashboard {
-            NodeDetailSheet(node = nodes.first { it.hostname == "echo" }, history = SampleFleetData.nodeHistory(), onDismiss = {}, onCopyText = {}, onOpenSshTerminal = {})
+            NodeDetailSheet(node = nodes.first { it.hostname == "delta" }, history = SampleFleetData.nodeHistory(), onDismiss = {}, onCopyText = {}, onOpenSshTerminal = {})
         }
     }
     @Test fun nodeDetailLight() = render("sheet_node", ThemeMode.LIGHT) {
         OverDashboard {
-            NodeDetailSheet(node = nodes.first { it.hostname == "echo" }, history = SampleFleetData.nodeHistory(), onDismiss = {}, onCopyText = {}, onOpenSshTerminal = {})
+            NodeDetailSheet(node = nodes.first { it.hostname == "delta" }, history = SampleFleetData.nodeHistory(), onDismiss = {}, onCopyText = {}, onOpenSshTerminal = {})
         }
     }
     @Test fun pickerDark() = render("sheet_picker", ThemeMode.DARK) {
@@ -312,8 +331,8 @@ class ScreenRenderTest {
     @Test fun confirmLight() = render("dialog_confirm", ThemeMode.LIGHT) {
         OverDashboard {
             ConfirmActionDialog(
-                title = "Reboot echo?",
-                message = "Active SSH and proxy sessions on echo will drop until it comes back online.",
+                title = "Reboot delta?",
+                message = "Active SSH and proxy sessions on delta will drop until it comes back online.",
                 confirmLabel = "Reboot",
                 onConfirm = {},
                 onDismiss = {}
@@ -332,4 +351,41 @@ class ScreenRenderTest {
     @Test
     @Config(qualifiers = "w860dp-h400dp-land-xhdpi")
     fun dashboardLandscape() = render("dashboard_landscape", ThemeMode.DARK) { WithChrome(NavTab.DASHBOARD) { Dashboard() } }
+
+    // The full VPN tab, on a window tall enough to show each section without scrolling
+    private fun renderVpn(name: String, mode: ThemeMode, tab: Int = R.string.vpn_tab_connect) {
+        val context = composeRule.activity.applicationContext
+        androidx.work.testing.WorkManagerTestInitHelper.initializeTestWorkManager(context)
+        val profiles = listOf("Tokyo WS" to "node-a.example.net", "Singapore gRPC backup" to "node-b.example.net", "Frankfurt" to "node-c.example.net")
+            .mapIndexed { i, (label, host) ->
+                VpnProfile(id = "p$i", name = label, vlessUri = "vless://11111111-2222-3333-4444-555555555555@$host:443?security=tls&type=ws&host=$host&path=/x")
+            }
+        AppContainer.get(context).securityPreferences.saveVpnSettings(
+            VpnSettings(profiles = profiles, activeProfileId = "p0", customBlockedDomains = listOf("ads.example.com"), customAllowedDomains = listOf("shop.example.com"))
+        )
+        val label = composeRule.activity.getString(tab)
+        render(name, mode, interact = {
+            // The bottom bar and chips can repeat the label; the section switcher is the selectable one
+            composeRule.onNode(hasText(label) and isSelectable()).performSemanticsAction(SemanticsActions.OnClick)
+        }) {
+            WithChrome(NavTab.VPN) { VpnScreen(nodes = nodes) }
+        }
+    }
+
+    @Test fun vpnDark() = renderVpn("vpn_connect", ThemeMode.DARK)
+    @Test fun vpnLight() = renderVpn("vpn_connect", ThemeMode.LIGHT)
+    @Test @Config(qualifiers = TALL) fun vpnConnectTall() = renderVpn("vpn_connect_full", ThemeMode.DARK)
+    @Test @Config(qualifiers = TALL) fun vpnConfigTall() = renderVpn("vpn_config_full", ThemeMode.DARK, R.string.vpn_tab_config)
+    @Test @Config(qualifiers = TALL) fun vpnAdBlockTall() = renderVpn("vpn_adblock_full", ThemeMode.DARK, R.string.vpn_tab_adblock)
+    @Test @Config(qualifiers = TALL) fun vpnAdBlockTallLight() = renderVpn("vpn_adblock_full", ThemeMode.LIGHT, R.string.vpn_tab_adblock)
+    @Test @Config(qualifiers = TALL) fun vpnAppsTall() = renderVpn("vpn_apps_full", ThemeMode.DARK, R.string.vpn_tab_apps)
+    @Test @Config(qualifiers = "b+zh+Hant-w400dp-h860dp-xhdpi") fun vpnChinese() = renderVpn("vpn_connect_zh", ThemeMode.DARK)
+    @Test fun vpnLargeFont() {
+        org.robolectric.RuntimeEnvironment.setFontScale(1.5f)
+        renderVpn("vpn_connect_font150", ThemeMode.DARK)
+    }
+    @Test fun dashboardLargeFont() {
+        org.robolectric.RuntimeEnvironment.setFontScale(1.5f)
+        render("dashboard_font150", ThemeMode.DARK) { WithChrome(NavTab.DASHBOARD) { Dashboard() } }
+    }
 }
