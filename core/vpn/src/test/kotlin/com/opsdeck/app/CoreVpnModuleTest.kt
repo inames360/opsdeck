@@ -1,5 +1,6 @@
 package com.opsdeck.app
 
+import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import com.opsdeck.app.model.CoreLog
 import com.opsdeck.app.vpn.ProxyUriCodec
@@ -172,8 +173,17 @@ class CoreVpnModuleTest {
         assertTrue(noGeoIpJson.contains("domain:hk"))
     }
 
+    /** One rule without network, port or IP matches everything; without delay 0 Xray holds connections for 30-90 s. */
+    private fun assertBlocksEverythingAtOnce(outbound: JsonObject) {
+        assertEquals("freedom", outbound.get("protocol").asString)
+        val rule = outbound.getAsJsonObject("settings").getAsJsonArray("firewall").single().asJsonObject
+        assertEquals(setOf("action", "delay", "logLevel"), rule.keySet())
+        assertEquals("block", rule.get("action").asString)
+        assertEquals(0, rule.get("delay").asInt)
+    }
+
     @Test
-    fun `blackhole uses none response, Block Ad Only bypasses LAN before QUIC block, and allowlist overrides block and ControlD`() {
+    fun `block outbound closes at once, Block Ad Only bypasses LAN before QUIC block, and allowlist overrides block and ControlD`() {
         val adOnlyJson = XrayConfigBuilder.buildAdBlockOnlyConfigJson(
             useAdBlockDns = true,
             customBlockedDomains = listOf("blocked.example.com", "appsflyer.com"),
@@ -184,13 +194,10 @@ class CoreVpnModuleTest {
             sinkholeGeositeAds = false
         )
         val adOnlyRoot = JsonParser.parseString(adOnlyJson).asJsonObject
-        val adOnlyBlackhole = adOnlyRoot.getAsJsonArray("outbounds")
+        val adOnlyBlock = adOnlyRoot.getAsJsonArray("outbounds")
             .map { it.asJsonObject }
             .first { it.get("tag")?.asString == "block" }
-        assertEquals(
-            "none",
-            adOnlyBlackhole.getAsJsonObject("settings").getAsJsonObject("response").get("type").asString
-        )
+        assertBlocksEverythingAtOnce(adOnlyBlock)
 
         val adOnlyHosts = adOnlyRoot.getAsJsonObject("dns").getAsJsonObject("hosts")
         assertFalse("geosite sinkhole omitted when sinkholeGeositeAds=false", adOnlyHosts.has("geosite:category-ads-all"))
@@ -241,13 +248,10 @@ class CoreVpnModuleTest {
             includeGeositeAds = true
         )
         val vpnRoot = JsonParser.parseString(vpnJson).asJsonObject
-        val vpnBlackhole = vpnRoot.getAsJsonArray("outbounds")
+        val vpnBlock = vpnRoot.getAsJsonArray("outbounds")
             .map { it.asJsonObject }
             .first { it.get("tag")?.asString == "block" }
-        assertEquals(
-            "none",
-            vpnBlackhole.getAsJsonObject("settings").getAsJsonObject("response").get("type").asString
-        )
+        assertBlocksEverythingAtOnce(vpnBlock)
         val vpnDnsServers = vpnRoot.getAsJsonObject("dns").getAsJsonArray("servers")
         val hasFallbackBootstrap = vpnDnsServers.any { el ->
             el.isJsonObject &&
@@ -580,7 +584,7 @@ class CoreVpnModuleTest {
         assertFalse(lanHttp.has("settings"))
         val tunRules = tunLan.getAsJsonObject("routing").getAsJsonArray("rules").map { it.asJsonObject }
         val guardDomains = listOf("localhost", "domain:localhost", "full:ip6-localhost", "full:ip6-loopback")
-        val guardIps = listOf("127.0.0.0/8", "0.0.0.0/8", "::1/128", "::/128", "::ffff:127.0.0.0/104", "::ffff:0.0.0.0/104")
+        val guardIps = listOf("127.0.0.0/8", "0.0.0.0/8", "::1/128", "::/128")
         val tunDomainGuard = tunRules.firstOrNull { r ->
             r.get("outboundTag")?.asString == "block" &&
                 r.has("domain") &&

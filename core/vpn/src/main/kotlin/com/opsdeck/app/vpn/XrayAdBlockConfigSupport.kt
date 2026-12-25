@@ -45,6 +45,31 @@ internal object XrayAdBlockConfigSupport {
         }
     )
 
+    /** Sends traffic straight to the internet, over IPv4 only. */
+    fun buildDirectOutbound(): JsonObject = JsonObject().apply {
+        addProperty("tag", "direct")
+        addProperty("protocol", "freedom")
+        add("streamSettings", JsonObject().apply {
+            add("sockopt", JsonObject().apply { addProperty("domainStrategy", "UseIPv4") })
+        })
+    }
+
+    /** Refuses everything sent to it. Replaces the `blackhole` outbound, which Xray is going to remove. */
+    fun buildBlockOutbound(): JsonObject = JsonObject().apply {
+        addProperty("tag", "block")
+        addProperty("protocol", "freedom")
+        add("settings", JsonObject().apply {
+            add("firewall", JsonArray().apply {
+                add(JsonObject().apply {
+                    addProperty("action", "block")
+                    // Close at once. Without this Xray holds every blocked connection open for 30 to 90 seconds.
+                    addProperty("delay", 0)
+                    addProperty("logLevel", "none")
+                })
+            })
+        })
+    }
+
     /** Core log. With [recordPath], info lines (which name blocked domains) go to that file until the next restart. */
     fun buildLogSettings(lowPowerMode: Boolean, recordPath: String?): JsonObject = JsonObject().apply {
         addProperty("loglevel", if (recordPath != null) "info" else if (lowPowerMode) "error" else "warning")
@@ -70,14 +95,13 @@ internal object XrayAdBlockConfigSupport {
         JsonObject().apply {
             addProperty("type", "field")
             add("inboundTag", JsonArray().apply { inboundTags.forEach { add(it) } })
-            // 0.0.0.0/8, ::/128, and IPv4-mapped IPv6 loopback/unspecified also hit local services on Linux.
+            // 0.0.0.0/8 and ::/128 also hit local services on Linux. IPv4-mapped forms (::ffff:127.0.0.1) match the
+            // IPv4 ranges; Xray refuses to start when such a range is listed itself.
             add("ip", JsonArray().apply {
                 add("127.0.0.0/8")
                 add("0.0.0.0/8")
                 add("::1/128")
                 add("::/128")
-                add("::ffff:127.0.0.0/104")
-                add("::ffff:0.0.0.0/104")
             })
             addProperty("outboundTag", "block")
         }

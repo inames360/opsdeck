@@ -35,7 +35,8 @@ class AdBlockTunnelJourneyTest {
         shell("appops set ${context.packageName} ACTIVATE_VPN allow")
         assertNull("VPN permission was not granted", VpnService.prepare(context))
         AppContainer.get(context).securityPreferences.updateVpnSettings {
-            it.copy(adBlockEnabled = true, adBlockOnlyMode = true, customBlockedDomains = listOf(blocked))
+            // LAN sharing adds listeners and guard rules, and Xray refuses to start if it dislikes any rule
+            it.copy(adBlockEnabled = true, adBlockOnlyMode = true, allowLanProxy = true, customBlockedDomains = listOf(blocked))
         }
     }
 
@@ -44,7 +45,7 @@ class AdBlockTunnelJourneyTest {
         BlockedSiteRecorder.stop(context)
         OpsDeckVpnService.stopVpn(context)
         AppContainer.get(context).securityPreferences.updateVpnSettings {
-            it.copy(adBlockOnlyMode = false, customBlockedDomains = emptyList())
+            it.copy(adBlockOnlyMode = false, allowLanProxy = false, customBlockedDomains = emptyList())
         }
     }
 

@@ -168,7 +168,7 @@ object XrayConfigBuilder {
     /**
      * Generates a local-only AdBlock Xray-core JSON configuration with ZERO remote VPN/proxy server:
      * all allowed traffic goes straight out `direct` (freedom) over the device's local ISP/Wi-Fi/5G,
-     * while ad/tracker domains are sinkholed via DNS `0.0.0.0` + `blackhole` outbound.
+     * while ad/tracker domains are sinkholed via DNS `0.0.0.0` + the `block` outbound.
      */
     fun buildAdBlockOnlyConfigJson(
         useAdBlockDns: Boolean = true,
@@ -265,22 +265,8 @@ object XrayConfigBuilder {
 
         // Direct (freedom) is first -> default outbound for ALL non-ad traffic (no remote VPN proxy).
         root.add("outbounds", JsonArray().apply {
-            add(JsonObject().apply {
-                addProperty("tag", "direct")
-                addProperty("protocol", "freedom")
-                add("settings", JsonObject().apply {
-                    addProperty("domainStrategy", "UseIPv4")
-                })
-            })
-            add(JsonObject().apply {
-                addProperty("tag", "block")
-                addProperty("protocol", "blackhole")
-                add("settings", JsonObject().apply {
-                    add("response", JsonObject().apply {
-                        addProperty("type", "none")
-                    })
-                })
-            })
+            add(XrayAdBlockConfigSupport.buildDirectOutbound())
+            add(XrayAdBlockConfigSupport.buildBlockOutbound())
             add(JsonObject().apply {
                 addProperty("tag", "dns-out")
                 addProperty("protocol", "dns")
@@ -623,22 +609,8 @@ object XrayConfigBuilder {
 
         val outbounds = JsonArray()
         outbounds.add(buildProxyOutbound(parsed))
-        outbounds.add(JsonObject().apply {
-            addProperty("tag", "direct")
-            addProperty("protocol", "freedom")
-            add("settings", JsonObject().apply {
-                addProperty("domainStrategy", "UseIPv4")
-            })
-        })
-        outbounds.add(JsonObject().apply {
-            addProperty("tag", "block")
-            addProperty("protocol", "blackhole")
-            add("settings", JsonObject().apply {
-                add("response", JsonObject().apply {
-                    addProperty("type", "none")
-                })
-            })
-        })
+        outbounds.add(XrayAdBlockConfigSupport.buildDirectOutbound())
+        outbounds.add(XrayAdBlockConfigSupport.buildBlockOutbound())
         if (enableTunInbound) {
             outbounds.add(JsonObject().apply {
                 addProperty("tag", "dns-out")

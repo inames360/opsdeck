@@ -5,6 +5,12 @@ All notable changes to OpsDeck are documented here. Versions follow `MAJOR.MINOR
 stage*100 + N` (stage 0 = pre, 1 = rc, 2 = final). Pre-releases up to 1.0.0-pre.99 used
 `major*1_000_000 + minor*10_000 + patch*100 + N`, which had no room after pre.99.
 
+## 1.0.0-rc.15 (versionCode 10000115) — 2026-12-25 — RELEASE CANDIDATE
+Fixes hotspot / LAN sharing and prepares for a future Xray core. Not checked on a physical device.
+- VPN: turning on "Share VPN to Hotspot / LAN" no longer stops the VPN and Block Ad Only from starting. Xray refused a guard rule that was already covered by another one. Devices on the network still cannot reach services on the phone itself.
+- Xray: the two settings that Xray is going to remove are replaced. The `blackhole` outbound is now `freedom` with a blocking firewall rule that closes at once, and `freedom.domainStrategy` is now `sockopt.domainStrategy`. Blocking and direct traffic work as before.
+- CI: every change now starts the app and the real Xray tunnel on an Android 15 emulator.
+
 ## 1.0.0-rc.14 (versionCode 10000114) — 2026-12-24 — RELEASE CANDIDATE
 The remaining findings of the UI/UX review. Not checked on a device.
 - AdBlock: the tab starts with "Site or app not working?". It checks a domain, or records for up to 5 minutes which domains are being blocked, each with an Allow button. Recording is off until started, restarts the tunnel when it starts and ends, and keeps only blocked domains, in memory. The core's own log also names other sites while recording; it stays in the private cache, is emptied every 1.5 seconds and is deleted afterwards.
