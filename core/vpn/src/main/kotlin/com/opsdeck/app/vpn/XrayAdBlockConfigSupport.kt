@@ -50,7 +50,7 @@ internal object XrayAdBlockConfigSupport {
         addProperty("tag", "direct")
         addProperty("protocol", "freedom")
         add("streamSettings", JsonObject().apply {
-            add("sockopt", JsonObject().apply { addProperty("domainStrategy", "UseIPv4") })
+            add("sockopt", XrayOutboundBuilder.idleKeepAliveSockopt().apply { addProperty("domainStrategy", "UseIPv4") })
         })
     }
 

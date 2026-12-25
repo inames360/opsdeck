@@ -544,7 +544,7 @@ fun ActionsScreen(
                                     isReconnecting || isConnecting -> StatusLevel.WARNING
                                     else -> StatusLevel.UNKNOWN
                                 },
-                                pulse = isConnected || isReconnecting || isConnecting
+                                pulse = isReconnecting || isConnecting
                             )
                             Text(
                                 text = "${selectedNode.sshUser}@${selectedNode.hostname}:${selectedNode.sshPort} · $sshHeaderStatusText",

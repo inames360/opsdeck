@@ -564,7 +564,7 @@ class CoreVpnModuleTest {
     }
 
     @Test
-    fun `only gRPC limits how long a dead connection is kept`() {
+    fun `transports that share connections limit how long a dead one is kept`() {
         fun sockopt(type: String) = JsonParser.parseString(
             XrayConfigBuilder.buildXrayConfigJson(
                 vlessUri = "vless://11111111-2222-3333-4444-555555555555@node.example.net:443?security=tls&sni=node.example.net&type=$type&serviceName=g&path=%2Fp#T",
@@ -573,7 +573,34 @@ class CoreVpnModuleTest {
         ).asJsonObject.getAsJsonArray("outbounds").map { it.asJsonObject }.first { it.get("tag").asString == "proxy" }
             .getAsJsonObject("streamSettings").getAsJsonObject("sockopt")
         assertEquals(10_000, sockopt("grpc")?.get("tcpUserTimeout")?.asInt)
-        listOf("tcp", "ws", "xhttp").forEach { assertEquals(null, sockopt(it)) }
+        assertEquals(30_000, sockopt("xhttp")?.get("tcpUserTimeout")?.asInt)
+        listOf("tcp", "ws", "httpupgrade").forEach { assertEquals(null, sockopt(it)?.get("tcpUserTimeout")) }
+    }
+
+    @Test
+    fun `idle connections are checked every 4 minutes on every transport and on direct traffic`() {
+        fun outbounds(json: String) = JsonParser.parseString(json).asJsonObject.getAsJsonArray("outbounds")
+            .map { it.asJsonObject }.associateBy { it.get("tag").asString }
+        fun idleSeconds(outbound: com.google.gson.JsonObject?) = outbound?.getAsJsonObject("streamSettings")
+            ?.getAsJsonObject("sockopt")?.get("tcpKeepAliveIdle")?.asInt
+        fun vless(query: String) = "vless://11111111-2222-3333-4444-555555555555@node.example.net:443?security=tls&sni=node.example.net&path=%2Fp&$query#T"
+        val links = listOf("tcp", "ws", "xhttp", "httpupgrade", "grpc&serviceName=g").map { vless("type=$it") } +
+            "ss://YWVzLTI1Ni1nY206cGFzcw@node.example.net:8388#S"
+        links.forEach { link ->
+            val out = outbounds(XrayConfigBuilder.buildXrayConfigJson(vlessUri = link, adBlockEnabled = false))
+            assertEquals(link, 240, idleSeconds(out["proxy"]))
+            assertEquals(link, 240, idleSeconds(out["direct"]))
+        }
+        assertEquals(240, idleSeconds(outbounds(XrayConfigBuilder.buildAdBlockOnlyConfigJson())["direct"]))
+
+        fun reuse(query: String) = outbounds(XrayConfigBuilder.buildXrayConfigJson(vlessUri = vless(query), adBlockEnabled = false))["proxy"]
+            ?.getAsJsonObject("streamSettings")?.getAsJsonObject("xhttpSettings")?.getAsJsonObject("xmux")
+        assertEquals(240, reuse("type=xhttp")?.get("hKeepAlivePeriod")?.asInt)
+        assertEquals(25, reuse("type=xhttp&alpn=h3")?.get("hKeepAlivePeriod")?.asInt)
+        // Xray drops its own defaults when one value is set, so they must all be there
+        assertEquals(3, reuse("type=xhttp")?.get("maxConnections")?.asInt)
+        assertEquals("600-900", reuse("type=xhttp")?.get("hMaxRequestTimes")?.asString)
+        assertEquals("1800-3000", reuse("type=xhttp")?.get("hMaxReusableSecs")?.asString)
     }
 
     @Test

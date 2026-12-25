@@ -82,6 +82,17 @@ object XrayOutboundBuilder {
     }
 
     private const val GRPC_DEAD_LINK_TIMEOUT_MS = 10_000
+
+    /**
+     * Seconds without traffic before the phone checks that a connection is still open. Xray's default is 45, so every
+     * idle connection (chat apps, push) used the mobile radio 80 times an hour. Mobile networks usually keep an idle
+     * TCP connection for at least 5 minutes, so 4 minutes still keeps it open.
+     */
+    const val IDLE_KEEPALIVE_SECONDS = 240
+
+    /** HTTP/3 runs over UDP, which routers can forget after 30 seconds. Xray's default is 10. */
+    private const val HTTP3_KEEPALIVE_SECONDS = 25
+    private const val XHTTP_DEAD_LINK_TIMEOUT_MS = 30_000
     private val VISION_FLOWS = setOf("xtls-rprx-vision", "xtls-rprx-vision-udp443")
 
     private fun normalizeFlow(raw: String): String = raw.trim().lowercase().takeIf { it != "none" }.orEmpty()
@@ -322,6 +333,17 @@ object XrayOutboundBuilder {
         host.ifEmpty { cfg.address.trim() }
     }
 
+    /** Socket options for every outgoing connection. */
+    fun idleKeepAliveSockopt(): JsonObject = JsonObject().apply { addProperty("tcpKeepAliveIdle", IDLE_KEEPALIVE_SECONDS) }
+
+    /** Xray's own XHTTP defaults, which it drops as soon as one value is set, with a less frequent idle check. */
+    private fun xhttpConnectionReuse(isHttp3: Boolean): JsonObject = JsonObject().apply {
+        addProperty("maxConnections", 3)
+        addProperty("hMaxRequestTimes", "600-900")
+        addProperty("hMaxReusableSecs", "1800-3000")
+        addProperty("hKeepAlivePeriod", if (isHttp3) HTTP3_KEEPALIVE_SECONDS else IDLE_KEEPALIVE_SECONDS)
+    }
+
     fun buildStreamSettings(cfg: ParsedVlessConfig): JsonObject = JsonObject().apply {
         val rawNet = cfg.network.trim().lowercase().ifEmpty { "raw" }
         val normalizedNetwork = when (rawNet) {
@@ -330,6 +352,7 @@ object XrayOutboundBuilder {
         }
         val cleanHostHeader = cfg.hostHeader.trim()
         val sec = cfg.security.trim().lowercase().ifEmpty { "none" }
+        val sockopt = idleKeepAliveSockopt()
         addProperty("network", normalizedNetwork)
         addProperty("security", sec)
 
@@ -370,7 +393,10 @@ object XrayOutboundBuilder {
                     addProperty("path", normalizePath(cfg.path, "/xhttp"))
                     if (cleanHostHeader.isNotEmpty()) addProperty("host", cleanHostHeader)
                     addProperty("mode", cfg.xhttpMode.trim().lowercase().ifEmpty { "auto" })
+                    add("xmux", xhttpConnectionReuse(isHttp3 = cfg.alpn.trim().equals("h3", ignoreCase = true)))
                 })
+                // Requests share a few connections; this drops a dead one, now that the idle check is less frequent
+                sockopt.addProperty("tcpUserTimeout", XHTTP_DEAD_LINK_TIMEOUT_MS)
             }
             "ws" -> {
                 add("wsSettings", JsonObject().apply {
@@ -391,7 +417,7 @@ object XrayOutboundBuilder {
                 })
                 // gRPC puts every app on one connection. After a network change that connection is dead, and without
                 // this limit new requests keep waiting on it for 30 seconds or more. It sends no extra packets.
-                add("sockopt", JsonObject().apply { addProperty("tcpUserTimeout", GRPC_DEAD_LINK_TIMEOUT_MS) })
+                sockopt.addProperty("tcpUserTimeout", GRPC_DEAD_LINK_TIMEOUT_MS)
             }
             "httpupgrade" -> {
                 add("httpupgradeSettings", JsonObject().apply {
@@ -417,6 +443,8 @@ object XrayOutboundBuilder {
                 }
             }
         }
+
+        add("sockopt", sockopt)
 
         if (cfg.finalMaskJson.isNotBlank()) {
             runCatching {
@@ -465,7 +493,10 @@ object XrayOutboundBuilder {
             addProperty("tag", "proxy")
             addProperty("protocol", protocol)
             add("settings", settings)
-            if (protocol != "shadowsocks") add("streamSettings", buildStreamSettings(cfg))
+            add(
+                "streamSettings",
+                if (protocol == "shadowsocks") JsonObject().apply { add("sockopt", idleKeepAliveSockopt()) } else buildStreamSettings(cfg)
+            )
         }
     }
 }
