@@ -308,9 +308,8 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
             val existing = current.profiles.firstOrNull {
                 VpnSubscriptionImporter.canonicalProfileKey(it.vlessUri) == firstKey
             } ?: return null
-            if (current.activeProfileId != existing.id) {
-                persistSettings(current.copy(activeProfileId = existing.id))
-            }
+            val chosen = current.withChosenServer(existing.id)
+            if (chosen != current) persistSettings(chosen)
             return existing
         }
         val toAdd = fresh

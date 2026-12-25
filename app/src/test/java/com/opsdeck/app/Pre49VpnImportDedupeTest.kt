@@ -38,6 +38,12 @@ class Pre49VpnImportDedupeTest {
         assertEquals(first?.id, second?.id)
         assertEquals(countAfterFirst, vm.uiState.value.settings.profiles.size)
 
+        // Choosing a saved server by pasting its link means VPN, also when Ads only was the saved mode
+        vm.persistSettings(vm.uiState.value.settings.copy(adBlockOnlyMode = true))
+        assertEquals(first?.id, vm.quickImportVless(uriRenamed)?.id)
+        assertEquals(false, vm.uiState.value.settings.adBlockOnlyMode)
+        assertEquals(first?.id, vm.uiState.value.settings.activeProfileId)
+
         // Bulk import with changed #remark must not append a duplicate
         val bulkAdded = vm.quickImportBulk(uriRenamed)
         assertEquals(0, bulkAdded)

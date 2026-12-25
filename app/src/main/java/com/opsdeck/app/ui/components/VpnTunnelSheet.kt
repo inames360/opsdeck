@@ -210,7 +210,7 @@ fun VpnControlPanel(
                         val firstKey = com.opsdeck.app.vpn.VpnSubscriptionImporter.canonicalProfileKey(parsedBatch.first().vlessUri)
                         val existing = settings.profiles.find { com.opsdeck.app.vpn.VpnSubscriptionImporter.canonicalProfileKey(it.vlessUri) == firstKey }
                         if (existing != null) {
-                            vpnViewModel.persistSettings(settings.copy(activeProfileId = existing.id, adBlockOnlyMode = false), markDirtyIfConnected = false)
+                            vpnViewModel.persistSettings(settings.withChosenServer(existing.id), markDirtyIfConnected = false)
                             messenger.notify(context, resources.getString(R.string.vpn_already_selected, existing.name), FeedbackLevel.INFO)
                         } else {
                             messenger.notify(context, resources.getString(R.string.vpn_qr_all_saved), FeedbackLevel.INFO)
@@ -313,7 +313,7 @@ fun VpnControlPanel(
         val targetId = targetProfile.id
         if (currentSettings.activeProfileId != targetId || currentSettings.adBlockOnlyMode) {
             vpnViewModel.persistSettings(
-                currentSettings.copy(activeProfileId = targetId, adBlockOnlyMode = false),
+                currentSettings.withChosenServer(targetId),
                 markDirtyIfConnected = false
             )
         }
@@ -523,11 +523,7 @@ fun VpnControlPanel(
                                     // With a tunnel up or starting, requestConnect validates the server, saves it and moves to it
                                     if (isTunnelActive) requestConnect(profile.id, honorSwitchRule = false)
                                     else vpnViewModel.persistSettings(
-                                        settings.copy(
-                                            activeProfileId = profile.id,
-                                            // Picking a server means VPN
-                                            adBlockOnlyMode = false
-                                        ),
+                                        settings.withChosenServer(profile.id),
                                         markDirtyIfConnected = false
                                     )
                                 }
@@ -684,7 +680,7 @@ fun VpnControlPanel(
                 findLinkedNode = ::findLinkedNode,
                 onSelectProfile = { profile ->
                     if (isTunnelActive) requestConnect(profile.id, honorSwitchRule = false)
-                    else vpnViewModel.persistSettings(settings.copy(activeProfileId = profile.id, adBlockOnlyMode = false), markDirtyIfConnected = false)
+                    else vpnViewModel.persistSettings(settings.withChosenServer(profile.id), markDirtyIfConnected = false)
                 },
                 onSelectRoutingOverride = { profile, mode ->
                     val updatedProfiles = settings.profiles.map {
