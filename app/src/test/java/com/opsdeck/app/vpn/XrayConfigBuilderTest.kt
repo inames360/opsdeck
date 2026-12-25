@@ -13,7 +13,7 @@ class XrayConfigBuilderTest {
     private val edgeRealityUri =
         "vless://11111111-2222-3333-4444-555555555555@198.51.100.13:443" +
             "?type=tcp&security=reality&sni=www.example.com&fp=chrome" +
-            "&sid=abcd1234&pbk=PubKeySample123456&flow=xtls-rprx-vision#delta-reality"
+            "&sid=abcd1234&pbk=FakeRealityPublicKeyForUnitTestsOnly0000000&flow=xtls-rprx-vision#delta-reality"
 
     private val ociXhttpUri =
         "vless://aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee@golf.example.net:443" +
@@ -30,7 +30,7 @@ class XrayConfigBuilderTest {
         assertEquals("reality", parsed.security)
         assertEquals("www.example.com", parsed.sni)
         assertEquals("chrome", parsed.fingerprint)
-        assertEquals("PubKeySample123456", parsed.publicKey)
+        assertEquals("FakeRealityPublicKeyForUnitTestsOnly0000000", parsed.publicKey)
         assertEquals("abcd1234", parsed.shortId)
         assertEquals("xtls-rprx-vision", parsed.flow)
         assertEquals("delta-reality", parsed.remark)

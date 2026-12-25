@@ -1175,6 +1175,12 @@
               "additionalProperties": {
                 "type": "string"
               }
+            },
+            "adBlockListUrls": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
             }
           },
           "additionalProperties": true

@@ -15,8 +15,8 @@ android {
         targetSdk = 35
         // versionCode = major*10_000_000 + minor*100_000 + patch*1_000 + stage*100 + N
         // (stage: 0 = pre, 1 = rc, 2 = final). Replaces the pre.N scheme, which topped out at 1_000_099.
-        versionCode = 10_000_121
-        versionName = "1.0.0-rc.21"
+        versionCode = 10_000_122
+        versionName = "1.0.0-rc.22"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

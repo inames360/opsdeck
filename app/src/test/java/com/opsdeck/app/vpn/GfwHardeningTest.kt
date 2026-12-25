@@ -12,7 +12,7 @@ import org.junit.Test
 class GfwHardeningTest {
 
     private val sampleUri =
-        "vless://11111111-1111-1111-1111-111111111111@203.0.113.4:443?security=reality&sni=www.example.org&pbk=abc&sid=1234#Test"
+        "vless://11111111-1111-1111-1111-111111111111@203.0.113.4:443?security=reality&sni=www.example.org&pbk=FakeRealityPublicKeyForUnitTestsOnly0000000&sid=1234#Test"
 
     @Test
     fun `Xray config routes AliDNS direct and forces foreign DNS through proxy`() {

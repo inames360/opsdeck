@@ -225,7 +225,9 @@ object ConfigParser {
                     if (k.any { it == '\u0000' || it.isISOControl() }) {
                         throw ConfigFormatException("Object key contains invalid control characters")
                     }
-                    checkBounds(v, depth + 1)
+                    // All secrets are one encrypted text, so it grows with the number of servers; the file size limit applies
+                    val isCiphertext = depth == 1 && k == SecretsCodec.KEY_CIPHERTEXT && v.isJsonPrimitive
+                    if (!isCiphertext) checkBounds(v, depth + 1)
                 }
             }
             el.isJsonArray -> {
@@ -254,7 +256,7 @@ object SecretsCodec {
     private const val KEY_ITERATIONS = "iterations"
     private const val KEY_SALT = "salt"
     private const val KEY_IV = "iv"
-    private const val KEY_CIPHERTEXT = "ciphertext"
+    internal const val KEY_CIPHERTEXT = "ciphertext"
     private const val KEY_DATA = "data"
     private const val MAX_ITERATIONS = 10_000_000
 

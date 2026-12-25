@@ -223,7 +223,7 @@ object ConfigImporter {
                 val outcome = ConfigImportPlanner.resolve(section, current, incoming, mode, plan.secrets, vpnUris)
                 val isVpn = section == ConfigSection.VPN
                 val skipped = if (isVpn) {
-                    ConfigImportPlanner.removeServersWithoutLink(outcome.data, outcome.secrets, vpnUris)
+                    ConfigImportPlanner.removeServersWithoutLink(outcome.data, outcome.secrets, vpnUris, current)
                 } else emptyList()
                 val diff = diff(section, mode, current, outcome.data, secretsFor(section, plan.secrets) != null)
                 diff.copy(

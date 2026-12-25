@@ -145,7 +145,7 @@ class ArchitectureAndSecurityUpgradeTest {
     @Test
     fun `XrayConfigBuilder emits authenticated loopback http-in in TUN_VPN mode and keeps default clean`() {
         val sampleUri =
-            "vless://11111111-2222-3333-4444-555555555555@203.0.113.4:443?security=reality&sni=www.example.org&pbk=abc&sid=1234#Test"
+            "vless://11111111-2222-3333-4444-555555555555@203.0.113.4:443?security=reality&sni=www.example.org&pbk=FakeRealityPublicKeyForUnitTestsOnly0000000&sid=1234#Test"
 
         val defaultJson = XrayConfigBuilder.buildXrayConfigJson(
             vlessUri = sampleUri,

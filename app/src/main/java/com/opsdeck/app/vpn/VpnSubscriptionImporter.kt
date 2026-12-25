@@ -23,7 +23,7 @@ object VpnSubscriptionImporter {
     private val SUPPORTED_PREFIXES = listOf("vless://", "vmess://", "trojan://", "ss://")
 
     fun parseSubscriptionPayload(rawPayload: String): List<VpnProfile> {
-        val trimmed = rawPayload.trim()
+        val trimmed = rawPayload.removePrefix("\uFEFF").trim()
         if (trimmed.isEmpty()) return emptyList()
 
         val directLines = extractValidUris(trimmed)

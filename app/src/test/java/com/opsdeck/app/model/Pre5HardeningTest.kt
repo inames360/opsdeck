@@ -17,8 +17,8 @@ import kotlin.random.Random
 
 class Pre5HardeningTest {
 
-    private val vlessA = "vless://11111111-1111-1111-1111-111111111111@198.51.100.10:443?encryption=none&security=reality&sni=example.com&pbk=abc&sid=01#NodeA"
-    private val vlessB = "vless://22222222-2222-2222-2222-222222222222@198.51.100.20:443?encryption=none&security=reality&sni=example.com&pbk=def&sid=02#NodeB"
+    private val vlessA = "vless://11111111-1111-1111-1111-111111111111@198.51.100.10:443?encryption=none&security=reality&sni=example.com&pbk=FakeRealityPublicKeyForUnitTestsOnly0000000&sid=01#NodeA"
+    private val vlessB = "vless://22222222-2222-2222-2222-222222222222@198.51.100.20:443?encryption=none&security=reality&sni=example.com&pbk=DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD&sid=02#NodeB"
 
     @Test
     fun `resolveInitialProfile handles Block Ad Only, untested selection, fastest cached, and strict lock`() {

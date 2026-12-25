@@ -64,6 +64,7 @@ fun ProxyConfigDialog(
     var pendingConnectProfileId by remember { mutableStateOf<String?>(null) }
 
     val messenger = LocalAppMessenger.current
+    val resources = androidx.compose.ui.platform.LocalResources.current
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { /* the VPN runs either way; the notification only adds the Disconnect action */ }
@@ -90,6 +91,12 @@ fun ProxyConfigDialog(
     }
 
     fun saveAndConnectVpn(link: String) {
+        val unsupported = com.opsdeck.app.vpn.XrayConfigBuilder.parseProxyUri(link)
+            ?.let { com.opsdeck.app.vpn.XrayConfigBuilder.validateProfileConfig(it) }
+        if (unsupported != null) {
+            messenger.notify(context, resources.getString(com.opsdeck.app.R.string.vpn_server_unsupported, node.hostname, unsupported), FeedbackLevel.ERROR)
+            return
+        }
         val prefs = com.opsdeck.app.model.AppContainer.get(context).securityPreferences
         val labelSuffix = if (link.contains("security=reality", ignoreCase = true)) "REALITY" else "XHTTP"
         val defaultProfileId = "node_${node.hostname.lowercase()}"

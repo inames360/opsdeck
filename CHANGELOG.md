@@ -5,6 +5,20 @@ All notable changes to OpsDeck are documented here. Versions follow `MAJOR.MINOR
 stage*100 + N` (stage 0 = pre, 1 = rc, 2 = final). Pre-releases up to 1.0.0-pre.99 used
 `major*1_000_000 + minor*10_000 + patch*100 + N`, which had no room after pre.99.
 
+## 1.0.0-rc.22 (versionCode 10000122) — 2026-12-25 — RELEASE CANDIDATE
+Fixes from a debugging and a testing pass over rc.21. Reproduced with the app's own service in tests and the real Xray core, not on a physical device.
+- VPN: choosing a server while an automatic check was finishing, or a core that stopped with the screen off, could leave the app on "Connecting" with nothing connected. An automatic restart now waits for a running start.
+- VPN: a server that Xray refuses to load no longer ends the running connection. The app now knows Xray's rules for VLESS and Trojan without TLS, damaged IDs and keys, VLESS encryption, XHTTP modes and Shadowsocks 2022 keys, and says what is wrong.
+- VPN: when a server is refused, the status stays with the connection that still runs instead of showing an error.
+- VPN: a connection started without a network (after a restart, in airplane mode) is checked as soon as a network appears.
+- VPN: turning the screen on during an outage checks at once. Choosing a server soon after an automatic switch no longer delays failover by up to 2 minutes.
+- VPN: XHTTP over HTTP/2 has its ping every 45 seconds back. Without it (rc.21), requests could hang for 30 seconds after an idle connection had died. The other savings of rc.21 stay.
+- VPN: Shadowsocks links with percent-encoded text or keys without padding work, a transport that Shadowsocks cannot use is named, and a subscription that starts with a byte order mark keeps its first server.
+- AdBlock: a damaged copy of the ad database is replaced at the next start instead of stopping every connection.
+- Import: an encrypted export with many servers (about 600 or more) can be imported again.
+- Import: "Replace" with a file that has no server links keeps the servers of the phone.
+- Export: AdBlock list addresses with a login or token are only in the encrypted part.
+
 ## 1.0.0-rc.21 (versionCode 10000121) — 2026-12-25 — RELEASE CANDIDATE
 Battery use while the VPN or AdBlock is on. Measured with the real Xray core, not on a physical device.
 - Idle connections are checked every 4 minutes instead of every 45 seconds, on every server type and on direct traffic. Chat and push apps keep such connections open all day, and each check used the mobile radio.

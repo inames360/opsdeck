@@ -125,7 +125,7 @@ class Pre7HardeningTest {
 
     @Test
     fun `XrayConfigBuilder streamed AdBlock routing array produces valid deduplicated JSON`() {
-        val uri = "vless://11111111-1111-1111-1111-111111111111@198.51.100.10:443?encryption=none&security=reality&sni=example.com&pbk=abc&sid=01#Test"
+        val uri = "vless://11111111-1111-1111-1111-111111111111@198.51.100.10:443?encryption=none&security=reality&sni=example.com&pbk=FakeRealityPublicKeyForUnitTestsOnly0000000&sid=01#Test"
         val json = XrayConfigBuilder.buildXrayConfigJson(
             vlessUri = uri,
             routingMode = VpnRoutingMode.BYPASS_LAN_AND_CN,

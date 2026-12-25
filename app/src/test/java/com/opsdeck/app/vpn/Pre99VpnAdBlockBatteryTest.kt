@@ -18,7 +18,7 @@ class Pre99VpnAdBlockBatteryTest {
     private val realityUri =
         "vless://11111111-2222-3333-4444-555555555555@198.51.100.12:443" +
             "?type=tcp&security=reality&sni=www.example.net&fp=chrome" +
-            "&sid=abcd1234&pbk=PubKeySample123456&flow=xtls-rprx-vision#pre99"
+            "&sid=abcd1234&pbk=FakeRealityPublicKeyForUnitTestsOnly0000000&flow=xtls-rprx-vision#pre99"
 
     private fun rulesOf(root: JsonObject): List<JsonObject> =
         root.getAsJsonObject("routing").getAsJsonArray("rules").map { it.asJsonObject }

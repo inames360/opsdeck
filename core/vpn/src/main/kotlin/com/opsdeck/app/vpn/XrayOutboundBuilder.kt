@@ -78,7 +78,7 @@ object XrayOutboundBuilder {
                 return "Shadowsocks plugins are not supported (${cfg.plugin.substringBefore(';')})"
             }
         }
-        return null
+        return XrayServerRules.refusalReason(cfg)
     }
 
     private const val GRPC_DEAD_LINK_TIMEOUT_MS = 10_000
@@ -90,7 +90,11 @@ object XrayOutboundBuilder {
      */
     const val IDLE_KEEPALIVE_SECONDS = 240
 
-    /** HTTP/3 runs over UDP, which routers can forget after 30 seconds. Xray's default is 10. */
+    /**
+     * HTTP/3 runs over UDP, which routers can forget after 30 seconds. Xray's default is 10. HTTP/2 keeps Xray's
+     * ping every 45 seconds: it removes a shared connection that died while idle, which would otherwise hold new
+     * requests for 30 seconds.
+     */
     private const val HTTP3_KEEPALIVE_SECONDS = 25
     private const val XHTTP_DEAD_LINK_TIMEOUT_MS = 30_000
     private val VISION_FLOWS = setOf("xtls-rprx-vision", "xtls-rprx-vision-udp443")
@@ -337,11 +341,11 @@ object XrayOutboundBuilder {
     fun idleKeepAliveSockopt(): JsonObject = JsonObject().apply { addProperty("tcpKeepAliveIdle", IDLE_KEEPALIVE_SECONDS) }
 
     /** Xray's own XHTTP defaults, which it drops as soon as one value is set, with a less frequent idle check. */
-    private fun xhttpConnectionReuse(isHttp3: Boolean): JsonObject = JsonObject().apply {
+    private fun http3ConnectionReuse(): JsonObject = JsonObject().apply {
         addProperty("maxConnections", 3)
         addProperty("hMaxRequestTimes", "600-900")
         addProperty("hMaxReusableSecs", "1800-3000")
-        addProperty("hKeepAlivePeriod", if (isHttp3) HTTP3_KEEPALIVE_SECONDS else IDLE_KEEPALIVE_SECONDS)
+        addProperty("hKeepAlivePeriod", HTTP3_KEEPALIVE_SECONDS)
     }
 
     fun buildStreamSettings(cfg: ParsedVlessConfig): JsonObject = JsonObject().apply {
@@ -393,9 +397,9 @@ object XrayOutboundBuilder {
                     addProperty("path", normalizePath(cfg.path, "/xhttp"))
                     if (cleanHostHeader.isNotEmpty()) addProperty("host", cleanHostHeader)
                     addProperty("mode", cfg.xhttpMode.trim().lowercase().ifEmpty { "auto" })
-                    add("xmux", xhttpConnectionReuse(isHttp3 = cfg.alpn.trim().equals("h3", ignoreCase = true)))
+                    if (cfg.alpn.trim().equals("h3", ignoreCase = true)) add("xmux", http3ConnectionReuse())
                 })
-                // Requests share a few connections; this drops a dead one, now that the idle check is less frequent
+                // Requests share a few connections; this drops one that stops answering
                 sockopt.addProperty("tcpUserTimeout", XHTTP_DEAD_LINK_TIMEOUT_MS)
             }
             "ws" -> {
@@ -473,8 +477,9 @@ object XrayOutboundBuilder {
                 }
                 "trojan" -> addProperty("password", cfg.uuid.trim())
                 "shadowsocks" -> {
-                    addProperty("method", cfg.method.trim().lowercase().ifEmpty { "aes-256-gcm" })
-                    addProperty("password", cfg.uuid)
+                    val method = cfg.method.trim().lowercase().ifEmpty { "aes-256-gcm" }
+                    addProperty("method", method)
+                    addProperty("password", if (method.startsWith("2022-")) XrayServerRules.shadowsocks2022Keys(cfg.uuid) else cfg.uuid)
                 }
                 else -> {
                     val net = cfg.network.trim().lowercase()

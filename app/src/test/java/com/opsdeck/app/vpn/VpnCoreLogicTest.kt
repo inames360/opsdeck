@@ -11,7 +11,7 @@ import java.util.Base64
 class VpnCoreLogicTest {
 
     private val sampleRealityUri =
-        "vless://11111111-2222-3333-4444-555555555555@198.51.100.13:443?type=tcp&security=reality&sni=www.example.com&fp=chrome&pbk=testpubkey&sid=abcd&flow=xtls-rprx-vision#delta-reality"
+        "vless://11111111-2222-3333-4444-555555555555@198.51.100.13:443?type=tcp&security=reality&sni=www.example.com&fp=chrome&pbk=FakeRealityPublicKeyForUnitTestsOnly0000000&sid=abcd&flow=xtls-rprx-vision#delta-reality"
 
     private fun testProfiles(): List<VpnProfile> = listOf(
         VpnProfile(id = "us1", name = "🇩🇪 NL Amsterdam · delta", vlessUri = sampleRealityUri, nodeHostname = "delta", countryCode = "DE"),
@@ -420,6 +420,7 @@ class VpnCoreLogicTest {
 
     @Test
     fun v2rayNgStructuredFieldsRoundTripAndBuildXrayJson() {
+        val pqv = "A".repeat(2603) // 1952 bytes, the size Xray asks for
         val cfg = ParsedVlessConfig(
             uuid = "00000000-0000-4000-8000-000000000305",
             address = "198.51.100.12",
@@ -428,7 +429,7 @@ class VpnCoreLogicTest {
             security = "reality",
             sni = "www.example.com",
             fingerprint = "firefox",
-            publicKey = "SamplePublicKey_ForTests_1234567890",
+            publicKey = "FakeRealityPublicKeyForUnitTestsOnly0000000",
             shortId = "0123456789abcdef",
             flow = "xtls-rprx-vision",
             path = "",
@@ -439,7 +440,7 @@ class VpnCoreLogicTest {
             encryption = "none",
             headerType = "none",
             spiderX = "/spider",
-            mldsa65Verify = "pqv-verify-key-test",
+            mldsa65Verify = pqv,
             finalMaskJson = "{\"type\":\"none\"}"
         )
         val uri = XrayConfigBuilder.buildProxyUri(cfg)
@@ -450,15 +451,15 @@ class VpnCoreLogicTest {
         assertEquals("xtls-rprx-vision", reparsed.flow)
         assertEquals("firefox", reparsed.fingerprint)
         assertEquals("www.example.com", reparsed.sni)
-        assertEquals("SamplePublicKey_ForTests_1234567890", reparsed.publicKey)
+        assertEquals("FakeRealityPublicKeyForUnitTestsOnly0000000", reparsed.publicKey)
         assertEquals("0123456789abcdef", reparsed.shortId)
         assertEquals("/spider", reparsed.spiderX)
-        assertEquals("pqv-verify-key-test", reparsed.mldsa65Verify)
+        assertEquals(pqv, reparsed.mldsa65Verify)
         assertEquals("{\"type\":\"none\"}", reparsed.finalMaskJson)
 
         val xrayJson = XrayConfigBuilder.buildXrayConfigJson(uri)
         assertTrue(xrayJson.contains("\"spiderX\":\"/spider\""))
-        assertTrue(xrayJson.contains("\"mldsa65Verify\":\"pqv-verify-key-test\""))
+        assertTrue(xrayJson.contains("\"mldsa65Verify\":\"$pqv\""))
         assertTrue(xrayJson.contains("\"finalmask\""))
     }
 
@@ -467,7 +468,7 @@ class VpnCoreLogicTest {
         val synced = VpnProfile(
             id = "p1",
             name = "charlie",
-            vlessUri = "vless://00000000-0000-4000-8000-000000000305@198.51.100.12:443?type=tcp&security=reality&sni=www.example.com&pbk=abc"
+            vlessUri = "vless://00000000-0000-4000-8000-000000000305@198.51.100.12:443?type=tcp&security=reality&sni=www.example.com&pbk=FakeRealityPublicKeyForUnitTestsOnly0000000"
         )
         val proxyOnly = VpnSettings(
             profiles = listOf(synced),
@@ -534,13 +535,13 @@ class VpnCoreLogicTest {
 
     @Test
     fun replaceSniInUriUpdatesSniWhilePreservingRealityKeys() {
-        val orig = "vless://00000000-0000-4000-8000-000000000305@198.51.100.12:443?type=tcp&security=reality&sni=www.example.com&fp=firefox&pbk=PUBKEY123&sid=0123456789abcdef&flow=xtls-rprx-vision#charlie-reality"
+        val orig = "vless://00000000-0000-4000-8000-000000000305@198.51.100.12:443?type=tcp&security=reality&sni=www.example.com&fp=firefox&pbk=FakeRealityPublicKeyForUnitTestsOnly0000000&sid=0123456789abcdef&flow=xtls-rprx-vision#charlie-reality"
         val updated = RealitySniServerUpdater.replaceSniInUri(orig, "www.example.net")
         assertNotNull(updated)
         val parsed = XrayConfigBuilder.parseProxyUri(updated!!)
         assertNotNull(parsed)
         assertEquals("www.example.net", parsed!!.sni)
-        assertEquals("PUBKEY123", parsed.publicKey)
+        assertEquals("FakeRealityPublicKeyForUnitTestsOnly0000000", parsed.publicKey)
         assertEquals("0123456789abcdef", parsed.shortId)
         assertEquals("xtls-rprx-vision", parsed.flow)
     }

@@ -290,7 +290,9 @@ data class DnsSecret(@SerializedName("cloudflareApiToken") val cloudflareApiToke
 
 data class VpnSecret(
     /** profile id -> full share URI (vless://, vmess://, trojan://, ss://) including credentials. */
-    @SerializedName("profileUris") val profileUris: Map<String, String> = emptyMap()
+    @SerializedName("profileUris") val profileUris: Map<String, String> = emptyMap(),
+    /** Addresses of custom AdBlock lists that contain a login or token. Absent in files before 1.0.0-rc.22. */
+    @SerializedName("adBlockListUrls") val adBlockListUrls: List<String>? = null
 )
 
 data class CloudReIpCredentials(

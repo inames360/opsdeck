@@ -1,0 +1,196 @@
+package com.opsdeck.app.vpn
+
+import android.content.Context
+import android.content.Intent
+import androidx.test.core.app.ApplicationProvider
+import com.opsdeck.app.model.AppContainer
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicInteger
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.android.controller.ServiceController
+
+/** Real OpsDeckVpnService in Proxy Only mode; only the native core is replaced. */
+@RunWith(RobolectricTestRunner::class)
+class VpnServiceRestartTest {
+    private val ctx: Context = ApplicationProvider.getApplicationContext()
+    private var controller: ServiceController<OpsDeckVpnService>? = null
+    private val running = AtomicInteger()
+    private val started = java.util.Collections.synchronizedList(mutableListOf<String>())
+    private fun server(id: String, extra: String = "security=tls&sni=$id.example.net&type=tcp") =
+        VpnProfile(id = id, name = id, vlessUri = "vless://00000000-0000-4000-8000-000000000001@$id.example.net:443?encryption=none&$extra#$id")
+
+    @Before
+    fun setUp() {
+        AppContainer.get(ctx).securityPreferences.saveVpnSettings(
+            VpnSettings(
+                profiles = listOf(server("alpha"), server("beta"), server("gamma"), server("plain", "security=none&type=ws&path=%2Fa")),
+                activeProfileId = "alpha", adBlockEnabled = true, tunnelMode = VpnTunnelMode.PROXY_ONLY,
+                switchRule = VpnServerSwitchRule.MANUAL_FAILOVER, autoCheckIntervalMinutes = VpnAutoCheckInterval.NEVER.minutes
+            )
+        )
+        XrayCoreBridge.coreAvailableOverride = { true }
+        XrayCoreBridge.coreStarterOverride = { json, _, _ ->
+            val id = Regex(""""address":"(\w+)\.example\.net"""").find(json)!!.groupValues[1]
+            started += id
+            // What the real core 26.12.22 answers for this configuration
+            if (id == "plain") Result.failure(IllegalStateException("vless without TLS or other encryption is prohibited unless the server address is a private IP or domain"))
+            else { running.incrementAndGet(); Result.success({ running.decrementAndGet(); Unit }) }
+        }
+        OpsDeckVpnService.resetStateForTests()
+        controller = Robolectric.buildService(OpsDeckVpnService::class.java).create()
+    }
+
+    @After
+    fun tearDown() {
+        runCatching { controller?.destroy() }
+        XrayCoreBridge.coreStarterOverride = null
+        XrayCoreBridge.coreAvailableOverride = null
+        XrayCoreBridge.stop()
+        VpnServiceRuntimeSupport.setUserWantsVpn(ctx, false)
+        OpsDeckVpnService.resetStateForTests()
+    }
+
+    private var startId = 0
+    private fun tap(id: String) {
+        controller!!.get().onStartCommand(
+            Intent(ctx, OpsDeckVpnService::class.java).setAction(OpsDeckVpnService.ACTION_START).putExtra(OpsDeckVpnService.EXTRA_PROFILE_ID, id).putExtra(OpsDeckVpnService.EXTRA_HONOR_SWITCH_RULE, false), 0, ++startId
+        )
+    }
+
+    private fun await(ms: Long = 10_000L, ok: () -> Boolean): Boolean {
+        val end = System.currentTimeMillis() + ms
+        while (System.currentTimeMillis() < end) { if (ok()) return true; Thread.sleep(20) }
+        return false
+    }
+    private fun connectedTo(id: String) = OpsDeckVpnService.state.value.let { it.state == VpnConnectionState.CONNECTED && it.activeProfileId == id }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun autoSwitchFinishes(session: Long, target: String) {
+        val getter = OpsDeckVpnService::class.java.getDeclaredMethod("getAutoSwitchCoordinator").apply { isAccessible = true }
+        val coordinator = getter.invoke(controller!!.get())
+        val f = coordinator.javaClass.getDeclaredField("onSwitchToProfile").apply { isAccessible = true }
+        (f.get(coordinator) as (Long, String, String) -> Unit)(session, target, "auto")
+    }
+
+    @Test
+    fun `tapping a server while an automatic check is finishing still connects`() {
+        tap("alpha")
+        assertTrue(await { connectedTo("alpha") })
+        val session = OpsDeckVpnService.state.value.sessionId
+        val held = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        // Stands for the time the start job needs to read the ad database
+        Thread { synchronized(GeositeAdsReader) { held.countDown(); release.await() } }.start()
+        held.await()
+        tap("beta")
+        Thread.sleep(500)
+        autoSwitchFinishes(session, "gamma")
+        Thread.sleep(200)
+        release.countDown()
+        val ok = await(5_000L) { connectedTo("beta") }
+        assertTrue("user's choice must be connected, but: ${OpsDeckVpnService.state.value.state}, cores running: ${running.get()}, started: $started", ok)
+    }
+
+    @Test
+    fun `a server the core refuses leaves the running connection alone`() {
+        tap("alpha")
+        assertTrue(await { connectedTo("alpha") })
+        tap("plain")
+        await(3_000L) { OpsDeckVpnService.state.value.state == VpnConnectionState.ERROR }
+        val s = OpsDeckVpnService.state.value
+        assertEquals("the running connection must not be stopped for a server that can never start (${s.statusMessage})", 1, running.get())
+    }
+
+    @Test
+    fun `an unsupported server keeps the running connection`() {
+        tap("alpha")
+        assertTrue(await { connectedTo("alpha") })
+        val p = AppContainer.get(ctx).securityPreferences
+        p.updateVpnSettings { it.copy(profiles = it.profiles + server("quic", "security=tls&type=quic")) }
+        tap("quic")
+        Thread.sleep(2_000)
+        val s = OpsDeckVpnService.state.value
+        assertEquals(1, running.get())
+        assertEquals("state must match the running core", VpnConnectionState.CONNECTED, s.state)
+    }
+
+    @Test
+    fun `fast taps end on the last server with one core`() {
+        listOf("alpha", "beta", "gamma", "alpha", "beta").forEach { tap(it); Thread.sleep(15) }
+        assertTrue(await { connectedTo("beta") })
+        Thread.sleep(300)
+        assertEquals(1, running.get())
+        assertTrue(connectedTo("beta"))
+    }
+
+    private fun coordinator() = OpsDeckVpnService::class.java.getDeclaredMethod("getAutoSwitchCoordinator")
+        .apply { isAccessible = true }.invoke(controller!!.get()) as VpnAutoSwitchCoordinator
+
+    @Test
+    fun `two recoveries at the same time restart the connection once`() {
+        tap("alpha")
+        assertTrue(await { connectedTo("alpha") })
+        val session = OpsDeckVpnService.state.value.sessionId
+        // The watchdog and the check loop both notice a dead core when the screen turns on
+        repeat(2) { autoSwitchFinishes(session, "alpha") }
+        assertTrue(OpsDeckVpnService.state.value.toString(), await { connectedTo("alpha") && OpsDeckVpnService.state.value.sessionId != session })
+        Thread.sleep(500)
+        assertEquals(listOf("alpha", "alpha"), started.toList())
+        assertEquals(1, running.get())
+    }
+
+    @Test
+    fun `disconnect wins over an automatic switch`() {
+        tap("alpha")
+        assertTrue(await { connectedTo("alpha") })
+        autoSwitchFinishes(OpsDeckVpnService.state.value.sessionId, "beta")
+        controller!!.get().onStartCommand(Intent(ctx, OpsDeckVpnService::class.java).setAction(OpsDeckVpnService.ACTION_STOP), 0, ++startId)
+        assertTrue(await { OpsDeckVpnService.state.value.state == VpnConnectionState.DISCONNECTED })
+        Thread.sleep(800)
+        assertEquals(VpnConnectionState.DISCONNECTED, OpsDeckVpnService.state.value.state)
+        assertEquals(0, running.get())
+    }
+
+    @Test
+    fun `choosing a server ends the pause that follows an automatic switch`() {
+        tap("alpha")
+        assertTrue(await { connectedTo("alpha") })
+        autoSwitchFinishes(OpsDeckVpnService.state.value.sessionId, "beta")
+        assertTrue(await { connectedTo("beta") })
+        assertTrue(coordinator().lastAutoSwitchAtMs > 0L)
+        tap("gamma")
+        assertTrue(await { connectedTo("gamma") })
+        assertEquals(0L, coordinator().lastAutoSwitchAtMs)
+    }
+
+    @Test
+    fun `a connection started without a network is checked when the first network appears`() {
+        val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+        val shadow = org.robolectric.Shadows.shadowOf(cm)
+        val network = checkNotNull(cm.activeNetwork)
+        val info = cm.activeNetworkInfo
+        val caps = cm.getNetworkCapabilities(network)
+        shadow.setActiveNetworkInfo(null)
+        shadow.clearAllNetworks()
+        XrayCoreBridge.liveDelayProbeOverride = { _, _ -> -1L }
+        try {
+            tap("alpha")
+            assertTrue(await { connectedTo("alpha") && OpsDeckVpnService.state.value.health == VpnHealth.DEGRADED })
+            XrayCoreBridge.liveDelayProbeOverride = { _, _ -> 40L }
+            shadow.setActiveNetworkInfo(info)
+            shadow.addNetwork(network, info)
+            shadow.setNetworkCapabilities(network, caps)
+            shadow.networkCallbacks.toList().forEach { it.onAvailable(network) }
+            assertTrue("${OpsDeckVpnService.state.value.health}", await(15_000L) { OpsDeckVpnService.state.value.health == VpnHealth.OK })
+        } finally {
+            XrayCoreBridge.liveDelayProbeOverride = null
+        }
+    }
+}

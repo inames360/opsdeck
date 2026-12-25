@@ -28,7 +28,7 @@ class AdBlockFreshnessAndStabilityTest {
 
     @Test
     fun `lowPowerMode keeps high-throughput 512KB buffer and blocks QUIC UDP 443 in Global mode`() {
-        val uri = "vless://00000000-0000-4000-8000-000000000305@198.51.100.12:443?type=tcp&security=reality&sni=www.example.com&pbk=abc"
+        val uri = "vless://00000000-0000-4000-8000-000000000305@198.51.100.12:443?type=tcp&security=reality&sni=www.example.com&pbk=FakeRealityPublicKeyForUnitTestsOnly0000000"
         val json = XrayConfigBuilder.buildXrayConfigJson(
             vlessUri = uri,
             routingMode = VpnRoutingMode.GLOBAL_NO_ROUTING,

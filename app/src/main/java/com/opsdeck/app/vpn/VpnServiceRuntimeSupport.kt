@@ -54,7 +54,9 @@ object VpnServiceRuntimeSupport {
             appCtx.packageManager.getPackageInfo(appCtx.packageName, 0).lastUpdateTime.toString()
         }.getOrDefault("")
         val stampFile = File(filesDir, "geo_assets.stamp")
-        val stale = installStamp.isNotEmpty() && runCatching { stampFile.readText() }.getOrDefault("") != installStamp
+        // The sizes are in the stamp too: Xray refuses to start with a file that was cut off
+        fun currentStamp() = installStamp + GEO_ASSETS.joinToString("") { "|${File(filesDir, it).length()}" }
+        val stale = installStamp.isNotEmpty() && runCatching { stampFile.readText() }.getOrDefault("") != currentStamp()
         var allCopied = true
         GEO_ASSETS.forEach { assetName ->
             val outFile = File(filesDir, assetName)
@@ -79,7 +81,7 @@ object VpnServiceRuntimeSupport {
                 SafeLog.w(TAG, "Geo asset $assetName not copied: ${err.message}")
             }
         }
-        if (stale && allCopied) runCatching { stampFile.writeText(installStamp) }
+        if (stale && allCopied) runCatching { stampFile.writeText(currentStamp()) }
     }
 
     fun formatRate(bytesPerSec: Long): String = "${formatBytes(bytesPerSec)}/s"

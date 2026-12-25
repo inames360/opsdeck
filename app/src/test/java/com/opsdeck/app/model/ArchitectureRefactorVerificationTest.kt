@@ -35,7 +35,7 @@ class ArchitectureRefactorVerificationTest {
 
     @Test
     fun xrayConfigUsesSockoptDomainStrategyAndAuthenticatesSocksInTunMode() {
-        val uri = "vless://11111111-2222-3333-4444-555555555555@203.0.113.4:443?encryption=none&security=reality&sni=www.example.org&fp=chrome&pbk=abc&sid=01&type=tcp&flow=xtls-rprx-vision#Test"
+        val uri = "vless://11111111-2222-3333-4444-555555555555@203.0.113.4:443?encryption=none&security=reality&sni=www.example.org&fp=chrome&pbk=FakeRealityPublicKeyForUnitTestsOnly0000000&sid=01&type=tcp&flow=xtls-rprx-vision#Test"
         val json = XrayConfigBuilder.buildXrayConfigJson(
             vlessUri = uri,
             routingMode = VpnRoutingMode.BYPASS_LAN_AND_PRIVATE,
