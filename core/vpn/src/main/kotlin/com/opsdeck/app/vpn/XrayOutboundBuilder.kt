@@ -78,6 +78,7 @@ object XrayOutboundBuilder {
         return null
     }
 
+    private const val GRPC_DEAD_LINK_TIMEOUT_MS = 10_000
     private val VISION_FLOWS = setOf("xtls-rprx-vision", "xtls-rprx-vision-udp443")
 
     private fun normalizeFlow(raw: String): String = raw.trim().lowercase().takeIf { it != "none" }.orEmpty()
@@ -380,6 +381,9 @@ object XrayOutboundBuilder {
                         addProperty("authority", authority)
                     }
                 })
+                // gRPC puts every app on one connection. After a network change that connection is dead, and without
+                // this limit new requests keep waiting on it for 30 seconds or more. It sends no extra packets.
+                add("sockopt", JsonObject().apply { addProperty("tcpUserTimeout", GRPC_DEAD_LINK_TIMEOUT_MS) })
             }
             "httpupgrade" -> {
                 add("httpupgradeSettings", JsonObject().apply {
