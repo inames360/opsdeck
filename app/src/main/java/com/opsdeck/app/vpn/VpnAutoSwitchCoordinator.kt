@@ -131,12 +131,15 @@ internal class VpnAutoSwitchCoordinator(
                     } else {
                         baseSleepMs
                     }
-                    if (nextSleepMs == null) {
+                    val wasWoken = if (nextSleepMs == null) {
                         wakeSignal.receive()
+                        true
                     } else {
-                        withTimeoutOrNull(nextSleepMs) {
-                            wakeSignal.receive()
-                        }
+                        withTimeoutOrNull(nextSleepMs) { wakeSignal.receive() } != null
+                    }
+                    // Someone looks at the phone during an outage: check now instead of at the end of the wait
+                    if (wasWoken && retryFromMs > 0L && (pm?.isInteractive ?: true) && clock() - retryFromMs >= WAKE_RECHECK_MIN_MS) {
+                        forceCheckRequested.set(true)
                     }
                 }
                 val networkChanged = isNetworkDropDetected()
@@ -524,6 +527,8 @@ internal class VpnAutoSwitchCoordinator(
 
     companion object {
         private const val TAG = "OpsDeckVpnService"
+        /** Shortest time between a failed check and one that turning the screen on starts. */
+        const val WAKE_RECHECK_MIN_MS = 5_000L
         private const val MAX_REFRESHES_WITHOUT_TRAFFIC = 2
     }
 }

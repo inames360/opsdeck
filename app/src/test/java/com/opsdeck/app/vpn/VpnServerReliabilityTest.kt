@@ -46,7 +46,8 @@ class VpnServerReliabilityTest {
         val force: AtomicBoolean,
         val probes: MutableList<List<String>>,
         val switches: MutableList<Pair<String, String>>,
-        val health: MutableList<VpnHealth>
+        val health: MutableList<VpnHealth>,
+        val wake: Channel<Unit>
     )
 
     /** The live tunnel never answers (generation -1); [answers] says which servers answer a direct test. */
@@ -56,8 +57,9 @@ class VpnServerReliabilityTest {
         val probes = mutableListOf<List<String>>()
         val switches = mutableListOf<Pair<String, String>>()
         val health = mutableListOf<VpnHealth>()
+        val wake = Channel<Unit>(Channel.CONFLATED)
         val coordinator = VpnAutoSwitchCoordinator(
-            context = ctx, scope = backgroundScope, wakeSignal = Channel(Channel.CONFLATED), forceCheckRequested = force,
+            context = ctx, scope = backgroundScope, wakeSignal = wake, forceCheckRequested = force,
             isNetworkDropDetected = { false }, clearNetworkDropDetected = {}, isUnderlyingNetworkAvailable = { true },
             currentSwitchRule = { settings.switchRule }, isLiveSession = { true }, updateSessionState = { _, _ -> true },
             applySessionHealth = { _, t -> health += t(VpnRuntimeSnapshot()).health },
@@ -69,7 +71,7 @@ class VpnServerReliabilityTest {
                 list.associate { it.id to (answers()[it.id] ?: VpnServerSwitchEngine.DELAY_UNREACHABLE) }
             }
         )
-        return Run(coordinator, force, probes, switches, health)
+        return Run(coordinator, force, probes, switches, health, wake)
     }
 
     @Test
@@ -91,6 +93,22 @@ class VpnServerReliabilityTest {
             "the backup is temporary, the user's choice stays selected", "a",
             AppContainer.get(ctx).securityPreferences.loadVpnSettings().activeProfileId
         )
+    }
+
+    @Test
+    fun `turning the screen on during an outage checks at once`() = runTest {
+        val pm = ApplicationProvider.getApplicationContext<Context>().getSystemService(Context.POWER_SERVICE) as android.os.PowerManager
+        org.robolectric.Shadows.shadowOf(pm).setIsInteractive(false)
+        var answers = emptyMap<String, Long>()
+        val r = run(VpnSettings(profiles = listOf(server("a"), server("b")), activeProfileId = "a", switchRule = VpnServerSwitchRule.MANUAL_FAILOVER)) { answers }
+        r.coordinator.launchAutoSwitchLoop("a", 1L, -1L)
+        r.force.set(true)
+        advanceTimeBy(15_000L + 30_000L + 60_000L + 120_000L + 240_000L + 10_000L)
+        answers = mapOf("b" to 50L)
+        org.robolectric.Shadows.shadowOf(pm).setIsInteractive(true)
+        r.wake.trySend(Unit)
+        advanceTimeBy(5_000L)
+        assertEquals(listOf("b"), r.switches.map { it.first })
     }
 
     @Test

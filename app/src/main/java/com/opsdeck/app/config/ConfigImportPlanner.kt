@@ -113,8 +113,16 @@ internal object ConfigImportPlanner {
         )
     }
 
-    /** Removes the servers that have no link in the file or on the device and returns their names. */
-    fun removeServersWithoutLink(data: JsonElement, secrets: ConfigSecretsPayload?, deviceUris: Map<String, String>): List<String> {
+    /**
+     * Removes the servers that have no link in the file or on the device and returns their names. When none is left,
+     * the servers in [current] stay, as in [SectionMappers.sectionToVpn].
+     */
+    fun removeServersWithoutLink(
+        data: JsonElement,
+        secrets: ConfigSecretsPayload?,
+        deviceUris: Map<String, String>,
+        current: JsonElement
+    ): List<String> {
         val profiles = data.asJsonObject.get("profiles")?.takeIf { it.isJsonArray }?.asJsonArray ?: return emptyList()
         val fileUris = secrets?.vpn?.profileUris.orEmpty()
         val without = profiles.filter { it.isJsonObject }.map { it.asJsonObject }.filter { item ->
@@ -122,6 +130,9 @@ internal object ConfigImportPlanner {
             fileUris[id].isNullOrBlank() && deviceUris[id].isNullOrBlank()
         }
         without.forEach { profiles.remove(it) }
+        if (profiles.isEmpty && without.isNotEmpty()) {
+            current.asJsonObject.get("profiles")?.takeIf { it.isJsonArray }?.asJsonArray?.forEach { profiles.add(it.deepCopy()) }
+        }
         return without.map { it.string("name") ?: it.serverId() }
     }
 
@@ -130,7 +141,12 @@ internal object ConfigImportPlanner {
         sshCredentials = s.sshCredentials?.takeIf { it.isUsable() },
         hostOverrides = s.hostOverrides?.filterValues { it.isUsable() }?.takeIf { it.isNotEmpty() },
         dns = s.dns?.takeIf { !it.cloudflareApiToken.isNullOrBlank() },
-        vpn = s.vpn?.let { v -> VpnSecret(v.profileUris.orEmpty().filterValues { !it.isNullOrBlank() }) }?.takeIf { it.profileUris.isNotEmpty() },
+        vpn = s.vpn?.let { v ->
+            VpnSecret(
+                v.profileUris.orEmpty().filterValues { !it.isNullOrBlank() },
+                v.adBlockListUrls?.filter { !it.isNullOrBlank() }?.ifEmpty { null }
+            )
+        }?.takeIf { it.profileUris.isNotEmpty() || it.adBlockListUrls != null },
         cloudReIp = s.cloudReIp?.let { c ->
             CloudReIpCredentials(c.ociPrivateKeys.orEmpty().filterValues { !it.isNullOrBlank() }, c.gcpServiceAccountJson.orEmpty())
         }?.takeIf { it.ociPrivateKeys.isNotEmpty() || it.gcpServiceAccountJson.isNotBlank() },

@@ -1,4 +1,4 @@
-# `opsdeck-config` — OpsDeck configuration file format (`1.0.0-rc.21`)
+# `opsdeck-config` — OpsDeck configuration file format (`1.0.0-rc.22`)
 
 OpsDeck exports and imports its whole configuration as one JSON document. The same format is used for an
 optional seed bundled by a private build (the public build bundles none and starts empty). Machine-readable schema:
@@ -16,7 +16,7 @@ optional seed bundled by a private build (the public build bundles none and star
   "format": "opsdeck-config",
   "schemaVersion": 2,
   "minReaderVersion": 1,
-  "appVersion": "1.0.0-rc.21",
+  "appVersion": "1.0.0-rc.22",
   "exportedAt": "2026-12-01T15:04:05Z",
   "sections": { "fleet.nodes": { "version": 1, "data": { "items": [] } } },
   "extensions": {},
@@ -57,7 +57,7 @@ Every section is `{ "version": <int>, "data": <payload> }` and can be imported o
 | `ssh.startupCommands` | 1 | `commands{host: cmd}` (per-host command run when a terminal opens) | – |
 | `ssh.hostOverrides` | 1 | `items[]`: `hostname`, `authMode` | `ssh.hostOverrides{host: {privateKey, password, keyPassphrase}}` |
 | `ssh.knownHosts` | 1 | `strictHostKeyChecking`, `entries[]` (`[alias]:port type base64`) | – |
-| `vpn` | 1 | `profiles[]`: `uuid`, `id`, `name`, `nodeHostname`, `routingModeOverride`, `adBlockOverride`, `countryCode`, `cdnAddressOverride`, `cdnPortOverride`, `endpoint`*; `activeProfileId`; `settings{}` (all other VPN settings: routing, AdBlock lists, per-app list, switch rule, tunnel mode, MTU…) | `vpn.profileUris{id: uri}` |
+| `vpn` | 1 | `profiles[]`: `uuid`, `id`, `name`, `nodeHostname`, `routingModeOverride`, `adBlockOverride`, `countryCode`, `cdnAddressOverride`, `cdnPortOverride`, `endpoint`*; `activeProfileId`; `settings{}` (all other VPN settings: routing, AdBlock lists, per-app list, switch rule, tunnel mode, MTU…) | `vpn.profileUris{id: uri}`, `vpn.adBlockListUrls[]` (list addresses with a login or token) |
 | `cloudReIp` | 1 | `ociAccounts[]`: `key`, `region`, `tenancyOcid`, `userOcid`, `fingerprint`, `compartmentOcid`; `gcp{zone, instanceName, accessConfigName, nodeHostnames[], nodeRegions[]}` | `cloudReIp.ociPrivateKeys{key: pem}`, `cloudReIp.gcpServiceAccountJson` |
 | `tailscale` | 1 | `tailnet`, `oauthClientId` | `tailscale{oauthClientSecret, apiKey}` |
 | `security` | 1 | `lockEnabled`, `autoLockTimeoutSeconds` | `security{pinHash, pinSalt, pinLength}` |
@@ -97,6 +97,7 @@ a valid `checksum` is **strictly required** because it is bound as GCM associate
 
 * **Plain export** (default) has no `secrets` key. It contains no passwords, keys, tokens or proxy URIs, so it cannot
   bring VPN servers to another phone. A credential that is not set is left out of an encrypted export.
+  Replacing with a file whose servers all lack a link keeps the servers of the phone.
 * **Export with secrets** adds:
 
 ```json

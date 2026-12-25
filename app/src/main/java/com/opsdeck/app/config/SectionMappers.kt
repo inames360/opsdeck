@@ -164,6 +164,8 @@ object SectionMappers {
     fun vpnToSection(settings: VpnSettings): Pair<VpnSectionData, VpnSecret> {
         val tree = nullSafeGson.toJsonTree(settings).asJsonObject
         VPN_SECTION_EXCLUDED.forEach { tree.remove(it) }
+        val (privateLists, publicLists) = settings.customAdBlockListUrls.partition(::hasCredentials)
+        tree.add("customAdBlockListUrls", nullSafeGson.toJsonTree(publicLists))
         val profiles = settings.profiles.map { p ->
             VpnProfileItem(
                 uuid = StableIds.forVpnProfile(p.id),
@@ -183,8 +185,14 @@ object SectionMappers {
             profiles = profiles,
             activeProfileId = settings.activeProfileId.orEmpty(),
             settings = tree
-        ) to VpnSecret(uris)
+        ) to VpnSecret(uris, privateLists.ifEmpty { null })
     }
+
+    private val CREDENTIAL_PARAMETER = Regex("[?&][^=&]*(token|key|auth|secret|pass|sig)[^=&]*=", RegexOption.IGNORE_CASE)
+
+    /** True for a list address with a login (`user:password@`) or a token in it. */
+    internal fun hasCredentials(url: String): Boolean =
+        '@' in url.substringAfter("://", "").substringBefore('/').substringBefore('?') || CREDENTIAL_PARAMETER.containsMatchIn(url)
 
     /**
      * Rebuilds VpnSettings. Profiles whose URI is neither in [secret] nor on the device are returned in
@@ -232,13 +240,18 @@ object SectionMappers {
                 cdnPortOverride = item.cdnPortOverride.coerceIn(0, 65535)
             )
         }
-        val dedupedProfiles = profiles.asReversed().distinctBy { it.id }.asReversed()
+        // A plain file names its servers but cannot bring one back. It must not take away the ones on the phone either.
+        val dedupedProfiles = if (profiles.isEmpty() && skipped.isNotEmpty()) existing.profiles
+        else profiles.asReversed().distinctBy { it.id }.asReversed()
         val finalActive = (data.activeProfileId ?: "").takeIf { id -> dedupedProfiles.any { it.id == id } }
             ?: existing.activeProfileId?.takeIf { id -> dedupedProfiles.any { it.id == id } }
             ?: dedupedProfiles.firstOrNull()?.id
         val result = decoded.copy(
             profiles = dedupedProfiles,
             activeProfileId = finalActive,
+            customAdBlockListUrls = (
+                decoded.customAdBlockListUrls + secret?.adBlockListUrls.orEmpty() + existing.customAdBlockListUrls.filter(::hasCredentials)
+                ).distinct(),
             adBlockLastUpdatedMs = existing.adBlockLastUpdatedMs
         )
         return VpnImportResult(result, skipped, skippedNames)

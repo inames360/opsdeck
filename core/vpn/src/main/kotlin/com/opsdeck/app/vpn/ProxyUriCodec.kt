@@ -339,26 +339,31 @@ object ProxyUriCodec {
 
             val hasExplicitAt = '@' in body
             val decodedFull = if (!hasExplicitAt) decodeBase64Flexible(body) else body
-            val userPart = decodedFull.substringBeforeLast('@')
+            val rawUserPart = decodedFull.substringBeforeLast('@')
             val hostPort = decodedFull.substringAfterLast('@', "")
             if (hostPort.isEmpty()) return null
 
-            val plainCreds = ':' in userPart
+            val plainCreds = ':' in rawUserPart
+            // Some apps percent-encode the Base64 text
+            val userPart = if (plainCreds) rawUserPart else rawUserPart.replace("%3D", "=", ignoreCase = true)
+                .replace("%2B", "+", ignoreCase = true).replace("%2F", "/", ignoreCase = true)
             val creds = if (plainCreds) userPart else decodeBase64Flexible(userPart)
             val method = creds.substringBefore(':').trim().lowercase()
             val rawPassword = creds.substringAfter(':', "").trim()
             val password = if (hasExplicitAt && plainCreds) safeUrlDecode(rawPassword) else rawPassword
             // SIP002 and Outline links have a slash before the query: host:port/?plugin=...
             val (address, port) = parseHostPortStrict(if (hasExplicitAt) hostPort.trimEnd('/') else hostPort) ?: return null
-            val plugin = bodyAndFrag.substringBefore('#').substringAfter('?', "").split('&')
-                .firstOrNull { it.startsWith("plugin=") }?.let { safeUrlDecode(it.removePrefix("plugin=")).trim() }.orEmpty()
+            fun query(name: String) = bodyAndFrag.substringBefore('#').substringAfter('?', "").split('&')
+                .firstOrNull { it.startsWith("$name=") }?.let { safeUrlDecode(it.removePrefix("$name=")).trim() }.orEmpty()
+            val plugin = query("plugin")
             if (method.isEmpty() || password.isEmpty() || address.isEmpty()) null else {
                 ParsedVlessConfig(
                     uuid = password,
                     address = address,
                     port = port,
-                    network = "raw",
-                    security = "none",
+                    // Kept so that a server behind WebSocket or TLS is refused with a reason instead of never answering
+                    network = query("type").lowercase().ifEmpty { "raw" },
+                    security = query("security").lowercase().ifEmpty { "none" },
                     sni = "",
                     fingerprint = "",
                     publicKey = "",

@@ -25,7 +25,7 @@ class PublicReleaseAuditTest {
     @Test
     fun `redactForLog removes proxy credentials and the server address`() {
         val uuid = listOf("3f2b9c1e", "7d4a", "4e21", "9b8c", "5a6d7e8f9012").joinToString("-")
-        val out = LogRedactor.redactForLog("start vless://$uuid@198.51.100.12:443?pbk=abc&sid=01")
+        val out = LogRedactor.redactForLog("start vless://$uuid@198.51.100.12:443?pbk=FakeRealityPublicKeyForUnitTestsOnly0000000&sid=01")
         assertFalse(out.contains(uuid))
         assertFalse(out.contains("198.51.100.12"))
         assertTrue(out.contains("198.x.x.x"))

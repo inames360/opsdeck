@@ -38,7 +38,7 @@ import java.util.concurrent.atomic.AtomicLong
  * - Extracts bundled `geoip.dat` & `geosite.dat` from APK assets into `filesDir` once before calling
  *   `Libv2ray.initCoreEnv(filesDir)` so `geosite:category-ads-all` never fails with ENOENT.
  * - Promotes to foreground synchronously in `onStartCommand(ACTION_START)` to satisfy Android 8+ 5s rule.
- * - Serializes concurrent start requests via `tunnelJob` so `ParcelFileDescriptor` is never leaked.
+ * - Serializes concurrent start requests via [VpnTunnelJobs] so `ParcelFileDescriptor` is never leaked.
  * - Excludes OpsDeck (`addDisallowedApplication(packageName)`) in ALL/BYPASS modes (and never adds it
  *   in ONLY_SELECTED mode) so Xray's own outbound sockets bypass `tun0` with zero routing loops.
  */
@@ -46,8 +46,6 @@ class OpsDeckVpnService : VpnService() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val tunnelMutex = Mutex()
-    @Volatile
-    private var tunnelJob: Job? = null
     @Volatile
     private var metricsJob: Job? = null
     @Volatile
@@ -60,6 +58,7 @@ class OpsDeckVpnService : VpnService() {
     @Volatile
     private var isServiceDestroyed: Boolean = false
     private val callbackLock = Any()
+    private val tunnelJobs: VpnTunnelJobs by lazy { VpnTunnelJobs(serviceScope, callbackLock, { isServiceDestroyed }, ::isLiveSession) }
     private val screenInteractiveFlow = MutableStateFlow(true)
     private var screenStateReceiver: BroadcastReceiver? = null
     @Volatile
@@ -82,12 +81,12 @@ class OpsDeckVpnService : VpnService() {
             onWatchdogRecover = { profileId ->
                 val restartStartId = latestStartId
                 val watchdogSession = _state.value.sessionId
-                launchTunnelJob {
-                    if (!isLiveSession(watchdogSession)) return@launchTunnelJob
+                tunnelJobs.launchAutomaticRestart(watchdogSession) {
                     startTunnel(
                         requestedProfileId = profileId,
                         startId = restartStartId,
                         honorSwitchRule = false,
+                        isAutomatic = true,
                         switchReason = "Xray core watchdog auto-recovery"
                     )
                 }
@@ -114,12 +113,12 @@ class OpsDeckVpnService : VpnService() {
             onRequestImmediateCheck = { requestImmediateCheck() },
             onSwitchToProfile = { sessionId, targetProfileId, reason ->
                 val restartStartId = latestStartId
-                launchTunnelJob {
-                    if (!isLiveSession(sessionId)) return@launchTunnelJob
+                tunnelJobs.launchAutomaticRestart(sessionId) {
                     startTunnel(
                         requestedProfileId = targetProfileId,
                         startId = restartStartId,
                         honorSwitchRule = false,
+                        isAutomatic = true,
                         switchReason = reason
                     )
                 }
@@ -183,19 +182,6 @@ class OpsDeckVpnService : VpnService() {
         VpnStatusWidgetProvider.requestWidgetUpdate(applicationContext)
     }
 
-    private fun launchTunnelJob(block: suspend CoroutineScope.() -> Unit) {
-        synchronized(callbackLock) {
-            if (isServiceDestroyed) return
-            val previousJob = tunnelJob
-            tunnelJob = serviceScope.launch {
-                previousJob?.cancel()
-                previousJob?.join()
-                if (!isActive || isServiceDestroyed) return@launch
-                block()
-            }
-        }
-    }
-
     override fun onCreate() {
         super.onCreate()
         com.opsdeck.app.model.SafeLog.init(applicationContext)
@@ -240,7 +226,7 @@ class OpsDeckVpnService : VpnService() {
                 if (shouldPromoteForStop(startRequests.isForegroundActive)) {
                     promoteToForeground("Disconnecting…", VpnRoutingMode.GLOBAL_NO_ROUTING, adBlockOn = false, lowPower = true)
                 }
-                launchTunnelJob {
+                tunnelJobs.launch {
                     tunnelMutex.withLock {
                         stopTunnel("Disconnected", startId)
                     }
@@ -264,7 +250,7 @@ class OpsDeckVpnService : VpnService() {
                 pendingStart.set(true)
                 val profileId = intent?.getStringExtra(EXTRA_PROFILE_ID)
                 val honorSwitchRule = intent?.getBooleanExtra(EXTRA_HONOR_SWITCH_RULE, true) ?: true
-                launchTunnelJob {
+                tunnelJobs.launch {
                     startTunnel(profileId, startId = startId, honorSwitchRule = honorSwitchRule)
                 }
                 return START_STICKY
@@ -288,6 +274,7 @@ class OpsDeckVpnService : VpnService() {
         requestedProfileId: String?,
         startId: Int,
         honorSwitchRule: Boolean = true,
+        isAutomatic: Boolean = false,
         switchReason: String = ""
     ) = tunnelMutex.withLock {
         val prefs = com.opsdeck.app.model.AppContainer.get(applicationContext).securityPreferences
@@ -323,6 +310,20 @@ class OpsDeckVpnService : VpnService() {
             return@withLock
         }
 
+        // Checked before anything of the running connection changes
+        val refusal = when {
+            !isAdBlockOnly && profile.vlessUri.isBlank() -> "${profile.name} needs a vless:// link — open VPN > Servers and tap Sync SSH or Edit."
+            !isAdBlockOnly && XrayConfigBuilder.parseProxyUri(profile.vlessUri) == null -> "Invalid VLESS/proxy config URI"
+            !isAdBlockOnly -> VpnServerSwitchEngine.unsupportedReason(profile)
+            else -> null
+        } ?: if (XrayCoreBridge.isCoreAvailable()) null else "Xray-core library unavailable (${XrayCoreBridge.coreVersion()})"
+        if (refusal != null) {
+            if (!keepRunningConnection(profile, refusal)) {
+                failStart(startId, VpnCoreLaunchSupport.profileErrorSnapshot(profile, refusal))
+            }
+            return@withLock
+        }
+
         // One plan per connection: VPN engine, AdBlock engine, packet routing and app scope are decided here only.
         val plan = TunnelRouter.plan(settings, profile, isAdBlockOnly)
         val routingMode = plan.routing.routingMode
@@ -345,25 +346,6 @@ class OpsDeckVpnService : VpnService() {
         publishState(VpnCoreLaunchSupport.connectingSnapshot(labels))
 
         val isProxyOnly = plan.routing.isProxyOnly
-        if (!isAdBlockOnly && (profile.vlessUri.isBlank() || XrayConfigBuilder.parseProxyUri(profile.vlessUri) == null)) {
-            failStart(startId, VpnCoreLaunchSupport.profileErrorSnapshot(
-                profile,
-                if (profile.vlessUri.isBlank()) "${profile.name} needs a vless:// link — open VPN > Servers and tap Sync SSH or Edit." else "Invalid VLESS/proxy config URI"
-            ))
-            return@withLock
-        }
-        // Checked before the running core is stopped
-        val unsupported = if (isAdBlockOnly) null else VpnServerSwitchEngine.unsupportedReason(profile)
-        if (unsupported != null) {
-            failStart(startId, VpnCoreLaunchSupport.profileErrorSnapshot(profile, unsupported))
-            return@withLock
-        }
-
-        if (!XrayCoreBridge.isCoreAvailable()) {
-            failStart(startId, VpnCoreLaunchSupport.errorSnapshot(labels, "Xray-core library unavailable (${XrayCoreBridge.coreVersion()})"))
-            return@withLock
-        }
-
         try {
             val prevNets = networkMonitor?.snapshotNetworks()
             // Make-before-break: keep the old TUN up (no reader -> packets drop, never leak) until the new one is established.
@@ -455,6 +437,8 @@ class OpsDeckVpnService : VpnService() {
                 // Only an automatic switch starts the cooldown. After a normal start a dead server must fail over at once.
                 if (switchReason.isNotBlank()) {
                     autoSwitchCoordinator.lastAutoSwitchAtMs = System.currentTimeMillis()
+                } else if (!isAutomatic) {
+                    autoSwitchCoordinator.lastAutoSwitchAtMs = 0L
                 }
                 val sessionId = sessionCounter.incrementAndGet()
                 // Success keeps the started foreground service alive (Proxy Only has no TUN bind to keep it up)
@@ -524,6 +508,29 @@ class OpsDeckVpnService : VpnService() {
         }
     }
 
+    /**
+     * A server was refused while a connection runs: that connection stays, with its own name in the notification,
+     * and its message says why nothing changed. Returns false when there is no running connection.
+     */
+    private fun keepRunningConnection(refused: VpnProfile, reason: String): Boolean {
+        val running = _state.value
+        if (!isLiveSession(running.sessionId) || !XrayCoreBridge.isRunning()) return false
+        pendingStart.set(false)
+        SafeLog.w(TAG, "Kept ${running.activeProfileName}: ${refused.name} refused ($reason)")
+        VpnEventTimeline.record(kind = VpnEventKind.ERROR, profileName = refused.name, detail = "$reason. Still connected to ${running.activeProfileName}")
+        updateSessionState(running.sessionId) {
+            it.copy(statusMessage = "Could not use ${refused.name}: $reason. Still connected to ${it.activeProfileName}.")
+        }
+        promoteToForeground(running.activeProfileName, running.routingMode, running.adBlockEnabled, running.lowPowerBatteryMode)
+        // An automatic restart ends the check loop before it asks for the restart
+        val activeId = running.activeProfileId
+        if (activeId != null && activeId != PROFILE_ID_ADBLOCK_ONLY && autoSwitchJob?.isActive != true) {
+            startAutoSwitchLoop(activeId, running.sessionId, XrayCoreBridge.currentGeneration())
+        }
+        syncStatusSurfaces()
+        return true
+    }
+
     private fun promoteToForeground(profileName: String, routingMode: VpnRoutingMode, adBlockOn: Boolean, lowPower: Boolean) {
         VpnServiceRuntimeSupport.promoteToForeground(this, profileName, routingMode, adBlockOn, lowPower)
         startRequests.onPromotedToForeground()
@@ -560,6 +567,8 @@ class OpsDeckVpnService : VpnService() {
         handoffTracker.reset()
         val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
         underlyingNetworkAvailable = runCatching { cm.activeNetwork != null }.getOrDefault(true)
+        // Started without a network (boot, airplane mode): the first one that appears must be checked like a regained one
+        if (!underlyingNetworkAvailable) handoffTracker.onAllNetworksLost()
         val monitor = VpnNetworkMonitor(
             connectivityManager = cm,
             onOrderChanged = { nets ->
@@ -685,7 +694,7 @@ class OpsDeckVpnService : VpnService() {
     override fun onRevoke() {
         VpnServiceRuntimeSupport.setUserWantsVpn(applicationContext, false)
         val revokeStartId = latestStartId
-        launchTunnelJob {
+        tunnelJobs.launch {
             tunnelMutex.withLock {
                 stopTunnel("Disconnected (VPN permission revoked or another VPN such as Tailscale started)", revokeStartId)
             }
@@ -698,8 +707,7 @@ class OpsDeckVpnService : VpnService() {
         // startTunnel can never write CONNECTED or keep a TUN/core alive after this point.
         synchronized(callbackLock) {
             isServiceDestroyed = true
-            tunnelJob?.cancel()
-            tunnelJob = null
+            tunnelJobs.cancel()
         }
         unregisterScreenStateReceiver()
         stopCoreAndTunOnly(asyncCoreStop = true)

@@ -595,12 +595,13 @@ class CoreVpnModuleTest {
 
         fun reuse(query: String) = outbounds(XrayConfigBuilder.buildXrayConfigJson(vlessUri = vless(query), adBlockEnabled = false))["proxy"]
             ?.getAsJsonObject("streamSettings")?.getAsJsonObject("xhttpSettings")?.getAsJsonObject("xmux")
-        assertEquals(240, reuse("type=xhttp")?.get("hKeepAlivePeriod")?.asInt)
+        // HTTP/2 keeps Xray's own 45 second ping, which finds shared connections that died while idle
+        assertEquals(null, reuse("type=xhttp"))
         assertEquals(25, reuse("type=xhttp&alpn=h3")?.get("hKeepAlivePeriod")?.asInt)
         // Xray drops its own defaults when one value is set, so they must all be there
-        assertEquals(3, reuse("type=xhttp")?.get("maxConnections")?.asInt)
-        assertEquals("600-900", reuse("type=xhttp")?.get("hMaxRequestTimes")?.asString)
-        assertEquals("1800-3000", reuse("type=xhttp")?.get("hMaxReusableSecs")?.asString)
+        assertEquals(3, reuse("type=xhttp&alpn=h3")?.get("maxConnections")?.asInt)
+        assertEquals("600-900", reuse("type=xhttp&alpn=h3")?.get("hMaxRequestTimes")?.asString)
+        assertEquals("1800-3000", reuse("type=xhttp&alpn=h3")?.get("hMaxReusableSecs")?.asString)
     }
 
     @Test
@@ -793,7 +794,7 @@ class CoreVpnModuleTest {
                 .toByteArray()
         )
         val expected = mapOf(
-            "vless://$FLAT_TEST_ID@vl.example.net:443?encryption=none&security=reality&sni=a.example.net&pbk=k&sid=01&type=tcp&flow=xtls-rprx-vision#n" to
+            "vless://$FLAT_TEST_ID@vl.example.net:443?encryption=none&security=reality&sni=a.example.net&pbk=FakeRealityPublicKeyForUnitTestsOnly0000000&sid=01&type=tcp&flow=xtls-rprx-vision#n" to
                 mapOf("address" to "vl.example.net", "port" to "443", "id" to FLAT_TEST_ID, "encryption" to "none", "flow" to "xtls-rprx-vision"),
             "vmess://$vmess" to
                 mapOf("address" to "vm.example.net", "port" to "8443", "id" to FLAT_TEST_ID, "security" to "auto"),
@@ -853,15 +854,15 @@ class XrayRemovedFeatureTest {
     @org.junit.Test
     fun `fingerprints that REALITY servers drop fall back to chrome while TLS keeps them`() {
         fun fp(name: String, sec: String, key: String) =
-            tls("vless://$id@a.example.net:443?security=$sec&type=tcp&pbk=PubKey%2B%2F%3D&spx=abc&fp=$name", key).get("fingerprint").asString
+            tls("vless://$id@a.example.net:443?security=$sec&type=tcp&pbk=FakeRealityPublicKeyForUnitTestsOnly0000%2B%2F0%3D&spx=abc&fp=$name", key).get("fingerprint").asString
         for (name in listOf("edge", "android", "ios", "360", "qq", "randomized", "unsafe", "bogus")) {
             org.junit.Assert.assertEquals(name, "chrome", fp(name, "reality", "realitySettings"))
         }
         org.junit.Assert.assertEquals("safari", fp("Safari", "reality", "realitySettings"))
         org.junit.Assert.assertEquals("ios", fp("ios", "tls", "tlsSettings"))
         org.junit.Assert.assertEquals("chrome", fp("bogus", "tls", "tlsSettings"))
-        val reality = tls("vless://$id@a.example.net:443?security=reality&type=tcp&pbk=PubKey%2B%2F%3D&spx=abc", "realitySettings")
-        org.junit.Assert.assertEquals("PubKey-_", reality.get("publicKey").asString)
+        val reality = tls("vless://$id@a.example.net:443?security=reality&type=tcp&pbk=FakeRealityPublicKeyForUnitTestsOnly0000%2B%2F0%3D&spx=abc", "realitySettings")
+        org.junit.Assert.assertEquals("FakeRealityPublicKeyForUnitTestsOnly0000-_0", reality.get("publicKey").asString)
         org.junit.Assert.assertEquals("/abc", reality.get("spiderX").asString)
     }
 
@@ -875,7 +876,7 @@ class XrayRemovedFeatureTest {
         )
         org.junit.Assert.assertTrue(error(link("security=tls&type=tcp&flow=xtls-rprx-direct")).contains("xtls-rprx-vision"))
         org.junit.Assert.assertTrue(error(link("security=xtls&type=tcp")).contains("Unsupported security"))
-        org.junit.Assert.assertTrue(error(link("security=reality&type=ws&pbk=k")).contains("REALITY works only"))
+        org.junit.Assert.assertTrue(error(link("security=reality&type=ws&pbk=FakeRealityPublicKeyForUnitTestsOnly0000000")).contains("REALITY works only"))
         val rc4 = com.opsdeck.app.model.Base64Compat.encodeUrlSafeNoPadding("rc4-md5:pw".toByteArray())
         org.junit.Assert.assertTrue(error("ss://$rc4@a.example.net:8388").contains("rc4-md5"))
     }

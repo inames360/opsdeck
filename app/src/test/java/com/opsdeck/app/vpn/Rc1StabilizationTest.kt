@@ -25,7 +25,7 @@ class Rc1StabilizationTest {
     private val realityUri =
         "vless://11111111-2222-3333-4444-555555555555@198.51.100.12:443" +
             "?type=tcp&security=reality&sni=www.example.net&fp=chrome" +
-            "&sid=abcd1234&pbk=PubKeySample123456&flow=xtls-rprx-vision#rc1"
+            "&sid=abcd1234&pbk=FakeRealityPublicKeyForUnitTestsOnly0000000&flow=xtls-rprx-vision#rc1"
 
     private fun rulesOf(json: String): List<JsonObject> =
         JsonParser.parseString(json).asJsonObject.getAsJsonObject("routing").getAsJsonArray("rules").map { it.asJsonObject }

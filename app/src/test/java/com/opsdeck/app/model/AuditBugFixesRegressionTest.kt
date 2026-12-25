@@ -115,7 +115,7 @@ class AuditBugFixesRegressionTest {
         assertEquals("h2", alpn[0].asString)
         assertEquals("http/1.1", alpn[1].asString)
 
-        val trojanUri = "trojan://pass%2Bword%251@198.51.100.7:443?security=reality&sni=example.com&pbk=PUBKEY&sid=ab12&spx=/x+y&alpn=h2#Trojan"
+        val trojanUri = "trojan://pass%2Bword%251@198.51.100.7:443?security=reality&sni=example.com&pbk=FakeRealityPublicKeyForUnitTestsOnly0000000&sid=ab12&spx=/x+y&alpn=h2#Trojan"
         val trojan = XrayConfigBuilder.parseProxyUri(trojanUri)
         assertNotNull(trojan)
         assertEquals("pass+word%1", trojan!!.uuid)
