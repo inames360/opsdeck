@@ -1,5 +1,18 @@
 package com.opsdeck.app.ui.vpn
 
+import com.opsdeck.app.R
+import androidx.compose.ui.res.stringResource
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import com.opsdeck.app.ui.components.TagChip
 import androidx.compose.runtime.remember
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
@@ -90,8 +103,8 @@ fun LazyListScope.vpnConfigSectionItems(
     item(key = "vpn_cfg_header") {
         AppCard {
             SectionHeader(
-                title = "VPN Config (${settings.profiles.size} servers)",
-                subtitle = "$syncedCount synced · Add new, edit existing, remove old, or sync live VLESS keys via SSH"
+                title = stringResource(R.string.vpn_cfg_title, settings.profiles.size),
+                subtitle = stringResource(R.string.vpn_cfg_subtitle, syncedCount)
             )
             Spacer(Modifier.height(10.dp))
 
@@ -110,7 +123,7 @@ fun LazyListScope.vpnConfigSectionItems(
                 ) {
                     Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text("Add Server", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.vpn_cfg_add_server), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 }
                 OutlinedButton(
                     onClick = onSyncAllClick,
@@ -120,11 +133,11 @@ fun LazyListScope.vpnConfigSectionItems(
                     if (isSyncingAll) {
                         CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
                         Spacer(Modifier.width(6.dp))
-                        Text("Syncing…", fontSize = 12.sp)
+                        Text(stringResource(R.string.vpn_cfg_syncing), fontSize = 12.sp)
                     } else {
                         Icon(Icons.Default.Sync, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("Sync All (SSH)", fontSize = 12.sp)
+                        Text(stringResource(R.string.vpn_cfg_sync_all), fontSize = 12.sp)
                     }
                 }
                 OutlinedButton(
@@ -133,7 +146,7 @@ fun LazyListScope.vpnConfigSectionItems(
                 ) {
                     Icon(Icons.Default.QrCodeScanner, contentDescription = null, modifier = Modifier.size(15.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text("Scan QR", fontSize = 12.sp)
+                    Text(stringResource(R.string.vpn_cfg_scan_qr), fontSize = 12.sp)
                 }
                 OutlinedButton(
                     onClick = onScanQrGalleryClick,
@@ -141,7 +154,7 @@ fun LazyListScope.vpnConfigSectionItems(
                 ) {
                     Icon(Icons.Default.Image, contentDescription = null, modifier = Modifier.size(15.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text("QR Image", fontSize = 12.sp)
+                    Text(stringResource(R.string.vpn_cfg_qr_image), fontSize = 12.sp)
                 }
                 OutlinedButton(
                     onClick = onOpenSniTesterClick,
@@ -149,7 +162,7 @@ fun LazyListScope.vpnConfigSectionItems(
                 ) {
                     Icon(Icons.Default.Radar, contentDescription = null, modifier = Modifier.size(15.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text("SNI Test", fontSize = 12.sp)
+                    Text(stringResource(R.string.vpn_cfg_sni_test), fontSize = 12.sp)
                 }
                 // Only offered when this build bundles built-in servers (seed); the count comes from the seed
                 val builtInServerCount = remember { com.opsdeck.app.vpn.DEFAULT_FLEET_VPN_PROFILES.size }
@@ -159,7 +172,7 @@ fun LazyListScope.vpnConfigSectionItems(
                 ) {
                     Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(15.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text("Restore $builtInServerCount Fleet", fontSize = 12.sp)
+                    Text(stringResource(R.string.vpn_cfg_restore, builtInServerCount), fontSize = 12.sp)
                 }
             }
 
@@ -174,15 +187,15 @@ fun LazyListScope.vpnConfigSectionItems(
                     onValueChange = onImportUriInputChange,
                     modifier = Modifier.weight(1f),
                     singleLine = true,
-                    label = { Text("Import vless/vmess/trojan/ss URI", fontSize = 12.sp) },
-                    placeholder = { Text("vless:// · vmess:// · trojan:// · ss://", fontSize = 11.sp) }
+                    label = { Text(stringResource(R.string.vpn_cfg_import_uri), fontSize = 12.sp) },
+                    placeholder = { Text("vless:// · vmess:// · trojan:// · ss://", fontSize = 12.sp) }
                 )
                 OutlinedButton(
                     onClick = onQuickImportUri,
                     enabled = importUriInput.isNotBlank()
                 ) {
                     Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Text("Add")
+                    Text(stringResource(R.string.adb_add))
                 }
             }
 
@@ -197,8 +210,8 @@ fun LazyListScope.vpnConfigSectionItems(
                     onValueChange = onSubscriptionUrlInputChange,
                     modifier = Modifier.weight(1f),
                     singleLine = true,
-                    label = { Text("Subscription URL (Base64 / plain)", fontSize = 12.sp) },
-                    placeholder = { Text("https://example.com/sub", fontSize = 11.sp) }
+                    label = { Text(stringResource(R.string.vpn_cfg_sub_url), fontSize = 12.sp) },
+                    placeholder = { Text("https://example.com/sub", fontSize = 12.sp) }
                 )
                 OutlinedButton(
                     onClick = onImportSubscriptionClick,
@@ -209,7 +222,7 @@ fun LazyListScope.vpnConfigSectionItems(
                     } else {
                         Icon(Icons.Default.CloudDownload, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("Sub", fontSize = 12.sp)
+                        Text(stringResource(R.string.vpn_cfg_import), fontSize = 12.sp)
                     }
                 }
             }
@@ -222,7 +235,7 @@ fun LazyListScope.vpnConfigSectionItems(
             val builtInCount = remember { com.opsdeck.app.vpn.DEFAULT_FLEET_VPN_PROFILES.size }
             AppCard {
                 Text(
-                    text = if (builtInCount > 0) "No VPN servers configured yet. Tap \"Restore $builtInCount Fleet\" to link the built-in VPN servers or \"Add Server\" to create a custom profile." else "No VPN servers configured yet. Tap \"Add Server\", paste a share link or import a subscription.",
+                    text = if (builtInCount > 0) stringResource(R.string.vpn_cfg_empty_seed, builtInCount) else stringResource(R.string.vpn_cfg_empty),
                     style = MaterialTheme.typography.bodySmall,
                     color = AppColors.textSecondary
                 )
@@ -268,14 +281,14 @@ fun LazyListScope.vpnConfigSectionItems(
                             val endpointSummary = if (parsed != null) {
                                 "${parsed.protocol.uppercase()} · ${parsed.address}:${parsed.port} · ${if (parsed.protocol == "shadowsocks") parsed.method.uppercase() else parsed.security.uppercase()}"
                             } else if (profile.nodeHostname.isNotBlank()) {
-                                "Fleet node: ${profile.nodeHostname} · Tap Sync SSH or Edit"
+                                stringResource(R.string.vpn_cfg_row_fleet, profile.nodeHostname)
                             } else {
-                                "No vless:// URI · Tap Edit to configure"
+                                stringResource(R.string.vpn_cfg_row_no_uri)
                             }
                             Text(
                                 text = endpointSummary,
                                 style = AppTextStyles.mono,
-                                fontSize = 11.sp,
+                                fontSize = 12.sp,
                                 color = AppColors.textSecondary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -283,27 +296,13 @@ fun LazyListScope.vpnConfigSectionItems(
                             val cfBadge = profile.cfOverrideBadgeLabel(defaultPort = parsed?.port ?: 443)
                             if (cfBadge != null) {
                                 Spacer(Modifier.height(4.dp))
-                                StatusChip(text = cfBadge, level = StatusLevel.OK)
+                                TagChip(text = cfBadge)
                             }
                         }
                         Spacer(Modifier.width(8.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                            if (profile.lastRealDelayMs > 0L) {
-                                StatusChip(
-                                    text = "${profile.lastRealDelayMs} ms",
-                                    level = when {
-                                        profile.lastRealDelayMs < 180L -> StatusLevel.OK
-                                        profile.lastRealDelayMs < 350L -> StatusLevel.WARNING
-                                        else -> StatusLevel.CRITICAL
-                                    }
-                                )
-                            } else if (profile.lastRealDelayMs == com.opsdeck.app.vpn.VpnServerSwitchEngine.DELAY_UNREACHABLE) {
-                                StatusChip(text = "Timeout", level = StatusLevel.CRITICAL)
-                            }
-                            StatusChip(
-                                text = if (parsed != null) "Synced" else "Needs Sync",
-                                level = if (parsed != null) StatusLevel.OK else StatusLevel.WARNING
-                            )
+                            VpnLatencyChip(profile)
+                            if (parsed == null) StatusChip(text = stringResource(R.string.vpn_cfg_needs_sync), level = StatusLevel.WARNING)
                         }
                     }
 
@@ -315,75 +314,75 @@ fun LazyListScope.vpnConfigSectionItems(
                         FilterChip(
                             selected = isSelected,
                             onClick = { onSelectProfile(profile) },
-                            label = { Text(if (isSelected) "Active" else "Use", fontSize = 11.sp) }
+                            label = { Text(if (isSelected) stringResource(R.string.vpn_cfg_active) else stringResource(R.string.vpn_cfg_use), fontSize = 12.sp) }
                         )
                         FilterChip(
                             selected = effRouting == VpnRoutingMode.GLOBAL_NO_ROUTING,
                             onClick = { onCycleRoutingOverride(profile) },
                             label = {
                                 Text(
-                                    text = profile.routingModeOverride?.shortLabel ?: "Auto",
-                                    fontSize = 11.sp
+                                    text = profile.routingModeOverride?.let { stringResource(it.shortRes) } ?: stringResource(R.string.vpn_cfg_auto),
+                                    fontSize = 12.sp
                                 )
                             }
                         )
                         Spacer(Modifier.weight(1f))
-                        if (linkedNode != null) {
-                            IconButton(
-                                onClick = { onSyncSingleProfile(profile, linkedNode) },
-                                enabled = !isRowSyncing,
-                                modifier = Modifier.size(34.dp)
-                            ) {
-                                if (isRowSyncing) {
-                                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                                } else {
-                                    Icon(
-                                        Icons.Default.Sync,
-                                        contentDescription = "Sync ${profile.name} via SSH",
-                                        tint = AppColors.primary,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                            }
-                        }
-                        if (parsed != null) {
-                            IconButton(
-                                onClick = { onShowProfileQr(profile) },
-                                modifier = Modifier.size(34.dp)
-                            ) {
-                                Icon(
-                                    Icons.Default.QrCode2,
-                                    contentDescription = "Share ${profile.name} QR",
-                                    tint = AppColors.primary,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                        }
-                        IconButton(
-                            onClick = { onEditProfile(profile) },
-                            modifier = Modifier.size(34.dp)
-                        ) {
+                        IconButton(onClick = { onEditProfile(profile) }) {
                             Icon(
                                 Icons.Default.Edit,
-                                contentDescription = "Edit ${profile.name}",
+                                contentDescription = stringResource(R.string.vpn_cfg_edit, profile.name),
                                 tint = AppColors.textPrimary,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(20.dp)
                             )
                         }
-                        IconButton(
-                            onClick = { onRequestDeleteProfile(profile) },
-                            modifier = Modifier.size(34.dp)
-                        ) {
-                            Icon(
-                                Icons.Default.Delete,
-                                contentDescription = "Remove ${profile.name}",
-                                tint = AppColors.danger,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
+                        ProfileOverflowMenu(
+                            name = profile.name,
+                            isSyncing = isRowSyncing,
+                            onSync = linkedNode?.let { node -> { onSyncSingleProfile(profile, node) } },
+                            onShowQr = if (parsed != null) ({ onShowProfileQr(profile) }) else null,
+                            onDelete = { onRequestDeleteProfile(profile) }
+                        )
                     }
                 }
             }
+        }
+    }
+}
+
+/** Less frequent actions of a server row, so every button keeps a full-size target away from Delete. */
+@Composable
+private fun ProfileOverflowMenu(
+    name: String,
+    isSyncing: Boolean,
+    onSync: (() -> Unit)?,
+    onShowQr: (() -> Unit)?,
+    onDelete: () -> Unit
+) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { open = true }) {
+            if (isSyncing) {
+                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+            } else {
+                Icon(Icons.Default.MoreVert, contentDescription = stringResource(R.string.vpn_cfg_more, name), tint = AppColors.textPrimary)
+            }
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            @Composable
+            fun entry(label: String, icon: ImageVector, tint: Color, enabled: Boolean = true, action: () -> Unit) {
+                DropdownMenuItem(
+                    text = { Text(label) },
+                    leadingIcon = { Icon(icon, contentDescription = null, tint = tint) },
+                    enabled = enabled,
+                    onClick = {
+                        open = false
+                        action()
+                    }
+                )
+            }
+            if (onSync != null) entry(stringResource(R.string.vpn_cfg_menu_sync), Icons.Default.Sync, AppColors.primary, !isSyncing, onSync)
+            if (onShowQr != null) entry(stringResource(R.string.vpn_cfg_menu_qr), Icons.Default.QrCode2, AppColors.primary, action = onShowQr)
+            entry(stringResource(R.string.vpn_cfg_menu_remove), Icons.Default.Delete, AppColors.danger, action = onDelete)
         }
     }
 }

@@ -169,7 +169,7 @@ fun ConfigSshCredentialsCard(
                     .fillMaxWidth()
                     .height(130.dp),
                 label = { Text("SSH Private Key (OpenSSH Ed25519 / RSA PEM)", color = AppColors.textMuted) },
-                textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+                textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace, fontSize = 12.sp)
             )
 
             Row(
@@ -181,7 +181,7 @@ fun ConfigSshCredentialsCard(
                     onValueChange = { sshPasswordInput = it },
                     modifier = Modifier.weight(1f),
                     singleLine = true,
-                    label = { Text("SSH Password (Optional)", fontSize = 11.sp, color = AppColors.textMuted) },
+                    label = { Text("SSH Password (Optional)", fontSize = 12.sp, color = AppColors.textMuted) },
                     visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
                     trailingIcon = {
                         IconButton(onClick = { showPassword = !showPassword }) {
@@ -200,7 +200,7 @@ fun ConfigSshCredentialsCard(
                     onValueChange = { sshPassphraseInput = it },
                     modifier = Modifier.weight(1f),
                     singleLine = true,
-                    label = { Text("Key Passphrase (Optional)", fontSize = 11.sp, color = AppColors.textMuted) },
+                    label = { Text("Key Passphrase (Optional)", fontSize = 12.sp, color = AppColors.textMuted) },
                     visualTransformation = if (showPassphrase) VisualTransformation.None else PasswordVisualTransformation(),
                     trailingIcon = {
                         IconButton(onClick = { showPassphrase = !showPassphrase }) {
@@ -285,8 +285,8 @@ fun ConfigSshCredentialsCard(
                             onValueChange = { newKnownHostInput = it },
                             modifier = Modifier.weight(1f),
                             singleLine = true,
-                            label = { Text("Add known_hosts entry", fontSize = 11.sp, color = AppColors.textMuted) },
-                            placeholder = { Text("[host]:2222 ssh-ed25519 AAAA...", fontSize = 11.sp) }
+                            label = { Text("Add known_hosts entry", fontSize = 12.sp, color = AppColors.textMuted) },
+                            placeholder = { Text("[host]:2222 ssh-ed25519 AAAA...", fontSize = 12.sp) }
                         )
                         OutlinedButton(
                             onClick = {
@@ -321,7 +321,7 @@ fun ConfigSshCredentialsCard(
                 onValueChange = onCfTokenChange,
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
-                label = { Text("Cloudflare API Token", fontSize = 11.sp, color = AppColors.textMuted) },
+                label = { Text("Cloudflare API Token", fontSize = 12.sp, color = AppColors.textMuted) },
                 visualTransformation = if (isTokenMasked) PasswordVisualTransformation() else VisualTransformation.None,
                 trailingIcon = {
                     IconButton(onClick = onToggleTokenMask) {
@@ -340,7 +340,7 @@ fun ConfigSshCredentialsCard(
                 onValueChange = onCfZoneIdChange,
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
-                label = { Text("Cloudflare Zone ID", fontSize = 11.sp, color = AppColors.textMuted) },
+                label = { Text("Cloudflare Zone ID", fontSize = 12.sp, color = AppColors.textMuted) },
                 visualTransformation = if (isZoneMasked) PasswordVisualTransformation() else VisualTransformation.None,
                 trailingIcon = {
                     IconButton(onClick = onToggleZoneMask) {
@@ -364,7 +364,7 @@ fun ConfigSshCredentialsCard(
                     modifier = Modifier.weight(1f),
                     shape = RoundedCornerShape(8.dp)
                 ) {
-                    Text("Restore defaults", color = AppColors.textPrimary, fontSize = 11.sp)
+                    Text("Restore defaults", color = AppColors.textPrimary, fontSize = 12.sp)
                 }
                 if (confirmRestoreDefaults) androidx.compose.material3.AlertDialog(
                     onDismissRequest = { confirmRestoreDefaults = false },
@@ -434,7 +434,7 @@ fun ConfigSshCredentialsCard(
                     colors = ButtonDefaults.buttonColors(containerColor = AppColors.primary, contentColor = AppColors.onStatus),
                     shape = RoundedCornerShape(8.dp)
                 ) {
-                    Text("Save settings", fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                    Text("Save settings", fontWeight = FontWeight.Bold, fontSize = 12.sp)
                 }
             }
         }

@@ -90,6 +90,7 @@ import com.opsdeck.app.ui.terminal.FreeSshQuickConnectDialog
 import com.opsdeck.app.ui.terminal.MuxShortcut
 import com.opsdeck.app.ui.terminal.TerminalMuxBar
 import com.opsdeck.app.ui.terminal.TerminalAccessoryAndCommandBar
+import com.opsdeck.app.ui.terminal.isSecretPrompt
 import com.opsdeck.app.ui.terminal.TerminalStartupCommandDialog
 import com.opsdeck.app.ui.terminal.TerminalTabStrip
 import com.opsdeck.app.ui.terminal.arrowsGoToShell
@@ -180,6 +181,8 @@ fun ActionsScreen(
     }
     var terminalFontSp by remember { mutableIntStateOf(securityPrefs.terminalFontSizeSp) }
     var commandInput by rememberSaveable(activeTabId) { mutableStateOf("") }
+    // Non-null while a password is being typed. Never saved, and never added to the command history.
+    var secretInput by remember(activeTabId) { mutableStateOf<String?>(null) }
 
     val commandHistory = termSession.commandHistory
     var historyIndex by remember(activeTabId) { mutableIntStateOf(commandHistory.size) }
@@ -187,6 +190,8 @@ fun ActionsScreen(
     val gridPresets = remember { listOf("80×24" to (80 to 24), "100×30" to (100 to 30), "120×36" to (120 to 36)) }
     val selectedGridPreset = termSession.selectedGridPreset
     val terminalText = termSession.terminalText
+    val asksForSecret = remember(terminalText, isConnected) { isConnected && isSecretPrompt(termSession.emulator.cursorLineText()) }
+    LaunchedEffect(asksForSecret, activeTabId) { secretInput = if (asksForSecret) "" else null }
     val verticalScrollState = rememberScrollState()
     val horizontalScrollState = rememberScrollState()
 
@@ -387,8 +392,7 @@ fun ActionsScreen(
                     commandInput += "\t"
                 }
             }
-            "|" -> commandInput += "|"
-            "/" -> commandInput += "/"
+            "|", "/" -> secretInput?.let { secretInput = it + key } ?: run { commandInput += key }
             "↑" -> {
                 if (commandHistory.isNotEmpty()) {
                     val clamped = historyIndex.coerceIn(0, commandHistory.size)
@@ -557,7 +561,7 @@ fun ActionsScreen(
                             if (isFullScreen) {
                                 SuggestionChip(
                                     onClick = { showMuxBar = !showMuxBar },
-                                    label = { Text("Mux", fontSize = 11.sp) },
+                                    label = { Text("tmux", fontSize = 12.sp) },
                                     colors = SuggestionChipDefaults.suggestionChipColors(
                                         containerColor = if (showMuxBar) AppColors.primary.copy(alpha = 0.22f) else AppColors.terminalSurface,
                                         labelColor = if (showMuxBar) AppColors.primary else DarkAppPalette.textSecondary
@@ -573,7 +577,7 @@ fun ActionsScreen(
                                         modifier = Modifier.size(16.dp)
                                     )
                                 },
-                                label = { Text(if (isFullScreen) "Exit" else "Full screen", fontSize = 11.sp) },
+                                label = { Text(if (isFullScreen) "Exit" else "Full screen", fontSize = 12.sp) },
                                 colors = SuggestionChipDefaults.suggestionChipColors(
                                     containerColor = if (isFullScreen) AppColors.primary.copy(alpha = 0.22f) else AppColors.terminalSurface,
                                     labelColor = if (isFullScreen) AppColors.primary else DarkAppPalette.textSecondary,
@@ -590,7 +594,7 @@ fun ActionsScreen(
                     ) {
                         SuggestionChip(
                             onClick = { showMuxBar = !showMuxBar },
-                            label = { Text("Mux", fontSize = 11.sp, fontWeight = FontWeight.SemiBold) },
+                            label = { Text("tmux", fontSize = 12.sp, fontWeight = FontWeight.SemiBold) },
                             colors = SuggestionChipDefaults.suggestionChipColors(
                                 containerColor = if (showMuxBar) AppColors.primary.copy(alpha = 0.22f) else AppColors.terminalSurface,
                                 labelColor = if (showMuxBar) AppColors.primary else DarkAppPalette.textSecondary
@@ -602,7 +606,7 @@ fun ActionsScreen(
                             label = {
                                 Text(
                                     if (activeHostStartup != null) "Startup: on" else "Startup",
-                                    fontSize = 11.sp
+                                    fontSize = 12.sp
                                 )
                             },
                             colors = SuggestionChipDefaults.suggestionChipColors(
@@ -615,7 +619,7 @@ fun ActionsScreen(
                                 onClick = {
                                     termSession.resizeGrid(label, dims.first, dims.second)
                                 },
-                                label = { Text(label, fontSize = 11.sp) },
+                                label = { Text(label, fontSize = 12.sp) },
                                 colors = SuggestionChipDefaults.suggestionChipColors(
                                     containerColor = if (selectedGridPreset == label) AppColors.primary.copy(alpha = 0.2f) else AppColors.terminalSurface,
                                     labelColor = if (selectedGridPreset == label) AppColors.primary else DarkAppPalette.textSecondary
@@ -628,7 +632,7 @@ fun ActionsScreen(
                                 terminalFontSp = next
                                 securityPrefs.terminalFontSizeSp = next
                             },
-                            label = { Text("A-", fontSize = 11.sp) },
+                            label = { Text("A-", fontSize = 12.sp) },
                             colors = SuggestionChipDefaults.suggestionChipColors(
                                 containerColor = AppColors.terminalSurface,
                                 labelColor = DarkAppPalette.textSecondary
@@ -640,7 +644,7 @@ fun ActionsScreen(
                                 terminalFontSp = next
                                 securityPrefs.terminalFontSizeSp = next
                             },
-                            label = { Text("A+", fontSize = 11.sp) },
+                            label = { Text("A+", fontSize = 12.sp) },
                             colors = SuggestionChipDefaults.suggestionChipColors(
                                 containerColor = AppColors.terminalSurface,
                                 labelColor = DarkAppPalette.textSecondary
@@ -701,7 +705,7 @@ fun ActionsScreen(
                         view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                         executeCommand(cmd)
                     },
-                    label = { Text(cmd, fontFamily = FontFamily.Monospace, fontSize = 11.sp) },
+                    label = { Text(cmd, fontFamily = FontFamily.Monospace, fontSize = 12.sp) },
                     colors = SuggestionChipDefaults.suggestionChipColors(
                         containerColor = AppColors.surface,
                         labelColor = if (cmd == "sudo -i") AppColors.danger else AppColors.primary
@@ -717,7 +721,15 @@ fun ActionsScreen(
             commandInput = commandInput,
             onCommandInputChange = { commandInput = it },
             onSpecialKey = { handleSpecialKey(it) },
-            onExecuteCommand = { executeCommand(it) }
+            onExecuteCommand = { executeCommand(it) },
+            secretInput = secretInput,
+            onSecretInputChange = { secretInput = it },
+            onToggleSecret = { secretInput = if (secretInput == null) "" else null },
+            onSendSecret = {
+                actionsViewModel.writeToShell(secretInput.orEmpty(), appendCarriageReturn = true, sessionId = termSession.sessionId)
+                // Stay hidden while the prompt is still up: a wrong password asks again
+                secretInput = if (asksForSecret) "" else null
+            }
         )
     }
 

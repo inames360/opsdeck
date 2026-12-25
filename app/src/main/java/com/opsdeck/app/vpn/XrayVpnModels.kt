@@ -9,14 +9,14 @@ enum class VpnServerSwitchRule(
     val subtitle: String
 ) {
     AUTO_BEST_MS(
-        shortLabel = "Auto Best MS",
-        title = "1 · Auto Best Real MS",
-        subtitle = "Tests real end-to-end proxy latency on schedule and picks the fastest reachable server"
+        shortLabel = "Fastest",
+        title = "1 · Fastest server",
+        subtitle = "Tests real latency through each server on schedule and picks the fastest reachable server"
     ),
     COUNTRY_BEST(
         shortLabel = "Country Best",
         title = "2 · Country Best",
-        subtitle = "Picks the fastest real-ms server inside your chosen country only"
+        subtitle = "Picks the fastest server inside your chosen country only"
     ),
     MANUAL_FAILOVER(
         shortLabel = "Manual + Failover",
@@ -47,7 +47,7 @@ enum class VpnServerSwitchRule(
 }
 
 enum class VpnAutoCheckInterval(val minutes: Int, val shortLabel: String, val label: String) {
-    NEVER(-2, "Never", "Never auto-test real MS"),
+    NEVER(-2, "Never", "Never test automatically"),
     ON_DISCONNECT_ONLY(-1, "On Drop", "Only when VPN disconnects"),
     TEN_MIN(10, "10m", "Every 10 min"),
     THIRTY_MIN(30, "30m", "Every 30 min"),

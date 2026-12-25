@@ -104,7 +104,7 @@ internal fun TerminalTabStrip(
                     Text(
                         text = "${index + 1}·$hostLabel",
                         fontFamily = FontFamily.Monospace,
-                        fontSize = 11.sp,
+                        fontSize = 12.sp,
                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                         maxLines = 1,
                         overflow = TextOverflow.MiddleEllipsis,
@@ -139,7 +139,7 @@ internal fun TerminalTabStrip(
                             modifier = Modifier.size(15.dp)
                         )
                     },
-                    label = { Text("Tab", fontSize = 11.sp) }
+                    label = { Text("Tab", fontSize = 12.sp) }
                 )
             }
         }
@@ -166,7 +166,7 @@ internal fun TerminalMuxBar(
                     Text(
                         text = shortcut.label,
                         fontFamily = FontFamily.Monospace,
-                        fontSize = 11.sp,
+                        fontSize = 12.sp,
                         fontWeight = if (isPrefix) FontWeight.Bold else FontWeight.Medium
                     )
                 },
@@ -270,7 +270,7 @@ internal fun FreeSshQuickConnectDialog(
                         )
                         if (recentNodes.size > 1) {
                             TextButton(onClick = { confirmClearRecent = true }) {
-                                Text("Clear all", fontSize = 11.sp, color = AppColors.danger)
+                                Text("Clear all", fontSize = 12.sp, color = AppColors.danger)
                             }
                         }
                     }
@@ -289,7 +289,7 @@ internal fun FreeSshQuickConnectDialog(
                                     Text(
                                         "${node.sshUser}@${node.hostname}",
                                         fontFamily = FontFamily.Monospace,
-                                        fontSize = 11.sp
+                                        fontSize = 12.sp
                                     )
                                 },
                                 trailingIcon = {

@@ -1,5 +1,7 @@
 package com.opsdeck.app.ui.vpn
 
+import com.opsdeck.app.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -64,9 +66,9 @@ fun VpnLatencyHistoryCard(profiles: List<VpnProfile>) {
 
     if (confirmClear) {
         ConfirmActionDialog(
-            title = "Clear latency history?",
-            message = "Removes the saved test results for every server. Uptime ranking starts again from zero.",
-            confirmLabel = "Clear",
+            title = stringResource(R.string.vpn_history_clear_title),
+            message = stringResource(R.string.vpn_history_clear_body),
+            confirmLabel = stringResource(R.string.vpn_clear),
             onConfirm = { VpnLatencyHistoryStore.clear(context) },
             onDismiss = { confirmClear = false }
         )
@@ -91,12 +93,12 @@ fun VpnLatencyHistoryCard(profiles: List<VpnProfile>) {
                 )
                 Column {
                     Text(
-                        text = "Latency & Reliability",
+                        text = stringResource(R.string.vpn_history_title),
                         style = MaterialTheme.typography.titleMedium,
                         color = AppColors.textPrimary
                     )
                     Text(
-                        text = if (rankedRows.isEmpty()) "Tap Test Real MS to start tracking server uptime" else "Last 30 real-ms tests per server",
+                        text = if (rankedRows.isEmpty()) stringResource(R.string.vpn_history_empty) else stringResource(R.string.vpn_history_subtitle),
                         style = MaterialTheme.typography.bodySmall,
                         color = AppColors.textSecondary
                     )
@@ -109,7 +111,7 @@ fun VpnLatencyHistoryCard(profiles: List<VpnProfile>) {
                 ) {
                     Icon(Icons.Default.DeleteSweep, contentDescription = null, tint = AppColors.textMuted, modifier = Modifier.size(15.dp))
                     Spacer(Modifier.width(3.dp))
-                    Text("Clear", fontSize = 11.sp, color = AppColors.textMuted)
+                    Text(stringResource(R.string.vpn_clear), fontSize = 12.sp, color = AppColors.textMuted)
                 }
             }
         }
@@ -131,14 +133,14 @@ fun VpnLatencyHistoryCard(profiles: List<VpnProfile>) {
                             overflow = TextOverflow.Ellipsis
                         )
                         val metricsText = if (stats.avgMs > 0L) {
-                            "avg ${stats.avgMs}ms · best ${stats.bestMs}ms · ${stats.sampleCount} tests"
+                            stringResource(R.string.vpn_history_row, stats.avgMs, stats.bestMs, stats.sampleCount)
                         } else {
-                            "offline · ${stats.sampleCount} tests"
+                            stringResource(R.string.vpn_history_offline, stats.sampleCount)
                         }
                         Text(
                             text = metricsText,
                             style = AppTextStyles.mono,
-                            fontSize = 11.sp,
+                            fontSize = 12.sp,
                             color = AppColors.textSecondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis

@@ -442,7 +442,7 @@ fun NocConsoleDialog(
                                             },
                                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
                                         ) {
-                                            Text("Triage", fontSize = 11.sp)
+                                            Text("Triage", fontSize = 12.sp)
                                         }
                                     }
                                     Spacer(Modifier.height(4.dp))
@@ -472,7 +472,7 @@ fun NocConsoleDialog(
                                         FilterChip(
                                             selected = filterKey == key,
                                             onClick = { filterKey = key },
-                                            label = { Text(key, fontSize = 11.sp) }
+                                            label = { Text(key, fontSize = 12.sp) }
                                         )
                                     }
                                 }
@@ -491,7 +491,7 @@ fun NocConsoleDialog(
                                             FilterChip(
                                                 selected = sortMode == mode,
                                                 onClick = { sortModeName = mode.name },
-                                                label = { Text(mode.label, fontSize = 11.sp) }
+                                                label = { Text(mode.label, fontSize = 12.sp) }
                                             )
                                         }
                                     }
@@ -660,7 +660,7 @@ private fun NocNodeRowCard(
                     ) {
                         Icon(Icons.Default.Terminal, contentDescription = "SSH ${node.hostname}", modifier = Modifier.size(13.dp))
                         Spacer(Modifier.width(3.dp))
-                        Text("SSH", fontSize = 11.sp)
+                        Text("SSH", fontSize = 12.sp)
                     }
                 }
             }

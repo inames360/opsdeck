@@ -155,7 +155,7 @@ fun ConfigFleetInventoryCard(
             ) {
                 Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(15.dp))
                 Spacer(Modifier.width(4.dp))
-                Text("Add server", fontSize = 11.sp)
+                Text("Add server", fontSize = 12.sp)
             }
             OutlinedButton(
                 onClick = { exportLauncher.launch("opsdeck_fleet_inventory.json") },
@@ -163,7 +163,7 @@ fun ConfigFleetInventoryCard(
             ) {
                 Icon(Icons.Default.CloudUpload, contentDescription = null, modifier = Modifier.size(15.dp))
                 Spacer(Modifier.width(4.dp))
-                Text("Export", fontSize = 11.sp)
+                Text("Export", fontSize = 12.sp)
             }
             OutlinedButton(
                 onClick = { importLauncher.launch(arrayOf("application/json", "*/*")) },
@@ -171,7 +171,7 @@ fun ConfigFleetInventoryCard(
             ) {
                 Icon(Icons.Default.CloudDownload, contentDescription = null, modifier = Modifier.size(15.dp))
                 Spacer(Modifier.width(4.dp))
-                Text("Import", fontSize = 11.sp)
+                Text("Import", fontSize = 12.sp)
             }
         }
     }

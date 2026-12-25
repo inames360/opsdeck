@@ -40,7 +40,7 @@ fun QrCodeCanvas(
             Text(
                 text = "QR code unavailable for this payload",
                 color = Color.Black,
-                fontSize = 11.sp,
+                fontSize = 12.sp,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.size(size)
             )

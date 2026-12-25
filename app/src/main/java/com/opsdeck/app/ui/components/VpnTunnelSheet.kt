@@ -1,5 +1,8 @@
 package com.opsdeck.app.ui.components
 
+import com.opsdeck.app.R
+import androidx.compose.ui.res.stringResource
+import androidx.annotation.StringRes
 import android.Manifest
 import android.app.Activity
 import android.content.pm.PackageManager
@@ -23,10 +26,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Shield
-import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -50,6 +52,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -62,7 +65,9 @@ import com.opsdeck.app.ui.theme.Spacing
 import com.opsdeck.app.ui.vpn.VpnAdBlockController
 import com.opsdeck.app.ui.vpn.VpnHeroPowerCard
 import com.opsdeck.app.ui.vpn.VpnRoutingAndBatteryCard
+import com.opsdeck.app.ui.vpn.VpnLatencyChip
 import com.opsdeck.app.ui.vpn.VpnLatencyHistoryCard
+import com.opsdeck.app.ui.vpn.runLatencyTest
 import com.opsdeck.app.ui.vpn.VpnPerAppController
 import com.opsdeck.app.ui.vpn.VpnPerAppOverlayDialogs
 import com.opsdeck.app.ui.vpn.VpnServerSwitchRuleCard
@@ -70,6 +75,7 @@ import com.opsdeck.app.ui.vpn.VpnViewModel
 import com.opsdeck.app.ui.vpn.vpnAdBlockSectionFromController
 import com.opsdeck.app.ui.vpn.vpnConfigSectionItems
 import com.opsdeck.app.ui.vpn.vpnPerAppSectionItems
+import com.opsdeck.app.vpn.BlockedSiteRecorder
 import com.opsdeck.app.vpn.DEFAULT_FLEET_VPN_PROFILES
 import com.opsdeck.app.vpn.OpsDeckVpnService
 import com.opsdeck.app.vpn.VpnConnectionState
@@ -84,11 +90,11 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private enum class VpnSubTab(val label: String) {
-    CONNECT("Connect"),
-    CONFIG("VPN Config"),
-    ADBLOCK("AdBlock"),
-    APPS("Per-App")
+private enum class VpnSubTab(@StringRes val labelRes: Int) {
+    CONNECT(R.string.vpn_tab_connect),
+    CONFIG(R.string.vpn_tab_config),
+    ADBLOCK(R.string.vpn_tab_adblock),
+    APPS(R.string.vpn_tab_apps)
 }
 
 @Composable
@@ -121,6 +127,7 @@ fun VpnControlPanel(
     vpnViewModel: VpnViewModel = viewModel()
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val messenger = LocalAppMessenger.current
     val uiState by vpnViewModel.uiState.collectAsStateWithLifecycle()
     val settings = uiState.settings
@@ -128,6 +135,7 @@ fun VpnControlPanel(
     // Coarse connection state & switch reason only — 2-3s speed ticks stay isolated inside VpnHeroPowerCard
     val connectionState by vpnViewModel.connectionState.collectAsStateWithLifecycle()
     val runtime by OpsDeckVpnService.state.collectAsStateWithLifecycle()
+    val blockedRecording by BlockedSiteRecorder.state.collectAsStateWithLifecycle()
     val lastSwitchReason by vpnViewModel.lastSwitchReason.collectAsStateWithLifecycle()
 
     var activeSubTabName by rememberSaveable { mutableStateOf(VpnSubTab.CONNECT.name) }
@@ -175,7 +183,7 @@ fun VpnControlPanel(
                 runCatching { qrTempPhotoFile().delete() }
             }
             if (decoded.isNullOrBlank()) {
-                messenger.notify(context, "No QR code detected in image — try closer framing", FeedbackLevel.WARNING)
+                messenger.notify(context, resources.getString(R.string.vpn_qr_none), FeedbackLevel.WARNING)
                 return@launch
             }
             val clean = decoded.trim()
@@ -183,24 +191,24 @@ fun VpnControlPanel(
                 subscriptionUrlInput = clean
                 vpnViewModel.importSubscriptionUrl(clean) { added, total, err ->
                     if (err != null) messenger.notify(context, err, FeedbackLevel.ERROR)
-                    else messenger.notify(context, "QR subscription imported ($added new / $total total)", FeedbackLevel.SUCCESS)
+                    else messenger.notify(context, resources.getString(R.string.vpn_qr_sub, added, total), FeedbackLevel.SUCCESS)
                 }
             } else {
                 val parsedBatch = com.opsdeck.app.vpn.VpnSubscriptionImporter.parseSubscriptionPayload(clean)
                 if (parsedBatch.isEmpty()) {
-                    messenger.notify(context, "QR is not a valid vless/vmess/trojan/ss link", FeedbackLevel.WARNING)
+                    messenger.notify(context, resources.getString(R.string.vpn_qr_invalid), FeedbackLevel.WARNING)
                 } else {
                     val bulk = vpnViewModel.quickImportBulk(clean)
                     if (bulk > 0) {
-                        messenger.notify(context, "Scanned & imported $bulk VPN server(s)", FeedbackLevel.SUCCESS)
+                        messenger.notify(context, resources.getString(R.string.vpn_qr_imported, bulk), FeedbackLevel.SUCCESS)
                     } else {
                         val firstKey = com.opsdeck.app.vpn.VpnSubscriptionImporter.canonicalProfileKey(parsedBatch.first().vlessUri)
                         val existing = settings.profiles.find { com.opsdeck.app.vpn.VpnSubscriptionImporter.canonicalProfileKey(it.vlessUri) == firstKey }
                         if (existing != null) {
                             vpnViewModel.persistSettings(settings.copy(activeProfileId = existing.id), markDirtyIfConnected = false)
-                            messenger.notify(context, "Already saved — selected ${existing.name}", FeedbackLevel.INFO)
+                            messenger.notify(context, resources.getString(R.string.vpn_already_selected, existing.name), FeedbackLevel.INFO)
                         } else {
-                            messenger.notify(context, "All scanned server(s) are already in your list", FeedbackLevel.INFO)
+                            messenger.notify(context, resources.getString(R.string.vpn_qr_all_saved), FeedbackLevel.INFO)
                         }
                     }
                 }
@@ -248,7 +256,7 @@ fun VpnControlPanel(
             qrCameraLauncher.launch(uri)
         }.onFailure { err ->
             com.opsdeck.app.model.SafeLog.w("VpnQrScan", "launchCamera", err)
-            messenger.notify(context, "Camera unavailable — try QR Image from gallery", FeedbackLevel.WARNING)
+            messenger.notify(context, resources.getString(R.string.vpn_camera_unavailable), FeedbackLevel.WARNING)
         }
     }
 
@@ -263,7 +271,7 @@ fun VpnControlPanel(
             vpnViewModel.clearPendingConfigChanges()
             OpsDeckVpnService.startVpn(context, pendingStartProfileId, honorSwitchRule = pendingHonorSwitchRule)
             if (pendingStartProfileId == OpsDeckVpnService.PROFILE_ID_ADBLOCK_ONLY) {
-                messenger.notify(context, "Block Ad Only enabled (direct internet)", FeedbackLevel.SUCCESS)
+                messenger.notify(context, resources.getString(R.string.vpn_adonly_enabled), FeedbackLevel.SUCCESS)
             }
             // First connect goes through the consent screen: still ask for notifications (Android 13+) so the VPN
             // notification with its Disconnect action is visible
@@ -273,7 +281,7 @@ fun VpnControlPanel(
                 notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
             }
         } else {
-            messenger.notify(context, "VPN permission denied by Android", FeedbackLevel.WARNING)
+            messenger.notify(context, resources.getString(R.string.vpn_permission_denied), FeedbackLevel.WARNING)
         }
         pendingStartProfileId = null
     }
@@ -283,7 +291,7 @@ fun VpnControlPanel(
         val anySynced = currentSettings.profiles.any { VpnServerSwitchEngine.isSyncedProfile(it) }
         val targetProfile = currentSettings.profiles.find { it.id == profileId } ?: currentSettings.activeProfile
         if (targetProfile == null) {
-            messenger.notify(context, "Add a VPN server in VPN Config first", FeedbackLevel.WARNING)
+            messenger.notify(context, resources.getString(R.string.vpn_add_first), FeedbackLevel.WARNING)
             activeSubTabName = VpnSubTab.CONFIG.name
             return
         }
@@ -291,7 +299,7 @@ fun VpnControlPanel(
         if (XrayConfigBuilder.parseProxyUri(targetProfile.vlessUri) == null && !allowAutoPickOther) {
             messenger.notify(
                 context,
-                "${targetProfile.name} needs a live proxy URI — tap Sync SSH or Edit in VPN Config",
+                resources.getString(R.string.vpn_needs_uri, targetProfile.name),
                 FeedbackLevel.WARNING
             )
             activeSubTabName = VpnSubTab.CONFIG.name
@@ -327,7 +335,7 @@ fun VpnControlPanel(
             if (runtime.activeProfileId == OpsDeckVpnService.PROFILE_ID_ADBLOCK_ONLY) {
                 OpsDeckVpnService.stopVpn(context)
             }
-            messenger.notify(context, "Block Ad Only turned off", FeedbackLevel.INFO)
+            messenger.notify(context, resources.getString(R.string.vpn_adonly_disabled), FeedbackLevel.INFO)
             return
         }
         val prepIntent = VpnService.prepare(context)
@@ -348,7 +356,17 @@ fun VpnControlPanel(
                 notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
             }
             OpsDeckVpnService.startVpn(context, OpsDeckVpnService.PROFILE_ID_ADBLOCK_ONLY, honorSwitchRule = false)
-            messenger.notify(context, "Block Ad Only enabled (direct internet)", FeedbackLevel.SUCCESS)
+            messenger.notify(context, resources.getString(R.string.vpn_adonly_enabled), FeedbackLevel.SUCCESS)
+        }
+    }
+
+    /** Restarts the running mode with the saved settings: Block Ad Only stays Block Ad Only. */
+    fun applyPendingChanges() {
+        val live = OpsDeckVpnService.state.value
+        when {
+            live.state != VpnConnectionState.CONNECTED && live.state != VpnConnectionState.CONNECTING -> return
+            live.activeProfileId == OpsDeckVpnService.PROFILE_ID_ADBLOCK_ONLY -> requestBlockAdOnly(true)
+            else -> requestConnect(live.activeProfileId, honorSwitchRule = false)
         }
     }
 
@@ -359,6 +377,7 @@ fun VpnControlPanel(
     }
 
     val isConnected = connectionState == VpnConnectionState.CONNECTED
+    val isTunnelActive = isConnected || connectionState == VpnConnectionState.CONNECTING
     val isAdBlockOnlyMode = if (isConnected) {
         runtime.activeProfileId == OpsDeckVpnService.PROFILE_ID_ADBLOCK_ONLY
     } else {
@@ -386,8 +405,8 @@ fun VpnControlPanel(
                     icon = {}
                 ) {
                     Text(
-                        text = tab.label,
-                        fontSize = 11.sp,
+                        text = stringResource(tab.labelRes),
+                        fontSize = 12.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -399,19 +418,14 @@ fun VpnControlPanel(
             Button(
                 onClick = {
                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    // Re-apply in the mode that is running: Block Ad Only stays Block Ad Only
-                    if (runtime.activeProfileId == OpsDeckVpnService.PROFILE_ID_ADBLOCK_ONLY) {
-                        requestBlockAdOnly(true)
-                    } else {
-                        requestConnect(effectiveActiveProfile?.id, honorSwitchRule = false)
-                    }
+                    applyPendingChanges()
                 },
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(12.dp)
             ) {
                 Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(6.dp))
-                Text("Settings changed — Apply & Reconnect", fontWeight = FontWeight.SemiBold)
+                Text(stringResource(R.string.vpn_apply_reconnect), fontWeight = FontWeight.SemiBold)
             }
         }
 
@@ -439,45 +453,6 @@ fun VpnControlPanel(
                     )
                 }
 
-                item(key = "vpn_switch_rule", contentType = "switch_rule") {
-                    VpnServerSwitchRuleCard(
-                        settings = settings,
-                        syncedCount = syncedCount,
-                        isProbingDelays = uiState.isProbingDelays,
-                        lastSwitchReason = if (isConnected) lastSwitchReason else "",
-                        onSelectRule = { rule ->
-                            vpnViewModel.persistSettings(settings.copy(switchRule = rule), markDirtyIfConnected = false)
-                        },
-                        onSelectCountry = { code ->
-                            vpnViewModel.persistSettings(settings.copy(preferredCountryCode = code), markDirtyIfConnected = false)
-                        },
-                        onSelectInterval = { interval ->
-                            vpnViewModel.persistSettings(settings.copy(autoCheckIntervalMinutes = interval.minutes), markDirtyIfConnected = false)
-                        },
-                        onSelectProbeUrl = { url ->
-                            vpnViewModel.persistSettings(settings.copy(probeTestUrl = url), markDirtyIfConnected = false)
-                            messenger.notify(context, "Real-MS endpoint set to ${url.removePrefix("https://").removePrefix("http://")}", FeedbackLevel.INFO)
-                        },
-                        onTestAllRealMs = {
-                            vpnViewModel.probeAllServersRealDelay(applyRuleIfConnected = true) { reachable, total, decision ->
-                                val msg = when {
-                                    total == 0 -> "Sync at least one VPN server first"
-                                    decision != null && decision.shouldSwitch && decision.targetProfile != null ->
-                                        "Real MS ($reachable/$total OK) · ${decision.reason}"
-                                    reachable == 0 && VpnServerSwitchEngine.lastProbeError.isNotBlank() ->
-                                        "Real MS failed (0/$total): ${VpnServerSwitchEngine.lastProbeError.take(90)}"
-                                    else -> "Real MS tested ($reachable/$total reachable)"
-                                }
-                                messenger.notify(
-                                    context,
-                                    msg,
-                                    if (reachable > 0) FeedbackLevel.SUCCESS else FeedbackLevel.WARNING
-                                )
-                            }
-                        }
-                    )
-                }
-
                 item(key = "vpn_quick_header") {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -485,16 +460,18 @@ fun VpnControlPanel(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("VPN Servers (${settings.profiles.size})", style = MaterialTheme.typography.titleMedium, color = AppColors.textPrimary)
-                            Text("$syncedCount/${settings.profiles.size} synced · Tap to switch", style = MaterialTheme.typography.bodySmall, color = AppColors.textSecondary)
+                            Text(stringResource(R.string.vpn_servers_title, settings.profiles.size), style = MaterialTheme.typography.titleMedium, color = AppColors.textPrimary)
+                            Text(stringResource(R.string.vpn_servers_subtitle, syncedCount, settings.profiles.size), style = MaterialTheme.typography.bodySmall, color = AppColors.textSecondary)
                         }
                         OutlinedButton(
-                            onClick = { activeSubTabName = VpnSubTab.CONFIG.name },
+                            onClick = { runLatencyTest(vpnViewModel, context, messenger) },
+                            enabled = !uiState.isProbingDelays && syncedCount > 0,
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
                         ) {
-                            Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(14.dp))
+                            if (uiState.isProbingDelays) CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+                            else Icon(Icons.Default.Speed, contentDescription = null, modifier = Modifier.size(14.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("VPN Config", fontSize = 11.sp)
+                            Text(if (uiState.isProbingDelays) stringResource(R.string.vpn_testing) else stringResource(R.string.vpn_test_latency), fontSize = 12.sp)
                         }
                     }
                 }
@@ -503,7 +480,7 @@ fun VpnControlPanel(
                     item(key = "vpn_quick_empty") {
                         AppCard {
                             Text(
-                                text = if (com.opsdeck.app.vpn.DEFAULT_FLEET_VPN_PROFILES.size > 0) "No VPN servers configured. Open VPN Config to restore the built-in VPN servers or add one." else "No VPN servers configured. Open VPN Config to add one.",
+                                text = if (com.opsdeck.app.vpn.DEFAULT_FLEET_VPN_PROFILES.size > 0) stringResource(R.string.vpn_servers_empty_seed) else stringResource(R.string.vpn_servers_empty),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = AppColors.textSecondary
                             )
@@ -524,20 +501,17 @@ fun VpnControlPanel(
                             FilterChip(
                                 selected = isSelected,
                                 onClick = {
-                                    // While connected, requestConnect validates the server and only then saves the selection
-                                    if (isConnected) requestConnect(profile.id, honorSwitchRule = false)
+                                    // With a tunnel up or starting, requestConnect validates the server, saves it and moves to it
+                                    if (isTunnelActive) requestConnect(profile.id, honorSwitchRule = false)
                                     else vpnViewModel.persistSettings(
                                         settings.copy(
                                             activeProfileId = profile.id,
-                                            // Picking a server means VPN; leave a start that is already in progress alone
-                                            adBlockOnlyMode = settings.adBlockOnlyMode && connectionState == VpnConnectionState.CONNECTING
+                                            // Picking a server means VPN
+                                            adBlockOnlyMode = false
                                         ),
                                         markDirtyIfConnected = false
                                     )
                                 },
-                                leadingIcon = if (isSynced) {
-                                    { Icon(Icons.Default.CheckCircle, contentDescription = "Synced", tint = AppColors.success, modifier = Modifier.size(14.dp)) }
-                                } else null,
                                 label = {
                                     Text(
                                         text = profile.name,
@@ -550,20 +524,10 @@ fun VpnControlPanel(
                             )
                             val cfBadge = profile.cfOverrideBadgeLabel(defaultPort = parsedUrisById[profile.id]?.port ?: 443)
                             if (cfBadge != null) {
-                                StatusChip(text = cfBadge, level = StatusLevel.OK)
+                                TagChip(text = "CDN")
                             }
-                            if (profile.lastRealDelayMs > 0L) {
-                                StatusChip(
-                                    text = "${profile.lastRealDelayMs}ms",
-                                    level = when {
-                                        profile.lastRealDelayMs < 180L -> StatusLevel.OK
-                                        profile.lastRealDelayMs < 350L -> StatusLevel.WARNING
-                                        else -> StatusLevel.CRITICAL
-                                    }
-                                )
-                            } else if (profile.lastRealDelayMs == VpnServerSwitchEngine.DELAY_UNREACHABLE) {
-                                StatusChip(text = "Down", level = StatusLevel.CRITICAL)
-                            }
+                            VpnLatencyChip(profile)
+                            if (!isSynced && linkedNode == null) TagChip(text = stringResource(R.string.vpn_no_link))
                             if (!isSynced && linkedNode != null) {
                                 OutlinedButton(
                                     onClick = {
@@ -575,11 +539,31 @@ fun VpnControlPanel(
                                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
                                 ) {
                                     if (isRowSyncing) CircularProgressIndicator(modifier = Modifier.size(12.dp), strokeWidth = 2.dp)
-                                    else Text("Sync", fontSize = 11.sp)
+                                    else Text(stringResource(R.string.vpn_sync), fontSize = 12.sp)
                                 }
                             }
                         }
                     }
+                }
+
+                item(key = "vpn_switch_rule", contentType = "switch_rule") {
+                    VpnServerSwitchRuleCard(
+                        settings = settings,
+                        lastSwitchReason = if (isConnected) lastSwitchReason else "",
+                        onSelectRule = { rule ->
+                            vpnViewModel.persistSettings(settings.copy(switchRule = rule), markDirtyIfConnected = false)
+                        },
+                        onSelectCountry = { code ->
+                            vpnViewModel.persistSettings(settings.copy(preferredCountryCode = code), markDirtyIfConnected = false)
+                        },
+                        onSelectInterval = { interval ->
+                            vpnViewModel.persistSettings(settings.copy(autoCheckIntervalMinutes = interval.minutes), markDirtyIfConnected = false)
+                        },
+                        onSelectProbeUrl = { url ->
+                            vpnViewModel.persistSettings(settings.copy(probeTestUrl = url), markDirtyIfConnected = false)
+                            messenger.notify(context, resources.getString(R.string.vpn_latency_address_set, url.removePrefix("https://").removePrefix("http://")), FeedbackLevel.INFO)
+                        }
+                    )
                 }
 
                 item(key = "vpn_latency_history") {
@@ -593,7 +577,7 @@ fun VpnControlPanel(
                         lanSocksPort = if (runtime.lanSocksPort > 0) runtime.lanSocksPort else 10808,
                         onCopyProxyAddress = { address ->
                             ShareUtils.copyToClipboard(context, address, "LAN Proxy", showLegacyToast = false)
-                            messenger.notify(context, "Copied $address", FeedbackLevel.SUCCESS)
+                            messenger.notify(context, resources.getString(R.string.vpn_copied, address), FeedbackLevel.SUCCESS)
                         },
                         onPersistSettings = { updated, markDirty ->
                             vpnViewModel.persistSettings(updated, markDirtyIfConnected = markDirty)
@@ -616,17 +600,17 @@ fun VpnControlPanel(
                         val existingIdsBefore = vpnViewModel.uiState.value.settings.profiles.map { it.id }.toSet()
                         val single = vpnViewModel.quickImportVless(importUriInput)
                         if (single == null) {
-                            messenger.notify(context, "Invalid proxy URI (supported: vless://, vmess://, trojan://, ss://)", FeedbackLevel.ERROR)
+                            messenger.notify(context, resources.getString(R.string.vpn_uri_invalid), FeedbackLevel.ERROR)
                         } else if (single.id in existingIdsBefore) {
                             importUriInput = ""
-                            messenger.notify(context, "Already saved, selected ${single.name}", FeedbackLevel.INFO)
+                            messenger.notify(context, resources.getString(R.string.vpn_already_selected, single.name), FeedbackLevel.INFO)
                         } else {
                             importUriInput = ""
-                            messenger.notify(context, "Added ${single.name}", FeedbackLevel.SUCCESS)
+                            messenger.notify(context, resources.getString(R.string.vpn_added, single.name), FeedbackLevel.SUCCESS)
                         }
                     } else {
                         importUriInput = ""
-                        messenger.notify(context, "Imported $count VPN server(s)", FeedbackLevel.SUCCESS)
+                        messenger.notify(context, resources.getString(R.string.vpn_imported, count), FeedbackLevel.SUCCESS)
                     }
                 },
                 subscriptionUrlInput = subscriptionUrlInput,
@@ -637,10 +621,10 @@ fun VpnControlPanel(
                         if (err != null) {
                             messenger.notify(context, err, FeedbackLevel.ERROR)
                         } else if (added == 0) {
-                            messenger.notify(context, "All $total server(s) from subscription are already saved", FeedbackLevel.INFO)
+                            messenger.notify(context, resources.getString(R.string.vpn_sub_all_saved, total), FeedbackLevel.INFO)
                         } else {
                             subscriptionUrlInput = ""
-                            messenger.notify(context, "Imported $added new server(s) ($total in subscription)", FeedbackLevel.SUCCESS)
+                            messenger.notify(context, resources.getString(R.string.vpn_sub_imported, added, total), FeedbackLevel.SUCCESS)
                         }
                     }
                 },
@@ -652,11 +636,11 @@ fun VpnControlPanel(
                 onSyncAllClick = {
                     vpnViewModel.syncAllLinkedProfiles(nodes) { ok, total ->
                         if (total == 0) {
-                            messenger.notify(context, "No fleet-linked VPN servers to sync", FeedbackLevel.WARNING)
+                            messenger.notify(context, resources.getString(R.string.vpn_sync_none), FeedbackLevel.WARNING)
                         } else {
                             messenger.notify(
                                 context,
-                                "Synced $ok/$total fleet VPN servers via SSH",
+                                resources.getString(R.string.vpn_synced, ok, total),
                                 if (ok == total) FeedbackLevel.SUCCESS else if (ok > 0) FeedbackLevel.WARNING else FeedbackLevel.ERROR
                             )
                         }
@@ -665,14 +649,14 @@ fun VpnControlPanel(
                 onRestoreFleetClick = {
                     val restored = vpnViewModel.restoreDefaultFleetServers()
                     if (restored == 0) {
-                        messenger.notify(context, "All ${DEFAULT_FLEET_VPN_PROFILES.size} fleet VPN servers are already linked", FeedbackLevel.INFO)
+                        messenger.notify(context, resources.getString(R.string.vpn_restore_none, DEFAULT_FLEET_VPN_PROFILES.size), FeedbackLevel.INFO)
                     } else {
-                        messenger.notify(context, "Restored $restored fleet VPN server(s)", FeedbackLevel.SUCCESS)
+                        messenger.notify(context, resources.getString(R.string.vpn_restored, restored), FeedbackLevel.SUCCESS)
                     }
                 },
                 findLinkedNode = ::findLinkedNode,
                 onSelectProfile = { profile ->
-                    if (isConnected) requestConnect(profile.id, honorSwitchRule = false)
+                    if (isTunnelActive) requestConnect(profile.id, honorSwitchRule = false)
                     else vpnViewModel.persistSettings(settings.copy(activeProfileId = profile.id), markDirtyIfConnected = false)
                 },
                 onCycleRoutingOverride = { profile ->
@@ -706,6 +690,8 @@ fun VpnControlPanel(
                 context = context,
                 messenger = messenger,
                 onToggleBlockAdOnly = { enable -> requestBlockAdOnly(enable) },
+                onApplyNow = ::applyPendingChanges,
+                recording = blockedRecording,
                 onOpenPerAppTab = { activeSubTabName = VpnSubTab.APPS.name }
             )
 

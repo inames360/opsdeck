@@ -568,7 +568,7 @@ object IncidentTriageEngine {
     private fun actionsForCategory(category: String): List<TriageAction> {
         val primary = when {
             category.contains("Disk", ignoreCase = true) ->
-                TriageAction("Prune logs", TriageActionKind.PRUNE_LOGS)
+                TriageAction("Show disk usage", TriageActionKind.PRUNE_LOGS)
             category.contains("Certificate", ignoreCase = true) || category.contains("SSL", ignoreCase = true) || category.contains("TLS", ignoreCase = true) ->
                 TriageAction("Preview renew", TriageActionKind.PREVIEW_RENEW)
             category.contains("DNS", ignoreCase = true) ->

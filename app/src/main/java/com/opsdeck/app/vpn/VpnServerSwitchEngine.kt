@@ -237,7 +237,7 @@ object VpnServerSwitchEngine {
                     SwitchDecision(
                         targetProfile = current ?: synced.first(),
                         shouldSwitch = false,
-                        reason = "All servers unreachable during real-ms probe",
+                        reason = "All servers unreachable during latency test",
                         measuredDelaysMs = measuredDelaysMs
                     )
                 } else {

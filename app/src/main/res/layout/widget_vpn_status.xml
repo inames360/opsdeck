@@ -7,9 +7,7 @@
     android:gravity="center_vertical"
     android:orientation="horizontal"
     android:paddingStart="14dp"
-    android:paddingEnd="12dp"
-    android:paddingTop="10dp"
-    android:paddingBottom="10dp">
+    android:paddingEnd="12dp">
 
     <ImageView
         android:id="@+id/vpn_widget_icon"
@@ -47,20 +45,20 @@
             android:maxLines="1"
             android:text="@string/vpn_widget_subtitle_default"
             android:textColor="#FF9AA7B8"
-            android:textSize="11sp" />
+            android:textSize="12sp" />
     </LinearLayout>
 
     <TextView
         android:id="@+id/vpn_widget_toggle"
         android:layout_width="wrap_content"
-        android:layout_height="34dp"
+        android:layout_height="48dp"
         android:background="@drawable/bg_vpn_widget_btn_off"
         android:gravity="center"
         android:minWidth="70dp"
         android:paddingStart="12dp"
         android:paddingEnd="12dp"
         android:text="@string/vpn_widget_action_connect"
-        android:textColor="#FFFFFFFF"
+        android:textColor="#FF0B0F14"
         android:textSize="12sp"
         android:textStyle="bold" />
 

@@ -21,6 +21,8 @@ class Pre49VpnImportDedupeTest {
     @Test
     fun quickImportVlessAndBulk_deduplicateAndSelectExistingProfileWhenOnlyRemarkChanges() {
         val app = ApplicationProvider.getApplicationContext<Application>()
+        // The view model observes WorkManager; without this its failure surfaces in whichever test runs next
+        androidx.work.testing.WorkManagerTestInitHelper.initializeTestWorkManager(app)
         val vm = VpnViewModel(app)
 
         val uriOriginal = "vless://11111111-2222-3333-4444-555555555555@198.51.100.10:443?encryption=none&security=tls&type=tcp#Edge-DE-10GB"

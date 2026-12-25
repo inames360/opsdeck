@@ -81,6 +81,7 @@ object PersistedStoreRegistry {
         x("files:adblock_cache", "*", "downloaded AdBlock lists ($RUNTIME)"),
         x("files:geo", "*", "geoip/geosite extracted from the AAR"),
         x("files:geosite.dat", "*", "geosite.dat extracted from the AAR"),
+        x("cache:blocked_sites.log", "*", "blocked-site recording, emptied while it runs and deleted after"),
         x("cache:shared", "*", "temporary share files")
     )
 

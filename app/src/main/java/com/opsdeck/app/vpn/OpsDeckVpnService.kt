@@ -380,7 +380,8 @@ class OpsDeckVpnService : VpnService() {
                 localProxy = localProxy,
                 hasGeoipDat = hasGeoipDat,
                 lanPorts = lanPorts,
-                localSocksPort = endpoints.localSocksPort
+                localSocksPort = endpoints.localSocksPort,
+                blockedSitesLogPath = BlockedSiteRecorder.sessionLogPath(applicationContext)
             )
             // Release cached filter-list references before Go allocates its domain matcher.
             abInputs = null

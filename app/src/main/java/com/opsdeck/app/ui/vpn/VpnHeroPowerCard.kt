@@ -1,5 +1,7 @@
 package com.opsdeck.app.ui.vpn
 
+import com.opsdeck.app.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -41,6 +43,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
@@ -52,6 +55,7 @@ import com.opsdeck.app.ui.components.LocalAppMessenger
 import com.opsdeck.app.ui.components.notify
 import com.opsdeck.app.ui.components.StatusChip
 import com.opsdeck.app.ui.components.StatusLevel
+import com.opsdeck.app.ui.components.TagChip
 import com.opsdeck.app.ui.components.softTint
 import com.opsdeck.app.ui.theme.AppColors
 import com.opsdeck.app.ui.theme.AppTextStyles
@@ -61,7 +65,6 @@ import com.opsdeck.app.vpn.PerAppProxyMode
 import com.opsdeck.app.vpn.OpsDeckVpnService
 import com.opsdeck.app.vpn.VpnConnectionState
 import com.opsdeck.app.vpn.VpnHealth
-import com.opsdeck.app.vpn.VpnHealthPolicy
 import com.opsdeck.app.vpn.VpnRoutingMode
 import com.opsdeck.app.vpn.VpnSettings
 import com.opsdeck.app.vpn.XrayCoreBridge
@@ -82,6 +85,7 @@ fun VpnHeroPowerCard(
     onSelectAdBlockOnly: (Boolean) -> Unit = {}
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     val messenger = LocalAppMessenger.current
     val runtime by OpsDeckVpnService.state.collectAsStateWithLifecycle()
@@ -99,8 +103,8 @@ fun VpnHeroPowerCard(
         settings.adBlockOnlyMode
     }
     val powerLabel = when {
-        isConnected -> if (isAdBlockOnly) "Stop ad blocking" else "Disconnect VPN"
-        else -> if (isAdBlockOnly) "Start ad blocking without VPN" else "Connect VPN"
+        isConnected -> if (isAdBlockOnly) stringResource(R.string.vpn_stop_adblock) else stringResource(R.string.vpn_disconnect)
+        else -> if (isAdBlockOnly) stringResource(R.string.vpn_start_adblock) else stringResource(R.string.vpn_connect)
     }
     val accentColor = when (runtime.state) {
         VpnConnectionState.CONNECTED -> if (isDegraded) AppColors.warning else AppColors.success
@@ -138,7 +142,7 @@ fun VpnHeroPowerCard(
                     .clickable(
                         role = Role.Button,
                         onClickLabel = when {
-                            isConnecting -> "Cancel connecting"
+                            isConnecting -> stringResource(R.string.vpn_cancel_connecting)
                             else -> powerLabel
                         }
                     ) {
@@ -161,7 +165,7 @@ fun VpnHeroPowerCard(
                         CircularProgressIndicator(
                             modifier = Modifier
                                 .size(28.dp)
-                                .semantics { contentDescription = "Connecting, tap to cancel" },
+                                .semantics { contentDescription = resources.getString(R.string.vpn_connecting_cancel_hint) },
                             strokeWidth = 3.dp,
                             color = AppColors.onStatus
                         )
@@ -178,7 +182,7 @@ fun VpnHeroPowerCard(
 
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    text = VpnHealthPolicy.heroTitle(runtime.state, runtime.health, isAdBlockOnly),
+                    text = stringResource(vpnTitleRes(runtime.state, runtime.health, isAdBlockOnly)),
                     style = MaterialTheme.typography.titleLarge,
                     color = when (runtime.state) {
                         VpnConnectionState.CONNECTED -> when {
@@ -193,10 +197,10 @@ fun VpnHeroPowerCard(
                 )
                 Text(
                     text = when {
-                        isAdBlockOnly -> "Block Ad Only · direct internet"
+                        isAdBlockOnly -> stringResource(R.string.vpn_adonly_subtitle)
                         isConnected -> runtime.activeProfileName
                         settings.activeProfile != null -> settings.activeProfile?.name.orEmpty()
-                        else -> "No VPN profiles configured — import a config or add a server"
+                        else -> stringResource(R.string.vpn_no_profiles)
                     },
                     style = MaterialTheme.typography.bodyMedium,
                     color = AppColors.textSecondary,
@@ -220,7 +224,7 @@ fun VpnHeroPowerCard(
 
             if (!isConnected && !isConnecting) {
                 SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    listOf(false to "VPN", true to "Ads only, no VPN").forEachIndexed { index, (adOnly, label) ->
+                    listOf(false to "VPN", true to stringResource(R.string.vpn_mode_adonly)).forEachIndexed { index, (adOnly, label) ->
                         SegmentedButton(
                             selected = isAdBlockOnly == adOnly,
                             onClick = { if (isAdBlockOnly != adOnly) onSelectAdBlockOnly(adOnly) },
@@ -243,16 +247,13 @@ fun VpnHeroPowerCard(
             ) {
                 // Switch rule, routing and CDN only apply to a proxy server
                 if (!isAdBlockOnly) {
-                    StatusChip(
-                        text = settings.switchRule.shortLabel,
-                        level = StatusLevel.OK
-                    )
+                    TagChip(text = stringResource(settings.switchRule.shortRes))
                 }
                 val baseRoutingLabel = when (displayedRouting) {
-                    VpnRoutingMode.GLOBAL_NO_ROUTING -> "No Routing"
-                    VpnRoutingMode.BYPASS_LAN_AND_PRIVATE -> "Split LAN"
-                    VpnRoutingMode.BYPASS_LAN_AND_CN -> "LAN + CN"
-                    VpnRoutingMode.BYPASS_LAN_CN_HK -> "LAN + CN + HK"
+                    VpnRoutingMode.GLOBAL_NO_ROUTING -> stringResource(R.string.vpn_routing_none)
+                    VpnRoutingMode.BYPASS_LAN_AND_PRIVATE -> stringResource(R.string.vpn_routing_split_lan)
+                    VpnRoutingMode.BYPASS_LAN_AND_CN -> stringResource(R.string.vpn_routing_lan_cn)
+                    VpnRoutingMode.BYPASS_LAN_CN_HK -> stringResource(R.string.vpn_routing_lan_cn_hk)
                 }
                 val extraGeo = if (displayedRouting.bypassesLan) {
                     val builtIn = displayedRouting.builtInGeoIpCountries.toSet()
@@ -267,10 +268,7 @@ fun VpnHeroPowerCard(
                     else -> "$baseRoutingLabel + ${extraGeo.size} GeoIP"
                 }
                 if (!isAdBlockOnly) {
-                    StatusChip(
-                        text = routingChipLabel,
-                        level = StatusLevel.OK
-                    )
+                    TagChip(text = routingChipLabel)
                 }
                 val cfBadge = remember(displayedProfile?.cdnAddressOverride, displayedProfile?.cdnPortOverride, displayedProfile?.vlessUri) {
                     val uriPort = displayedProfile?.vlessUri
@@ -279,7 +277,7 @@ fun VpnHeroPowerCard(
                     displayedProfile?.cfOverrideBadgeLabel(defaultPort = uriPort)
                 }
                 if (cfBadge != null && !isAdBlockOnly) {
-                    StatusChip(text = cfBadge, level = StatusLevel.OK)
+                    TagChip(text = cfBadge)
                 }
                 if (displayedAdBlock) {
                     val adBlockChipLabel = if (isConnected && runtime.adBlockDomainCount > 0) {
@@ -287,22 +285,21 @@ fun VpnHeroPowerCard(
                     } else {
                         "AdBlock"
                     }
-                    StatusChip(text = adBlockChipLabel, level = StatusLevel.OK)
+                    TagChip(text = adBlockChipLabel)
                 }
                 if (isConnected && runtime.lanHttpPort > 0) {
-                    StatusChip(text = "LAN :${runtime.lanHttpPort}", level = StatusLevel.OK)
+                    StatusChip(text = stringResource(R.string.vpn_lan_open_chip, runtime.lanHttpPort), level = StatusLevel.WARNING)
                 }
-                StatusChip(
+                TagChip(
                     text = if (isConnected && runtime.perAppSummary.isNotBlank()) {
                         runtime.perAppSummary
                     } else if (!settings.adBlockOnlyMode && settings.tunnelMode == com.opsdeck.app.vpn.VpnTunnelMode.PROXY_ONLY) {
-                        "Local Proxy"
+                        stringResource(R.string.vpn_local_proxy)
                     } else when (settings.perAppMode) {
-                        PerAppProxyMode.ALL_APPS -> "All Apps"
-                        PerAppProxyMode.BYPASS_SELECTED -> "Bypass ${settings.selectedAppPackages.size}"
-                        PerAppProxyMode.ONLY_SELECTED -> "Only ${settings.selectedAppPackages.size}"
-                    },
-                    level = StatusLevel.UNKNOWN
+                        PerAppProxyMode.ALL_APPS -> stringResource(R.string.vpn_apps_all)
+                        PerAppProxyMode.BYPASS_SELECTED -> stringResource(R.string.vpn_apps_bypass, settings.selectedAppPackages.size)
+                        PerAppProxyMode.ONLY_SELECTED -> stringResource(R.string.vpn_apps_only, settings.selectedAppPackages.size)
+                    }
                 )
                 if (isConnected && runtime.activeProfileId != OpsDeckVpnService.PROFILE_ID_ADBLOCK_ONLY) {
                     OutlinedButton(
@@ -342,9 +339,9 @@ fun VpnHeroPowerCard(
                                         }
                                     }
                                     val msg = if (delayMs > 0) {
-                                        "Real proxy delay: $delayMs ms"
+                                        resources.getString(R.string.vpn_delay_result, delayMs)
                                     } else {
-                                        "No traffic through this server. Try Sync (SSH) in VPN Config or pick another server."
+                                        resources.getString(R.string.vpn_no_traffic_hint)
                                     }
                                     messenger.notify(context, msg, if (delayMs > 0) FeedbackLevel.SUCCESS else FeedbackLevel.WARNING)
                                 } finally {
@@ -360,11 +357,11 @@ fun VpnHeroPowerCard(
                         Text(
                             text = when {
                                 isMeasuringDelay -> "…"
-                                isDegraded -> "Failed"
+                                isDegraded -> stringResource(R.string.vpn_ping_failed)
                                 runtime.lastDelayMs > 0 -> "${runtime.lastDelayMs} ms"
-                                else -> "Ping"
+                                else -> stringResource(R.string.vpn_ping)
                             },
-                            fontSize = 11.sp
+                            fontSize = 12.sp
                         )
                     }
                 }
@@ -376,8 +373,8 @@ fun VpnHeroPowerCard(
                     Icon(Icons.Default.Build, contentDescription = null, modifier = Modifier.size(14.dp))
                     Spacer(Modifier.width(4.dp))
                     Text(
-                        text = if (runtime.state == VpnConnectionState.ERROR || isDegraded) "Recover" else "Events",
-                        fontSize = 11.sp
+                        text = if (runtime.state == VpnConnectionState.ERROR || isDegraded) stringResource(R.string.vpn_recover) else stringResource(R.string.vpn_events),
+                        fontSize = 12.sp
                     )
                 }
             }
@@ -393,7 +390,7 @@ fun VpnHeroPowerCard(
                         color = AppColors.surfaceVariant
                     ) {
                         Column(modifier = Modifier.padding(Spacing.md), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text("Proxy (Xray)", style = MaterialTheme.typography.labelSmall, color = AppColors.primary)
+                            Text(stringResource(R.string.vpn_traffic_proxy), style = MaterialTheme.typography.labelSmall, color = AppColors.primary)
                             Text(
                                 text = "↓${OpsDeckVpnService.formatRate(runtime.proxyRxBytesPerSec)}",
                                 style = AppTextStyles.metricMedium,
@@ -414,7 +411,7 @@ fun VpnHeroPowerCard(
                         color = AppColors.surfaceVariant
                     ) {
                         Column(modifier = Modifier.padding(Spacing.md), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text("Direct (Bypass)", style = MaterialTheme.typography.labelSmall, color = AppColors.success)
+                            Text(stringResource(R.string.vpn_traffic_direct), style = MaterialTheme.typography.labelSmall, color = AppColors.success)
                             Text(
                                 text = "↓${OpsDeckVpnService.formatRate(runtime.directRxBytesPerSec)}",
                                 style = AppTextStyles.metricMedium,

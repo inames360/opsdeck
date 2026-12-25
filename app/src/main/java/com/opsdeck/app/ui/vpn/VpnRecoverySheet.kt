@@ -250,7 +250,7 @@ fun VpnRecoverySheet(
                             onClick = { VpnEventTimeline.clear() },
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)
                         ) {
-                            Text("Clear", fontSize = 11.sp)
+                            Text("Clear", fontSize = 12.sp)
                         }
                     }
                 }

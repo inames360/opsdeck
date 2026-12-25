@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="vpn_widget_description">開關 VPN 並查看伺服器狀態</string>
+    <string name="vpn_widget_title_app">OpsDeck VPN</string>
+    <string name="vpn_widget_status_off">VPN 已關閉</string>
+    <string name="vpn_widget_subtitle_default">點「連接」開始</string>
+    <string name="vpn_widget_action_connect">連接</string>
+    <string name="vpn_widget_action_on">開</string>
+    <string name="vpn_widget_error">VPN 錯誤</string>
+    <string name="vpn_widget_adblock">正在封鎖廣告</string>
+    <string name="vpn_widget_direct">直接上網（沒有 VPN）</string>
+    <string name="vpn_widget_protected">VPN 已受保護</string>
+    <string name="vpn_widget_verifying">VPN 驗證中…</string>
+    <string name="vpn_widget_no_traffic">VPN 已連接 · 沒有流量</string>
+    <string name="vpn_widget_inspect">點一下查看</string>
+</resources>

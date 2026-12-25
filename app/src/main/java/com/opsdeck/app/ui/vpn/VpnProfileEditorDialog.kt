@@ -271,7 +271,7 @@ fun VpnProfileEditorDialog(
                                         if (key == "vmess" && encryption == "none") encryption = "auto"
                                         if (key == "shadowsocks" && (encryption == "none" || encryption == "auto")) encryption = "aes-256-gcm"
                                     },
-                                    label = { Text(label, fontSize = 11.sp) }
+                                    label = { Text(label, fontSize = 12.sp) }
                                 )
                             }
                         }
@@ -450,7 +450,7 @@ fun VpnProfileEditorDialog(
                                                 onClick = { showSniTester = true },
                                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
                                             ) {
-                                                Text("Test SNI", fontSize = 11.sp)
+                                                Text("Test SNI", fontSize = 12.sp)
                                             }
                                         }
                                     }
@@ -496,7 +496,7 @@ fun VpnProfileEditorDialog(
                                             if (isSyncingServerSni) {
                                                 CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
                                             } else {
-                                                Text("Apply SNI to ${matchedNode.hostname} Server + App (SSH)", fontSize = 11.sp)
+                                                Text("Apply SNI to ${matchedNode.hostname} Server + App (SSH)", fontSize = 12.sp)
                                             }
                                         }
                                         serverSniFeedback?.let { fb ->
@@ -665,7 +665,7 @@ fun VpnProfileEditorDialog(
                                             name = DEFAULT_FLEET_VPN_PROFILES.find { it.nodeHostname == host }?.name ?: host
                                         }
                                     },
-                                    label = { Text(host, fontSize = 11.sp) }
+                                    label = { Text(host, fontSize = 12.sp) }
                                 )
                             }
                         }
@@ -694,13 +694,13 @@ fun VpnProfileEditorDialog(
                             FilterChip(
                                 selected = routingOverride == null,
                                 onClick = { routingOverride = null },
-                                label = { Text("Auto", fontSize = 11.sp) }
+                                label = { Text("Auto", fontSize = 12.sp) }
                             )
                             VpnRoutingMode.entries.forEach { mode ->
                                 FilterChip(
                                     selected = routingOverride == mode,
                                     onClick = { routingOverride = mode },
-                                    label = { Text(mode.shortLabel, fontSize = 11.sp) }
+                                    label = { Text(mode.shortLabel, fontSize = 12.sp) }
                                 )
                             }
                         }
@@ -713,19 +713,19 @@ fun VpnProfileEditorDialog(
                             FilterChip(
                                 selected = adBlockOverride == null,
                                 onClick = { adBlockOverride = null },
-                                label = { Text("Auto", fontSize = 11.sp) },
+                                label = { Text("Auto", fontSize = 12.sp) },
                                 modifier = Modifier.weight(1f)
                             )
                             FilterChip(
                                 selected = adBlockOverride == true,
                                 onClick = { adBlockOverride = true },
-                                label = { Text("ON", fontSize = 11.sp) },
+                                label = { Text("ON", fontSize = 12.sp) },
                                 modifier = Modifier.weight(1f)
                             )
                             FilterChip(
                                 selected = adBlockOverride == false,
                                 onClick = { adBlockOverride = false },
-                                label = { Text("OFF", fontSize = 11.sp) },
+                                label = { Text("OFF", fontSize = 12.sp) },
                                 modifier = Modifier.weight(1f)
                             )
                         }

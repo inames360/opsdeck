@@ -5,6 +5,20 @@ All notable changes to OpsDeck are documented here. Versions follow `MAJOR.MINOR
 stage*100 + N` (stage 0 = pre, 1 = rc, 2 = final). Pre-releases up to 1.0.0-pre.99 used
 `major*1_000_000 + minor*10_000 + patch*100 + N`, which had no room after pre.99.
 
+## 1.0.0-rc.14 (versionCode 10000114) — 2026-12-24 — RELEASE CANDIDATE
+The remaining findings of the UI/UX review. Not checked on a device.
+- AdBlock: the tab starts with "Site or app not working?". It checks a domain, or records for up to 5 minutes which domains are being blocked, each with an Allow button. Recording is off until started, restarts the tunnel when it starts and ends, and keeps only blocked domains, in memory. The core's own log also names other sites while recording; it stays in the private cache, is emptied every 1.5 seconds and is deleted afterwards.
+- AdBlock: allowing or blocking a domain while connected offers "Apply now", because the running tunnel keeps its old rules until it restarts.
+- VPN: the server list comes right after the main card, with "Test latency" next to it; "Auto-switch" is collapsed below. Tapping a server while connecting now moves to that server instead of only changing the highlight.
+- VPN: latency shows its age, and a result older than a day loses its colour. Modes and options use neutral tags, so green only means a good result.
+- VPN: sharing to hotspot / LAN asks first, because it has no password, and shows an amber "LAN open" chip while active.
+- VPN: the top bar on this tab shows the VPN state, and its refresh button tests latency instead of probing nodes.
+- VPN config: Sync, Share QR and Remove moved to a menu, so every button has a full-size target.
+- Terminal: password prompts switch the input row to a hidden field that is not added to the history; a key button does the same by hand.
+- Text is at least 12sp. The home-screen widget has a larger button with dark, readable text.
+- Traditional Chinese for the VPN Connect, Config and AdBlock tabs and the widget. It follows the phone language; Android 13+ can set it per app. The server editor, Per-App, recovery and SNI screens, notifications and everything outside VPN are still English.
+- Wording: "Real MS" is now "latency", "Sub" is "Import", "Mux" is "tmux", "Maint." is "Tasks", and the alert action "Prune logs" is "Show disk usage", which is what it does.
+
 ## 1.0.0-rc.13 (versionCode 10000113) — 2026-12-24 — RELEASE CANDIDATE
 Usability fixes from a UI/UX review, plus an audit of the Xray 26.12.22 update. Not checked on a device.
 - Xray: REALITY servers since Xray 26.9.9 drop the edge, android, ios, 360, qq and some randomized fingerprints. Profiles with those now connect as chrome, and the editor offers only the ones that work.

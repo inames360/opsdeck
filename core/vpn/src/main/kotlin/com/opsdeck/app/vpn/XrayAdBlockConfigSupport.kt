@@ -45,6 +45,12 @@ internal object XrayAdBlockConfigSupport {
         }
     )
 
+    /** Core log. With [recordPath], info lines (which name blocked domains) go to that file until the next restart. */
+    fun buildLogSettings(lowPowerMode: Boolean, recordPath: String?): JsonObject = JsonObject().apply {
+        addProperty("loglevel", if (recordPath != null) "info" else if (lowPowerMode) "error" else "warning")
+        if (recordPath != null) addProperty("error", recordPath)
+    }
+
     /**
      * Blocks both local/VPS `localhost` names and all loopback / unspecified / IPv4-mapped loopback
      * IP ranges so unauthenticated LAN/hotspot clients can never reach phone-local or VPS-local services.

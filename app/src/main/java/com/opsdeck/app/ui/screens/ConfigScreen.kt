@@ -276,7 +276,7 @@ fun ConfigScreen(
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(8.dp)
                     ) {
-                        Text("Close open SSH", color = AppColors.textPrimary, fontSize = 11.sp)
+                        Text("Close open SSH", color = AppColors.textPrimary, fontSize = 12.sp)
                     }
                     OutlinedButton(
                         onClick = {
@@ -285,7 +285,7 @@ fun ConfigScreen(
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(8.dp)
                     ) {
-                        Text("Copy sshd keepalive", color = AppColors.textPrimary, fontSize = 11.sp)
+                        Text("Copy sshd keepalive", color = AppColors.textPrimary, fontSize = 12.sp)
                     }
                 }
             }
@@ -367,7 +367,7 @@ fun ConfigScreen(
                                         configViewModel.setAutoLockSeconds(sec)
                                         securityPrefs.autoLockTimeoutSeconds = sec
                                     },
-                                    label = { Text(label, fontSize = 11.sp) }
+                                    label = { Text(label, fontSize = 12.sp) }
                                 )
                             }
                         }
@@ -457,7 +457,7 @@ fun ConfigScreen(
                                     shape = RoundedCornerShape(8.dp)
                                 ) {
                                     Icon(imageVector = Icons.Default.Dns, contentDescription = null, modifier = Modifier.size(15.dp))
-                                    Text("DNS Records", fontWeight = FontWeight.Bold, fontSize = 11.sp, modifier = Modifier.padding(start = 4.dp))
+                                    Text("DNS Records", fontWeight = FontWeight.Bold, fontSize = 12.sp, modifier = Modifier.padding(start = 4.dp))
                                 }
                             }
                             if (onOpenNocRequested != null) {
@@ -468,7 +468,7 @@ fun ConfigScreen(
                                     shape = RoundedCornerShape(8.dp)
                                 ) {
                                     Icon(imageVector = Icons.Default.Language, contentDescription = null, modifier = Modifier.size(15.dp))
-                                    Text("NOC Wall", fontWeight = FontWeight.Bold, fontSize = 11.sp, modifier = Modifier.padding(start = 4.dp))
+                                    Text("NOC Wall", fontWeight = FontWeight.Bold, fontSize = 12.sp, modifier = Modifier.padding(start = 4.dp))
                                 }
                             }
                         }

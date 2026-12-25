@@ -322,7 +322,7 @@ fun ConfigExportImportCard(onImported: () -> Unit = {}) {
                         }
                     )
                     pendingEncryptedError?.let { errMsg ->
-                        Text(errMsg, fontSize = 11.sp, color = AppColors.danger)
+                        Text(errMsg, fontSize = 12.sp, color = AppColors.danger)
                     }
                     TextButton(
                         enabled = !busy,
@@ -379,17 +379,17 @@ fun ConfigExportImportCard(onImported: () -> Unit = {}) {
                             FilterChip(
                                 selected = false,
                                 onClick = { applyBulkImportPreset(modes, currentPreview, BulkImportPreset.MERGE_ALL) },
-                                label = { Text("Merge All", fontSize = 11.sp) }
+                                label = { Text("Merge All", fontSize = 12.sp) }
                             )
                             FilterChip(
                                 selected = false,
                                 onClick = { applyBulkImportPreset(modes, currentPreview, BulkImportPreset.REPLACE_ALL) },
-                                label = { Text("Replace All", fontSize = 11.sp) }
+                                label = { Text("Replace All", fontSize = 12.sp) }
                             )
                             FilterChip(
                                 selected = false,
                                 onClick = { applyBulkImportPreset(modes, currentPreview, BulkImportPreset.SKIP_UNCHANGED) },
-                                label = { Text("Skip Unchanged", fontSize = 11.sp) }
+                                label = { Text("Skip Unchanged", fontSize = 12.sp) }
                             )
                         }
                     }
@@ -417,12 +417,12 @@ fun ConfigExportImportCard(onImported: () -> Unit = {}) {
                                     Text(sp.section.title, style = MaterialTheme.typography.bodyMedium)
                                 }
                                 if (mode != ImportMode.SKIP) {
-                                    FilterChip(selected = mode == ImportMode.MERGE, onClick = { modes[sp.section] = ImportMode.MERGE }, label = { Text("Merge", fontSize = 11.sp) })
-                                    FilterChip(selected = mode == ImportMode.REPLACE, onClick = { modes[sp.section] = ImportMode.REPLACE }, label = { Text("Replace", fontSize = 11.sp) })
+                                    FilterChip(selected = mode == ImportMode.MERGE, onClick = { modes[sp.section] = ImportMode.MERGE }, label = { Text("Merge", fontSize = 12.sp) })
+                                    FilterChip(selected = mode == ImportMode.REPLACE, onClick = { modes[sp.section] = ImportMode.REPLACE }, label = { Text("Replace", fontSize = 12.sp) })
                                 }
                             }
                             val summary = formatSectionDiffSummary(sp, mode)
-                            Text(summary, fontSize = 11.sp, color = AppColors.textSecondary, modifier = Modifier.padding(start = 48.dp, bottom = 6.dp))
+                            Text(summary, fontSize = 12.sp, color = AppColors.textSecondary, modifier = Modifier.padding(start = 48.dp, bottom = 6.dp))
                         }
                     }
                 }

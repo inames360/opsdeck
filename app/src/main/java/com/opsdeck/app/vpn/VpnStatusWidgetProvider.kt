@@ -167,14 +167,14 @@ class VpnStatusWidgetProvider : AppWidgetProvider() {
             val isOn = snapshot.state == VpnConnectionState.CONNECTED || snapshot.state == VpnConnectionState.CONNECTING
 
             val views = RemoteViews(context.packageName, R.layout.widget_vpn_status)
-            views.setTextViewText(R.id.vpn_widget_title, title)
-            views.setTextViewText(R.id.vpn_widget_subtitle, subtitle)
+            views.setTextViewText(R.id.vpn_widget_title, translated(context, title))
+            views.setTextViewText(R.id.vpn_widget_subtitle, translated(context, subtitle))
             views.setTextViewText(
                 R.id.vpn_widget_toggle,
                 when (snapshot.state) {
-                    VpnConnectionState.CONNECTED -> "ON"
+                    VpnConnectionState.CONNECTED -> context.getString(R.string.vpn_widget_action_on)
                     VpnConnectionState.CONNECTING -> "…"
-                    else -> "Connect"
+                    else -> context.getString(R.string.vpn_widget_action_connect)
                 }
             )
             views.setInt(
@@ -237,6 +237,24 @@ class VpnStatusWidgetProvider : AppWidgetProvider() {
 
             return views
         }
+
+        /** Fixed texts of [formatWidgetStatus]; anything else (server names, errors) is shown as it is. */
+        internal val WIDGET_TEXTS: Map<String, Int> = mapOf(
+            "VPN Off" to R.string.vpn_widget_status_off,
+            "VPN Error" to R.string.vpn_widget_error,
+            "Connecting…" to R.string.vpn_title_connecting,
+            "AdBlock Active" to R.string.vpn_widget_adblock,
+            "Block Ad Only" to R.string.adb_only,
+            "Direct internet (no VPN)" to R.string.vpn_widget_direct,
+            "VPN Protected" to R.string.vpn_widget_protected,
+            "VPN Verifying…" to R.string.vpn_widget_verifying,
+            "VPN Connected · No traffic" to R.string.vpn_widget_no_traffic,
+            "Tap Connect to start" to R.string.vpn_widget_subtitle_default,
+            "Tap to inspect" to R.string.vpn_widget_inspect
+        )
+
+        private fun translated(context: Context, text: String): String =
+            WIDGET_TEXTS[text]?.let { context.getString(it) } ?: text
 
         internal fun formatWidgetStatus(
             snapshot: VpnRuntimeSnapshot,

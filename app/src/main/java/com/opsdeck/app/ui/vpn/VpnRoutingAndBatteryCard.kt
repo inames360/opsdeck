@@ -1,5 +1,7 @@
 package com.opsdeck.app.ui.vpn
 
+import com.opsdeck.app.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -41,6 +43,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.opsdeck.app.ui.components.AppCard
+import com.opsdeck.app.ui.components.ConfirmActionDialog
 import com.opsdeck.app.ui.theme.AppColors
 import com.opsdeck.app.vpn.LanShareAddress
 import com.opsdeck.app.vpn.VpnLanShareHelper
@@ -70,10 +73,20 @@ internal fun VpnRoutingAndBatteryCard(
             emptyList()
         }
     }
+    var confirmLanShare by remember { mutableStateOf(false) }
+    if (confirmLanShare) {
+        ConfirmActionDialog(
+            title = stringResource(R.string.vpn_lan_confirm_title),
+            message = stringResource(R.string.vpn_lan_confirm_body),
+            confirmLabel = stringResource(R.string.vpn_share),
+            onConfirm = { onPersistSettings(settings.copy(allowLanProxy = true), true) },
+            onDismiss = { confirmLanShare = false }
+        )
+    }
     AppCard(modifier = modifier) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Icon(Icons.Default.Route, contentDescription = null, tint = AppColors.primary, modifier = Modifier.size(18.dp))
-            Text("Routing & battery", style = MaterialTheme.typography.titleMedium, color = AppColors.textPrimary)
+            Text(stringResource(R.string.vpn_routing_title), style = MaterialTheme.typography.titleMedium, color = AppColors.textPrimary)
         }
         Spacer(Modifier.height(8.dp))
         FlowRow(
@@ -87,8 +100,8 @@ internal fun VpnRoutingAndBatteryCard(
                     onClick = { onPersistSettings(settings.copy(defaultRoutingMode = mode), true) },
                     label = {
                         Text(
-                            text = mode.shortLabel,
-                            fontSize = 11.sp,
+                            text = stringResource(mode.shortRes),
+                            fontSize = 12.sp,
                             maxLines = 1
                         )
                     }
@@ -96,12 +109,12 @@ internal fun VpnRoutingAndBatteryCard(
             }
         }
         Spacer(Modifier.height(4.dp))
-        Text(settings.defaultRoutingMode.subtitle, style = MaterialTheme.typography.bodySmall, color = AppColors.textSecondary)
+        Text(stringResource(settings.defaultRoutingMode.subtitleRes), style = MaterialTheme.typography.bodySmall, color = AppColors.textSecondary)
         if (settings.defaultRoutingMode.bypassesLan) {
             val builtInCodes = settings.defaultRoutingMode.builtInGeoIpCountries.toSet()
             val extraCodes = settings.bypassGeoIpCountries.toSet()
             Spacer(Modifier.height(8.dp))
-            Text("GeoIP Direct Bypass (geoip.dat)", style = MaterialTheme.typography.labelMedium, color = AppColors.textPrimary)
+            Text(stringResource(R.string.vpn_geoip_title), style = MaterialTheme.typography.labelMedium, color = AppColors.textPrimary)
             Spacer(Modifier.height(4.dp))
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
@@ -125,7 +138,7 @@ internal fun VpnRoutingAndBatteryCard(
                         label = {
                             Text(
                                 text = if (isBuiltIn) "$code ✓" else code,
-                                fontSize = 11.sp,
+                                fontSize = 12.sp,
                                 maxLines = 1
                             )
                         }
@@ -133,25 +146,25 @@ internal fun VpnRoutingAndBatteryCard(
                 }
             }
             Text(
-                text = "Selected regions go direct via geoip.dat; Google & AI remain proxied.",
+                text = stringResource(R.string.vpn_geoip_hint),
                 style = MaterialTheme.typography.bodySmall,
                 color = AppColors.textSecondary
             )
         }
         Spacer(Modifier.height(10.dp))
-        Text("Tunnel Mode", style = MaterialTheme.typography.labelMedium, color = AppColors.textPrimary)
+        Text(stringResource(R.string.vpn_tunnel_mode), style = MaterialTheme.typography.labelMedium, color = AppColors.textPrimary)
         Spacer(Modifier.height(4.dp))
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             VpnTunnelMode.entries.forEach { tMode ->
                 FilterChip(
                     selected = settings.tunnelMode == tMode,
                     onClick = { onPersistSettings(settings.copy(tunnelMode = tMode), true) },
-                    label = { Text(tMode.shortLabel, fontSize = 11.sp, maxLines = 1) },
+                    label = { Text(stringResource(tMode.shortRes), fontSize = 12.sp, maxLines = 1) },
                     modifier = Modifier.weight(1f)
                 )
             }
         }
-        Text(settings.tunnelMode.subtitle, style = MaterialTheme.typography.bodySmall, color = AppColors.textSecondary)
+        Text(stringResource(settings.tunnelMode.subtitleRes), style = MaterialTheme.typography.bodySmall, color = AppColors.textSecondary)
         if (settings.tunnelMode == VpnTunnelMode.TUN_VPN) {
             Spacer(Modifier.height(8.dp))
             Row(
@@ -165,13 +178,13 @@ internal fun VpnRoutingAndBatteryCard(
                         FilterChip(
                             selected = settings.tunMtu == mtuVal,
                             onClick = { onPersistSettings(settings.copy(tunMtu = mtuVal), true) },
-                            label = { Text("$mtuVal", fontSize = 11.sp) }
+                            label = { Text("$mtuVal", fontSize = 12.sp) }
                         )
                     }
                 }
             }
             Text(
-                text = "1400 recommended for cellular & VLESS; try 1280 if downloads stall",
+                text = stringResource(R.string.vpn_mtu_hint),
                 style = MaterialTheme.typography.bodySmall,
                 color = AppColors.textSecondary
             )
@@ -183,7 +196,7 @@ internal fun VpnRoutingAndBatteryCard(
                 .toggleable(
                     value = settings.allowLanProxy,
                     role = Role.Switch,
-                    onValueChange = { onPersistSettings(settings.copy(allowLanProxy = it), true) }
+                    onValueChange = { if (it) confirmLanShare = true else onPersistSettings(settings.copy(allowLanProxy = false), true) }
                 ),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
@@ -195,8 +208,8 @@ internal fun VpnRoutingAndBatteryCard(
             ) {
                 Icon(Icons.Default.Wifi, contentDescription = null, tint = AppColors.primary, modifier = Modifier.size(18.dp))
                 Column {
-                    Text("Share VPN to Hotspot / LAN", style = MaterialTheme.typography.bodyMedium, color = AppColors.textPrimary)
-                    Text("Expose HTTP :$lanHttpPort & SOCKS5 :$lanSocksPort to tethered devices", style = MaterialTheme.typography.bodySmall, color = AppColors.textSecondary)
+                    Text(stringResource(R.string.vpn_lan_title), style = MaterialTheme.typography.bodyMedium, color = AppColors.textPrimary)
+                    Text(stringResource(R.string.vpn_lan_subtitle, lanHttpPort, lanSocksPort), style = MaterialTheme.typography.bodySmall, color = AppColors.textSecondary)
                 }
             }
             Switch(checked = settings.allowLanProxy, onCheckedChange = null)
@@ -214,14 +227,14 @@ internal fun VpnRoutingAndBatteryCard(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("Proxy addresses", style = MaterialTheme.typography.labelMedium, color = AppColors.textPrimary)
+                        Text(stringResource(R.string.vpn_lan_addresses), style = MaterialTheme.typography.labelMedium, color = AppColors.textPrimary)
                         IconButton(onClick = { lanRefreshNonce++ }) {
-                            Icon(Icons.Default.Refresh, contentDescription = "Refresh LAN addresses", tint = AppColors.primary, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.vpn_lan_refresh), tint = AppColors.primary, modifier = Modifier.size(18.dp))
                         }
                     }
                     if (lanAddresses.isEmpty()) {
                         Text(
-                            text = "No hotspot, USB tether, or LAN IPv4 detected. Turn on Wi-Fi hotspot or connect to Wi-Fi, then tap Refresh.",
+                            text = stringResource(R.string.vpn_lan_none),
                             style = MaterialTheme.typography.bodySmall,
                             color = AppColors.textSecondary
                         )
@@ -234,7 +247,7 @@ internal fun VpnRoutingAndBatteryCard(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text("${addr.kind.label} (${addr.interfaceName})", style = MaterialTheme.typography.labelSmall, color = AppColors.textSecondary)
+                                    Text("${stringResource(addr.kind.labelRes)} (${addr.interfaceName})", style = MaterialTheme.typography.labelSmall, color = AppColors.textSecondary)
                                     Text("HTTP $httpEndpoint · SOCKS5 ${addr.ip}:$lanSocksPort", style = MaterialTheme.typography.bodySmall, color = AppColors.textPrimary)
                                 }
                                 OutlinedButton(
@@ -243,13 +256,13 @@ internal fun VpnRoutingAndBatteryCard(
                                 ) {
                                     Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(14.dp))
                                     Spacer(Modifier.size(4.dp))
-                                    Text("Copy", fontSize = 11.sp)
+                                    Text(stringResource(R.string.vpn_copy), fontSize = 12.sp)
                                 }
                             }
                         }
                     }
                     Text(
-                        text = "Enter the HTTP address as manual proxy on the client device (no password). Use only on trusted hotspot/LAN networks; unrooted Android requires manual proxy setup.",
+                        text = stringResource(R.string.vpn_lan_help),
                         style = MaterialTheme.typography.bodySmall,
                         color = AppColors.textMuted
                     )
@@ -261,8 +274,8 @@ internal fun VpnRoutingAndBatteryCard(
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
                 Icon(Icons.Default.BatterySaver, contentDescription = null, tint = AppColors.success, modifier = Modifier.size(18.dp))
                 Column {
-                    Text("Low-Power Always-On Mode", style = MaterialTheme.typography.bodyMedium, color = AppColors.textPrimary)
-                    Text("Minimal logging, lean socket timeouts & zero wakelocks", style = MaterialTheme.typography.bodySmall, color = AppColors.textSecondary)
+                    Text(stringResource(R.string.vpn_lowpower_title), style = MaterialTheme.typography.bodyMedium, color = AppColors.textPrimary)
+                    Text(stringResource(R.string.vpn_lowpower_subtitle), style = MaterialTheme.typography.bodySmall, color = AppColors.textSecondary)
                 }
             }
             Switch(checked = settings.lowPowerBatteryMode, onCheckedChange = null)
@@ -272,8 +285,8 @@ internal fun VpnRoutingAndBatteryCard(
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
                 Icon(Icons.Default.NotificationsActive, contentDescription = null, tint = AppColors.primary, modifier = Modifier.size(18.dp))
                 Column {
-                    Text("Top-Bar Live Metrics Notification", style = MaterialTheme.typography.bodyMedium, color = AppColors.textPrimary)
-                    Text("Shows Proxy vs Direct speeds (pauses when screen is off)", style = MaterialTheme.typography.bodySmall, color = AppColors.textSecondary)
+                    Text(stringResource(R.string.vpn_live_title), style = MaterialTheme.typography.bodyMedium, color = AppColors.textPrimary)
+                    Text(stringResource(R.string.vpn_live_subtitle), style = MaterialTheme.typography.bodySmall, color = AppColors.textSecondary)
                 }
             }
             Switch(checked = settings.showLiveMetricsNotification, onCheckedChange = null)
@@ -283,8 +296,8 @@ internal fun VpnRoutingAndBatteryCard(
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
                 Icon(Icons.Default.Refresh, contentDescription = null, tint = AppColors.primary, modifier = Modifier.size(18.dp))
                 Column {
-                    Text("Auto-Connect on Boot", style = MaterialTheme.typography.bodyMedium, color = AppColors.textPrimary)
-                    Text("Reconnect Xray VPN automatically after phone reboot", style = MaterialTheme.typography.bodySmall, color = AppColors.textSecondary)
+                    Text(stringResource(R.string.vpn_boot_title), style = MaterialTheme.typography.bodyMedium, color = AppColors.textPrimary)
+                    Text(stringResource(R.string.vpn_boot_subtitle), style = MaterialTheme.typography.bodySmall, color = AppColors.textSecondary)
                 }
             }
             Switch(checked = settings.autoConnectOnBoot, onCheckedChange = null)

@@ -306,7 +306,7 @@ fun MetricsScreen(
                                 contentPadding = PaddingValues(vertical = 8.dp, horizontal = 2.dp)
                             ) {
                                 Icon(imageVector = Icons.Default.Speed, contentDescription = null, modifier = Modifier.size(13.dp))
-                                Text("20 MB", fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 2.dp))
+                                Text("20 MB", fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 2.dp))
                             }
 
                             Button(
@@ -323,7 +323,7 @@ fun MetricsScreen(
                                 contentPadding = PaddingValues(vertical = 8.dp, horizontal = 2.dp)
                             ) {
                                 Icon(imageVector = Icons.Default.Speed, contentDescription = null, modifier = Modifier.size(13.dp))
-                                Text("100 MB", fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 2.dp))
+                                Text("100 MB", fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 2.dp))
                             }
 
                             Button(
@@ -340,7 +340,7 @@ fun MetricsScreen(
                                 contentPadding = PaddingValues(vertical = 8.dp, horizontal = 2.dp)
                             ) {
                                 Icon(imageVector = Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(13.dp))
-                                Text("Custom", fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 2.dp))
+                                Text("Custom", fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 2.dp))
                             }
                         }
 

@@ -129,8 +129,8 @@ fun RealitySniTesterDialog(
                         onValueChange = { customInput = it },
                         modifier = Modifier.weight(1f),
                         singleLine = true,
-                        label = { Text("Candidate SNI(s)", fontSize = 11.sp) },
-                        placeholder = { Text("www.example.com, www.example.org", fontSize = 11.sp) }
+                        label = { Text("Candidate SNI(s)", fontSize = 12.sp) },
+                        placeholder = { Text("www.example.com, www.example.org", fontSize = 12.sp) }
                     )
                     Button(
                         onClick = { runProbe() },
@@ -140,7 +140,7 @@ fun RealitySniTesterDialog(
                         if (isTesting) {
                             CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = AppColors.onStatus)
                         } else {
-                            Text("Test", fontSize = 11.sp)
+                            Text("Test", fontSize = 12.sp)
                         }
                     }
                 }
@@ -255,7 +255,7 @@ fun RealitySniTesterDialog(
                                             ) {
                                                 Icon(Icons.Default.CloudUpload, contentDescription = "Sync to server", modifier = Modifier.size(12.dp))
                                                 Spacer(Modifier.width(3.dp))
-                                                Text("VPS", fontSize = 11.sp)
+                                                Text("VPS", fontSize = 12.sp)
                                             }
                                         }
                                     }

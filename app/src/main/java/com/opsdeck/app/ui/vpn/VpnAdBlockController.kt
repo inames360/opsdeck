@@ -1,5 +1,6 @@
 package com.opsdeck.app.ui.vpn
 
+import com.opsdeck.app.R
 import android.content.Context
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.getValue
@@ -9,6 +10,8 @@ import com.opsdeck.app.ui.components.AppMessenger
 import com.opsdeck.app.ui.components.FeedbackLevel
 import com.opsdeck.app.ui.components.notify
 import com.opsdeck.app.vpn.AdBlockListManager
+import com.opsdeck.app.vpn.BlockedSiteRecorder
+import com.opsdeck.app.vpn.BlockedSiteRecording
 import com.opsdeck.app.vpn.OpsDeckVpnService
 import com.opsdeck.app.vpn.PerAppProxyMode
 import com.opsdeck.app.vpn.VpnConnectionState
@@ -34,9 +37,21 @@ fun LazyListScope.vpnAdBlockSectionFromController(
     context: Context,
     messenger: AppMessenger?,
     onToggleBlockAdOnly: (Boolean) -> Unit,
-    onOpenPerAppTab: () -> Unit
+    onOpenPerAppTab: () -> Unit,
+    onApplyNow: () -> Unit = {},
+    recording: BlockedSiteRecording = BlockedSiteRecording()
 ) {
     val settings = uiState.settings
+    val isTunnelActive = runtime.state == VpnConnectionState.CONNECTED || runtime.state == VpnConnectionState.CONNECTING
+
+    /** A running tunnel keeps its old rules until it restarts, so offer that right in the message. */
+    fun notifyRuleSaved(message: String) {
+        if (messenger != null && isTunnelActive) {
+            messenger.show(context.getString(R.string.adb_saved_reconnect, message), FeedbackLevel.SUCCESS, actionLabel = context.getString(R.string.adb_apply_now), onAction = onApplyNow)
+        } else {
+            messenger.notify(context, message, FeedbackLevel.SUCCESS)
+        }
+    }
     vpnAdBlockSectionItems(
         settings = settings,
         enabledAdBlockSet = enabledAdBlockSet,
@@ -60,7 +75,7 @@ fun LazyListScope.vpnAdBlockSectionFromController(
                     customBlockedDomains = settings.customBlockedDomains - domain
                 )
             )
-            messenger.notify(context, "Allowlisted $domain", FeedbackLevel.SUCCESS)
+            notifyRuleSaved(context.getString(R.string.adb_msg_allowed, domain))
         },
         onQuickBlockDomain = { domain ->
             vpnViewModel.persistSettings(
@@ -69,7 +84,7 @@ fun LazyListScope.vpnAdBlockSectionFromController(
                     customAllowedDomains = settings.customAllowedDomains - domain
                 )
             )
-            messenger.notify(context, "Blocked $domain", FeedbackLevel.SUCCESS)
+            notifyRuleSaved(context.getString(R.string.adb_msg_blocked, domain))
         },
         isUpdatingLists = uiState.isUpdatingLists,
         customListUrlInput = controller.customListUrlInput,
@@ -78,7 +93,7 @@ fun LazyListScope.vpnAdBlockSectionFromController(
         onCustomDomainInputChange = { controller.customDomainInput = it },
         customAllowedDomainInput = controller.customAllowedDomainInput,
         onCustomAllowedDomainInputChange = { controller.customAllowedDomainInput = it },
-        isAdBlockOnlyRunning = (runtime.state == VpnConnectionState.CONNECTED || runtime.state == VpnConnectionState.CONNECTING) &&
+        isAdBlockOnlyRunning = isTunnelActive &&
             runtime.activeProfileId == OpsDeckVpnService.PROFILE_ID_ADBLOCK_ONLY,
         onToggleBlockAdOnly = onToggleBlockAdOnly,
         onToggleBlockAdOnlyAllApps = { vpnViewModel.persistSettings(settings.copy(adBlockOnlyAllApps = it)) },
@@ -91,9 +106,9 @@ fun LazyListScope.vpnAdBlockSectionFromController(
         onUpdateListsClick = {
             vpnViewModel.updateAdBlockLists { okCount, totalLists, totalDomains ->
                 val msg = if (okCount == 0 && totalLists > 0) {
-                    "Failed to update remote lists (0/$totalLists) — keeping cached domains"
+                    context.getString(R.string.adb_update_failed, totalLists)
                 } else {
-                    "Updated $okCount/$totalLists lists ($totalDomains domains cached)"
+                    context.getString(R.string.adb_updated, okCount, totalLists, totalDomains)
                 }
                 messenger.notify(context, msg, if (okCount == totalLists && totalLists > 0) FeedbackLevel.SUCCESS else FeedbackLevel.WARNING)
             }
@@ -122,6 +137,7 @@ fun LazyListScope.vpnAdBlockSectionFromController(
                     )
                 )
                 controller.customDomainInput = ""
+                notifyRuleSaved(context.getString(R.string.adb_msg_blocked, clean))
             }
         },
         onRemoveCustomDomain = { domain ->
@@ -137,6 +153,7 @@ fun LazyListScope.vpnAdBlockSectionFromController(
                     )
                 )
                 controller.customAllowedDomainInput = ""
+                notifyRuleSaved(context.getString(R.string.adb_msg_allowed, clean))
             }
         },
         onRemoveCustomAllowedDomain = { domain ->
@@ -144,8 +161,19 @@ fun LazyListScope.vpnAdBlockSectionFromController(
         },
         onSwitchPerAppToAllApps = {
             vpnViewModel.persistSettings(settings.copy(perAppMode = PerAppProxyMode.ALL_APPS))
-            messenger.notify(context, "Per-App Proxy set to All Apps", FeedbackLevel.INFO)
+            messenger.notify(context, context.getString(R.string.adb_msg_all_apps), FeedbackLevel.INFO)
         },
-        onOpenPerAppTab = onOpenPerAppTab
+        onOpenPerAppTab = onOpenPerAppTab,
+        recording = recording,
+        canRecordBlocked = runtime.state == VpnConnectionState.CONNECTED && runtime.adBlockEnabled,
+        onStartRecording = {
+            // The restart also applies saved rules
+            vpnViewModel.clearPendingConfigChanges()
+            BlockedSiteRecorder.start(context)
+        },
+        onStopRecording = {
+            vpnViewModel.clearPendingConfigChanges()
+            BlockedSiteRecorder.stop(context)
+        }
     )
 }

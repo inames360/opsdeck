@@ -15,9 +15,14 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -37,6 +42,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.opsdeck.app.domain.HostStartupCommandPolicy
@@ -64,6 +71,11 @@ internal fun terminalArrowSequence(key: String, applicationCursorKeys: Boolean):
 /** Arrows go to the server (shell history, vim, htop) unless a command is being typed in the input row. */
 internal fun arrowsGoToShell(isConnected: Boolean, commandInput: String): Boolean = isConnected && commandInput.isEmpty()
 
+private val SECRET_PROMPT = Regex("""(password|passphrase|passcode|密碼|密码)[^:：]{0,80}[:：]$""", RegexOption.IGNORE_CASE)
+
+/** True when the shell is waiting for a password, such as "[sudo] password for ops:". */
+internal fun isSecretPrompt(cursorLine: String): Boolean = SECRET_PROMPT.containsMatchIn(cursorLine.trim())
+
 /**
  * Keyboard accessory key strip and command prompt input row extracted from [ActionsScreen].
  */
@@ -74,8 +86,14 @@ internal fun TerminalAccessoryAndCommandBar(
     commandInput: String,
     onCommandInputChange: (String) -> Unit,
     onSpecialKey: (String) -> Unit,
-    onExecuteCommand: (String) -> Unit
+    onExecuteCommand: (String) -> Unit,
+    secretInput: String? = null,
+    onSecretInputChange: (String) -> Unit = {},
+    onToggleSecret: () -> Unit = {},
+    onSendSecret: () -> Unit = {}
 ) {
+    val isSecret = secretInput != null
+    val send = { if (isSecret) onSendSecret() else onExecuteCommand(commandInput) }
     AnimatedVisibility(
         visible = isImeVisible,
         enter = expandVertically(),
@@ -132,23 +150,38 @@ internal fun TerminalAccessoryAndCommandBar(
         )
 
         OutlinedTextField(
-            value = commandInput,
-            onValueChange = onCommandInputChange,
+            value = secretInput ?: commandInput,
+            onValueChange = if (isSecret) onSecretInputChange else onCommandInputChange,
             modifier = Modifier.weight(1f),
             placeholder = {
                 Text(
-                    if (isConnected) "Type command..." else "ssh user@ip -p 2222 or command...",
+                    if (isSecret) "Password (hidden, not saved)" else if (isConnected) "Type command..." else "ssh user@ip -p 2222 or command...",
                     color = AppColors.textMuted
                 )
             },
             singleLine = true,
-            keyboardOptions = TerminalKeyboardOptions.copy(imeAction = ImeAction.Send),
-            keyboardActions = KeyboardActions(onSend = { onExecuteCommand(commandInput) }),
+            visualTransformation = if (isSecret) PasswordVisualTransformation() else VisualTransformation.None,
+            trailingIcon = if (isConnected) {
+                {
+                    IconButton(onClick = onToggleSecret) {
+                        Icon(
+                            imageVector = if (isSecret) Icons.Default.VisibilityOff else Icons.Default.Key,
+                            contentDescription = if (isSecret) "Back to command input" else "Type a password",
+                            tint = if (isSecret) AppColors.warning else AppColors.textSecondary
+                        )
+                    }
+                }
+            } else null,
+            keyboardOptions = TerminalKeyboardOptions.copy(
+                keyboardType = if (isSecret) KeyboardType.Password else KeyboardType.Ascii,
+                imeAction = ImeAction.Send
+            ),
+            keyboardActions = KeyboardActions(onSend = { send() }),
             shape = RoundedCornerShape(10.dp)
         )
 
         Button(
-            onClick = { onExecuteCommand(commandInput) },
+            onClick = { send() },
             // Offline, a blank Send does nothing; typed text still connects and runs
             enabled = isConnected || commandInput.isNotBlank(),
             colors = ButtonDefaults.buttonColors(

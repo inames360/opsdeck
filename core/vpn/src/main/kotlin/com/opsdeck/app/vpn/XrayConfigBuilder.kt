@@ -184,12 +184,11 @@ object XrayConfigBuilder {
         blockedRegexPatterns: List<String> = emptyList(),
         allowLanProxy: Boolean = false,
         lanSocksPort: Int = XrayAdBlockConfigSupport.DEFAULT_LAN_SOCKS_PORT,
-        lanHttpPort: Int = XrayAdBlockConfigSupport.DEFAULT_LAN_HTTP_PORT
+        lanHttpPort: Int = XrayAdBlockConfigSupport.DEFAULT_LAN_HTTP_PORT,
+        blockedSitesLogPath: String? = null
     ): String {
         val root = JsonObject()
-        root.add("log", JsonObject().apply {
-            addProperty("loglevel", if (lowPowerMode) "error" else "warning")
-        })
+        root.add("log", XrayAdBlockConfigSupport.buildLogSettings(lowPowerMode, blockedSitesLogPath))
         root.add("stats", JsonObject())
         root.add("policy", JsonObject().apply {
             add("system", JsonObject().apply {
@@ -384,7 +383,8 @@ object XrayConfigBuilder {
         lanSocksPort: Int = XrayAdBlockConfigSupport.DEFAULT_LAN_SOCKS_PORT,
         lanHttpPort: Int = XrayAdBlockConfigSupport.DEFAULT_LAN_HTTP_PORT,
         /** Allowed domains that belong to China: they keep the direct route and AliDNS while CN bypass is on. */
-        cnAllowedDomains: Set<String> = emptySet()
+        cnAllowedDomains: Set<String> = emptySet(),
+        blockedSitesLogPath: String? = null
     ): String {
         val rawParsed = parseProxyUri(vlessUri)
             ?: throw IllegalArgumentException("Unsupported or invalid proxy URI (supported: vless://, vmess://, trojan://, ss://)")
@@ -404,9 +404,7 @@ object XrayConfigBuilder {
 
         val root = JsonObject()
 
-        root.add("log", JsonObject().apply {
-            addProperty("loglevel", if (lowPowerMode) "error" else "warning")
-        })
+        root.add("log", XrayAdBlockConfigSupport.buildLogSettings(lowPowerMode, blockedSitesLogPath))
 
         // Enable lightweight outbound counters so Proxy vs Direct metrics never double-count tun0
         root.add("stats", JsonObject())
