@@ -1,5 +1,10 @@
 package com.opsdeck.app.ui.vpn
 
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material3.AssistChip
 import com.opsdeck.app.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Box
@@ -95,7 +100,7 @@ fun LazyListScope.vpnConfigSectionItems(
     onRestoreFleetClick: () -> Unit,
     findLinkedNode: (VpnProfile) -> FleetNode?,
     onSelectProfile: (VpnProfile) -> Unit,
-    onCycleRoutingOverride: (VpnProfile) -> Unit,
+    onSelectRoutingOverride: (VpnProfile, VpnRoutingMode?) -> Unit,
     onSyncSingleProfile: (VpnProfile, FleetNode) -> Unit,
     onEditProfile: (VpnProfile) -> Unit,
     onRequestDeleteProfile: (VpnProfile) -> Unit
@@ -247,7 +252,6 @@ fun LazyListScope.vpnConfigSectionItems(
             val parsed = parsedUrisById[profile.id]
             val linkedNode = findLinkedNode(profile)
             val isRowSyncing = profile.id in syncingProfileIds
-            val effRouting = settings.effectiveRoutingMode(profile)
 
             Surface(
                 modifier = Modifier.fillMaxWidth(),
@@ -316,16 +320,7 @@ fun LazyListScope.vpnConfigSectionItems(
                             onClick = { onSelectProfile(profile) },
                             label = { Text(if (isSelected) stringResource(R.string.vpn_cfg_active) else stringResource(R.string.vpn_cfg_use), fontSize = 12.sp) }
                         )
-                        FilterChip(
-                            selected = effRouting == VpnRoutingMode.GLOBAL_NO_ROUTING,
-                            onClick = { onCycleRoutingOverride(profile) },
-                            label = {
-                                Text(
-                                    text = profile.routingModeOverride?.let { stringResource(it.shortRes) } ?: stringResource(R.string.vpn_cfg_auto),
-                                    fontSize = 12.sp
-                                )
-                            }
-                        )
+                        RoutingOverrideChip(profile = profile, onSelect = { mode -> onSelectRoutingOverride(profile, mode) })
                         Spacer(Modifier.weight(1f))
                         IconButton(onClick = { onEditProfile(profile) }) {
                             Icon(
@@ -344,6 +339,42 @@ fun LazyListScope.vpnConfigSectionItems(
                         )
                     }
                 }
+            }
+        }
+    }
+}
+
+/** Routing of one server: "Auto" follows the setting on Connect, anything else applies to this server only. */
+@Composable
+private fun RoutingOverrideChip(profile: VpnProfile, onSelect: (VpnRoutingMode?) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    @Composable
+    fun label(mode: VpnRoutingMode?): String = stringResource(mode?.shortRes ?: R.string.vpn_cfg_auto)
+    Box {
+        AssistChip(
+            onClick = { open = true },
+            label = {
+                Text(
+                    text = stringResource(R.string.vpn_cfg_routing, label(profile.routingModeOverride)),
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            },
+            trailingIcon = { Icon(Icons.Default.ArrowDropDown, contentDescription = null, modifier = Modifier.size(18.dp)) }
+        )
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            (listOf<VpnRoutingMode?>(null) + VpnRoutingMode.entries).forEach { mode ->
+                val isCurrent = mode == profile.routingModeOverride
+                DropdownMenuItem(
+                    text = { Text(label(mode)) },
+                    trailingIcon = if (isCurrent) ({ Icon(Icons.Default.Check, contentDescription = null, tint = AppColors.primary) }) else null,
+                    modifier = Modifier.semantics { selected = isCurrent },
+                    onClick = {
+                        open = false
+                        if (!isCurrent) onSelect(mode)
+                    }
+                )
             }
         }
     }

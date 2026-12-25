@@ -5,6 +5,19 @@ All notable changes to OpsDeck are documented here. Versions follow `MAJOR.MINOR
 stage*100 + N` (stage 0 = pre, 1 = rc, 2 = final). Pre-releases up to 1.0.0-pre.99 used
 `major*1_000_000 + minor*10_000 + patch*100 + N`, which had no room after pre.99.
 
+## 1.0.0-rc.16 (versionCode 10000116) — 2026-12-25 — RELEASE CANDIDATE
+Fixes from an Android UI design review. Not checked on a physical device.
+- VPN: starting "Ads only" from the AdBlock tab now asks first while a VPN is connected, because traffic then goes directly to the internet.
+- VPN: choosing a server in the Servers tab, or scanning one that is already saved, leaves Ads only mode, as it already did on Connect.
+- VPN: each tab keeps its own scroll position.
+- VPN: the power button, title and frame always show the same state colour. "No Traffic" is no longer framed in green.
+- VPN: each server has a "Routing" menu instead of a chip that stepped through hidden values.
+- Switches that are off and text field borders are clearly visible, and small status chips are easier to read, in both themes.
+- Tools: upload is blue and download is violet everywhere on the Speed screen.
+- Large fonts: navigation labels and tabs no longer wrap or get cut off at 150%.
+- Wording: "Block Ad Only" is now "Ads only", "VPN Config" is "Servers", and "No Routing" is "All via proxy".
+- Servers are a radio list, choices between two or three options look the same everywhere, and setting text keeps clear of its switch.
+
 ## 1.0.0-rc.15 (versionCode 10000115) — 2026-12-25 — RELEASE CANDIDATE
 Fixes hotspot / LAN sharing and prepares for a future Xray core. Not checked on a physical device.
 - VPN: turning on "Share VPN to Hotspot / LAN" no longer stops the VPN and Block Ad Only from starting. Xray refused a guard rule that was already covered by another one. Devices on the network still cannot reach services on the phone itself.

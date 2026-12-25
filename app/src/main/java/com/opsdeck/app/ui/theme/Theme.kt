@@ -87,7 +87,8 @@ private fun AppPalette.toColorScheme(): ColorScheme {
         surfaceTint = primary,
         inverseSurface = if (isDark) Color(0xFFE6EDF7) else Color(0xFF1E293B),
         inverseOnSurface = if (isDark) Color(0xFF0F172A) else Color(0xFFF1F5F9),
-        outline = outline,
+        // Material draws control edges (switches, text fields) with this; card hairlines use AppColors.outline
+        outline = if (isDark) Color(0xFF6B7A92) else Color(0xFF74839A),
         outlineVariant = if (isDark) Color(0xFF223047) else Color(0xFFE2E8F0),
         scrim = Color(0xFF000000),
         surfaceBright = surfaceRaised,

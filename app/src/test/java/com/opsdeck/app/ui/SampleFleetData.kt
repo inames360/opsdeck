@@ -21,9 +21,9 @@ object SampleFleetData {
     private const val NOW = 1_761_700_000_000L
 
     fun nodes(): List<FleetNode> = FleetDataRepository.getInitialNodes().mapIndexed { index, base ->
-        val offline = base.hostname == "india"
-        val stressed = base.hostname == "echo"
-        val isNas = base.hostname == "lima"
+        val offline = base.hostname == "bravo"
+        val stressed = base.hostname == "delta"
+        val isNas = base.hostname == "charlie"
         base.copy(
             status = if (offline) "offline" else "online",
             resources = if (offline) base.resources else NodeResources(
@@ -102,8 +102,8 @@ object SampleFleetData {
     fun nodeBeats(nodes: List<FleetNode>): Map<String, List<StatusLevel>> = nodes.associate { node ->
         node.hostname.lowercase() to List(24) { i ->
             when {
-                node.hostname == "india" && i >= 18 -> StatusLevel.CRITICAL
-                node.hostname == "echo" && i % 5 == 0 -> StatusLevel.WARNING
+                node.hostname == "bravo" && i >= 18 -> StatusLevel.CRITICAL
+                node.hostname == "delta" && i % 5 == 0 -> StatusLevel.WARNING
                 node.hostname == "charlie" && i == 7 -> StatusLevel.CRITICAL
                 else -> StatusLevel.OK
             }

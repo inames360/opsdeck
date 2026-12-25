@@ -23,6 +23,7 @@ import com.opsdeck.app.ui.theme.OpsDeckTheme
 import com.opsdeck.app.ui.theme.ThemeMode
 import java.io.File
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -145,18 +146,14 @@ class Rc3UiUxAuditTest {
 
     @Test
     fun vpnSwitchRowsToggleFromTheWholeRow() {
+        // The shared row owns the toggle, so its switch must not have one of its own
+        val row = uiSource("components/SettingControls.kt")
+        assertTrue(row.contains("role = Role.Switch"))
+        assertTrue(row.contains("Switch(checked = checked, onCheckedChange = null)"))
         listOf("vpn/VpnAdBlockSection.kt", "vpn/VpnRoutingAndBatteryCard.kt").forEach { path ->
             val src = uiSource(path)
-            val switchCalls = Regex("""\bSwitch\(([^()]|\([^()]*\))*\)""").findAll(src).map { it.value }.toList()
-            assertTrue("$path should still have switches", switchCalls.isNotEmpty())
-            switchCalls.forEach { call ->
-                assertTrue("$path: row owns the toggle, so $call must pass onCheckedChange = null", call.contains("onCheckedChange = null"))
-            }
-            assertEquals(
-                "$path: every switch row needs a Role.Switch toggleable",
-                switchCalls.size,
-                Regex("""role = Role\.Switch""").findAll(src).count()
-            )
+            assertTrue("$path should still have switches", src.contains("SwitchRow("))
+            assertFalse("$path: use SwitchRow, not a bare Switch", Regex("""\bSwitch\(""").containsMatchIn(src))
         }
         assertTrue(uiSource("vpn/VpnPerAppSection.kt").contains("No apps match the search."))
         assertTrue(uiSource("vpn/VpnPerAppSection.kt").contains("role = Role.Checkbox"))

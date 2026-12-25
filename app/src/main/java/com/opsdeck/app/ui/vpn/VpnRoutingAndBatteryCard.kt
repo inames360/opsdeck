@@ -1,5 +1,7 @@
 package com.opsdeck.app.ui.vpn
 
+import com.opsdeck.app.ui.components.SwitchRow
+import com.opsdeck.app.ui.components.SegmentedChoice
 import com.opsdeck.app.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Arrangement
@@ -27,7 +29,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -38,8 +39,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.Role
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.opsdeck.app.ui.components.AppCard
@@ -154,16 +153,14 @@ internal fun VpnRoutingAndBatteryCard(
         Spacer(Modifier.height(10.dp))
         Text(stringResource(R.string.vpn_tunnel_mode), style = MaterialTheme.typography.labelMedium, color = AppColors.textPrimary)
         Spacer(Modifier.height(4.dp))
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            VpnTunnelMode.entries.forEach { tMode ->
-                FilterChip(
-                    selected = settings.tunnelMode == tMode,
-                    onClick = { onPersistSettings(settings.copy(tunnelMode = tMode), true) },
-                    label = { Text(stringResource(tMode.shortRes), fontSize = 12.sp, maxLines = 1) },
-                    modifier = Modifier.weight(1f)
-                )
-            }
-        }
+        SegmentedChoice(
+            options = VpnTunnelMode.entries,
+            selected = settings.tunnelMode,
+            onSelect = { onPersistSettings(settings.copy(tunnelMode = it), true) },
+            label = { stringResource(it.shortRes) },
+            modifier = Modifier.fillMaxWidth()
+        )
+        Spacer(Modifier.height(4.dp))
         Text(stringResource(settings.tunnelMode.subtitleRes), style = MaterialTheme.typography.bodySmall, color = AppColors.textSecondary)
         if (settings.tunnelMode == VpnTunnelMode.TUN_VPN) {
             Spacer(Modifier.height(8.dp))
@@ -173,15 +170,12 @@ internal fun VpnRoutingAndBatteryCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text("TUN MTU", style = MaterialTheme.typography.labelMedium, color = AppColors.textPrimary)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(1280, 1400, 1500).forEach { mtuVal ->
-                        FilterChip(
-                            selected = settings.tunMtu == mtuVal,
-                            onClick = { onPersistSettings(settings.copy(tunMtu = mtuVal), true) },
-                            label = { Text("$mtuVal", fontSize = 12.sp) }
-                        )
-                    }
-                }
+                SegmentedChoice(
+                    options = listOf(1280, 1400, 1500),
+                    selected = settings.tunMtu,
+                    onSelect = { onPersistSettings(settings.copy(tunMtu = it), true) },
+                    label = { it.toString() }
+                )
             }
             Text(
                 text = stringResource(R.string.vpn_mtu_hint),
@@ -190,30 +184,13 @@ internal fun VpnRoutingAndBatteryCard(
             )
         }
         Spacer(Modifier.height(10.dp))
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .toggleable(
-                    value = settings.allowLanProxy,
-                    role = Role.Switch,
-                    onValueChange = { if (it) confirmLanShare = true else onPersistSettings(settings.copy(allowLanProxy = false), true) }
-                ),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.weight(1f)
-            ) {
-                Icon(Icons.Default.Wifi, contentDescription = null, tint = AppColors.primary, modifier = Modifier.size(18.dp))
-                Column {
-                    Text(stringResource(R.string.vpn_lan_title), style = MaterialTheme.typography.bodyMedium, color = AppColors.textPrimary)
-                    Text(stringResource(R.string.vpn_lan_subtitle, lanHttpPort, lanSocksPort), style = MaterialTheme.typography.bodySmall, color = AppColors.textSecondary)
-                }
-            }
-            Switch(checked = settings.allowLanProxy, onCheckedChange = null)
-        }
+        SwitchRow(
+            title = stringResource(R.string.vpn_lan_title),
+            subtitle = stringResource(R.string.vpn_lan_subtitle, lanHttpPort, lanSocksPort),
+            checked = settings.allowLanProxy,
+            onCheckedChange = { if (it) confirmLanShare = true else onPersistSettings(settings.copy(allowLanProxy = false), true) },
+            icon = Icons.Default.Wifi
+        )
         if (settings.allowLanProxy) {
             Spacer(Modifier.height(6.dp))
             Surface(
@@ -270,37 +247,29 @@ internal fun VpnRoutingAndBatteryCard(
             }
         }
         Spacer(Modifier.height(10.dp))
-        Row(modifier = Modifier.fillMaxWidth().toggleable(value = settings.lowPowerBatteryMode, role = Role.Switch, onValueChange = { onPersistSettings(settings.copy(lowPowerBatteryMode = it), true) }), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
-                Icon(Icons.Default.BatterySaver, contentDescription = null, tint = AppColors.success, modifier = Modifier.size(18.dp))
-                Column {
-                    Text(stringResource(R.string.vpn_lowpower_title), style = MaterialTheme.typography.bodyMedium, color = AppColors.textPrimary)
-                    Text(stringResource(R.string.vpn_lowpower_subtitle), style = MaterialTheme.typography.bodySmall, color = AppColors.textSecondary)
-                }
-            }
-            Switch(checked = settings.lowPowerBatteryMode, onCheckedChange = null)
-        }
+        SwitchRow(
+            title = stringResource(R.string.vpn_lowpower_title),
+            subtitle = stringResource(R.string.vpn_lowpower_subtitle),
+            checked = settings.lowPowerBatteryMode,
+            onCheckedChange = { onPersistSettings(settings.copy(lowPowerBatteryMode = it), true) },
+            icon = Icons.Default.BatterySaver,
+            iconTint = AppColors.success
+        )
         Spacer(Modifier.height(8.dp))
-        Row(modifier = Modifier.fillMaxWidth().toggleable(value = settings.showLiveMetricsNotification, role = Role.Switch, onValueChange = { onPersistSettings(settings.copy(showLiveMetricsNotification = it), true) }), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
-                Icon(Icons.Default.NotificationsActive, contentDescription = null, tint = AppColors.primary, modifier = Modifier.size(18.dp))
-                Column {
-                    Text(stringResource(R.string.vpn_live_title), style = MaterialTheme.typography.bodyMedium, color = AppColors.textPrimary)
-                    Text(stringResource(R.string.vpn_live_subtitle), style = MaterialTheme.typography.bodySmall, color = AppColors.textSecondary)
-                }
-            }
-            Switch(checked = settings.showLiveMetricsNotification, onCheckedChange = null)
-        }
+        SwitchRow(
+            title = stringResource(R.string.vpn_live_title),
+            subtitle = stringResource(R.string.vpn_live_subtitle),
+            checked = settings.showLiveMetricsNotification,
+            onCheckedChange = { onPersistSettings(settings.copy(showLiveMetricsNotification = it), true) },
+            icon = Icons.Default.NotificationsActive
+        )
         Spacer(Modifier.height(8.dp))
-        Row(modifier = Modifier.fillMaxWidth().toggleable(value = settings.autoConnectOnBoot, role = Role.Switch, onValueChange = { onPersistSettings(settings.copy(autoConnectOnBoot = it), false) }), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
-                Icon(Icons.Default.Refresh, contentDescription = null, tint = AppColors.primary, modifier = Modifier.size(18.dp))
-                Column {
-                    Text(stringResource(R.string.vpn_boot_title), style = MaterialTheme.typography.bodyMedium, color = AppColors.textPrimary)
-                    Text(stringResource(R.string.vpn_boot_subtitle), style = MaterialTheme.typography.bodySmall, color = AppColors.textSecondary)
-                }
-            }
-            Switch(checked = settings.autoConnectOnBoot, onCheckedChange = null)
-        }
+        SwitchRow(
+            title = stringResource(R.string.vpn_boot_title),
+            subtitle = stringResource(R.string.vpn_boot_subtitle),
+            checked = settings.autoConnectOnBoot,
+            onCheckedChange = { onPersistSettings(settings.copy(autoConnectOnBoot = it), false) },
+            icon = Icons.Default.Refresh
+        )
     }
 }

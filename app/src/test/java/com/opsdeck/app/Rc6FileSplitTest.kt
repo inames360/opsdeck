@@ -49,7 +49,7 @@ class Rc6FileSplitTest {
     @Test
     fun connectedStatusMessageMatchesTheOldServiceText() {
         assertEquals(
-            "Block Ad Only · Direct internet (no VPN proxy)",
+            "Ads only · Direct internet (no VPN proxy)",
             VpnCoreLaunchSupport.connectedStatusMessage(true, false, VpnRoutingMode.GLOBAL_NO_ROUTING, true, true)
         )
         val mode = VpnRoutingMode.GLOBAL_NO_ROUTING

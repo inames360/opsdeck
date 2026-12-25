@@ -116,7 +116,7 @@ internal object VpnCoreLaunchSupport {
         proxyHttpPort: Int = 10809
     ): String = buildString {
         if (isAdBlockOnly) {
-            append("Block Ad Only · Direct internet (no VPN proxy)")
+            append("Ads only · Direct internet (no VPN proxy)")
         } else {
             append(if (isProxyOnly) "Proxy Only (:$proxySocksPort/:$proxyHttpPort) · " else "Connected · ")
             append(routingMode.label)

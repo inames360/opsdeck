@@ -126,7 +126,7 @@ class Rc11VpnHotspotAndFixesTest {
             lowPower = true,
             lanHttpPort = 10809
         )
-        assertEquals("Block Ad Only · Direct internet (no VPN proxy) · LAN :10809", adOnlyWithLan)
+        assertEquals("Ads only · Direct internet (no VPN proxy) · LAN :10809", adOnlyWithLan)
     }
 
     @Test
@@ -166,7 +166,7 @@ class Rc11VpnHotspotAndFixesTest {
         val adBlockSnap = VpnRuntimeSnapshot(
             state = VpnConnectionState.CONNECTED,
             activeProfileId = OpsDeckVpnService.PROFILE_ID_ADBLOCK_ONLY,
-            activeProfileName = "Block Ad Only",
+            activeProfileName = "Ads only",
             health = VpnHealth.OK
         )
         assertEquals(

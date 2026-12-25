@@ -131,7 +131,7 @@ fun HomeFastVpnCard(onOpenVpn: () -> Unit) {
                         isConnected -> "VPN ON · ${runtime.activeProfileName}"
                         isConnecting -> "Connecting… · ${runtime.activeProfileName.ifBlank { savedProfile?.name ?: "VPN" }}"
                         runtime.state == VpnConnectionState.ERROR -> "VPN Error · ${runtime.activeProfileName.ifBlank { savedProfile?.name ?: "Unreachable" }}"
-                        settingsSnapshot.adBlockOnlyMode -> "Block Ad Only · Ready"
+                        settingsSnapshot.adBlockOnlyMode -> "Ads only · Ready"
                         savedProfile != null -> "Fast VPN · ${savedProfile.name}"
                         else -> "Xray-core VPN"
                     },

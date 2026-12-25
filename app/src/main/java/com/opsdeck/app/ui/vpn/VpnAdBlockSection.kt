@@ -1,5 +1,6 @@
 package com.opsdeck.app.ui.vpn
 
+import com.opsdeck.app.ui.components.SwitchRow
 import com.opsdeck.app.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Arrangement
@@ -23,11 +24,8 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -111,28 +109,14 @@ fun LazyListScope.vpnAdBlockSectionItems(
 
     item(key = "vpn_adblock_header") {
         AppCard {
-            Row(
-                modifier = Modifier.fillMaxWidth().toggleable(value = settings.adBlockEnabled, role = Role.Switch, onValueChange = onToggleAdBlock),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Icon(Icons.Default.Block, contentDescription = null, tint = AppColors.primary, modifier = Modifier.size(18.dp))
-                    Column {
-                        Text(stringResource(R.string.adb_title), style = MaterialTheme.typography.titleMedium, color = AppColors.textPrimary)
-                        Text(
-                            text = stringResource(R.string.adb_subtitle),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = AppColors.textSecondary
-                        )
-                    }
-                }
-                Switch(checked = settings.adBlockEnabled, onCheckedChange = null)
-            }
+            SwitchRow(
+                title = stringResource(R.string.adb_title),
+                subtitle = stringResource(R.string.adb_subtitle),
+                checked = settings.adBlockEnabled,
+                onCheckedChange = onToggleAdBlock,
+                icon = Icons.Default.Block,
+                titleStyle = MaterialTheme.typography.titleMedium
+            )
 
             Spacer(Modifier.height(10.dp))
             Row(
@@ -153,33 +137,24 @@ fun LazyListScope.vpnAdBlockSectionItems(
                     )
                 }
                 Spacer(Modifier.width(8.dp))
-                Button(
+                OutlinedButton(
                     onClick = { onToggleBlockAdOnly(!isAdBlockOnlyRunning) },
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (isAdBlockOnlyRunning) AppColors.success else AppColors.primary,
-                        contentColor = AppColors.onStatus
-                    )
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                 ) {
                     Text(
-                        text = if (isAdBlockOnlyRunning) stringResource(R.string.adb_only_on) else stringResource(R.string.adb_only),
+                        text = stringResource(if (isAdBlockOnlyRunning) R.string.adb_only_stop else R.string.adb_only_start),
                         fontSize = 12.sp
                     )
                 }
             }
 
             Spacer(Modifier.height(8.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth().toggleable(value = settings.effectiveAdBlockOnlyAllApps, role = Role.Switch, onValueChange = onToggleBlockAdOnlyAllApps),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(stringResource(R.string.adb_only_all_title), style = MaterialTheme.typography.bodyMedium, color = AppColors.textPrimary)
-                    Text(stringResource(R.string.adb_only_all_hint), style = MaterialTheme.typography.bodySmall, color = AppColors.textSecondary)
-                }
-                Switch(checked = settings.effectiveAdBlockOnlyAllApps, onCheckedChange = null)
-            }
+            SwitchRow(
+                title = stringResource(R.string.adb_only_all_title),
+                subtitle = stringResource(R.string.adb_only_all_hint),
+                checked = settings.effectiveAdBlockOnlyAllApps,
+                onCheckedChange = onToggleBlockAdOnlyAllApps
+            )
 
             if (settings.perAppMode != PerAppProxyMode.ALL_APPS) {
                 Spacer(Modifier.height(8.dp))
@@ -228,113 +203,62 @@ fun LazyListScope.vpnAdBlockSectionItems(
 
             if (settings.usesAdBlockLists()) {
                 Spacer(Modifier.height(8.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth().toggleable(value = settings.useAdBlockDns, role = Role.Switch, onValueChange = onToggleAdBlockDns),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(stringResource(R.string.adb_dns_title), style = MaterialTheme.typography.bodyMedium, color = AppColors.textPrimary)
-                        Text(stringResource(R.string.adb_dns_hint), style = MaterialTheme.typography.bodySmall, color = AppColors.textSecondary)
-                    }
-                    Switch(checked = settings.useAdBlockDns, onCheckedChange = null)
-                }
+                SwitchRow(
+                    title = stringResource(R.string.adb_dns_title),
+                    subtitle = stringResource(R.string.adb_dns_hint),
+                    checked = settings.useAdBlockDns,
+                    onCheckedChange = onToggleAdBlockDns
+                )
 
                 Spacer(Modifier.height(8.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth().toggleable(value = settings.strictAdBlockDnsGuard, role = Role.Switch, onValueChange = onToggleStrictDnsGuard),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(stringResource(R.string.adb_strict_title), style = MaterialTheme.typography.bodyMedium, color = AppColors.textPrimary)
-                        Text(stringResource(R.string.adb_strict_hint), style = MaterialTheme.typography.bodySmall, color = AppColors.textSecondary)
-                    }
-                    Switch(checked = settings.strictAdBlockDnsGuard, onCheckedChange = null)
-                }
+                SwitchRow(
+                    title = stringResource(R.string.adb_strict_title),
+                    subtitle = stringResource(R.string.adb_strict_hint),
+                    checked = settings.strictAdBlockDnsGuard,
+                    onCheckedChange = onToggleStrictDnsGuard
+                )
 
                 Spacer(Modifier.height(8.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth().toggleable(value = settings.keepPushServices, role = Role.Switch, onValueChange = onToggleKeepPushServices),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(stringResource(R.string.adb_push_title), style = MaterialTheme.typography.bodyMedium, color = AppColors.textPrimary)
-                        Text(stringResource(R.string.adb_push_hint), style = MaterialTheme.typography.bodySmall, color = AppColors.textSecondary)
-                    }
-                    Switch(checked = settings.keepPushServices, onCheckedChange = null)
-                }
+                SwitchRow(
+                    title = stringResource(R.string.adb_push_title),
+                    subtitle = stringResource(R.string.adb_push_hint),
+                    checked = settings.keepPushServices,
+                    onCheckedChange = onToggleKeepPushServices
+                )
 
                 Spacer(Modifier.height(8.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth().toggleable(value = settings.adBlockAutoApplyRefresh, role = Role.Switch, onValueChange = onToggleAutoApplyRefresh),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(stringResource(R.string.adb_auto_title), style = MaterialTheme.typography.bodyMedium, color = AppColors.textPrimary)
-                        Text(stringResource(R.string.adb_auto_hint), style = MaterialTheme.typography.bodySmall, color = AppColors.textSecondary)
-                    }
-                    Switch(checked = settings.adBlockAutoApplyRefresh, onCheckedChange = null)
-                }
+                SwitchRow(
+                    title = stringResource(R.string.adb_auto_title),
+                    subtitle = stringResource(R.string.adb_auto_hint),
+                    checked = settings.adBlockAutoApplyRefresh,
+                    onCheckedChange = onToggleAutoApplyRefresh
+                )
 
                 Spacer(Modifier.height(8.dp))
                 val isGeositeOn = settings.effectiveGeositeAdsEnabled
                 val geositeLabel = if (geositeAdsCount > 0) stringResource(R.string.adb_geosite_count, geositeAdsCount) else stringResource(R.string.adb_geosite)
-                Row(
-                    modifier = Modifier.fillMaxWidth().toggleable(value = isGeositeOn, role = Role.Switch, onValueChange = onToggleGeositeAds),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(geositeLabel, style = MaterialTheme.typography.bodyMedium, color = AppColors.textPrimary)
-                        Text(stringResource(R.string.adb_geosite_hint), style = MaterialTheme.typography.bodySmall, color = AppColors.textSecondary)
-                    }
-                    Switch(checked = isGeositeOn, onCheckedChange = null)
-                }
+                SwitchRow(
+                    title = geositeLabel,
+                    subtitle = stringResource(R.string.adb_geosite_hint),
+                    checked = isGeositeOn,
+                    onCheckedChange = onToggleGeositeAds
+                )
 
                 Spacer(Modifier.height(8.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth().toggleable(value = AdBlockListManager.LIST_GLOBAL_AD_FREE in enabledAdBlockSet, role = Role.Switch, onValueChange = { checked -> onToggleBuiltinList(AdBlockListManager.LIST_GLOBAL_AD_FREE, checked) }),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = stringResource(R.string.adb_global_title, AdBlockListManager.GLOBAL_AD_FREE_EFFECTIVE_COUNT),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = AppColors.textPrimary
-                        )
-                        Text(
-                            text = stringResource(R.string.adb_global_hint),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = AppColors.textSecondary
-                        )
-                    }
-                    Switch(checked = AdBlockListManager.LIST_GLOBAL_AD_FREE in enabledAdBlockSet, onCheckedChange = null)
-                }
+                SwitchRow(
+                    title = stringResource(R.string.adb_global_title, AdBlockListManager.GLOBAL_AD_FREE_EFFECTIVE_COUNT),
+                    subtitle = stringResource(R.string.adb_global_hint),
+                    checked = AdBlockListManager.LIST_GLOBAL_AD_FREE in enabledAdBlockSet,
+                    onCheckedChange = { checked -> onToggleBuiltinList(AdBlockListManager.LIST_GLOBAL_AD_FREE, checked) }
+                )
 
                 Spacer(Modifier.height(8.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth().toggleable(value = AdBlockListManager.LIST_CN_AD_FREE in enabledAdBlockSet, role = Role.Switch, onValueChange = { checked -> onToggleBuiltinList(AdBlockListManager.LIST_CN_AD_FREE, checked) }),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = stringResource(R.string.adb_cn_title, AdBlockListManager.BUILTIN_CN_AD_DOMAINS.size, AdBlockListManager.BUILTIN_CN_REGEX_PATTERNS.size),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = AppColors.textPrimary
-                        )
-                        Text(
-                            text = stringResource(R.string.adb_cn_hint),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = AppColors.textSecondary
-                        )
-                    }
-                    Switch(checked = AdBlockListManager.LIST_CN_AD_FREE in enabledAdBlockSet, onCheckedChange = null)
-                }
+                SwitchRow(
+                    title = stringResource(R.string.adb_cn_title, AdBlockListManager.BUILTIN_CN_AD_DOMAINS.size, AdBlockListManager.BUILTIN_CN_REGEX_PATTERNS.size),
+                    subtitle = stringResource(R.string.adb_cn_hint),
+                    checked = AdBlockListManager.LIST_CN_AD_FREE in enabledAdBlockSet,
+                    onCheckedChange = { checked -> onToggleBuiltinList(AdBlockListManager.LIST_CN_AD_FREE, checked) }
+                )
 
                 Spacer(Modifier.height(10.dp))
                 Row(

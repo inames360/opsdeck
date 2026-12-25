@@ -95,7 +95,7 @@ class VpnStatusWidgetProvider : AppWidgetProvider() {
                     appCtx,
                     if (ok) current.copy(
                         state = VpnConnectionState.CONNECTING,
-                        activeProfileName = "Block Ad Only",
+                        activeProfileName = "Ads only",
                         activeProfileId = OpsDeckVpnService.PROFILE_ID_ADBLOCK_ONLY
                     ) else current
                 )
@@ -160,7 +160,7 @@ class VpnStatusWidgetProvider : AppWidgetProvider() {
             } else {
                 runCatching {
                     val s = com.opsdeck.app.model.AppContainer.get(context).securityPreferences.loadVpnSettings()
-                    if (s.adBlockOnlyMode) "Block Ad Only" else s.activeProfile?.name.orEmpty()
+                    if (s.adBlockOnlyMode) "Ads only" else s.activeProfile?.name.orEmpty()
                 }.getOrDefault("")
             }
             val (title, subtitle) = formatWidgetStatus(snapshot, fallbackName)
@@ -244,7 +244,7 @@ class VpnStatusWidgetProvider : AppWidgetProvider() {
             "VPN Error" to R.string.vpn_widget_error,
             "Connecting…" to R.string.vpn_title_connecting,
             "AdBlock Active" to R.string.vpn_widget_adblock,
-            "Block Ad Only" to R.string.adb_only,
+            "Ads only" to R.string.adb_only,
             "Direct internet (no VPN)" to R.string.vpn_widget_direct,
             "VPN Protected" to R.string.vpn_widget_protected,
             "VPN Verifying…" to R.string.vpn_widget_verifying,

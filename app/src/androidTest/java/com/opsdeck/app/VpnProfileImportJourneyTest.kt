@@ -41,6 +41,6 @@ class VpnProfileImportJourneyTest {
 
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Tokyo Test Node", substring = true).assertIsDisplayed()
-        composeRule.onNodeWithContentDescription("Save VPN Config").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Save Server").assertIsDisplayed()
     }
 }
