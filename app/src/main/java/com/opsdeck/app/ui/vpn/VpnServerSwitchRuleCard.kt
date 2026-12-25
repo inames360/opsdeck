@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.opsdeck.app.ui.components.AppCard
 import com.opsdeck.app.ui.theme.AppColors
+import com.opsdeck.app.ui.components.SwitchRow
 import com.opsdeck.app.vpn.VpnAutoCheckInterval
 import com.opsdeck.app.vpn.VpnServerSwitchEngine
 import com.opsdeck.app.vpn.VpnServerSwitchRule
@@ -58,6 +59,7 @@ fun VpnServerSwitchRuleCard(
     onSelectRule: (VpnServerSwitchRule) -> Unit,
     onSelectCountry: (String) -> Unit,
     onSelectInterval: (VpnAutoCheckInterval) -> Unit,
+    onToggleSkipHkCn: (Boolean) -> Unit = {},
     onSelectProbeUrl: (String) -> Unit = {}
 ) {
     val probePresets = remember {
@@ -182,6 +184,21 @@ fun VpnServerSwitchRuleCard(
         }
 
         if (settings.switchRule.usesPeriodicCheck) {
+            Spacer(Modifier.height(8.dp))
+            SwitchRow(
+                title = stringResource(R.string.vpn_skip_hkcn),
+                subtitle = stringResource(R.string.vpn_skip_hkcn_sub),
+                checked = settings.autoSwitchSkipHkCn,
+                onCheckedChange = onToggleSkipHkCn
+            )
+            val untagged = remember(settings.profiles) { VpnServerSwitchEngine.untaggedProfiles(settings.profiles) }
+            if (settings.autoSwitchSkipHkCn && untagged.isNotEmpty()) {
+                Text(
+                    text = stringResource(R.string.vpn_skip_hkcn_untagged, untagged.joinToString(", ") { it.name }),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = AppColors.warning
+                )
+            }
             Spacer(Modifier.height(8.dp))
             Text(
                 text = stringResource(R.string.vpn_auto_latency_test),

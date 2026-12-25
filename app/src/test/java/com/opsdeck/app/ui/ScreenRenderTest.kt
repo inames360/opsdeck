@@ -18,6 +18,8 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import com.opsdeck.app.R
 import com.opsdeck.app.model.AppContainer
 import com.opsdeck.app.model.FleetHealthMonitor
@@ -255,6 +257,24 @@ class ScreenRenderTest {
     }
     @Test fun vpnHeroDark() = render("vpn_hero", ThemeMode.DARK, content = hero(adBlockOnly = false))
     @Test fun vpnHeroAdsOnlyDark() = render("vpn_hero_ads_only", ThemeMode.DARK, content = hero(adBlockOnly = true))
+    private fun autoSwitch(mode: ThemeMode) = render(
+        "vpn_autoswitch", mode, interact = { composeRule.onNodeWithText("Auto-switch").performClick() }
+    ) {
+        val uri = "vless://11111111-2222-3333-4444-555555555555@node.example.net:443?security=tls"
+        com.opsdeck.app.ui.vpn.VpnServerSwitchRuleCard(
+            settings = com.opsdeck.app.vpn.VpnSettings(
+                autoSwitchSkipHkCn = true,
+                profiles = listOf(
+                    com.opsdeck.app.vpn.VpnProfile(id = "a", name = "Tokyo", vlessUri = uri, countryCode = "JP"),
+                    com.opsdeck.app.vpn.VpnProfile(id = "b", name = "Home relay", vlessUri = uri)
+                )
+            ),
+            lastSwitchReason = "", onSelectRule = {}, onSelectCountry = {}, onSelectInterval = {}
+        )
+    }
+    @Test fun autoSwitchDark() = autoSwitch(ThemeMode.DARK)
+    @Test fun autoSwitchLight() = autoSwitch(ThemeMode.LIGHT)
+
     @Test fun terminalKeysDark() = render("terminal_keys", ThemeMode.DARK) {
         com.opsdeck.app.ui.terminal.TerminalAccessoryAndCommandBar(true, true, "", {}, {}, {})
     }

@@ -28,6 +28,9 @@
     <string name="vpn_traffic_direct">Direct (Bypass)</string>
     <string name="vpn_autoswitch">Auto-switch</string>
     <string name="vpn_preferred_country">Preferred Country</string>
+    <string name="vpn_skip_hkcn">Skip Hong Kong &amp; China servers</string>
+    <string name="vpn_skip_hkcn_sub">Auto-switch never picks them. Many AI services refuse access from there. You can still choose one yourself.</string>
+    <string name="vpn_skip_hkcn_untagged">No country set, so these are not skipped: %1$s. Set the country with Edit in Servers.</string>
     <string name="vpn_auto_latency_test">Automatic latency test</string>
     <string name="vpn_auto_latency_off">Off · tests only when you tap Test latency</string>
     <string name="vpn_auto_latency_drop">Zero periodic tests — probes backups only if current VPN drops</string>

@@ -320,7 +320,9 @@ object VpnServiceRuntimeSupport {
             settings.switchRule != VpnServerSwitchRule.MANUAL_STRICT &&
             (profile == null || !VpnServerSwitchEngine.isSyncedProfile(profile))
         ) {
-            val fallback = settings.profiles.firstOrNull { VpnServerSwitchEngine.isSyncedProfile(it) }
+            val fallback = settings.profiles.firstOrNull {
+                VpnServerSwitchEngine.isSyncedProfile(it) && !VpnServerSwitchEngine.isSkippedByAutoSwitch(settings, it)
+            }
             if (fallback != null && fallback.id != profile?.id) {
                 profile = fallback
                 resolvedReason = "Auto-selected synced server: ${fallback.name}"

@@ -171,6 +171,8 @@ data class VpnSettings(
     @SerializedName("switchRule") val switchRule: VpnServerSwitchRule = VpnServerSwitchRule.MANUAL_FAILOVER,
     /** Preferred country code for Country Best / Country + Global Fallback rules (e.g. "DE"); blank = none chosen. */
     @SerializedName("preferredCountryCode") val preferredCountryCode: String = "",
+    /** Off by default: automatic switching never picks a server tagged Hong Kong or China, where many AI services refuse access. */
+    @SerializedName("autoSwitchSkipHkCn") val autoSwitchSkipHkCn: Boolean = false,
     /** Auto real-ms check cadence in minutes: -2 (Never), -1 (On Drop), 10, 30, or 360. */
     @SerializedName("autoCheckIntervalMinutes") val autoCheckIntervalMinutes: Int = VpnAutoCheckInterval.THIRTY_MIN.minutes,
     /** Minimum real-ms improvement required before Smart Sticky switches away from a healthy server. */

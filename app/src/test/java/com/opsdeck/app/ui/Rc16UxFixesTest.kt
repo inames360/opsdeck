@@ -147,6 +147,18 @@ class Rc16UxFixesTest {
         composeRule.waitUntil(5_000) { prefs.loadVpnSettings().autoConnectOnBoot }
     }
 
+    @Test
+    fun skippingHongKongAndChinaIsSavedAndNamesServersWithoutACountry() {
+        showVpn(VpnSettings(profiles = profiles.mapIndexed { i, p -> if (i == 0) p else p.copy(countryCode = "JP") }, activeProfileId = "p0"))
+        list().performScrollToNode(hasText("Auto-switch"))
+        composeRule.onNodeWithText("Auto-switch").performClick()
+        val warning = hasText("No country set, so these are not skipped: ${profiles[0].name}.", substring = true)
+        assertTrue(composeRule.onAllNodes(warning).fetchSemanticsNodes().isEmpty())
+        composeRule.onNodeWithText("Skip Hong Kong & China servers").performClick()
+        composeRule.waitUntil(5_000) { prefs.loadVpnSettings().autoSwitchSkipHkCn }
+        composeRule.waitUntil(5_000) { composeRule.onAllNodes(warning).fetchSemanticsNodes().isNotEmpty() }
+    }
+
     private fun contrast(a: Color, b: Color): Float =
         (max(a.luminance(), b.luminance()) + 0.05f) / (min(a.luminance(), b.luminance()) + 0.05f)
 
