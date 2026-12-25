@@ -17,6 +17,7 @@ android {
         // (stage: 0 = pre, 1 = rc, 2 = final). Replaces the pre.N scheme, which topped out at 1_000_099.
         versionCode = 10_000_114
         versionName = "1.0.0-rc.14"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     val keystorePropsFile = rootProject.file("keystore.properties")
@@ -126,6 +127,16 @@ android {
             // Robolectric screen rendering needs merged resources and the debug manifest
             isIncludeAndroidResources = true
         }
+        // Device tests: ./gradlew :app:ciEmulatorPublicDebugAndroidTest (downloads the image, needs KVM)
+        managedDevices {
+            localDevices {
+                create("ciEmulator") {
+                    device = "Pixel 6"
+                    apiLevel = 35
+                    systemImageSource = "aosp-atd"
+                }
+            }
+        }
     }
 }
 
@@ -169,6 +180,10 @@ dependencies {
     implementation(composeBom)
     androidTestImplementation(composeBom)
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    // Declares the empty ComponentActivity that the device tests draw into (debug builds only)
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.apache.sshd:sshd-core:2.14.0")
     testImplementation("org.apache.sshd:sshd-mina:2.20.1")

@@ -22,6 +22,7 @@ Thank you for helping improve OpsDeck! This repository hosts the standalone open
 ```bash
 ./gradlew :app:verifyQualityGate :core:common:testDebugUnitTest :core:ssh:testDebugUnitTest :core:vpn:testDebugUnitTest :app:compilePublicDebugAndroidTestKotlin :app:testPublicDebugUnitTest :app:lintPublicDebug --no-daemon
 ./gradlew :app:assemblePublicDebug --no-daemon
+./gradlew :app:ciEmulatorPublicDebugAndroidTest --no-daemon   # optional, needs KVM: app and Xray tunnel on an emulator
 ```
 
 ## Code Quality Gate (`:app:verifyQualityGate`)

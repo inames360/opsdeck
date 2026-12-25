@@ -3,6 +3,7 @@ package com.opsdeck.app
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import com.opsdeck.app.ui.theme.OpsDeckTheme
 import com.opsdeck.app.ui.vpn.VpnProfileEditorDialog
@@ -40,6 +41,6 @@ class VpnProfileImportJourneyTest {
 
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Tokyo Test Node", substring = true).assertIsDisplayed()
-        composeRule.onNodeWithText("Save", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Save VPN Config").assertIsDisplayed()
     }
 }
