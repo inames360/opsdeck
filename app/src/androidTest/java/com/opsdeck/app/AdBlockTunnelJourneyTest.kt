@@ -10,6 +10,7 @@ import com.opsdeck.app.vpn.BlockedSiteRecorder
 import com.opsdeck.app.vpn.OpsDeckVpnService
 import com.opsdeck.app.vpn.VpnConnectionState
 import org.junit.After
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -55,8 +56,10 @@ class AdBlockTunnelJourneyTest {
         var answer = ""
         waitFor("blocked domain answered with 0.0.0.0", { answer }) {
             answer = shell("ping -c 1 -W 1 $blocked")
-            answer.contains("(0.0.0.0)")
+            answer.contains(SINKHOLED)
         }
+        // This name does not exist either, so only the block above can explain an answer
+        assertFalse(shell("ping -c 1 -W 1 not-blocked.opsdeck-test.example.com").contains(SINKHOLED))
 
         BlockedSiteRecorder.start(context)
         waitFor("blocked domain recorded", { BlockedSiteRecorder.state.value.toString() }) {
@@ -89,5 +92,8 @@ class AdBlockTunnelJourneyTest {
 
     private companion object {
         const val TIMEOUT_MS = 45_000L
+
+        /** ping connects to 0.0.0.0, which Linux treats as this device, and prints the address it ended up with. */
+        const val SINKHOLED = "(127.0.0.1)"
     }
 }
