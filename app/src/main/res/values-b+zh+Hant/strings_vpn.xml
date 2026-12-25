@@ -62,7 +62,9 @@
     <string name="vpn_copy">複製</string>
     <string name="vpn_lan_help">在另一台裝置的手動代理填入 HTTP 位址（沒有密碼）。只在信任的網路使用；未 root 的 Android 要手動設定代理。</string>
     <string name="vpn_lowpower_title">低耗電常駐模式</string>
-    <string name="vpn_lowpower_subtitle">減少日誌、縮短閒置連線、不使用喚醒鎖</string>
+    <string name="vpn_lowpower_subtitle">減少伺服器測試、流量取樣及閒置連線；主機同步最多每 60 分鐘一次</string>
+    <string name="vpn_battery_limit_hint">若熄屏後 VPN 會中斷，請把 OpsDeck 設為不受電池限制。</string>
+    <string name="vpn_battery_limit_open">開啟設定</string>
     <string name="vpn_live_title">通知列即時速度</string>
     <string name="vpn_live_subtitle">顯示代理與直連速度（螢幕關閉時暫停）</string>
     <string name="vpn_boot_title">開機自動連接</string>
@@ -115,8 +117,8 @@
     <string name="adb_dns_hint">在 DNS 層多過濾一次廣告和追蹤器</string>
     <string name="adb_strict_title">嚴格 DNS 防護 (DoT、DoH、HTTPDNS)</string>
     <string name="adb_strict_hint">封鎖外部 853 埠、DoH 和 HTTPDNS，避免 App 繞過 AdBlock</string>
-    <string name="adb_push_title">保留推送服務（極光、個推）</string>
-    <string name="adb_push_hint">中國 App 收不到通知時開啟。geosite 廣告會改在連線時封鎖，不在 DNS 封鎖</string>
+    <string name="adb_push_title">保留推送服務（極光、個推、友盟）</string>
+    <string name="adb_push_hint">中國 App 收不到通知時開啟</string>
     <string name="adb_auto_title">閒置時自動套用清單更新</string>
     <string name="adb_auto_hint">在 Wi-Fi 更新清單後，螢幕關閉時重新載入連線</string>
     <string name="adb_geosite_count">Xray Geosite 廣告庫 · %1$s 條規則</string>
@@ -181,6 +183,8 @@
     <string name="vpn_imported">已匯入 %1$d 台伺服器</string>
     <string name="vpn_sub_all_saved">訂閱中的 %1$d 台伺服器都已儲存</string>
     <string name="vpn_sub_imported">已匯入 %1$d 台新伺服器（訂閱共 %2$d 台）</string>
+    <string name="vpn_sub_updated">訂閱：新增 %1$d、更新 %2$d（共 %3$d 台）</string>
+    <string name="vpn_server_unsupported">無法使用 %1$s：%2$s</string>
     <string name="vpn_sync_none">沒有可同步的伺服器</string>
     <string name="vpn_synced">已透過 SSH 同步 %1$d/%2$d 台伺服器</string>
     <string name="vpn_restore_none">%1$d 台內建伺服器都已在清單內</string>

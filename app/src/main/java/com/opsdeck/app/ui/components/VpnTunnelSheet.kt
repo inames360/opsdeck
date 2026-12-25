@@ -194,8 +194,9 @@ fun VpnControlPanel(
             val clean = decoded.trim()
             if (clean.startsWith("https://", ignoreCase = true) || clean.startsWith("http://", ignoreCase = true)) {
                 subscriptionUrlInput = clean
-                vpnViewModel.importSubscriptionUrl(clean) { added, total, err ->
+                vpnViewModel.importSubscriptionUrl(clean) { added, updated, total, err ->
                     if (err != null) messenger.notify(context, err, FeedbackLevel.ERROR)
+                    else if (updated > 0) messenger.notify(context, resources.getString(R.string.vpn_sub_updated, added, updated, total), FeedbackLevel.SUCCESS)
                     else messenger.notify(context, resources.getString(R.string.vpn_qr_sub, added, total), FeedbackLevel.SUCCESS)
                 }
             } else {
@@ -308,6 +309,12 @@ fun VpnControlPanel(
                 FeedbackLevel.WARNING
             )
             activeSubTabName = VpnSubTab.CONFIG.name
+            return
+        }
+        val unsupported = VpnServerSwitchEngine.unsupportedReason(targetProfile)
+        if (unsupported != null && !allowAutoPickOther) {
+            // Said before anything is stopped: a running tunnel stays up
+            messenger.notify(context, resources.getString(R.string.vpn_server_unsupported, targetProfile.name, unsupported), FeedbackLevel.ERROR)
             return
         }
         val targetId = targetProfile.id
@@ -640,9 +647,12 @@ fun VpnControlPanel(
                 onSubscriptionUrlInputChange = { subscriptionUrlInput = it },
                 isImportingSubscription = uiState.isImportingSubscription,
                 onImportSubscriptionClick = {
-                    vpnViewModel.importSubscriptionUrl(subscriptionUrlInput) { added, total, err ->
+                    vpnViewModel.importSubscriptionUrl(subscriptionUrlInput) { added, updated, total, err ->
                         if (err != null) {
                             messenger.notify(context, err, FeedbackLevel.ERROR)
+                        } else if (updated > 0) {
+                            subscriptionUrlInput = ""
+                            messenger.notify(context, resources.getString(R.string.vpn_sub_updated, added, updated, total), FeedbackLevel.SUCCESS)
                         } else if (added == 0) {
                             messenger.notify(context, resources.getString(R.string.vpn_sub_all_saved, total), FeedbackLevel.INFO)
                         } else {

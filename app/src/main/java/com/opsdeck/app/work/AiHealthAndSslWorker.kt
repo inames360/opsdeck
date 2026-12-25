@@ -144,6 +144,11 @@ class AiHealthAndSslWorker(
         } catch (e: Exception) {
             SafeLog.w("AiHealthAndSslWorker", "doWork", e)
             if (runAttemptCount < 3) Result.retry() else Result.failure()
+        } finally {
+            // Nobody is looking at the app: an idle session would keep waking the radio with keepalives
+            if (!SshEngine.isAppInForeground) {
+                com.opsdeck.app.model.SshConnectionManager.disconnectIdleBackgroundSessions("worker_done")
+            }
         }
     }
 

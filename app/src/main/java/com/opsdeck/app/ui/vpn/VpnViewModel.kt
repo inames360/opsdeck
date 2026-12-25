@@ -107,6 +107,14 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         viewModelScope.launch {
+            com.opsdeck.app.config.VpnImportSignal.changedDuringSession.collect { sessionId ->
+                val vpn = OpsDeckVpnService.state.value
+                if (sessionId > 0L && vpn.state == VpnConnectionState.CONNECTED && vpn.sessionId == sessionId) {
+                    _uiState.update { it.copy(hasPendingConfigChanges = true) }
+                }
+            }
+        }
+        viewModelScope.launch {
             com.opsdeck.app.work.FleetWorkScheduler
                 .observeAdBlockRefreshTimestamp(appContext)
                 .collect {
@@ -199,7 +207,7 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
                 customUrls = cur.customAdBlockListUrls,
                 customAllowedDomains = cur.effectiveAllowedDomains
             ).capReached
-            val geositeCount = runCatching { GeositeAdsReader.loadOrBuildAdsSet(appContext).size }.getOrDefault(0)
+            val geositeCount = GeositeAdsReader.prepareAdsRuntime(appContext, AdBlockListManager.normalizedAllowedSet(cur)).count
             _uiState.update {
                 it.copy(
                     cachedCountsByListId = stats.mapValues { (_, pair) -> pair.first },
@@ -275,7 +283,7 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
     fun saveProfile(saved: VpnProfile, isNew: Boolean, markDirtyIfConnected: Boolean = true) {
         val current = _uiState.value.settings
         val updated = if (isNew) {
-            current.copy(profiles = current.profiles + saved, activeProfileId = saved.id)
+            current.copy(profiles = current.profiles + saved).withChosenServer(saved.id)
         } else {
             current.copy(profiles = current.profiles.map { if (it.id == saved.id) saved else it })
         }
@@ -300,48 +308,39 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
         val imported = VpnSubscriptionImporter.parseSubscriptionPayload(rawUri)
         if (imported.isEmpty()) return null
         val current = _uiState.value.settings
-        val existingKeys = current.profiles.map { VpnSubscriptionImporter.canonicalProfileKey(it.vlessUri) }.toSet()
-        val fresh = imported.filter { VpnSubscriptionImporter.canonicalProfileKey(it.vlessUri) !in existingKeys }
-        if (fresh.isEmpty()) {
-            // Already imported: select the existing profile instead of adding a duplicate with a new id.
-            val firstKey = VpnSubscriptionImporter.canonicalProfileKey(imported.first().vlessUri)
-            val existing = current.profiles.firstOrNull {
-                VpnSubscriptionImporter.canonicalProfileKey(it.vlessUri) == firstKey
-            } ?: return null
-            val chosen = current.withChosenServer(existing.id)
-            if (chosen != current) persistSettings(chosen)
-            return existing
-        }
-        val toAdd = fresh
-        val updated = current.copy(
-            profiles = current.profiles + toAdd,
-            activeProfileId = toAdd.first().id
-        )
-        persistSettings(updated)
-        return toAdd.first()
+        val merge = VpnSubscriptionImporter.mergeImported(current.profiles, imported)
+        val firstKey = VpnSubscriptionImporter.canonicalProfileKey(imported.first().vlessUri)
+        // Already imported: select the existing profile instead of adding a duplicate with a new id.
+        val target = merge.added.firstOrNull()
+            ?: merge.profiles.firstOrNull { VpnSubscriptionImporter.canonicalProfileKey(it.vlessUri) == firstKey }
+            ?: return null
+        val chosen = current.copy(profiles = merge.profiles).withChosenServer(target.id)
+        if (chosen != current) persistSettings(chosen)
+        return target
     }
 
+    /** Returns how many servers were added or got a changed link. */
     fun quickImportBulk(rawInput: String): Int {
         val imported = VpnSubscriptionImporter.parseSubscriptionPayload(rawInput)
         if (imported.isEmpty()) return 0
         val current = _uiState.value.settings
-        val existingKeys = current.profiles.map { VpnSubscriptionImporter.canonicalProfileKey(it.vlessUri) }.toSet()
-        val fresh = imported.filter { VpnSubscriptionImporter.canonicalProfileKey(it.vlessUri) !in existingKeys }
-        if (fresh.isEmpty()) return 0
+        val merge = VpnSubscriptionImporter.mergeImported(current.profiles, imported)
+        if (merge.added.isEmpty() && merge.updatedIds.isEmpty()) return 0
+        val saved = current.copy(profiles = merge.profiles)
         persistSettings(
-            current.copy(
-                profiles = current.profiles + fresh,
-                // A single newly pasted server becomes the selected one (same as the one-URI import path)
-                activeProfileId = if (fresh.size == 1) fresh.first().id else current.activeProfileId ?: fresh.first().id
-            ),
-            markDirtyIfConnected = false
+            // A single newly pasted server becomes the selected one (same as the one-URI import path)
+            if (merge.added.size == 1) saved.withChosenServer(merge.added.first().id)
+            else saved.copy(activeProfileId = current.activeProfileId ?: merge.profiles.first().id),
+            markDirtyIfConnected = isRunningServerIn(merge.updatedIds)
         )
-        return fresh.size
+        return merge.added.size + merge.updatedIds.size
     }
+
+    private fun isRunningServerIn(ids: Set<String>): Boolean = OpsDeckVpnService.state.value.activeProfileId in ids
 
     fun importSubscriptionUrl(
         url: String,
-        onComplete: (addedCount: Int, totalFound: Int, error: String?) -> Unit
+        onComplete: (addedCount: Int, updatedCount: Int, totalFound: Int, error: String?) -> Unit
     ) {
         if (_uiState.value.isImportingSubscription) return
         viewModelScope.launch {
@@ -350,20 +349,16 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
                 val result = VpnSubscriptionImporter.fetchSubscriptionUrl(url)
                 result.onSuccess { fetched ->
                     val latest = withContext(Dispatchers.IO) { prefs.loadVpnSettings() }
-                    val existingKeys = latest.profiles.map { VpnSubscriptionImporter.canonicalProfileKey(it.vlessUri) }.toSet()
-                    val fresh = fetched.filter { VpnSubscriptionImporter.canonicalProfileKey(it.vlessUri) !in existingKeys }
-                    if (fresh.isNotEmpty()) {
+                    val merge = VpnSubscriptionImporter.mergeImported(latest.profiles, fetched)
+                    if (merge.added.isNotEmpty() || merge.updatedIds.isNotEmpty()) {
                         persistSettings(
-                            latest.copy(
-                                profiles = latest.profiles + fresh,
-                                activeProfileId = latest.activeProfileId ?: fresh.first().id
-                            ),
-                            markDirtyIfConnected = false
+                            latest.copy(profiles = merge.profiles, activeProfileId = latest.activeProfileId ?: merge.profiles.first().id),
+                            markDirtyIfConnected = isRunningServerIn(merge.updatedIds)
                         )
                     }
-                    onComplete(fresh.size, fetched.size, null)
+                    onComplete(merge.added.size, merge.updatedIds.size, fetched.size, null)
                 }.onFailure { err ->
-                    onComplete(0, 0, err.message ?: "Subscription fetch failed")
+                    onComplete(0, 0, 0, err.message ?: "Subscription fetch failed")
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -549,41 +544,37 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 val now = System.currentTimeMillis()
                 VpnLatencyHistoryStore.recordBatch(appContext, measured, now)
-                val updatedProfiles = latest.profiles.map { p ->
-                    val d = measured[p.id]
-                    if (d != null) p.copy(lastRealDelayMs = d, lastDelayCheckedAtMs = now) else p
-                }
                 val isConnected = OpsDeckVpnService.state.value.state == VpnConnectionState.CONNECTED
                 // Block Ad Only is not a proxy server: measuring delays must never replace it with a proxy tunnel
                 val runningAdBlockOnly = isConnected &&
                     OpsDeckVpnService.state.value.activeProfileId == OpsDeckVpnService.PROFILE_ID_ADBLOCK_ONLY
-                val activeId = if (isConnected) OpsDeckVpnService.state.value.activeProfileId ?: latest.activeProfileId else latest.activeProfileId
-                val updatedSettings = latest.copy(profiles = updatedProfiles)
-                val decision = VpnServerSwitchEngine.evaluateSwitchRule(
-                    settings = updatedSettings,
-                    currentProfileId = activeId,
-                    measuredDelaysMs = measured,
-                    liveTunnelActive = isConnected && !runningAdBlockOnly
-                )
-                val switchTargetId = if (!runningAdBlockOnly && decision.shouldSwitch && decision.targetProfile != null) {
-                    decision.targetProfile.id
-                } else null
-                // Atomic read-modify-write against the latest stored settings so edits made during the
-                // (long) probe are not clobbered by the stale `latest` snapshot.
-                val saved = withContext(Dispatchers.IO) {
-                    prefs.updateVpnSettings { cur ->
-                        cur.copy(
+                val runningId = if (isConnected) OpsDeckVpnService.state.value.activeProfileId else null
+                // Decided and saved in one step on the settings as they are now: the test can take a minute, and a server
+                // or rule the user picked meanwhile must win.
+                val (saved, decision) = withContext(Dispatchers.IO) {
+                    var made: VpnServerSwitchEngine.SwitchDecision? = null
+                    val stored = prefs.updateVpnSettings { cur ->
+                        val withDelays = cur.copy(
                             profiles = cur.profiles.map { p ->
                                 measured[p.id]?.let { d -> p.copy(lastRealDelayMs = d, lastDelayCheckedAtMs = now) } ?: p
-                            },
-                            activeProfileId = if (switchTargetId != null && cur.profiles.any { it.id == switchTargetId }) {
-                                switchTargetId
-                            } else {
-                                cur.activeProfileId
                             }
                         )
+                        val d = VpnServerSwitchEngine.evaluateSwitchRule(
+                            settings = withDelays,
+                            currentProfileId = runningId ?: cur.activeProfileId,
+                            measuredDelaysMs = measured,
+                            liveTunnelActive = isConnected && !runningAdBlockOnly
+                        )
+                        made = d
+                        val target = d.targetProfile
+                        // Manual + Failover keeps the user's own choice selected; a backup is used only while connected
+                        if (!runningAdBlockOnly && d.shouldSwitch && target != null && cur.switchRule != com.opsdeck.app.vpn.VpnServerSwitchRule.MANUAL_FAILOVER) {
+                            withDelays.copy(activeProfileId = target.id)
+                        } else withDelays
                     }
+                    stored to checkNotNull(made)
                 }
+                val activeId = runningId ?: saved.activeProfileId
                 _uiState.update { it.copy(settings = saved) }
                 if (applyRuleIfConnected && isConnected && !runningAdBlockOnly && decision.shouldSwitch && decision.targetProfile != null && decision.targetProfile.id != activeId) {
                     OpsDeckVpnService.startVpn(appContext, decision.targetProfile.id, honorSwitchRule = false)

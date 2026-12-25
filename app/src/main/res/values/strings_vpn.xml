@@ -62,7 +62,9 @@
     <string name="vpn_copy">Copy</string>
     <string name="vpn_lan_help">Enter the HTTP address as manual proxy on the client device (no password). Use only on networks you trust; unrooted Android requires manual proxy setup.</string>
     <string name="vpn_lowpower_title">Low-Power Always-On Mode</string>
-    <string name="vpn_lowpower_subtitle">Minimal logging, lean socket timeouts &amp; zero wakelocks</string>
+    <string name="vpn_lowpower_subtitle">Fewer server tests, traffic samples and idle connections; host sync at most every 60 min</string>
+    <string name="vpn_battery_limit_hint">If the VPN stops while the screen is off, let OpsDeck run without battery limits.</string>
+    <string name="vpn_battery_limit_open">Open settings</string>
     <string name="vpn_live_title">Top-Bar Live Metrics Notification</string>
     <string name="vpn_live_subtitle">Shows Proxy vs Direct speeds (pauses when screen is off)</string>
     <string name="vpn_boot_title">Auto-Connect on Boot</string>
@@ -115,8 +117,8 @@
     <string name="adb_dns_hint">Extra DNS-level ad &amp; tracker filtering</string>
     <string name="adb_strict_title">Strict DNS Guard (DoT, DoH &amp; HTTPDNS)</string>
     <string name="adb_strict_hint">Block external port 853, DoH &amp; app HTTPDNS so apps cannot bypass AdBlock</string>
-    <string name="adb_push_title">Keep push services (JPush, Getui)</string>
-    <string name="adb_push_hint">Turn on if Chinese apps miss notifications. Geosite ads are then blocked on connect, not at DNS</string>
+    <string name="adb_push_title">Keep push services (JPush, Getui, Umeng)</string>
+    <string name="adb_push_hint">Turn on if Chinese apps miss notifications</string>
     <string name="adb_auto_title">Auto-apply list updates when idle</string>
     <string name="adb_auto_hint">Quietly reload active tunnel when screen is off after Wi-Fi refresh</string>
     <string name="adb_geosite_count">Xray Geosite Ads · %1$s rules</string>
@@ -181,6 +183,8 @@
     <string name="vpn_imported">Imported %1$d VPN server(s)</string>
     <string name="vpn_sub_all_saved">All %1$d server(s) from subscription are already saved</string>
     <string name="vpn_sub_imported">Imported %1$d new server(s) (%2$d in subscription)</string>
+    <string name="vpn_sub_updated">Subscription: %1$d new, %2$d updated (%3$d in total)</string>
+    <string name="vpn_server_unsupported">%1$s cannot be used: %2$s</string>
     <string name="vpn_sync_none">No fleet-linked VPN servers to sync</string>
     <string name="vpn_synced">Synced %1$d/%2$d fleet VPN servers via SSH</string>
     <string name="vpn_restore_none">All %1$d fleet VPN servers are already linked</string>

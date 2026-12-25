@@ -26,6 +26,8 @@ data class AdBlockDomainInspection(
  */
 object AdBlockDomainInspector {
 
+    const val AD_DNS_NOTE = "No rule here, but ad-blocking DNS (ControlD) has its own list"
+
     fun formatCompactRuleCount(count: Int): String = when {
         count >= 1_000 -> String.format(Locale.US, "%.1f", count / 1000.0).removeSuffix(".0") + "k"
         else -> count.coerceAtLeast(0).toString()
@@ -50,6 +52,10 @@ object AdBlockDomainInspector {
                 verdict = AdBlockDomainVerdict.ALLOWED_BY_USER,
                 matchedSources = listOf("User Allowlist")
             )
+        }
+
+        if (AdBlockListManager.isDomainMatchedBySubtree(domain, settings.keptEmailLinkDomains.toSet())) {
+            return AdBlockDomainInspection(domain, AdBlockDomainVerdict.NOT_BLOCKED, listOf("Keeps links in e-mails working"))
         }
 
         val sources = mutableListOf<String>()
@@ -123,7 +129,11 @@ object AdBlockDomainInspector {
                 AdBlockDomainVerdict.NOT_BLOCKED,
                 listOf("Allowlisted by filter list @@ exception")
             )
-            else -> AdBlockDomainInspection(domain, AdBlockDomainVerdict.NOT_BLOCKED, emptyList())
+            else -> AdBlockDomainInspection(
+                domain,
+                AdBlockDomainVerdict.NOT_BLOCKED,
+                if (settings.useAdBlockDns) listOf(AD_DNS_NOTE) else emptyList()
+            )
         }
     }
 

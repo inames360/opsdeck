@@ -589,6 +589,14 @@ object SshConnectionManager {
         return changed
     }
 
+    fun applyKeepAliveInterval(isAppInForeground: Boolean) {
+        val intervalMs = SshSessionPolicyHelper.keepAliveIntervalMs(isAppInForeground)
+        slots.values.forEach { slot ->
+            // Throws when the socket was closed meanwhile; such a session is replaced on its next use
+            slot.session?.let { session -> runCatching { session.serverAliveInterval = intervalMs } }
+        }
+    }
+
     /**
      * Proactively closes idle pooled SSH sockets (no open channel and no PTY lease)
      * when the app enters background so mobile radios don't wake for SSH keepalives while keeping

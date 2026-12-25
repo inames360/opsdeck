@@ -1,4 +1,4 @@
-# OpsDeck — Architecture (`1.0.0-rc.19`)
+# OpsDeck — Architecture (`1.0.0-rc.20`)
 
 OpsDeck (`com.opsdeck.app`) is a native Android fleet control, NOC telemetry, SSH/SFTP administration, Cloud Re-IP, and Xray-core (`libv2ray.aar`) VPN application organized cleanly into UI, domain/use-case, and transport/storage layers.
 
@@ -116,8 +116,8 @@ app/src/androidTest/                 # MainActivitySmokeTest instrumentation col
 - Process death: fleet state comes back from disk caches; open sheets come back through `rememberSaveable` keys; terminal tabs and SFTP editor text do not.
 - VPN restart: a successful start returns `START_STICKY`. Connect sets a "user wants VPN" flag that Disconnect and `onRevoke` clear, so when Android kills the service and restarts it with a null intent, it reconnects only while the user still wants the VPN; otherwise it stops. If Android refuses the foreground promotion, the service stops and shows why. Android's Always-on VPN still restarts it through `SERVICE_INTERFACE`, and `TunnelRouter` restores the saved mode.
 - Background: the idle SSH sweep runs only while `MainScreen` is composed; background sync uses WorkManager.
-- AdBlock DNS: the TUN hands Android the resolvers from `XrayConfigBuilder.tunDnsServers`; Xray answers port 53 itself (sinkhole first). Port 853 to the ad-blocking resolvers is blocked so Android's automatic Private DNS falls back to port 53 instead of bypassing the filter.
-- Battery: the traffic monitor stops while the screen is off, notification updates are capped at one per 10 s, auto-switch checks back off to 120 s (screen off) and 300 s (Doze), there are no wake locks or alarms, and both Xray configs use the low-power level-8 policy when Low power mode is on.
+- AdBlock DNS: the TUN hands Android the resolvers from `XrayConfigBuilder.tunDnsServers`; Xray answers port 53 itself (sinkhole first). Port 853 to the ad-blocking resolvers is blocked so Android's automatic Private DNS falls back to port 53 instead of bypassing the filter. DNS blocks by name before any allow rule for a connection can apply, so when an allowed domain overlaps `geosite:category-ads-all`, `GeositeAdsReader.prepareAdsRuntime` writes a copy without those entries (`geosite_ads_trimmed.dat`) for DNS; connections still use the full category after the allow rule.
+- Battery: the traffic monitor stops while the screen is off, notification updates are capped at one per 10 s (30 s in battery saver), auto-switch checks back off to 120 s (screen off) and 300 s (Doze), retries of a server without traffic slow down from 15 s to 4 min (15 min with the screen off), SSH keepalives go from 45 s to 4 min in the background, workers close the SSH sessions they opened, there are no wake locks or alarms, and both Xray configs use the low-power level-8 policy when Low power mode is on.
 
 ## Modularization notes
 - **VPN collaborators**: `VpnTunBuilder` isolates TUN/per-app rule configuration for pure-JVM verification.

@@ -324,7 +324,8 @@ internal object XrayAdBlockConfigSupport {
         add("domains", JsonArray().apply {
             allowedSet.forEach { add("domain:$it") }
         })
-        addProperty("skipFallback", false)
+        // Listed before the ad-blocking resolver: as a fallback it would answer every other name too, unfiltered
+        addProperty("skipFallback", true)
     }
 
     fun buildAllowlistRoutingRule(allowedSet: Set<String>, outboundTag: String): JsonObject = JsonObject().apply {

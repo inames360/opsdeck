@@ -74,6 +74,9 @@ object XrayOutboundBuilder {
             if (cfg.method.trim().lowercase() !in SHADOWSOCKS_CIPHERS) {
                 return "Xray does not support the Shadowsocks cipher '${cfg.method}'"
             }
+            if (cfg.plugin.isNotBlank()) {
+                return "Shadowsocks plugins are not supported (${cfg.plugin.substringBefore(';')})"
+            }
         }
         return null
     }
@@ -308,9 +311,15 @@ object XrayOutboundBuilder {
         return parsed.copy(
             address = if (hasAddr) cleanAddr else origHost,
             port = if (hasPort) cdnPortOverride else parsed.port,
-            sni = parsed.sni.ifEmpty { origHost },
+            sni = effectiveSni(parsed),
             hostHeader = parsed.hostHeader.ifEmpty { origHost }
         )
+    }
+
+    /** The TLS name the server is asked for when the link has no `sni=`: with TLS the Host header, else the address. */
+    fun effectiveSni(cfg: ParsedVlessConfig): String = cfg.sni.trim().ifEmpty {
+        val host = if (cfg.security.trim().equals("reality", ignoreCase = true)) "" else cfg.hostHeader.trim()
+        host.ifEmpty { cfg.address.trim() }
     }
 
     fun buildStreamSettings(cfg: ParsedVlessConfig): JsonObject = JsonObject().apply {
@@ -320,7 +329,6 @@ object XrayOutboundBuilder {
             else -> rawNet
         }
         val cleanHostHeader = cfg.hostHeader.trim()
-        val cleanSni = cfg.sni.trim()
         val sec = cfg.security.trim().lowercase().ifEmpty { "none" }
         addProperty("network", normalizedNetwork)
         addProperty("security", sec)
@@ -328,7 +336,7 @@ object XrayOutboundBuilder {
         when (sec) {
             "reality" -> {
                 add("realitySettings", JsonObject().apply {
-                    addProperty("serverName", cleanSni.ifEmpty { cfg.address.trim() })
+                    addProperty("serverName", effectiveSni(cfg))
                     addProperty("fingerprint", effectiveFingerprint(cfg.fingerprint, sec))
                     if (cfg.publicKey.isNotBlank()) {
                         // Xray decodes this as unpadded URL-safe base64 only
@@ -343,7 +351,7 @@ object XrayOutboundBuilder {
             }
             "tls" -> {
                 add("tlsSettings", JsonObject().apply {
-                    addProperty("serverName", cleanSni.ifEmpty { cleanHostHeader.ifEmpty { cfg.address.trim() } })
+                    addProperty("serverName", effectiveSni(cfg))
                     addProperty("fingerprint", effectiveFingerprint(cfg.fingerprint, sec))
                     val alpnList = cfg.alpn.split(',').map { it.trim() }.filter { it.isNotEmpty() }
                     if (alpnList.isNotEmpty()) {

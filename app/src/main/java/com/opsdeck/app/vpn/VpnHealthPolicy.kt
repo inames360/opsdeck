@@ -117,6 +117,14 @@ internal object VpnHealthPolicy {
     fun allDownBackoffMs(consecutiveAllDown: Int): Long =
         (15_000L shl consecutiveAllDown.coerceIn(0, 4)).coerceAtMost(300_000L)
 
+    /**
+     * Wait before checking a tunnel without traffic again, after [failedRounds] failures in a row. Not tied to the
+     * user's interval: a short outage must not leave the phone offline for 30 minutes. An outage that lasts through
+     * five rounds is checked only every 15 minutes while the screen is off.
+     */
+    fun degradedRetryDelayMs(failedRounds: Int, isScreenInteractive: Boolean): Long =
+        if (!isScreenInteractive && failedRounds > 5) 900_000L else allDownBackoffMs(failedRounds - 1)
+
     /** True when a loop/job started for [sessionId] may still write into [current]. */
     fun isSameLiveSession(current: VpnRuntimeSnapshot, sessionId: Long): Boolean =
         current.state == VpnConnectionState.CONNECTED && current.sessionId == sessionId

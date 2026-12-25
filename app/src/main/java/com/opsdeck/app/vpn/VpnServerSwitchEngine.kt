@@ -91,8 +91,13 @@ object VpnServerSwitchEngine {
     fun untaggedProfiles(profiles: List<VpnProfile>): List<VpnProfile> =
         profiles.filter { isSyncedProfile(it) && inferCountryCode(it) == "OTHER" }
 
+    /** True when the server has a link this app can connect to. */
     fun isSyncedProfile(profile: VpnProfile): Boolean =
-        XrayConfigBuilder.parseProxyUri(profile.vlessUri) != null
+        XrayConfigBuilder.parseProxyUri(profile.vlessUri)?.let { XrayConfigBuilder.validateProfileConfig(it) == null } == true
+
+    /** Why Xray cannot use a server whose link is readable (e.g. a removed transport), or null. */
+    fun unsupportedReason(profile: VpnProfile): String? =
+        XrayConfigBuilder.parseProxyUri(profile.vlessUri)?.let { XrayConfigBuilder.validateProfileConfig(it) }
 
     /**
      * Probes real end-to-end proxy latency for [profiles] with bounded concurrency (`MAX_CONCURRENT_PROBES = 2`)

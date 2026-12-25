@@ -5,6 +5,24 @@ All notable changes to OpsDeck are documented here. Versions follow `MAJOR.MINOR
 stage*100 + N` (stage 0 = pre, 1 = rc, 2 = final). Pre-releases up to 1.0.0-pre.99 used
 `major*1_000_000 + minor*10_000 + patch*100 + N`, which had no room after pre.99.
 
+## 1.0.0-rc.20 (versionCode 10000120) — 2026-12-25 — RELEASE CANDIDATE
+Fixes from an audit of the VPN servers, the AdBlock data, battery use and configuration import. The DNS changes were checked with the real Xray core; nothing was checked on a physical device.
+- VPN: when no server has traffic, the next check comes after 15 seconds and then less and less often, and at once when the network returns or the screen turns on. Before, it could take minutes.
+- VPN: "Manual + Failover" keeps your chosen server selected while a backup carries the connection. "Manual Lock" keeps checking a server without traffic.
+- VPN: importing a link or subscription again updates saved servers whose keys or options changed. Name and own settings stay.
+- VPN: a server that Xray cannot use is refused before the running connection is stopped. Shadowsocks links with a plugin now say that they are not supported.
+- AdBlock: allowing one site no longer sends every name to an unfiltered DNS server, and no longer turns off DNS blocking for the whole ad database.
+- AdBlock: links in e-mails (password resets, order updates) that go through nine mail services work. You can still block those services yourself.
+- AdBlock: the site recorder also finds sites that are on several lists or refused by the ad-blocking DNS.
+- AdBlock: one unreachable list no longer stops the others from being used. Lists on GitHub have a second download address for networks that block GitHub.
+- AdBlock: "Keep push services" also covers Umeng and one more JPush host. Subdomains of a listed site no longer take up room in the lists.
+- Battery: background jobs close their SSH sessions, a live log stops while the app is not visible, SSH keepalives are slower in the background, and automatic checks test fewer servers while Low-Power Mode is on.
+- Battery: the VPN tab links to the Android battery setting while Android may restrict OpsDeck.
+- Import: a file without a password, key or token no longer erases the one on the phone.
+- Import: merging the same server from another phone updates it instead of adding a copy. Blocked and allowed sites of both phones are joined.
+- Import: the preview names the VPN settings that change and the servers that cannot be restored, and warns about LAN sharing, app lock and SSH host key checking. A setting with a wrong value is reported.
+- Export: the switch says that VPN servers are included only with a password, the password is entered twice, and an export without them says so. A failed export leaves no empty file.
+
 ## 1.0.0-rc.19 (versionCode 10000119) — 2026-12-25 — RELEASE CANDIDATE
 - Internal: the 423-line function that wrote the VPN configuration is split into DNS and routing decisions, shared sections and assembly. The DNS code existed twice and now exists once. Output is byte-for-byte the same in 14,208 compared configurations.
 - Pasting the link of a server that is already saved now leaves Ads only mode, like every other way of choosing a server.

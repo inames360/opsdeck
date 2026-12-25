@@ -154,7 +154,7 @@ internal object SshSessionPolicyHelper {
             session.timeout = sessionConnectTimeoutMs
             session.connect(sessionConnectTimeoutMs)
             session.timeout = 0
-            session.serverAliveInterval = 45_000
+            session.serverAliveInterval = keepAliveIntervalMs(SshEngine.isAppInForeground)
             session.serverAliveCountMax = 2
             return session
         } catch (e: Exception) {
@@ -166,6 +166,12 @@ internal object SshSessionPolicyHelper {
             throw e
         }
     }
+
+    /**
+     * Each keepalive wakes the radio. In the background only a session that is in use stays open, and four minutes is
+     * still inside the usual five-minute NAT timeout.
+     */
+    internal fun keepAliveIntervalMs(isAppInForeground: Boolean): Int = if (isAppInForeground) 45_000 else 240_000
 
     fun computeNextIdleCheckDelayMs(
         activeActivityPairs: List<Pair<Long, Long>>,

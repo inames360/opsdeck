@@ -516,17 +516,20 @@ object SshEngine {
         }
     }
 
+    /** False until the activity starts, so a process started only for background work counts as background. */
     @Volatile
-    internal var isAppInForeground: Boolean = true
+    internal var isAppInForeground: Boolean = false
 
     /** Called when the app moves to background (ON_STOP) so idle PTY tabs stop waking the radio with heartbeats. */
     fun onAppBackgrounded() {
         isAppInForeground = false
+        SshConnectionManager.applyKeepAliveInterval(isAppInForeground = false)
     }
 
     /** Called when the app returns to the foreground (ON_START) to immediately verify PTY liveness after Doze. */
     fun onAppForegrounded() {
         isAppInForeground = true
+        SshConnectionManager.applyKeepAliveInterval(isAppInForeground = true)
         shellSlots.values.forEach { slot ->
             if (slot.activeShellChannel != null || slot.activeShellNode != null) {
                 slot.foregroundHeartbeatPending.set(true)

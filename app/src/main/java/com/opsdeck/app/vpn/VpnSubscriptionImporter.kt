@@ -75,6 +75,32 @@ object VpnSubscriptionImporter {
         parsed.flow.trim().lowercase()
     ).joinToString("|")
 
+    data class ImportMerge(val profiles: List<VpnProfile>, val added: List<VpnProfile>, val updatedIds: Set<String>)
+
+    /**
+     * Adds new servers and repairs saved ones: a server that is already saved but whose keys or options changed
+     * (rotated REALITY key, new cipher...) gets the new link and keeps its id, name and the user's own settings.
+     * A different browser fingerprint alone is the user's edit, not a change of the server.
+     */
+    fun mergeImported(existing: List<VpnProfile>, imported: List<VpnProfile>): ImportMerge {
+        val merged = existing.toMutableList()
+        val indexByKey = HashMap<String, Int>()
+        existing.forEachIndexed { i, p -> indexByKey.putIfAbsent(canonicalProfileKey(p.vlessUri), i) }
+        val added = ArrayList<VpnProfile>()
+        val updatedIds = LinkedHashSet<String>()
+        fun serverSide(uri: String) = XrayConfigBuilder.parseProxyUri(uri)?.copy(remark = "", fingerprint = "")
+        imported.forEach { incoming ->
+            val index = indexByKey[canonicalProfileKey(incoming.vlessUri)]
+            if (index == null) {
+                added += incoming
+            } else if (serverSide(merged[index].vlessUri) != serverSide(incoming.vlessUri)) {
+                merged[index] = merged[index].copy(vlessUri = incoming.vlessUri, lastRealDelayMs = -1L, lastDelayCheckedAtMs = 0L)
+                updatedIds += merged[index].id
+            }
+        }
+        return ImportMerge(merged + added, added, updatedIds)
+    }
+
     private fun extractValidUris(text: String): List<String> =
         text.lines()
             .map { it.trim() }
@@ -84,8 +110,9 @@ object VpnSubscriptionImporter {
 
     suspend fun fetchSubscriptionUrl(rawUrl: String): Result<List<VpnProfile>> = withContext(Dispatchers.IO) {
         val cleanUrl = rawUrl.trim()
-        if (!cleanUrl.startsWith("https://", ignoreCase = true) && !cleanUrl.startsWith("http://", ignoreCase = true)) {
-            return@withContext Result.failure(IllegalArgumentException("Subscription URL must start with http:// or https://"))
+        // The app blocks unencrypted traffic, and a subscription link contains the servers' credentials
+        if (!cleanUrl.startsWith("https://", ignoreCase = true)) {
+            return@withContext Result.failure(IllegalArgumentException("Subscription URL must start with https://"))
         }
         try {
             val resp = HttpTransport.executeSuspend(
