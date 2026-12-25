@@ -2,6 +2,7 @@ package com.opsdeck.app
 
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import com.opsdeck.app.ui.screens.SecurityLockScreen
@@ -36,7 +37,10 @@ class PinLockUnlockJourneyTest {
         listOf("0", "0", "0", "0").forEach { digit ->
             composeRule.onNodeWithContentDescription(digit).performClick()
         }
-        composeRule.waitForIdle()
+        // The PIN is verified in the background and keys are ignored until that is done
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithText("Incorrect PIN", substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
         assertFalse(unlocked)
 
         // Valid PIN should unlock
