@@ -5,6 +5,12 @@ All notable changes to OpsDeck are documented here. Versions follow `MAJOR.MINOR
 stage*100 + N` (stage 0 = pre, 1 = rc, 2 = final). Pre-releases up to 1.0.0-pre.99 used
 `major*1_000_000 + minor*10_000 + patch*100 + N`, which had no room after pre.99.
 
+## 1.0.0-rc.21 (versionCode 10000121) — 2026-12-25 — RELEASE CANDIDATE
+Battery use while the VPN or AdBlock is on. Measured with the real Xray core, not on a physical device.
+- Idle connections are checked every 4 minutes instead of every 45 seconds, on every server type and on direct traffic. Chat and push apps keep such connections open all day, and each check used the mobile radio.
+- XHTTP servers no longer get an extra ping every 45 seconds (every 10 seconds with HTTP/3; now 25). A connection that stops answering is dropped after 30 seconds.
+- The status dots on the dashboard and the terminal card move only while something is loading or connecting. Before, they redrew the screen all the time.
+
 ## 1.0.0-rc.20 (versionCode 10000120) — 2026-12-25 — RELEASE CANDIDATE
 Fixes from an audit of the VPN servers, the AdBlock data, battery use and configuration import. The DNS changes were checked with the real Xray core; nothing was checked on a physical device.
 - VPN: when no server has traffic, the next check comes after 15 seconds and then less and less often, and at once when the network returns or the screen turns on. Before, it could take minutes.

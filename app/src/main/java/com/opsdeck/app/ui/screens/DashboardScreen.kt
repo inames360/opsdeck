@@ -384,7 +384,8 @@ internal fun RefreshStatusLine(
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             if (liveRefreshSeconds > 0) {
-                StatusDot(level = StatusLevel.OK, size = 8.dp, pulse = true)
+                // An endless pulse would redraw the screen all the time
+                StatusDot(level = StatusLevel.OK, size = 8.dp, pulse = isRefreshing)
             }
             Text(
                 text = buildString {
