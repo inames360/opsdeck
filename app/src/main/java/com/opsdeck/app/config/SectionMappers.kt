@@ -149,12 +149,14 @@ object SectionMappers {
         val mode = HostSshAuthMode.fromKey(item.authMode)
         val secret = secrets?.get(host) ?: secrets?.get(item.hostname)
         val prior = existing[host]
+        val key = secret?.takeIf { !it.privateKey.isNullOrBlank() }
         host to HostSshOverride(
             authMode = mode,
             // Without secrets in the file the device keeps its current credentials for that host
-            password = secret?.password ?: prior?.password ?: "",
-            privateKey = secret?.privateKey ?: prior?.privateKey ?: "",
-            keyPassphrase = secret?.keyPassphrase ?: prior?.keyPassphrase ?: ""
+            password = secret?.password?.ifEmpty { null } ?: prior?.password ?: "",
+            privateKey = key?.privateKey ?: prior?.privateKey ?: "",
+            // The passphrase belongs to its key
+            keyPassphrase = if (key != null) key.keyPassphrase ?: "" else prior?.keyPassphrase ?: ""
         )
     }.toMap()
 
@@ -205,6 +207,7 @@ object SectionMappers {
             ?.let { runCatching { sanitize(it) }.getOrNull() } ?: existing
         val existingById = existing.profiles.associateBy { it.id }
         val skipped = mutableListOf<String>()
+        val skippedNames = mutableListOf<String>()
         val profiles = (data.profiles ?: emptyList()).filterNotNull().mapNotNull { item ->
             val id = (item.id ?: "").ifBlank { item.uuid ?: "" }
             if (id.isBlank()) return@mapNotNull null
@@ -212,6 +215,7 @@ object SectionMappers {
             val uri = secret?.profileUris?.get(id)?.takeIf { it.isNotBlank() } ?: prior?.vlessUri?.takeIf { it.isNotBlank() }
             if (uri == null) {
                 skipped += id
+                skippedNames += (item.name ?: "").ifBlank { id }
                 return@mapNotNull null
             }
             VpnProfile(
@@ -228,20 +232,19 @@ object SectionMappers {
                 cdnPortOverride = item.cdnPortOverride.coerceIn(0, 65535)
             )
         }
-        val active = (data.activeProfileId ?: "").takeIf { id -> profiles.any { it.id == id } }
-            ?: profiles.firstOrNull()?.id
         val dedupedProfiles = profiles.asReversed().distinctBy { it.id }.asReversed()
         val finalActive = (data.activeProfileId ?: "").takeIf { id -> dedupedProfiles.any { it.id == id } }
+            ?: existing.activeProfileId?.takeIf { id -> dedupedProfiles.any { it.id == id } }
             ?: dedupedProfiles.firstOrNull()?.id
         val result = decoded.copy(
             profiles = dedupedProfiles,
             activeProfileId = finalActive,
             adBlockLastUpdatedMs = existing.adBlockLastUpdatedMs
         )
-        return VpnImportResult(result, skipped)
+        return VpnImportResult(result, skipped, skippedNames)
     }
 
-    data class VpnImportResult(val settings: VpnSettings, val skippedProfileIds: List<String>)
+    data class VpnImportResult(val settings: VpnSettings, val skippedProfileIds: List<String>, val skippedProfileNames: List<String> = skippedProfileIds)
 
     fun endpointOf(uri: String): String {
         val trimmed = uri.trim()
@@ -286,7 +289,7 @@ object SectionMappers {
         (data.ociAccounts ?: emptyList()).filterNotNull().forEach { a ->
             val key = (a.key ?: "").trim().lowercase().ifBlank { (a.region ?: "").trim().lowercase() }
             if (key.isEmpty()) return@forEach
-            val pem = secret?.ociPrivateKeys?.get(key) ?: existing.ociAccounts[key]?.privateKeyPem ?: ""
+            val pem = secret?.ociPrivateKeys?.get(key)?.takeIf { it.isNotBlank() } ?: existing.ociAccounts[key]?.privateKeyPem ?: ""
             accounts[key] = OciRegionAccount(
                 region = a.region ?: "", tenancyOcid = a.tenancyOcid ?: "", userOcid = a.userOcid ?: "",
                 fingerprint = a.fingerprint ?: "", privateKeyPem = pem, compartmentOcid = a.compartmentOcid ?: ""
@@ -315,7 +318,7 @@ object SectionMappers {
         TailscaleApiSettings(
             tailnet = (d.tailnet ?: "").ifBlank { "-" },
             oauthClientId = d.oauthClientId ?: "",
-            oauthClientSecret = secret?.oauthClientSecret ?: existing.oauthClientSecret,
-            apiKey = secret?.apiKey ?: existing.apiKey
+            oauthClientSecret = secret?.oauthClientSecret?.takeIf { it.isNotBlank() } ?: existing.oauthClientSecret,
+            apiKey = secret?.apiKey?.takeIf { it.isNotBlank() } ?: existing.apiKey
         )
 }

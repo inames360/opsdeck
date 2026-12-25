@@ -10,6 +10,7 @@ import com.google.gson.JsonObject
  *   user@host:port): union matched by identity, the incoming item replaces the matched one, new items appended;
  * - list of primitives: union, current order first;
  * - object (nested settings, maps): key union, incoming keys win;
+ * - blank text (or the default tailnet `-`) keeps a filled-in current value, except inside `settings`;
  * - anything else: incoming wins.
  * Applied only at the top level of `data`; matched items are replaced as a whole (predictable "update").
  */
@@ -20,17 +21,29 @@ object ConfigJsonMerge {
         val out = current.asJsonObject.deepCopy()
         incoming.asJsonObject.entrySet().forEach { (k, inc) ->
             val cur = out.get(k)
-            out.add(k, mergeValue(cur, inc))
+            if (keepsCurrent(k, cur, inc)) return@forEach
+            out.add(k, mergeValue(cur, inc, keepFilledIn = k != "settings"))
         }
         return out
     }
 
-    private fun mergeValue(cur: JsonElement?, inc: JsonElement): JsonElement = when {
+    /** An empty field usually means it was never filled in on the other device. */
+    private fun keepsCurrent(key: String, cur: JsonElement?, inc: JsonElement): Boolean {
+        fun isBlank(e: JsonElement?): Boolean {
+            val text = e?.asStringOrNull() ?: return false
+            return text.isBlank() || (key == "tailnet" && text.trim() == "-")
+        }
+        return cur?.asStringOrNull() != null && isBlank(inc) && !isBlank(cur)
+    }
+
+    private fun mergeValue(cur: JsonElement?, inc: JsonElement, keepFilledIn: Boolean): JsonElement = when {
         cur == null || cur.isJsonNull -> inc.deepCopy()
         cur.isJsonArray && inc.isJsonArray -> mergeArrays(cur.asJsonArray, inc.asJsonArray)
         cur.isJsonObject && inc.isJsonObject -> JsonObject().also { o ->
             cur.asJsonObject.entrySet().forEach { (k, v) -> o.add(k, v.deepCopy()) }
-            inc.asJsonObject.entrySet().forEach { (k, v) -> o.add(k, v.deepCopy()) }
+            inc.asJsonObject.entrySet().forEach { (k, v) ->
+                if (!keepFilledIn || !keepsCurrent(k, o.get(k), v)) o.add(k, v.deepCopy())
+            }
         }
         else -> inc.deepCopy()
     }

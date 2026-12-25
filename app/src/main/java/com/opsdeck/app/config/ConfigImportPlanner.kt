@@ -1,0 +1,203 @@
+package com.opsdeck.app.config
+
+import com.google.gson.JsonArray
+import com.google.gson.JsonElement
+import com.google.gson.JsonObject
+import com.opsdeck.app.vpn.VpnSubscriptionImporter
+
+/**
+ * Works out what a section becomes for the chosen mode. Preview and apply both use the result, so the preview shows
+ * exactly what will be written. Pure functions, no device access.
+ */
+internal object ConfigImportPlanner {
+
+    /** @property secrets the file's secrets, with VPN servers renamed to the ids this device already uses for them. */
+    class Outcome(val data: JsonElement, val secrets: ConfigSecretsPayload?)
+
+    /** VPN lists the user builds entry by entry: Merge keeps both sides. Every other list is one choice, the file's. */
+    private val UNION_LISTS = listOf("customBlockedDomains", "customAllowedDomains", "customAdBlockListUrls")
+    private const val PRESETS = "customPerAppPresets"
+
+    fun resolve(
+        section: ConfigSection,
+        current: JsonElement,
+        incoming: JsonElement,
+        mode: ImportMode,
+        secrets: ConfigSecretsPayload?,
+        deviceVpnUris: Map<String, String>
+    ): Outcome {
+        if (section != ConfigSection.VPN) {
+            val data = if (mode == ImportMode.REPLACE) incoming.deepCopy() else ConfigJsonMerge.merge(current, incoming)
+            return Outcome(data, secrets)
+        }
+        val deviceSettings = current.asJsonObject.obj("settings")
+        if (mode == ImportMode.REPLACE) {
+            val data = incoming.deepCopy().asJsonObject
+            // A setting the file does not know keeps the device's value
+            data.add("settings", overlay(deviceSettings, data.obj("settings")))
+            return Outcome(data, secrets)
+        }
+        val renamed = renameKnownServers(current.asJsonObject, incoming.asJsonObject, secrets, deviceVpnUris)
+        val merged = ConfigJsonMerge.merge(current, renamed.data).asJsonObject
+        merged.add("settings", mergeVpnSettings(deviceSettings, renamed.data.asJsonObject.obj("settings")))
+        return Outcome(merged, renamed.secrets)
+    }
+
+    private fun overlay(base: JsonObject, over: JsonObject): JsonObject = base.deepCopy().also { out ->
+        over.entrySet().forEach { (k, v) -> out.add(k, v.deepCopy()) }
+    }
+
+    private fun mergeVpnSettings(device: JsonObject, file: JsonObject): JsonObject {
+        val out = overlay(device, file)
+        UNION_LISTS.forEach { key ->
+            val ours = device.strings(key)
+            val theirs = file.strings(key)
+            if (ours != null && theirs != null) out.add(key, array((ours + theirs).distinct()))
+        }
+        // A site the file blocks may be allowed here, or the other way round: the file's newer decision wins
+        fun dropConflicts(key: String, decidedByFile: String) {
+            val decided = file.strings(decidedByFile).orEmpty().toSet()
+            val own = file.strings(key).orEmpty().toSet()
+            out.strings(key)?.let { all -> out.add(key, array(all.filter { it in own || it !in decided })) }
+        }
+        dropConflicts("customAllowedDomains", decidedByFile = "customBlockedDomains")
+        dropConflicts("customBlockedDomains", decidedByFile = "customAllowedDomains")
+
+        val presets = file.get(PRESETS)?.takeIf { it.isJsonArray }?.asJsonArray
+        if (presets != null) {
+            val replaced = presets.mapNotNull { it.presetId() }.toSet()
+            out.add(PRESETS, JsonArray().apply {
+                device.get(PRESETS)?.takeIf { it.isJsonArray }?.asJsonArray
+                    ?.filter { it.presetId() !in replaced }?.forEach { add(it.deepCopy()) }
+                presets.forEach { add(it.deepCopy()) }
+            })
+        }
+        return out
+    }
+
+    /**
+     * Each phone gives a server its own random id, so the same server from another phone would be added twice. A
+     * server with the same connection details as a saved one takes over the saved id.
+     */
+    private fun renameKnownServers(
+        current: JsonObject,
+        incoming: JsonObject,
+        secrets: ConfigSecretsPayload?,
+        deviceUris: Map<String, String>
+    ): Outcome {
+        val fileUris = secrets?.vpn?.profileUris.orEmpty()
+        val data = incoming.deepCopy()
+        val items = data.items("profiles")
+        val fileIds = items.map { it.serverId() }.toSet()
+        val deviceIds = current.items("profiles").map { it.serverId() }.toSet()
+        val idByServer = HashMap<String, String>()
+        deviceUris.forEach { (id, uri) ->
+            if (id in deviceIds && id !in fileIds) idByServer.putIfAbsent(VpnSubscriptionImporter.canonicalProfileKey(uri), id)
+        }
+        val renames = HashMap<String, String>()
+        items.forEach { item ->
+            val id = item.serverId()
+            val uri = fileUris[id]?.takeIf { it.isNotBlank() } ?: return@forEach
+            if (id in deviceIds) return@forEach
+            // Each saved server is matched once; a file that lists the server twice keeps its second entry
+            val known = idByServer.remove(VpnSubscriptionImporter.canonicalProfileKey(uri)) ?: return@forEach
+            renames[id] = known
+            item.addProperty("id", known)
+            item.addProperty("uuid", StableIds.forVpnProfile(known))
+        }
+        if (renames.isEmpty()) return Outcome(data, secrets)
+        data.string("activeProfileId")?.let { active -> renames[active]?.let { data.addProperty("activeProfileId", it) } }
+        return Outcome(
+            data,
+            secrets?.copy(vpn = secrets.vpn?.copy(profileUris = fileUris.mapKeys { (id, _) -> renames[id] ?: id }))
+        )
+    }
+
+    /** Removes the servers that have no link in the file or on the device and returns their names. */
+    fun removeServersWithoutLink(data: JsonElement, secrets: ConfigSecretsPayload?, deviceUris: Map<String, String>): List<String> {
+        val profiles = data.asJsonObject.get("profiles")?.takeIf { it.isJsonArray }?.asJsonArray ?: return emptyList()
+        val fileUris = secrets?.vpn?.profileUris.orEmpty()
+        val without = profiles.filter { it.isJsonObject }.map { it.asJsonObject }.filter { item ->
+            val id = item.serverId()
+            fileUris[id].isNullOrBlank() && deviceUris[id].isNullOrBlank()
+        }
+        without.forEach { profiles.remove(it) }
+        return without.map { it.string("name") ?: it.serverId() }
+    }
+
+    /** A blank value in the file means "none saved there", never "delete the one here". */
+    fun withoutBlankSecrets(s: ConfigSecretsPayload): ConfigSecretsPayload = s.copy(
+        sshCredentials = s.sshCredentials?.takeIf { it.isUsable() },
+        hostOverrides = s.hostOverrides?.filterValues { it.isUsable() }?.takeIf { it.isNotEmpty() },
+        dns = s.dns?.takeIf { !it.cloudflareApiToken.isNullOrBlank() },
+        vpn = s.vpn?.let { v -> VpnSecret(v.profileUris.orEmpty().filterValues { !it.isNullOrBlank() }) }?.takeIf { it.profileUris.isNotEmpty() },
+        cloudReIp = s.cloudReIp?.let { c ->
+            CloudReIpCredentials(c.ociPrivateKeys.orEmpty().filterValues { !it.isNullOrBlank() }, c.gcpServiceAccountJson.orEmpty())
+        }?.takeIf { it.ociPrivateKeys.isNotEmpty() || it.gcpServiceAccountJson.isNotBlank() },
+        tailscale = s.tailscale?.takeIf { !it.oauthClientSecret.isNullOrBlank() || !it.apiKey.isNullOrBlank() }
+    )
+
+    @Suppress("SENSELESS_COMPARISON")
+    private fun SshCredentialSecret?.isUsable(): Boolean =
+        this != null && (!privateKey.isNullOrBlank() || !password.isNullOrEmpty())
+
+    /** Changes that lower the protection of this device, spelled out in the preview. */
+    fun protectionWarnings(section: ConfigSection, current: JsonElement, final: JsonElement): List<String> {
+        fun JsonElement.flag(key: String): Boolean? {
+            val holder = if (section == ConfigSection.VPN) asJsonObject.obj("settings") else asJsonObject
+            return holder.get(key)?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isBoolean }?.asBoolean
+        }
+        fun turnsOff(key: String) = current.flag(key) == true && final.flag(key) == false
+        return when (section) {
+            ConfigSection.VPN ->
+                if (current.flag("allowLanProxy") != true && final.flag("allowLanProxy") == true) {
+                    listOf("Turns on sharing the VPN with the hotspot / LAN")
+                } else emptyList()
+            ConfigSection.SECURITY -> if (turnsOff("lockEnabled")) listOf("Turns off the app lock") else emptyList()
+            ConfigSection.SSH_KNOWN_HOSTS ->
+                if (turnsOff("strictHostKeyChecking")) listOf("Turns off strict SSH host key checking") else emptyList()
+            else -> emptyList()
+        }
+    }
+
+    private val VPN_LABELS = mapOf(
+        "adBlockEnabled" to "AdBlock",
+        "enabledAdBlockListIds" to "AdBlock lists",
+        "customAdBlockListUrls" to "custom AdBlock lists",
+        "customBlockedDomains" to "blocked sites",
+        "customAllowedDomains" to "allowed sites",
+        "perAppMode" to "per-app mode",
+        "selectedAppPackages" to "selected apps",
+        PRESETS to "app presets",
+        "defaultRoutingMode" to "routing mode",
+        "bypassGeoIpCountries" to "direct regions",
+        "switchRule" to "server switching",
+        "allowLanProxy" to "LAN sharing",
+        "lowPowerBatteryMode" to "low-power mode",
+        "autoConnectOnBoot" to "connect on boot"
+    )
+
+    /** The VPN settings that change, by name. */
+    fun changedVpnSettings(current: JsonElement, final: JsonElement): List<String> {
+        val before = current.asJsonObject.obj("settings")
+        val after = final.asJsonObject.obj("settings")
+        return after.keySet().filter { CanonicalJson.write(before.get(it)) != CanonicalJson.write(after.get(it)) }
+            .map { key -> VPN_LABELS[key] ?: key.replace(Regex("([A-Z])")) { " " + it.value.lowercase() } }
+    }
+
+    private fun JsonObject.obj(key: String): JsonObject = get(key)?.takeIf { it.isJsonObject }?.asJsonObject ?: JsonObject()
+
+    private fun JsonObject.items(key: String): List<JsonObject> =
+        get(key)?.takeIf { it.isJsonArray }?.asJsonArray?.filter { it.isJsonObject }?.map { it.asJsonObject }.orEmpty()
+
+    private fun JsonObject.string(key: String): String? = get(key)?.asStringOrNull()?.takeIf { it.isNotBlank() }
+
+    private fun JsonObject.serverId(): String = string("id") ?: string("uuid").orEmpty()
+
+    private fun JsonElement.presetId(): String? = takeIf { it.isJsonObject }?.asJsonObject?.string("id")
+
+    private fun JsonObject.strings(key: String): List<String>? =
+        get(key)?.takeIf { it.isJsonArray }?.asJsonArray?.mapNotNull { it.asStringOrNull()?.trim()?.takeIf { s -> s.isNotEmpty() } }
+
+    private fun array(values: List<String>): JsonArray = JsonArray().apply { values.forEach { add(it) } }
+}

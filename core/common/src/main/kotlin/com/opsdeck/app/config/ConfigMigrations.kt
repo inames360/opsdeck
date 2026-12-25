@@ -271,8 +271,11 @@ object SectionMigrations {
                     p.get("routingModeOverride")?.asStringOrNull()?.let { raw ->
                         val norm = when (raw.trim().uppercase()) {
                             "GLOBAL_NO_ROUTING", "GLOBAL" -> "GLOBAL_NO_ROUTING"
-                            "BYPASS_LAN", "LAN_BYPASS" -> "BYPASS_LAN"
+                            "BYPASS_LAN", "LAN_BYPASS" -> "BYPASS_LAN_AND_PRIVATE"
                             else -> raw.trim().uppercase()
+                        }
+                        if (norm !in VPN_SETTINGS_ENUMS.getValue("defaultRoutingMode").first && norm.isNotEmpty()) {
+                            warnings += "Unknown routing mode '${raw.take(40)}' of a VPN server was ignored; it uses the default routing"
                         }
                         p.addProperty("routingModeOverride", norm)
                     }

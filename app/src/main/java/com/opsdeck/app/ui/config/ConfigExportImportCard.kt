@@ -74,7 +74,7 @@ import java.util.Locale
 
 /**
  * Export / import of the whole configuration as an `opsdeck-config` JSON file (see docs/config-format.md).
- * Plain exports carry no secrets; "Include encrypted secrets" adds them, encrypted with the password.
+ * Plain exports carry no secrets; "Include VPN servers, keys and passwords" adds them, encrypted with the password.
  * Import accepts config files and always shows a preview before writing.
  */
 @Composable
@@ -84,6 +84,7 @@ fun ConfigExportImportCard(onImported: () -> Unit = {}) {
     val messenger = LocalAppMessenger.current
 
     var password by remember { mutableStateOf("") }
+    var repeatPassword by remember { mutableStateOf("") }
     var maskPassword by remember { mutableStateOf(true) }
     var includeSecrets by rememberSaveable { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
@@ -102,7 +103,22 @@ fun ConfigExportImportCard(onImported: () -> Unit = {}) {
             messenger.notify(context, "Password must be at least ${ConfigFormat.MIN_SECRETS_PASSWORD_LEN} non-whitespace characters", FeedbackLevel.ERROR)
             return false
         }
+        if (includeSecrets && repeatPassword != password) {
+            messenger.notify(context, "The two passwords are different", FeedbackLevel.ERROR)
+            return false
+        }
         return true
+    }
+
+    /** Without the password step the file cannot restore a server: say so while the user can still export again. */
+    fun notifyExported() {
+        if (includeSecrets) {
+            password = ""
+            repeatPassword = ""
+            messenger.notify(context, "Configuration exported. Without the password its servers and keys cannot be restored", FeedbackLevel.SUCCESS)
+        } else {
+            messenger.notify(context, "Exported without VPN servers, keys and passwords. Turn on the switch to include them", FeedbackLevel.WARNING)
+        }
     }
 
     fun runBusy(block: suspend () -> Unit) {
@@ -121,16 +137,9 @@ fun ConfigExportImportCard(onImported: () -> Unit = {}) {
         if (uri == null) return@rememberLauncherForActivityResult
         runBusy {
             val res = withContext(Dispatchers.IO) {
-                runCatching {
-                    val json = ConfigExporter.export(context, exportOptions())
-                    context.contentResolver.openOutputStream(uri)?.use { it.write(json.toByteArray(Charsets.UTF_8)) }
-                        ?: throw IllegalStateException("Could not open destination file")
-                }
+                runCatching { writeExportDocument(context, uri) { ConfigExporter.export(context, exportOptions()) } }
             }
-            res.onSuccess {
-                if (includeSecrets) password = ""
-                messenger.notify(context, "Configuration exported", FeedbackLevel.SUCCESS)
-            }.onFailure { messenger.notify(context, it.message ?: "Export failed", FeedbackLevel.ERROR) }
+            res.onSuccess { notifyExported() }.onFailure { messenger.notify(context, it.message ?: "Export failed", FeedbackLevel.ERROR) }
         }
     }
 
@@ -217,11 +226,22 @@ fun ConfigExportImportCard(onImported: () -> Unit = {}) {
         )
         // Whole row toggles and TalkBack reads the label with the switch: this decides whether secrets leave the device
         SettingSwitchRow(
-            title = "Include encrypted secrets (keys, passwords, tokens)",
+            title = "Include VPN servers, keys and passwords (encrypted)",
             checked = includeSecrets,
             onCheckedChange = { includeSecrets = it },
             secondary = true
         )
+        if (includeSecrets) {
+            OutlinedTextField(
+                value = repeatPassword,
+                onValueChange = { repeatPassword = it },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                label = { Text("Repeat password", fontSize = 12.sp) },
+                isError = repeatPassword.isNotEmpty() && repeatPassword != password,
+                visualTransformation = if (maskPassword) PasswordVisualTransformation() else VisualTransformation.None
+            )
+        }
         Spacer(Modifier.height(6.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
             Button(
@@ -236,8 +256,9 @@ fun ConfigExportImportCard(onImported: () -> Unit = {}) {
                     if (secretsPasswordOk()) runBusy {
                         val res = withContext(Dispatchers.IO) { runCatching { writeShareFile(context, ConfigExporter.export(context, exportOptions())) } }
                         res.onSuccess { file ->
-                            if (includeSecrets) password = ""
-                            if (!shareFile(context, file)) {
+                            if (shareFile(context, file)) {
+                                notifyExported()
+                            } else {
                                 messenger.notify(context, "No app available to share configuration", FeedbackLevel.WARNING)
                             }
                         }
@@ -423,6 +444,9 @@ fun ConfigExportImportCard(onImported: () -> Unit = {}) {
                             }
                             val summary = formatSectionDiffSummary(sp, mode)
                             Text(summary, fontSize = 12.sp, color = AppColors.textSecondary, modifier = Modifier.padding(start = 48.dp, bottom = 6.dp))
+                            sp.warnings.forEach { w ->
+                                Text("⚠ $w", fontSize = 12.sp, color = AppColors.warning, modifier = Modifier.padding(start = 48.dp, bottom = 6.dp))
+                            }
                         }
                     }
                 }
@@ -437,7 +461,7 @@ fun ConfigExportImportCard(onImported: () -> Unit = {}) {
                             plan = null
                             preview = null
                             password = ""
-                            messenger.notify(context, summary.describe(), FeedbackLevel.SUCCESS)
+                            messenger.notify(context, summary.describe(), if (summary.isIncomplete) FeedbackLevel.WARNING else FeedbackLevel.SUCCESS)
                             onImported()
                         }.onFailure { messenger.notify(context, it.message ?: "Import failed", FeedbackLevel.ERROR) }
                     }
@@ -450,6 +474,28 @@ fun ConfigExportImportCard(onImported: () -> Unit = {}) {
 
 private fun exportFileName(): String =
     "opsdeck-config-" + SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date()) + "." + ConfigFormat.FILE_EXTENSION
+
+/**
+ * Fills a document the system picker just created. "wt" cuts off the rest of a longer file that is overwritten. When
+ * writing fails, the empty or half-written file is removed; an existing file is not touched if [content] itself fails.
+ */
+internal fun writeExportDocument(context: Context, uri: android.net.Uri, content: () -> String) {
+    val resolver = context.contentResolver
+    fun delete() = runCatching { android.provider.DocumentsContract.deleteDocument(resolver, uri) }
+    val bytes = try {
+        content().toByteArray(Charsets.UTF_8)
+    } catch (e: Exception) {
+        val size = runCatching { resolver.openFileDescriptor(uri, "r")?.use { it.statSize } }.getOrNull()
+        if (size == 0L) delete()
+        throw e
+    }
+    try {
+        resolver.openOutputStream(uri, "wt")?.use { it.write(bytes) } ?: throw IllegalStateException("Could not open destination file")
+    } catch (e: Exception) {
+        delete()
+        throw e
+    }
+}
 
 private fun writeShareFile(context: Context, json: String): File {
     val dir = File(context.cacheDir, "shared").apply { mkdirs() }
@@ -504,6 +550,9 @@ internal fun formatSectionDiffSummary(sp: com.opsdeck.app.config.SectionPreview,
         if (sp.removed.isNotEmpty() && mode == ImportMode.REPLACE) add("-${sp.removed.size} removed")
         if (sp.changedFields.isNotEmpty()) add("fields: " + sp.changedFields.joinToString())
         if (sp.updatesSecrets) add("credentials")
+        if (sp.skippedServers.isNotEmpty()) {
+            add("${sp.skippedServers.size} server(s) skipped, no link in the file (${sp.skippedServers.take(2).joinToString()})")
+        }
         if (isEmpty()) add("no changes")
     }.joinToString(" · ")
 }

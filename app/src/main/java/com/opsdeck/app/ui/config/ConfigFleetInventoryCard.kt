@@ -73,10 +73,7 @@ fun ConfigFleetInventoryCard(
             val res = withContext(Dispatchers.IO) {
                 runCatching {
                     val nodes = gateways.fleetRepository.loadSavedNodes(context)
-                    val json = FleetInventory.exportFleetJson(nodes)
-                    context.contentResolver.openOutputStream(uri)?.use { out ->
-                        out.write(json.toByteArray(Charsets.UTF_8))
-                    } ?: throw IllegalStateException("Could not open destination file")
+                    writeExportDocument(context, uri) { FleetInventory.exportFleetJson(nodes) }
                     nodes.size
                 }
             }
