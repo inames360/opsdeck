@@ -1,6 +1,7 @@
 package com.opsdeck.app
 
 import android.content.Context
+import android.net.VpnService
 import android.os.ParcelFileDescriptor
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import androidx.test.platform.app.InstrumentationRegistry
@@ -9,6 +10,7 @@ import com.opsdeck.app.vpn.BlockedSiteRecorder
 import com.opsdeck.app.vpn.OpsDeckVpnService
 import com.opsdeck.app.vpn.VpnConnectionState
 import org.junit.After
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -28,8 +30,9 @@ class AdBlockTunnelJourneyTest {
 
     @Before
     fun setUp() {
-        // Same as the user accepting Android's VPN dialog
+        // Same as the user accepting Android's VPN dialog; prepare() then makes the app the active VPN, as the UI does
         shell("appops set ${context.packageName} ACTIVATE_VPN allow")
+        assertNull("VPN permission was not granted", VpnService.prepare(context))
         AppContainer.get(context).securityPreferences.updateVpnSettings {
             it.copy(adBlockEnabled = true, adBlockOnlyMode = true, customBlockedDomains = listOf(blocked))
         }
