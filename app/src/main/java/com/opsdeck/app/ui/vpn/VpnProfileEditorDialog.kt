@@ -213,7 +213,7 @@ fun VpnProfileEditorDialog(
                             )
                         }
                         Text(
-                            text = if (initial == null) "Add VPN Config" else "VPN Config",
+                            text = if (initial == null) "Add Server" else "Edit Server",
                             style = MaterialTheme.typography.titleLarge,
                             color = AppColors.textPrimary
                         )
@@ -221,7 +221,7 @@ fun VpnProfileEditorDialog(
                     IconButton(onClick = { performSave() }, enabled = canSave) {
                         Icon(
                             imageVector = Icons.Default.Check,
-                            contentDescription = "Save VPN Config",
+                            contentDescription = "Save Server",
                             tint = if (canSave) AppColors.primary else AppColors.textMuted
                         )
                     }

@@ -1,5 +1,6 @@
 package com.opsdeck.app.ui
 
+import com.opsdeck.app.ui.components.CappedFontScale
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -113,7 +114,7 @@ fun AppBottomBar(currentTab: NavTab, hasCriticalAlerts: Boolean, onTabSelected: 
                 selected = selected,
                 onClick = { onTabSelected(tab) },
                 icon = { NavTabIcon(tab = tab, selected = selected, hasCriticalAlerts = hasCriticalAlerts) },
-                label = { Text(if (tab == NavTab.DASHBOARD) "Home" else tab.title) },
+                label = { NavTabLabel(tab) },
                 modifier = Modifier
                     .criticalAlertState(tab, hasCriticalAlerts)
                     .testTag("tab_${tab.name}")
@@ -133,7 +134,7 @@ fun AppNavigationRail(currentTab: NavTab, hasCriticalAlerts: Boolean, onTabSelec
                 selected = selected,
                 onClick = { onTabSelected(tab) },
                 icon = { NavTabIcon(tab = tab, selected = selected, hasCriticalAlerts = hasCriticalAlerts) },
-                label = { Text(if (tab == NavTab.DASHBOARD) "Home" else tab.title) },
+                label = { NavTabLabel(tab) },
                 modifier = Modifier
                     .criticalAlertState(tab, hasCriticalAlerts)
                     .testTag("tab_${tab.name}")
@@ -141,6 +142,11 @@ fun AppNavigationRail(currentTab: NavTab, hasCriticalAlerts: Boolean, onTabSelec
         }
         Spacer(Modifier.weight(1f))
     }
+}
+
+@Composable
+private fun NavTabLabel(tab: NavTab) = CappedFontScale {
+    Text(if (tab == NavTab.DASHBOARD) "Home" else tab.title, maxLines = 1, softWrap = false)
 }
 
 @Composable

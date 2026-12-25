@@ -3,7 +3,7 @@ package com.opsdeck.app.vpn
 /** How the tunnel splits traffic. Stored by constant name, so the names must not change. */
 enum class VpnRoutingMode(val label: String, val subtitle: String) {
     GLOBAL_NO_ROUTING(
-        label = "No Routing (Direct Proxy)",
+        label = "All via proxy",
         subtitle = "Send all traffic straight through the proxy without split-routing rules"
     ),
     BYPASS_LAN_AND_PRIVATE(
@@ -21,7 +21,7 @@ enum class VpnRoutingMode(val label: String, val subtitle: String) {
 
     val shortLabel: String
         get() = when (this) {
-            GLOBAL_NO_ROUTING -> "No Route"
+            GLOBAL_NO_ROUTING -> "All via proxy"
             BYPASS_LAN_AND_PRIVATE -> "Split LAN"
             BYPASS_LAN_AND_CN -> "LAN + CN"
             BYPASS_LAN_CN_HK -> "LAN+CN+HK"

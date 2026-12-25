@@ -48,6 +48,10 @@ import com.opsdeck.app.ui.screens.VpnScreen
 import com.opsdeck.app.ui.theme.AppColors
 import com.opsdeck.app.ui.theme.OpsDeckTheme
 import com.opsdeck.app.ui.theme.ThemeMode
+import com.opsdeck.app.vpn.VpnRuntimeSnapshot
+import com.opsdeck.app.vpn.VpnHealth
+import com.opsdeck.app.vpn.VpnConnectionState
+import com.opsdeck.app.vpn.OpsDeckVpnService
 import com.opsdeck.app.vpn.VpnProfile
 import com.opsdeck.app.vpn.VpnSettings
 import java.io.File
@@ -353,7 +357,9 @@ class ScreenRenderTest {
     fun dashboardLandscape() = render("dashboard_landscape", ThemeMode.DARK) { WithChrome(NavTab.DASHBOARD) { Dashboard() } }
 
     // The full VPN tab, on a window tall enough to show each section without scrolling
-    private fun renderVpn(name: String, mode: ThemeMode, tab: Int = R.string.vpn_tab_connect) {
+    private fun renderVpn(name: String, mode: ThemeMode, tab: Int = R.string.vpn_tab_connect, session: VpnRuntimeSnapshot? = null) {
+        OpsDeckVpnService.resetStateForTests()
+        session?.let(::fakeVpnSession)
         val context = composeRule.activity.applicationContext
         androidx.work.testing.WorkManagerTestInitHelper.initializeTestWorkManager(context)
         val profiles = listOf("Tokyo WS" to "node-a.example.net", "Singapore gRPC backup" to "node-b.example.net", "Frankfurt" to "node-c.example.net")
@@ -388,4 +394,17 @@ class ScreenRenderTest {
         org.robolectric.RuntimeEnvironment.setFontScale(1.5f)
         render("dashboard_font150", ThemeMode.DARK) { WithChrome(NavTab.DASHBOARD) { Dashboard() } }
     }
+
+    private fun session(state: VpnConnectionState, health: VpnHealth = VpnHealth.UNKNOWN, message: String = "") =
+        VpnRuntimeSnapshot(state = state, health = health, activeProfileId = "p0", activeProfileName = "Tokyo WS", statusMessage = message)
+
+    @Test fun vpnConnecting() = renderVpn("vpn_state_connecting", ThemeMode.DARK, session = session(VpnConnectionState.CONNECTING))
+    @Test fun vpnVerifying() = renderVpn("vpn_state_verifying", ThemeMode.DARK, session = session(VpnConnectionState.CONNECTED, VpnHealth.VERIFYING))
+    @Test fun vpnProtected() = renderVpn("vpn_state_protected", ThemeMode.DARK, session = session(VpnConnectionState.CONNECTED, VpnHealth.OK))
+    @Test fun vpnNoTraffic() = renderVpn("vpn_state_no_traffic", ThemeMode.DARK, session = session(VpnConnectionState.CONNECTED, VpnHealth.DEGRADED))
+    @Test fun vpnError() = renderVpn(
+        "vpn_state_error", ThemeMode.DARK,
+        session = session(VpnConnectionState.ERROR, message = "Tokyo WS needs a vless:// link — open VPN > Servers and tap Sync SSH or Edit.")
+    )
+    @Test @Config(qualifiers = "w860dp-h400dp-land-xhdpi") fun vpnLandscape() = renderVpn("vpn_landscape", ThemeMode.DARK)
 }

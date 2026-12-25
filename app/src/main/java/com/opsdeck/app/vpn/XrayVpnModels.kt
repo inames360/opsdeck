@@ -10,32 +10,32 @@ enum class VpnServerSwitchRule(
 ) {
     AUTO_BEST_MS(
         shortLabel = "Fastest",
-        title = "1 · Fastest server",
+        title = "Fastest server",
         subtitle = "Tests real latency through each server on schedule and picks the fastest reachable server"
     ),
     COUNTRY_BEST(
         shortLabel = "Country Best",
-        title = "2 · Country Best",
+        title = "Country Best",
         subtitle = "Picks the fastest server inside your chosen country only"
     ),
     MANUAL_FAILOVER(
         shortLabel = "Manual + Failover",
-        title = "3 · Manual + Auto Failover",
+        title = "Manual + Auto Failover",
         subtitle = "Stays on your selected server; switches to the fastest backup only if unreachable"
     ),
     MANUAL_STRICT(
         shortLabel = "Manual Lock",
-        title = "4 · Manual Strict Lock",
+        title = "Manual Strict Lock",
         subtitle = "Never auto-switches away from your selected server, even if it cannot connect"
     ),
     COUNTRY_FALLBACK_GLOBAL(
         shortLabel = "Country + Fallback",
-        title = "5 · Country + Global Fallback",
+        title = "Country + Global Fallback",
         subtitle = "Prefers fastest server in your country; fails over globally if that country is down"
     ),
     SMART_STICKY(
         shortLabel = "Smart Sticky",
-        title = "6 · Smart Sticky (Anti-Flap)",
+        title = "Smart Sticky (Anti-Flap)",
         subtitle = "Stays on current server while healthy; only switches if another is ≥40 ms faster or current fails"
     );
 

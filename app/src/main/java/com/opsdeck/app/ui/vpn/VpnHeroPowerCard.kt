@@ -1,5 +1,7 @@
 package com.opsdeck.app.ui.vpn
 
+import com.opsdeck.app.ui.components.CappedFontScale
+import androidx.compose.ui.text.style.TextAlign
 import com.opsdeck.app.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.BorderStroke
@@ -107,7 +109,11 @@ fun VpnHeroPowerCard(
         else -> if (isAdBlockOnly) stringResource(R.string.vpn_start_adblock) else stringResource(R.string.vpn_connect)
     }
     val accentColor = when (runtime.state) {
-        VpnConnectionState.CONNECTED -> if (isDegraded) AppColors.warning else AppColors.success
+        VpnConnectionState.CONNECTED -> when {
+            isDegraded -> AppColors.warning
+            isVerifying -> AppColors.primary
+            else -> AppColors.success
+        }
         VpnConnectionState.CONNECTING -> AppColors.warning
         VpnConnectionState.ERROR -> AppColors.danger
         VpnConnectionState.DISCONNECTED -> AppColors.primary
@@ -120,7 +126,7 @@ fun VpnHeroPowerCard(
         border = BorderStroke(
             width = if (isConnected || runtime.state == VpnConnectionState.ERROR) 1.5.dp else 1.dp,
             color = when (runtime.state) {
-                VpnConnectionState.CONNECTED -> AppColors.success.copy(alpha = 0.55f)
+                VpnConnectionState.CONNECTED -> accentColor.copy(alpha = 0.55f)
                 VpnConnectionState.ERROR -> AppColors.danger.copy(alpha = 0.75f)
                 else -> AppColors.outline
             }
@@ -184,16 +190,7 @@ fun VpnHeroPowerCard(
                 Text(
                     text = stringResource(vpnTitleRes(runtime.state, runtime.health, isAdBlockOnly)),
                     style = MaterialTheme.typography.titleLarge,
-                    color = when (runtime.state) {
-                        VpnConnectionState.CONNECTED -> when {
-                            isDegraded -> AppColors.warning
-                            isVerifying -> AppColors.primary
-                            else -> AppColors.success
-                        }
-                        VpnConnectionState.ERROR -> AppColors.danger
-                        VpnConnectionState.CONNECTING -> AppColors.warning
-                        VpnConnectionState.DISCONNECTED -> AppColors.textPrimary
-                    }
+                    color = if (runtime.state == VpnConnectionState.DISCONNECTED) AppColors.textPrimary else accentColor
                 )
                 Text(
                     text = when {
@@ -211,6 +208,7 @@ fun VpnHeroPowerCard(
                     Text(
                         text = runtime.statusMessage,
                         style = MaterialTheme.typography.bodySmall,
+                        textAlign = TextAlign.Center,
                         color = AppColors.danger
                     )
                 } else if (!isCoreAvailable) {
@@ -230,7 +228,7 @@ fun VpnHeroPowerCard(
                             onClick = { if (isAdBlockOnly != adOnly) onSelectAdBlockOnly(adOnly) },
                             shape = SegmentedButtonDefaults.itemShape(index = index, count = 2)
                         ) {
-                            Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            CappedFontScale { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                         }
                     }
                 }

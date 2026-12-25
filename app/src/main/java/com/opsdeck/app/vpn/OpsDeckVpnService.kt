@@ -348,7 +348,7 @@ class OpsDeckVpnService : VpnService() {
         if (!isAdBlockOnly && (profile.vlessUri.isBlank() || XrayConfigBuilder.parseProxyUri(profile.vlessUri) == null)) {
             failStart(startId, VpnCoreLaunchSupport.profileErrorSnapshot(
                 profile,
-                if (profile.vlessUri.isBlank()) "${profile.name} needs a vless:// link — open VPN Config and tap Sync SSH or Edit." else "Invalid VLESS/proxy config URI"
+                if (profile.vlessUri.isBlank()) "${profile.name} needs a vless:// link — open VPN > Servers and tap Sync SSH or Edit." else "Invalid VLESS/proxy config URI"
             ))
             return@withLock
         }

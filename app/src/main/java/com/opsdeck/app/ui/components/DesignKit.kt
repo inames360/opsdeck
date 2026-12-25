@@ -125,6 +125,17 @@ fun StatusLevel.color(): Color = when (this) {
     StatusLevel.UNKNOWN -> AppColors.neutral
 }
 
+/** Status colour for small text on [softTint], where the plain colour can fall below 4.5:1. */
+@Composable
+@ReadOnlyComposable
+internal fun StatusLevel.textOnTint(): Color = when {
+    this == StatusLevel.UNKNOWN -> AppColors.textSecondary
+    AppColors.isDark -> color()
+    this == StatusLevel.OK -> Color(0xFF065F46)
+    this == StatusLevel.WARNING -> Color(0xFF92400E)
+    else -> color()
+}
+
 /** Soft tinted background for a status colour (chips, icon badges). */
 @Composable
 @ReadOnlyComposable
@@ -176,7 +187,7 @@ fun StatusChip(
     Surface(
         shape = shape,
         color = color.softTint(),
-        contentColor = color,
+        contentColor = level.textOnTint(),
         modifier = modifier
             // Tappable chips reserve a 48dp touch target; the level is spoken so status is never colour-only
             .then(if (onClick != null) Modifier.minimumInteractiveComponentSize() else Modifier)

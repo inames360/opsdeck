@@ -1,5 +1,13 @@
 package com.opsdeck.app.ui.components
 
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.draw.clip
+import androidx.compose.material3.RadioButton
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.lazy.rememberLazyListState
 import com.opsdeck.app.R
 import androidx.compose.ui.res.stringResource
 import androidx.annotation.StringRes
@@ -19,7 +27,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -32,7 +39,6 @@ import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -80,7 +86,6 @@ import com.opsdeck.app.vpn.DEFAULT_FLEET_VPN_PROFILES
 import com.opsdeck.app.vpn.OpsDeckVpnService
 import com.opsdeck.app.vpn.VpnConnectionState
 import com.opsdeck.app.vpn.VpnProfile
-import com.opsdeck.app.vpn.VpnRoutingMode
 import com.opsdeck.app.vpn.VpnServerSwitchEngine
 import com.opsdeck.app.vpn.VpnServerSwitchRule
 import com.opsdeck.app.vpn.VpnTunnelMode
@@ -205,7 +210,7 @@ fun VpnControlPanel(
                         val firstKey = com.opsdeck.app.vpn.VpnSubscriptionImporter.canonicalProfileKey(parsedBatch.first().vlessUri)
                         val existing = settings.profiles.find { com.opsdeck.app.vpn.VpnSubscriptionImporter.canonicalProfileKey(it.vlessUri) == firstKey }
                         if (existing != null) {
-                            vpnViewModel.persistSettings(settings.copy(activeProfileId = existing.id), markDirtyIfConnected = false)
+                            vpnViewModel.persistSettings(settings.copy(activeProfileId = existing.id, adBlockOnlyMode = false), markDirtyIfConnected = false)
                             messenger.notify(context, resources.getString(R.string.vpn_already_selected, existing.name), FeedbackLevel.INFO)
                         } else {
                             messenger.notify(context, resources.getString(R.string.vpn_qr_all_saved), FeedbackLevel.INFO)
@@ -391,6 +396,17 @@ fun VpnControlPanel(
     val syncedCount = remember(parsedUrisById) { parsedUrisById.values.count { it != null } }
     val enabledAdBlockSet = remember(settings.enabledAdBlockListIds) { settings.enabledAdBlockListIds.toSet() }
 
+    var confirmLeaveVpn by rememberSaveable { mutableStateOf(false) }
+    if (confirmLeaveVpn) {
+        ConfirmActionDialog(
+            title = stringResource(R.string.vpn_adonly_confirm_title),
+            message = stringResource(R.string.vpn_adonly_confirm_body, runtime.activeProfileName.ifBlank { "VPN" }),
+            confirmLabel = stringResource(R.string.vpn_adonly_confirm_switch),
+            onConfirm = { requestBlockAdOnly(true) },
+            onDismiss = { confirmLeaveVpn = false }
+        )
+    }
+
     val haptics = LocalHapticFeedback.current
     Column(
         modifier = Modifier.fillMaxSize(),
@@ -404,12 +420,14 @@ fun VpnControlPanel(
                     shape = SegmentedButtonDefaults.itemShape(index = idx, count = VpnSubTab.entries.size),
                     icon = {}
                 ) {
-                    Text(
-                        text = stringResource(tab.labelRes),
-                        fontSize = 12.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    CappedFontScale {
+                        Text(
+                            text = stringResource(tab.labelRes),
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
         }
@@ -429,7 +447,10 @@ fun VpnControlPanel(
             }
         }
 
+        // Each section keeps its own scroll position
+        val listStates = VpnSubTab.entries.associateWith { rememberLazyListState() }
         LazyColumn(
+            state = listStates.getValue(activeSubTab),
             modifier = Modifier.fillMaxWidth().weight(1f),
             contentPadding = PaddingValues(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(Spacing.md)
@@ -494,13 +515,11 @@ fun VpnControlPanel(
                         val isRowSyncing = profile.id in uiState.syncingProfileIds
                         val linkedNode = findLinkedNode(profile)
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            FilterChip(
-                                selected = isSelected,
-                                onClick = {
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (isSelected) MaterialTheme.colorScheme.secondaryContainer else AppColors.surface)
+                                .selectable(selected = isSelected, role = Role.RadioButton) {
                                     // With a tunnel up or starting, requestConnect validates the server, saves it and moves to it
                                     if (isTunnelActive) requestConnect(profile.id, honorSwitchRule = false)
                                     else vpnViewModel.persistSettings(
@@ -511,15 +530,20 @@ fun VpnControlPanel(
                                         ),
                                         markDirtyIfConnected = false
                                     )
-                                },
-                                label = {
-                                    Text(
-                                        text = profile.name,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
-                                    )
-                                },
+                                }
+                                .heightIn(min = 48.dp)
+                                .padding(horizontal = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            RadioButton(selected = isSelected, onClick = null)
+                            Text(
+                                text = profile.name,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = AppColors.textPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
                                 modifier = Modifier.weight(1f)
                             )
                             val cfBadge = profile.cfOverrideBadgeLabel(defaultPort = parsedUrisById[profile.id]?.port ?: 443)
@@ -657,18 +681,11 @@ fun VpnControlPanel(
                 findLinkedNode = ::findLinkedNode,
                 onSelectProfile = { profile ->
                     if (isTunnelActive) requestConnect(profile.id, honorSwitchRule = false)
-                    else vpnViewModel.persistSettings(settings.copy(activeProfileId = profile.id), markDirtyIfConnected = false)
+                    else vpnViewModel.persistSettings(settings.copy(activeProfileId = profile.id, adBlockOnlyMode = false), markDirtyIfConnected = false)
                 },
-                onCycleRoutingOverride = { profile ->
-                    val nextOverride = when (profile.routingModeOverride) {
-                        null -> VpnRoutingMode.GLOBAL_NO_ROUTING
-                        VpnRoutingMode.GLOBAL_NO_ROUTING -> VpnRoutingMode.BYPASS_LAN_AND_PRIVATE
-                        VpnRoutingMode.BYPASS_LAN_AND_PRIVATE -> VpnRoutingMode.BYPASS_LAN_AND_CN
-                        VpnRoutingMode.BYPASS_LAN_AND_CN -> VpnRoutingMode.BYPASS_LAN_CN_HK
-                        VpnRoutingMode.BYPASS_LAN_CN_HK -> null
-                    }
+                onSelectRoutingOverride = { profile, mode ->
                     val updatedProfiles = settings.profiles.map {
-                        if (it.id == profile.id) it.copy(routingModeOverride = nextOverride) else it
+                        if (it.id == profile.id) it.copy(routingModeOverride = mode) else it
                     }
                     vpnViewModel.persistSettings(settings.copy(profiles = updatedProfiles))
                 },
@@ -689,7 +706,11 @@ fun VpnControlPanel(
                 vpnViewModel = vpnViewModel,
                 context = context,
                 messenger = messenger,
-                onToggleBlockAdOnly = { enable -> requestBlockAdOnly(enable) },
+                onToggleBlockAdOnly = { enable ->
+                    // Leaving a VPN sends traffic direct, so that needs a yes
+                    if (enable && isTunnelActive && runtime.activeProfileId != OpsDeckVpnService.PROFILE_ID_ADBLOCK_ONLY) confirmLeaveVpn = true
+                    else requestBlockAdOnly(enable)
+                },
                 onApplyNow = ::applyPendingChanges,
                 recording = blockedRecording,
                 onOpenPerAppTab = { activeSubTabName = VpnSubTab.APPS.name }

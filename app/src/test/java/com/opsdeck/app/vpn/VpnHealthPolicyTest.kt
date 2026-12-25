@@ -98,7 +98,7 @@ class VpnHealthPolicyTest {
     fun heroTitle_onlySaysProtectedOnceTrafficIsVerified() {
         val c = VpnConnectionState.CONNECTED
         assertEquals("Protected", VpnHealthPolicy.heroTitle(c, VpnHealth.OK))
-        assertEquals("Ads Blocked · No VPN", VpnHealthPolicy.heroTitle(c, VpnHealth.OK, isAdBlockOnly = true))
+        assertEquals("Ads only · No VPN", VpnHealthPolicy.heroTitle(c, VpnHealth.OK, isAdBlockOnly = true))
         assertEquals("Verifying…", VpnHealthPolicy.heroTitle(c, VpnHealth.VERIFYING))
         assertEquals("Connected · No Traffic", VpnHealthPolicy.heroTitle(c, VpnHealth.DEGRADED))
         assertEquals("Connected", VpnHealthPolicy.heroTitle(c, VpnHealth.UNKNOWN))

@@ -1,5 +1,6 @@
 package com.opsdeck.app.ui.vpn
 
+import com.opsdeck.app.ui.components.SegmentedChoice
 import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -231,28 +232,19 @@ fun LazyListScope.vpnPerAppSectionItems(
             }
 
             Spacer(Modifier.height(8.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                PerAppProxyMode.entries.forEach { mode ->
-                    FilterChip(
-                        selected = settings.perAppMode == mode,
-                        onClick = { onSelectPerAppMode(mode) },
-                        label = {
-                            Text(
-                                text = when (mode) {
-                                    PerAppProxyMode.ALL_APPS -> "All"
-                                    PerAppProxyMode.BYPASS_SELECTED -> "Bypass"
-                                    PerAppProxyMode.ONLY_SELECTED -> "Only"
-                                },
-                                fontSize = 12.sp
-                            )
-                        },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
+            SegmentedChoice(
+                options = PerAppProxyMode.entries,
+                selected = settings.perAppMode,
+                onSelect = onSelectPerAppMode,
+                label = {
+                    when (it) {
+                        PerAppProxyMode.ALL_APPS -> "All"
+                        PerAppProxyMode.BYPASS_SELECTED -> "Bypass"
+                        PerAppProxyMode.ONLY_SELECTED -> "Only"
+                    }
+                },
+                modifier = Modifier.fillMaxWidth()
+            )
             Spacer(Modifier.height(4.dp))
             Text(
                 text = settings.perAppMode.subtitle,
@@ -270,18 +262,12 @@ fun LazyListScope.vpnPerAppSectionItems(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text("Quick Presets", style = MaterialTheme.typography.labelLarge, color = AppColors.textPrimary)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    FilterChip(
-                        selected = presetApplyMode == PerAppPresetApplyMode.REPLACE,
-                        onClick = { onSelectPresetApplyMode(PerAppPresetApplyMode.REPLACE) },
-                        label = { Text("Replace", fontSize = 12.sp) }
-                    )
-                    FilterChip(
-                        selected = presetApplyMode == PerAppPresetApplyMode.MERGE,
-                        onClick = { onSelectPresetApplyMode(PerAppPresetApplyMode.MERGE) },
-                        label = { Text("+ Add", fontSize = 12.sp) }
-                    )
-                }
+                SegmentedChoice(
+                    options = listOf(PerAppPresetApplyMode.REPLACE, PerAppPresetApplyMode.MERGE),
+                    selected = presetApplyMode,
+                    onSelect = onSelectPresetApplyMode,
+                    label = { if (it == PerAppPresetApplyMode.REPLACE) "Replace" else "Add" }
+                )
             }
 
             Spacer(Modifier.height(6.dp))

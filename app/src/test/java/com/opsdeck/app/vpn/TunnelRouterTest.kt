@@ -11,7 +11,7 @@ class TunnelRouterTest {
     private val uri =
         "vless://11111111-2222-3333-4444-555555555555@198.51.100.13:443?type=tcp&security=reality&sni=www.example.net&fp=chrome&pbk=testpubkey&sid=abcd#test"
     private val profile = VpnProfile(id = "p1", name = "Test", vlessUri = uri)
-    private val adBlockPlaceholder = VpnProfile(id = OpsDeckVpnService.PROFILE_ID_ADBLOCK_ONLY, name = "Block Ad Only", vlessUri = "")
+    private val adBlockPlaceholder = VpnProfile(id = OpsDeckVpnService.PROFILE_ID_ADBLOCK_ONLY, name = "Ads only", vlessUri = "")
 
     private fun settings(
         adBlockEnabled: Boolean = false,

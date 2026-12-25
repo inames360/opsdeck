@@ -98,7 +98,7 @@ class VpnQuickSettingsTileService : TileService() {
             val ok = runCatching {
                 OpsDeckVpnService.startVpn(applicationContext, OpsDeckVpnService.PROFILE_ID_ADBLOCK_ONLY, honorSwitchRule = false)
             }.onFailure { openAppForVpnSetup() }.isSuccess
-            if (ok) renderTile(current.copy(state = VpnConnectionState.CONNECTING, activeProfileName = "Block Ad Only", activeProfileId = OpsDeckVpnService.PROFILE_ID_ADBLOCK_ONLY))
+            if (ok) renderTile(current.copy(state = VpnConnectionState.CONNECTING, activeProfileName = "Ads only", activeProfileId = OpsDeckVpnService.PROFILE_ID_ADBLOCK_ONLY))
             return
         }
         if (activeProfile == null) {
@@ -183,7 +183,7 @@ class VpnQuickSettingsTileService : TileService() {
         } else {
             cachedFallbackProfileName ?: runCatching {
                 val s = com.opsdeck.app.model.AppContainer.get(applicationContext).securityPreferences.loadVpnSettings()
-                if (s.adBlockOnlyMode) "Block Ad Only" else s.activeProfile?.name.orEmpty()
+                if (s.adBlockOnlyMode) "Ads only" else s.activeProfile?.name.orEmpty()
             }.getOrDefault("").also { cachedFallbackProfileName = it }
         }
 

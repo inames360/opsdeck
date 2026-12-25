@@ -267,7 +267,7 @@ object VpnServiceRuntimeSupport {
     ): InitialProfileResolution {
         if (isAdBlockOnly) {
             return InitialProfileResolution(
-                profile = VpnProfile(id = OpsDeckVpnService.PROFILE_ID_ADBLOCK_ONLY, name = "Block Ad Only", vlessUri = ""),
+                profile = VpnProfile(id = OpsDeckVpnService.PROFILE_ID_ADBLOCK_ONLY, name = "Ads only", vlessUri = ""),
                 switchReason = switchReason,
                 initialMeasuredDelay = -1L
             )

@@ -143,8 +143,8 @@ internal fun LiveDeviceTrafficCard() {
         Spacer(modifier = Modifier.height(12.dp))
         TimeSeriesChart(
             series = listOf(
-                ChartSeries("Download", rxPoints, primary, rxPoints.lastOrNull()?.let { String.format(Locale.US, "%.1f Mbps", it) }),
-                ChartSeries("Upload", txPoints, accent, txPoints.lastOrNull()?.let { String.format(Locale.US, "%.1f Mbps", it) })
+                ChartSeries("Download", rxPoints, accent, rxPoints.lastOrNull()?.let { String.format(Locale.US, "%.1f Mbps", it) }),
+                ChartSeries("Upload", txPoints, primary, txPoints.lastOrNull()?.let { String.format(Locale.US, "%.1f Mbps", it) })
             ),
             description = "This phone's download and upload throughput over the last 30 seconds",
             height = 96.dp,
