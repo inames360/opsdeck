@@ -512,7 +512,7 @@ class CoreVpnModuleTest {
                 el.asJsonObject.getAsJsonArray("domains")?.any { it.asString == "full:node.example.net" } == true
         }?.asJsonObject
         assertNotNull("Expected 223.5.5.5 primary bootstrap in CN bypass", primaryBootstrap)
-        assertEquals(false, primaryBootstrap?.get("skipFallback")?.asBoolean)
+        assertEquals(true, primaryBootstrap?.get("skipFallback")?.asBoolean)
 
         val fallbackBootstrap = dnsServers.firstOrNull { el ->
             el.isJsonObject &&
@@ -535,6 +535,45 @@ class CoreVpnModuleTest {
         assertNotNull("http-in must enable domain sniffing", httpSniff)
         assertEquals(true, httpSniff?.get("enabled")?.asBoolean)
         assertEquals(listOf("http", "tls", "quic"), httpSniff?.getAsJsonArray("destOverride")?.map { it.asString })
+    }
+
+    @Test
+    fun `resolvers reached outside the tunnel are never asked about other sites`() {
+        val uri = "trojan://pw@node.example.net:443?security=tls&sni=node.example.net&type=tcp#ByName"
+        VpnRoutingMode.entries.forEach { mode ->
+            listOf(true, false).forEach { adBlock ->
+                val root = JsonParser.parseString(
+                    XrayConfigBuilder.buildXrayConfigJson(
+                        vlessUri = uri, routingMode = mode, adBlockEnabled = adBlock, hasGeoData = true, hasGeoIpData = true
+                    )
+                ).asJsonObject
+                val directIps = root.getAsJsonObject("routing").getAsJsonArray("rules").map { it.asJsonObject }
+                    .filter { it.get("outboundTag")?.asString == "direct" && it.has("ip") && it.has("inboundTag") }
+                    .flatMap { rule -> rule.getAsJsonArray("ip").map { it.asString } }.toSet()
+                assertTrue("$mode: server name must have a direct resolver", "223.5.5.5" in directIps)
+                root.getAsJsonObject("dns").getAsJsonArray("servers").forEach { server ->
+                    val address = if (server.isJsonObject) server.asJsonObject.get("address").asString else server.asString
+                    if (address in directIps || address.contains("alidns")) {
+                        assertTrue("$mode adBlock=$adBlock: $address must be limited to its own domains", server.isJsonObject)
+                        assertTrue("$mode adBlock=$adBlock: $address must not be a fallback", server.asJsonObject.get("skipFallback").asBoolean)
+                        assertTrue(server.asJsonObject.getAsJsonArray("domains").size() > 0)
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `only gRPC limits how long a dead connection is kept`() {
+        fun sockopt(type: String) = JsonParser.parseString(
+            XrayConfigBuilder.buildXrayConfigJson(
+                vlessUri = "vless://11111111-2222-3333-4444-555555555555@node.example.net:443?security=tls&sni=node.example.net&type=$type&serviceName=g&path=%2Fp#T",
+                adBlockEnabled = false
+            )
+        ).asJsonObject.getAsJsonArray("outbounds").map { it.asJsonObject }.first { it.get("tag").asString == "proxy" }
+            .getAsJsonObject("streamSettings").getAsJsonObject("sockopt")
+        assertEquals(10_000, sockopt("grpc")?.get("tcpUserTimeout")?.asInt)
+        listOf("tcp", "ws", "xhttp").forEach { assertEquals(null, sockopt(it)) }
     }
 
     @Test

@@ -463,7 +463,8 @@ object XrayConfigBuilder {
                             add("full:cloudflare-dns.com")
                             if (proxyBootstrapDomain != null) add("full:$proxyBootstrapDomain")
                         })
-                        addProperty("skipFallback", proxyBootstrapDomain == null)
+                        // Never a general fallback: AliDNS is asked directly and unencrypted, so it would see every site.
+                        addProperty("skipFallback", true)
                     })
                     if (proxyBootstrapDomain != null) {
                         add(JsonObject().apply {
@@ -499,7 +500,8 @@ object XrayConfigBuilder {
                     servers.add(JsonObject().apply {
                         addProperty("address", "223.5.5.5")
                         add("domains", JsonArray().apply { add("full:$proxyBootstrapDomain") })
-                        addProperty("skipFallback", false)
+                        // Only for the server's own name. As a fallback it would see every site, unencrypted.
+                        addProperty("skipFallback", true)
                     })
                     servers.add(JsonObject().apply {
                         addProperty("address", "1.0.0.1")

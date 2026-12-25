@@ -5,6 +5,11 @@ All notable changes to OpsDeck are documented here. Versions follow `MAJOR.MINOR
 stage*100 + N` (stage 0 = pre, 1 = rc, 2 = final). Pre-releases up to 1.0.0-pre.99 used
 `major*1_000_000 + minor*10_000 + patch*100 + N`, which had no room after pre.99.
 
+## 1.0.0-rc.17 (versionCode 10000117) — 2026-12-25 — RELEASE CANDIDATE
+Fixes found by running the real Xray core and OpsDeck's own configuration in a simulated China / Hong Kong network. Not checked on a physical device.
+- Privacy: when a VPN server was entered by name instead of IP address, the name of every site you opened was also sent unencrypted to AliDNS (223.5.5.5), outside the VPN. AliDNS is now asked only for the server's own name and, in the China bypass modes, for Chinese sites.
+- gRPC servers recover about 11 seconds after the phone changes network. Before, requests could hang for more than 30 seconds.
+
 ## 1.0.0-rc.16 (versionCode 10000116) — 2026-12-25 — RELEASE CANDIDATE
 Fixes from an Android UI design review. Not checked on a physical device.
 - VPN: starting "Ads only" from the AdBlock tab now asks first while a VPN is connected, because traffic then goes directly to the internet.
