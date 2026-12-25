@@ -188,6 +188,9 @@ data class VpnSettings(
     companion object {
         const val CURRENT_SCHEMA_VERSION = 2
     }
+    /** The user picked a server. That always means VPN, so it leaves Ads only. */
+    fun withChosenServer(profileId: String): VpnSettings = copy(activeProfileId = profileId, adBlockOnlyMode = false)
+
     val activeProfile: VpnProfile?
         get() = profiles.find { it.id == activeProfileId } ?: profiles.firstOrNull()
 

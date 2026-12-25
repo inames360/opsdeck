@@ -5,6 +5,10 @@ All notable changes to OpsDeck are documented here. Versions follow `MAJOR.MINOR
 stage*100 + N` (stage 0 = pre, 1 = rc, 2 = final). Pre-releases up to 1.0.0-pre.99 used
 `major*1_000_000 + minor*10_000 + patch*100 + N`, which had no room after pre.99.
 
+## 1.0.0-rc.19 (versionCode 10000119) — 2026-12-25 — RELEASE CANDIDATE
+- Internal: the 423-line function that wrote the VPN configuration is split into DNS and routing decisions, shared sections and assembly. The DNS code existed twice and now exists once. Output is byte-for-byte the same in 14,208 compared configurations.
+- Pasting the link of a server that is already saved now leaves Ads only mode, like every other way of choosing a server.
+
 ## 1.0.0-rc.18 (versionCode 10000118) — 2026-12-25 — RELEASE CANDIDATE
 - Auto-switch: new "Skip Hong Kong & China servers" switch, off by default. When it is on, automatic switching never picks a server tagged HK or CN, because many AI services refuse access from there. Servers you choose yourself, and a preferred country you set to HK or CN, still work. Servers without a country are listed on the card, because they cannot be recognised.
 - Auto-switch: when no server is reachable, the card now says why it did not switch.
