@@ -161,7 +161,7 @@ data class VpnSettings(
     @SerializedName("perAppMode") val perAppMode: PerAppProxyMode = PerAppProxyMode.ALL_APPS,
     @SerializedName("selectedAppPackages") val selectedAppPackages: List<String> = emptyList(),
     @SerializedName("customPerAppPresets") val customPerAppPresets: List<CustomPerAppPreset> = emptyList(),
-    /** Always-on low-power battery tuning: disables Xray logging/stats and uses lean socket timeouts. */
+    /** Shorter idle-connection timeouts, fewer server tests and traffic samples, and host sync at most every 60 minutes. */
     @SerializedName("lowPowerBatteryMode") val lowPowerBatteryMode: Boolean = true,
     /** Live top-bar notification showing real-time Proxy vs Non-Proxy (Direct) speeds (pauses when screen is off). */
     @SerializedName("showLiveMetricsNotification") val showLiveMetricsNotification: Boolean = true,
@@ -210,9 +210,14 @@ data class VpnSettings(
     /** Default-on: Block Ad Only filters every app without mutating the VPN's Per-App Proxy selection. */
     val effectiveAdBlockOnlyAllApps: Boolean get() = adBlockOnlyAllApps ?: true
 
-    /** The user's allowlist plus the push hosts when [keepPushServices] is on. */
+    /** The user's allowlist, the e-mail link hosts the user did not block, and the push hosts when [keepPushServices] is on. */
     val effectiveAllowedDomains: List<String>
-        get() = if (keepPushServices) customAllowedDomains + AdBlockListSafety.PUSH_SERVICE_DOMAINS else customAllowedDomains
+        get() = customAllowedDomains + keptEmailLinkDomains +
+            if (keepPushServices) AdBlockListSafety.PUSH_SERVICE_DOMAINS else emptyList()
+
+    val keptEmailLinkDomains: List<String> get() = AdBlockListSafety.EMAIL_LINK_DOMAINS.filterNot { host ->
+        customBlockedDomains.any { it == host || it.endsWith(".$host") || host.endsWith(".$it") }
+    }
 
     /** Default-on: bundled `geosite:category-ads-all` database; nullable for safe legacy Gson decode. */
     val effectiveGeositeAdsEnabled: Boolean get() = geositeAdsEnabled ?: true

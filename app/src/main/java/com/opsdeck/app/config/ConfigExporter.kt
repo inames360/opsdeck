@@ -25,6 +25,10 @@ object ConfigExporter {
                 "Password must be at least ${ConfigFormat.MIN_SECRETS_PASSWORD_LEN} characters"
             }
         }
+        // The store cannot be read now, so the file would silently hold defaults instead of the user's data
+        check(!com.opsdeck.app.model.SecurityPreferences.isSecretWriteBlocked) {
+            "Cannot export while Android Keystore is unavailable — unlock the device and restart OpsDeck"
+        }
         val bridge = ConfigDeviceBridge(context)
         val passthrough = bridge.readPassthrough()
         val residues = passthrough.objOrNull(PT_RESIDUE) ?: JsonObject()

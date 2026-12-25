@@ -443,7 +443,8 @@ object VpnServiceRuntimeSupport {
         val hkAdFreeEnabled: Boolean,
         val includeGeositeAds: Boolean,
         val totalDomainCount: Int,
-        val sinkholeGeositeAds: Boolean = includeGeositeAds,
+        /** The geosite rule DNS blocks with; null = block those ads only when a connection opens. */
+        val geositeSinkholeRule: String? = if (includeGeositeAds) XrayConfigBuilder.GEOSITE_ADS_RULE else null,
         val blockedRegexPatterns: List<String> = emptyList(),
         /** Allowed domains found in `geosite:cn`, resolved only when an allowlist exists. */
         val cnAllowedDomains: Set<String> = emptySet()
@@ -454,7 +455,7 @@ object VpnServiceRuntimeSupport {
         settings: VpnSettings,
         adBlockOn: Boolean
     ): AdBlockRuntimeInputs {
-        if (!adBlockOn) return AdBlockRuntimeInputs(emptyList(), false, false, 0, false, emptyList())
+        if (!adBlockOn) return AdBlockRuntimeInputs(emptyList(), false, false, 0)
         val appCtx = context.applicationContext ?: context
         val cachedFilterDomains = AdBlockListManager.loadCachedDomains(
             context = appCtx,
@@ -476,35 +477,17 @@ object VpnServiceRuntimeSupport {
         } else {
             AdBlockListManager.applyAllowlistFilter(merged, allowedSet).size
         }
-        val geositeAds = if (geositeAdsOn) {
-            runCatching { GeositeAdsReader.loadOrBuildAdsSet(appCtx) }.getOrDefault(GeositeAdsSet.EMPTY)
-        } else {
-            GeositeAdsSet.EMPTY
-        }
-        // Only disable DNS-level geosite:category-ads-all sinkhole if a user-allowlisted domain overlaps it;
-        // routing rules still block every other geosite ad domain after the explicit allow rule.
-        val sinkholeGeositeAds = if (!geositeAdsOn) {
-            false
-        } else if (allowedSet.isEmpty()) {
-            true
-        } else {
-            val overlapsGeosite = allowedSet.any { d ->
-                geositeAds.matches(d) ||
-                    geositeAds.rootDomains.any { it.endsWith(".$d") } ||
-                    geositeAds.fullDomains.any { it.endsWith(".$d") }
-            }
-            !overlapsGeosite
-        }
+        val geosite = if (geositeAdsOn) GeositeAdsReader.prepareAdsRuntime(appCtx, allowedSet) else GeositeAdsReader.AdsRuntime(0, null)
         // Global mode never bypasses China, so skip the geosite scan there.
         val mayBypassChina = settings.defaultRoutingMode != VpnRoutingMode.GLOBAL_NO_ROUTING ||
             settings.profiles.any { it.routingModeOverride != null }
-        val totalDomainCount = listDomainCount + blockedRegexPatterns.size + (if (geositeAdsOn) geositeAds.size else 0)
+        val totalDomainCount = listDomainCount + blockedRegexPatterns.size + geosite.count
         return AdBlockRuntimeInputs(
             cachedFilterDomains = cachedFilterDomains,
             hkAdFreeEnabled = hkAdFreeEnabled,
             includeGeositeAds = geositeAdsOn,
             totalDomainCount = totalDomainCount,
-            sinkholeGeositeAds = sinkholeGeositeAds,
+            geositeSinkholeRule = geosite.sinkholeRule,
             blockedRegexPatterns = blockedRegexPatterns,
             cnAllowedDomains = if (mayBypassChina) GeositeAdsReader.findCnDomains(appCtx, allowedSet) else emptySet()
         )

@@ -53,7 +53,8 @@ class AdBlockRefreshWorker(
         if (!bypassGates && pm?.isPowerSaveMode == true) {
             return Result.success()
         }
-        if (!bypassGates &&
+        // A retry finishes the run that already passed this gate
+        if (!bypassGates && runAttemptCount == 0 &&
             settings.adBlockLastUpdatedMs > 0L &&
             (nowMs - settings.adBlockLastUpdatedMs) < AdBlockListManager.AUTO_REFRESH_MIN_AGE_MS
         ) {
@@ -93,30 +94,15 @@ class AdBlockRefreshWorker(
             if (succeeded in 1 until remoteResults.size && runAttemptCount < 3) {
                 // Some lists failed: retry soon with backoff rather than marking everything fresh for 48h+.
                 SafeLog.w(TAG, "AdBlock auto-refresh partial ($succeeded/${remoteResults.size}); retrying")
+                // The new lists count now: one host that is always unreachable must not hold back the others
+                if (onlyListIds == null) markFreshAndApply(prefs, summary.updatedAtMs, pm)
                 Result.retry()
             } else if (succeeded > 0) {
                 // A partial run (retry / missing lists) marks the lists fresh only once every enabled list is cached
                 if (onlyListIds == null ||
                     AdBlockListManager.uncachedRemoteListIds(applicationContext, enabledIds, customUrls).isEmpty()
                 ) {
-                    prefs.updateVpnSettings { it.copy(adBlockLastUpdatedMs = summary.updatedAtMs) }
-                    val latest = prefs.loadVpnSettings()
-                    val snap = OpsDeckVpnService.state.value
-                    if (shouldAutoApplyReload(
-                            autoApplyEnabled = latest.adBlockAutoApplyRefresh,
-                            isConnected = snap.state == VpnConnectionState.CONNECTED,
-                            isAdBlockOn = snap.adBlockEnabled,
-                            isScreenInteractive = pm?.isInteractive ?: true,
-                            isProbeActive = OpsDeckVpnService.isProbeOrFailoverActive
-                        )
-                    ) {
-                        runCatching {
-                            OpsDeckVpnService.startVpn(applicationContext, snap.activeProfileId, honorSwitchRule = false)
-                            SafeLog.i(TAG, "Auto-reloaded active tunnel quietly after idle AdBlock refresh")
-                        }.onFailure { err ->
-                            SafeLog.d(TAG, "Idle AdBlock auto-reload skipped: ${err.javaClass.simpleName}")
-                        }
-                    }
+                    markFreshAndApply(prefs, summary.updatedAtMs, pm)
                 }
                 SafeLog.i(
                     TAG,
@@ -132,6 +118,31 @@ class AdBlockRefreshWorker(
         } catch (e: Exception) {
             SafeLog.w(TAG, "AdBlock auto-refresh error: ${e.message}", e)
             if (runAttemptCount >= 3) Result.failure() else Result.retry()
+        }
+    }
+
+    private fun markFreshAndApply(
+        prefs: com.opsdeck.app.model.SecurityPreferences,
+        updatedAtMs: Long,
+        pm: android.os.PowerManager?
+    ) {
+        prefs.updateVpnSettings { it.copy(adBlockLastUpdatedMs = updatedAtMs) }
+        val latest = prefs.loadVpnSettings()
+        val snap = OpsDeckVpnService.state.value
+        if (shouldAutoApplyReload(
+                autoApplyEnabled = latest.adBlockAutoApplyRefresh,
+                isConnected = snap.state == VpnConnectionState.CONNECTED,
+                isAdBlockOn = snap.adBlockEnabled,
+                isScreenInteractive = pm?.isInteractive ?: true,
+                isProbeActive = OpsDeckVpnService.isProbeOrFailoverActive
+            )
+        ) {
+            runCatching {
+                OpsDeckVpnService.startVpn(applicationContext, snap.activeProfileId, honorSwitchRule = false)
+                SafeLog.i(TAG, "Auto-reloaded active tunnel quietly after idle AdBlock refresh")
+            }.onFailure { err ->
+                SafeLog.d(TAG, "Idle AdBlock auto-reload skipped: ${err.javaClass.simpleName}")
+            }
         }
     }
 

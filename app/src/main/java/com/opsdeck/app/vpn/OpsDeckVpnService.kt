@@ -352,6 +352,12 @@ class OpsDeckVpnService : VpnService() {
             ))
             return@withLock
         }
+        // Checked before the running core is stopped
+        val unsupported = if (isAdBlockOnly) null else VpnServerSwitchEngine.unsupportedReason(profile)
+        if (unsupported != null) {
+            failStart(startId, VpnCoreLaunchSupport.profileErrorSnapshot(profile, unsupported))
+            return@withLock
+        }
 
         if (!XrayCoreBridge.isCoreAvailable()) {
             failStart(startId, VpnCoreLaunchSupport.errorSnapshot(labels, "Xray-core library unavailable (${XrayCoreBridge.coreVersion()})"))
@@ -446,7 +452,8 @@ class OpsDeckVpnService : VpnService() {
             }
 
             if (result.isSuccess) {
-                if (resolvedReason.isNotBlank()) {
+                // Only an automatic switch starts the cooldown. After a normal start a dead server must fail over at once.
+                if (switchReason.isNotBlank()) {
                     autoSwitchCoordinator.lastAutoSwitchAtMs = System.currentTimeMillis()
                 }
                 val sessionId = sessionCounter.incrementAndGet()
@@ -465,7 +472,7 @@ class OpsDeckVpnService : VpnService() {
                     sessionId = sessionId
                 ))
                 VpnEventTimeline.record(
-                    kind = if (resolvedReason.isNotBlank()) VpnEventKind.FAILOVER else VpnEventKind.CONNECTED,
+                    kind = if (switchReason.isNotBlank()) VpnEventKind.FAILOVER else VpnEventKind.CONNECTED,
                     profileName = profile.name,
                     detail = resolvedReason.ifBlank { routingMode.label }
                 )

@@ -3,6 +3,9 @@ package com.opsdeck.app.ui.components
 import com.opsdeck.app.model.AppContainer
 import com.opsdeck.app.model.SshCommands
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -45,6 +48,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.opsdeck.app.model.DockerContainer
 import com.opsdeck.app.model.FleetNode
 import com.opsdeck.app.ui.theme.AppColors
@@ -122,6 +128,7 @@ fun LiveLogSheet(
 ) {
     val context = LocalContext.current
     val sshSession = remember(context) { AppContainer.get(context).sshSession }
+    val lifecycleOwner = LocalLifecycleOwner.current
     val listState = rememberLazyListState()
     val banner = rememberErrorBoundary()
     var autoScrollEnabled by rememberSaveable(node.hostname, command) { mutableStateOf(true) }
@@ -141,23 +148,37 @@ fun LiveLogSheet(
             isStreaming = false
             return@LaunchedEffect
         }
-        if (streamGeneration > 0) liveLogs.clear()
-        isStreaming = true
-        banner.clear()
-        try {
-            sshSession.streamCommandOutput(node = node, command = command, context = context) { line ->
-                if (liveLogs.size >= 550) {
-                    liveLogs.removeRange(0, 50)
+        var hasStarted = streamGeneration > 0
+        var hasEnded = false
+        // Off screen nobody reads the log, and the stream would keep the radio and the SSH session awake
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            if (hasEnded) return@repeatOnLifecycle
+            // The command prints the last lines again, so a new stream starts from an empty view
+            if (hasStarted) liveLogs.clear()
+            hasStarted = true
+            isStreaming = true
+            banner.clear()
+            try {
+                sshSession.streamCommandOutput(node = node, command = command, context = context) { line ->
+                    if (liveLogs.size >= 550) {
+                        liveLogs.removeRange(0, 50)
+                    }
+                    val sanitized = line.replace(ANSI_ESCAPE_REGEX, "")
+                    liveLogs.add(if (sanitized.length > MAX_LOG_LINE_CHARS) sanitized.take(MAX_LOG_LINE_CHARS) + "…" else sanitized)
                 }
-                val sanitized = line.replace(ANSI_ESCAPE_REGEX, "")
-                liveLogs.add(if (sanitized.length > MAX_LOG_LINE_CHARS) sanitized.take(MAX_LOG_LINE_CHARS) + "…" else sanitized)
+                hasEnded = true
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                hasEnded = true
+                banner.reportError(e)
+            } finally {
+                isStreaming = false
+                // The clean-up on leaving the app skipped this session because the stream was still using it
+                if (!lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                    withContext(NonCancellable + Dispatchers.IO) { sshSession.disconnectIdleBackgroundSessions() }
+                }
             }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            banner.reportError(e)
-        } finally {
-            isStreaming = false
         }
     }
 

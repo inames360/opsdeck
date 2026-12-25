@@ -45,13 +45,16 @@ data class ParsedVlessConfig(
     /** Comma-separated SHA-256 pins of the server certificate (`pcs`); accepts a self-signed certificate. */
     val pinnedCertSha256: String = "",
     /** Comma-separated names to verify the certificate against instead of the SNI (`vcn`). */
-    val verifyCertName: String = ""
+    val verifyCertName: String = "",
+    /** Shadowsocks SIP003 plugin (`plugin=`). Kept so the user is told: Xray has no plugin support. */
+    val plugin: String = ""
 )
 
 object XrayConfigBuilder {
 
     private val compactGson = com.opsdeck.app.model.JsonCodecs.compact
     private const val EMPTY_ARRAY = "[]"
+    const val GEOSITE_ADS_RULE = "geosite:category-ads-all"
 
     /** Resolvers handed to Android through the TUN when AdBlock DNS is on. Xray answers them itself (sinkhole first). */
     val ADBLOCK_DNS_SERVERS: List<String> = listOf("76.76.2.2", "76.76.10.2")
@@ -124,6 +127,8 @@ object XrayConfigBuilder {
         tunMtu: Int = 1400,
         customAllowedDomains: List<String> = emptyList(),
         sinkholeGeositeAds: Boolean = includeGeositeAds,
+        /** Which geosite rule DNS uses; the app passes its own file without the allowed domains. */
+        geositeSinkholeRule: String = GEOSITE_ADS_RULE,
         strictAdBlockDnsGuard: Boolean = false,
         blockedRegexPatterns: List<String> = emptyList(),
         allowLanProxy: Boolean = false,
@@ -140,7 +145,7 @@ object XrayConfigBuilder {
         val resolvers = tunDnsServers(adBlockOn = true, useAdBlockDns = useAdBlockDns)
         val hosts = JsonObject()
         XrayConfigSections.addDnsSinkhole(
-            hosts, allowedSet, sinkholeGeositeAds, customBlockedDomains, baseDomains, filterListDomains, blockedRegexPatterns
+            hosts, allowedSet, geositeSinkholeRule.takeIf { sinkholeGeositeAds }, customBlockedDomains, baseDomains, filterListDomains, blockedRegexPatterns
         )
         root.add("dns", XrayConfigSections.dnsSection(hosts, JsonArray().apply {
             if (useAdBlockDns && allowedSet.isNotEmpty()) add(XrayAdBlockConfigSupport.buildAllowlistDnsServer(allowedSet))
@@ -221,6 +226,8 @@ object XrayConfigBuilder {
         bypassGeoIpCountries: List<String> = emptyList(),
         customAllowedDomains: List<String> = emptyList(),
         sinkholeGeositeAds: Boolean = includeGeositeAds,
+        /** Which geosite rule DNS uses; the app passes its own file without the allowed domains. */
+        geositeSinkholeRule: String = GEOSITE_ADS_RULE,
         strictAdBlockDnsGuard: Boolean = false,
         blockedRegexPatterns: List<String> = emptyList(),
         allowLanProxy: Boolean = false,
@@ -261,7 +268,7 @@ object XrayConfigBuilder {
         plan.addResolverHosts(hosts)
         if (adBlockEnabled) {
             XrayConfigSections.addDnsSinkhole(
-                hosts, plan.allowedSet, sinkholeGeositeAds, customBlockedDomains, baseDomains, filterListDomains, blockedRegexPatterns
+                hosts, plan.allowedSet, geositeSinkholeRule.takeIf { sinkholeGeositeAds }, customBlockedDomains, baseDomains, filterListDomains, blockedRegexPatterns
             )
         }
         root.add("dns", XrayConfigSections.dnsSection(hosts, plan.dnsServers()))
@@ -337,7 +344,7 @@ object XrayConfigBuilder {
         val probeParsed = if (dialAddress != originalHost) {
             parsed.copy(
                 address = dialAddress,
-                sni = parsed.sni.ifEmpty { originalHost },
+                sni = XrayOutboundBuilder.effectiveSni(parsed),
                 hostHeader = parsed.hostHeader.ifEmpty { originalHost }
             )
         } else {

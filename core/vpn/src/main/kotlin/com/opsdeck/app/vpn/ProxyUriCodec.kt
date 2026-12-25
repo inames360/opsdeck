@@ -69,7 +69,8 @@ object ProxyUriCodec {
             "shadowsocks" -> {
                 val method = cfg.method.trim().ifEmpty { "aes-256-gcm" }
                 val userInfo = Base64Compat.encodeUrlSafeNoPadding("$method:${cfg.uuid.trim()}".toByteArray(Charsets.UTF_8))
-                "ss://$userInfo@$hostFormatted:$port$remarkEnc"
+                val plugin = if (cfg.plugin.isNotBlank()) "/?plugin=${urlEnc(cfg.plugin.trim())}" else ""
+                "ss://$userInfo@$hostFormatted:$port$plugin$remarkEnc"
             }
             "trojan" -> {
                 val q = mutableListOf<String>()
@@ -347,7 +348,10 @@ object ProxyUriCodec {
             val method = creds.substringBefore(':').trim().lowercase()
             val rawPassword = creds.substringAfter(':', "").trim()
             val password = if (hasExplicitAt && plainCreds) safeUrlDecode(rawPassword) else rawPassword
-            val (address, port) = parseHostPortStrict(hostPort) ?: return null
+            // SIP002 and Outline links have a slash before the query: host:port/?plugin=...
+            val (address, port) = parseHostPortStrict(if (hasExplicitAt) hostPort.trimEnd('/') else hostPort) ?: return null
+            val plugin = bodyAndFrag.substringBefore('#').substringAfter('?', "").split('&')
+                .firstOrNull { it.startsWith("plugin=") }?.let { safeUrlDecode(it.removePrefix("plugin=")).trim() }.orEmpty()
             if (method.isEmpty() || password.isEmpty() || address.isEmpty()) null else {
                 ParsedVlessConfig(
                     uuid = password,
@@ -365,7 +369,8 @@ object ProxyUriCodec {
                     serviceName = "",
                     remark = remark.ifEmpty { "$address:$port" },
                     protocol = "shadowsocks",
-                    method = method
+                    method = method,
+                    plugin = plugin
                 )
             }
         } catch (e: Exception) {

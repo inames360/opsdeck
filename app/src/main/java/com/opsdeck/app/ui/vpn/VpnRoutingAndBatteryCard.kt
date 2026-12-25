@@ -1,5 +1,12 @@
 package com.opsdeck.app.ui.vpn
 
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.PowerManager
+import android.provider.Settings
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.opsdeck.app.ui.components.SwitchRow
 import com.opsdeck.app.ui.components.SegmentedChoice
 import com.opsdeck.app.R
@@ -255,6 +262,7 @@ internal fun VpnRoutingAndBatteryCard(
             icon = Icons.Default.BatterySaver,
             iconTint = AppColors.success
         )
+        BatteryLimitRow()
         Spacer(Modifier.height(8.dp))
         SwitchRow(
             title = stringResource(R.string.vpn_live_title),
@@ -271,5 +279,44 @@ internal fun VpnRoutingAndBatteryCard(
             onCheckedChange = { onPersistSettings(settings.copy(autoConnectOnBoot = it), false) },
             icon = Icons.Default.Refresh
         )
+    }
+}
+
+/** Shown only while Android may restrict the app; the user decides in the system settings. */
+@Composable
+private fun BatteryLimitRow() {
+    val context = LocalContext.current
+    var isRestricted by remember { mutableStateOf(false) }
+    LifecycleResumeEffect(context) {
+        val power = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        isRestricted = power?.isIgnoringBatteryOptimizations(context.packageName) == false
+        onPauseOrDispose { }
+    }
+    if (!isRestricted) return
+    Spacer(Modifier.height(8.dp))
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(
+            text = stringResource(R.string.vpn_battery_limit_hint),
+            style = MaterialTheme.typography.bodySmall,
+            color = AppColors.textSecondary,
+            modifier = Modifier.weight(1f)
+        )
+        OutlinedButton(
+            onClick = {
+                // Some phones have no such page
+                runCatching { context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
+                    .recoverCatching {
+                        context.startActivity(
+                            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
+                        )
+                    }
+            }
+        ) {
+            Text(stringResource(R.string.vpn_battery_limit_open))
+        }
     }
 }

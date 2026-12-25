@@ -852,4 +852,16 @@ class XrayRemovedFeatureTest {
         val rc4 = com.opsdeck.app.model.Base64Compat.encodeUrlSafeNoPadding("rc4-md5:pw".toByteArray())
         org.junit.Assert.assertTrue(error("ss://$rc4@a.example.net:8388").contains("rc4-md5"))
     }
+
+    @Test
+    fun allowingOneSiteLeavesEveryOtherNameToTheAdBlockingResolver() {
+        val json = XrayConfigBuilder.buildAdBlockOnlyConfigJson(
+            useAdBlockDns = true, customAllowedDomains = listOf("allowed.example.net")
+        )
+        val servers = com.google.gson.JsonParser.parseString(json).asJsonObject
+            .getAsJsonObject("dns").getAsJsonArray("servers").filter { it.isJsonObject }.map { it.asJsonObject }
+        val forAllowed = servers.filter { s -> s.getAsJsonArray("domains")?.any { "allowed.example.net" in it.asString } == true }
+        assertTrue(forAllowed.isNotEmpty())
+        assertTrue(forAllowed.all { it.get("skipFallback").asBoolean })
+    }
 }

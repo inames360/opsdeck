@@ -89,11 +89,15 @@ class ConfigDeviceBridge internal constructor(context: Context) {
         }
     }
 
+    fun vpnUris(): Map<String, String> =
+        prefs.loadVpnSettings().profiles.filter { it.vlessUri.isNotBlank() }.associate { it.id to it.vlessUri }
+
+    /** Credentials that are not set are left out, so a file never says "erase the key" to the device that reads it. */
     fun exportSecrets(): ConfigSecretsPayload {
         val pin = prefs.exportPinMaterial()
         val cloud = SectionMappers.cloudToSection(prefs.loadCloudReIpSettings(), emptyList(), emptyList()).second
         val ts = SectionMappers.tailscaleToSection(prefs.loadTailscaleApiSettings()).second
-        return ConfigSecretsPayload(
+        return ConfigImportPlanner.withoutBlankSecrets(ConfigSecretsPayload(
             sshCredentials = SshCredentialSecret(prefs.sshPrivateKey, prefs.sshPassword, prefs.sshKeyPassphrase),
             hostOverrides = SectionMappers.overridesToSection(prefs.loadHostSshOverrides()).second,
             dns = DnsSecret(prefs.cloudflareApiToken),
@@ -101,11 +105,16 @@ class ConfigDeviceBridge internal constructor(context: Context) {
             cloudReIp = cloud,
             tailscale = ts,
             security = pin?.let { SecuritySecret(it.first, it.second, it.third) }
-        )
+        ))
     }
 
     // ---------- apply ----------
-    data class ApplyNote(val section: ConfigSection, val count: Int, val messages: List<String> = emptyList())
+    data class ApplyNote(
+        val section: ConfigSection,
+        val count: Int,
+        val messages: List<String> = emptyList(),
+        val isIncomplete: Boolean = false
+    )
 
     @Suppress("USELESS_ELVIS", "SENSELESS_COMPARISON")
     fun applySection(section: ConfigSection, data: JsonElement, secrets: ConfigSecretsPayload?): ApplyNote {
@@ -189,9 +198,12 @@ class ConfigDeviceBridge internal constructor(context: Context) {
                             throw ConfigFormatException("The global SSH key in this file cannot be used: ${e.message ?: "invalid key"}", e)
                         }
                     }
-                    prefs.sshPrivateKey = c.privateKey ?: ""
-                    prefs.sshPassword = c.password ?: ""
-                    prefs.sshKeyPassphrase = c.keyPassphrase ?: ""
+                    // The passphrase belongs to its key, so the two move together
+                    if (!c.privateKey.isNullOrBlank()) {
+                        prefs.sshPrivateKey = c.privateKey
+                        prefs.sshKeyPassphrase = c.keyPassphrase ?: ""
+                    }
+                    if (!c.password.isNullOrEmpty()) prefs.sshPassword = c.password
                     msgs += "Global SSH credentials updated"
                 }
                 ApplyNote(section, 1, msgs)
@@ -255,8 +267,13 @@ class ConfigDeviceBridge internal constructor(context: Context) {
                 // The profile list is now explicitly managed: stop the one-time built-in preset backfill from re-adding entries
                 prefs.rawPrefs().edit { putBoolean(VPN_PRESETS_SEEDED_KEY, true) }
                 prefs.saveVpnSettings(prefs.sanitizeDecodedVpnSettings(res.settings, overrideProfiles = res.settings.profiles))
-                val msgs = res.skippedProfileIds.map { "VPN profile '$it' skipped: no URI in the file or on this device" }
-                ApplyNote(section, res.settings.profiles.size, msgs)
+                val msgs = res.skippedProfileNames.takeIf { it.isNotEmpty() }?.let { names ->
+                    listOf(
+                        "${names.size} VPN server(s) skipped (${names.take(3).joinToString()}): " +
+                            "the file has no link for them. Export again with VPN servers and passwords included"
+                    )
+                }.orEmpty()
+                ApplyNote(section, res.settings.profiles.size, msgs, isIncomplete = msgs.isNotEmpty())
             }
             ConfigSection.CLOUD_RE_IP -> {
                 val d = decode(CloudReIpConfigData::class.java)

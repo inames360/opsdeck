@@ -196,9 +196,9 @@ object AdBlockListManager {
         }
     }
 
-    // 50,000 domains ≈ 1.1 MB on disk and ~3–5 MB steady-state in Go Xray's domain trie (~2% of ~230 MB PSS),
-    // keeping all ~47,400 eligible EasyList domain rules without alphabetical truncation.
-    internal const val MAX_DOMAINS_PER_LIST = 50_000
+    // 55,000 domains ≈ 1.2 MB on disk and ~3–5 MB steady-state in Go Xray's domain trie (~2% of ~230 MB PSS),
+    // keeping all ~52,900 eligible EasyList domain rules (geosite ads off) without truncation.
+    internal const val MAX_DOMAINS_PER_LIST = 55_000
     internal const val MAX_TOTAL_DOMAINS = 60_000
     internal const val CACHE_FORMAT_VERSION = 2
     private const val META_FORMAT_PREFIX = "# format_v="
@@ -289,7 +289,8 @@ object AdBlockListManager {
         if (allowlisted.isNotEmpty()) {
             allEligible.removeAll { domain -> isAllowedBySubtree(domain, allowlisted) }
         }
-        val list = allEligible.toList()
+        // A rule covers its subdomains, so www.x next to x only takes up room below the cap
+        val list = allEligible.filterNot { isCoveredByParent(it, allEligible) }
         val total = list.size
         if (total <= cap) {
             return ParsedFilterList(
@@ -320,6 +321,11 @@ object AdBlockListManager {
 
     internal fun isDomainMatchedBySubtree(domain: String, domains: Set<String>): Boolean =
         isAllowedBySubtree(domain, domains)
+
+    private fun isCoveredByParent(domain: String, domains: Set<String>): Boolean {
+        val dot = domain.indexOf('.')
+        return dot > 0 && isAllowedBySubtree(domain.substring(dot + 1), domains)
+    }
 
     private fun isAllowedBySubtree(domain: String, allowlisted: Set<String>): Boolean {
         if (domain in allowlisted) return true
@@ -416,6 +422,9 @@ object AdBlockListManager {
         val clean = normalizeCustomDomain(domain) ?: return false
         return isAllowedBySubtree(clean, BUILTIN_DOMAIN_SET) || AdBlockBuiltinDomains.matchesCnRegex(clean)
     }
+
+    internal fun normalizedAllowedSet(settings: VpnSettings): Set<String> =
+        settings.effectiveAllowedDomains.mapNotNull { normalizeCustomDomain(it) }.toSet()
 
     private fun cacheDir(context: Context): File =
         File(context.filesDir, "adblock_cache").apply { mkdirs() }
@@ -619,7 +628,7 @@ object AdBlockListManager {
                             continue
                         }
                         if (clean.startsWith("#")) continue
-                        if (clean in bundledMerged || AdBlockListSafety.isUnsafeListRule(clean)) continue
+                        if (isAllowedBySubtree(clean, bundledMerged) || isCoveredByParent(clean, remoteMerged) || AdBlockListSafety.isUnsafeListRule(clean)) continue
                         if (bundledMerged.size + remoteMerged.size >= maxTotalDomains) {
                             if (clean !in remoteMerged) capReached = true
                             continue
@@ -724,7 +733,7 @@ object AdBlockListManager {
                         )
                     }
                     try {
-                        val rawText = downloadText(list.url)
+                        val rawText = downloadWithMirror(list)
                         if (looksLikeHtmlErrorPage(rawText)) {
                             throw IllegalStateException("Received HTML/captive-portal page instead of filter list; keeping previous cache")
                         }
@@ -823,6 +832,24 @@ object AdBlockListManager {
     /** Test-only hook replacing the HTTP download of a filter list. */
     @Volatile
     internal var downloadOverride: (suspend (String) -> String)? = null
+
+    /** GitHub's raw host is blocked in China; jsDelivr serves the same files. Only for the app's own lists. */
+    internal fun mirrorUrl(url: String): String? =
+        GITHUB_RAW_REGEX.matchEntire(url)?.destructured?.let { (repo, branch, path) -> "https://cdn.jsdelivr.net/gh/$repo@$branch/$path" }
+
+    private val GITHUB_RAW_REGEX = Regex("""https://raw\.githubusercontent\.com/([^/]+/[^/]+)/([^/]+)/(.+)""")
+
+    private suspend fun downloadWithMirror(list: AdBlockFilterList): String {
+        val mirror = mirrorUrl(list.url).takeIf { BUILTIN_LISTS.any { it.id == list.id } } ?: return downloadText(list.url)
+        return try {
+            downloadText(list.url)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            com.opsdeck.app.model.SafeLog.d("AdBlockListManager", "${list.id}: using the mirror after ${e.javaClass.simpleName}")
+            downloadText(mirror)
+        }
+    }
 
     private suspend fun downloadText(urlString: String): String {
         currentCoroutineContext().ensureActive()

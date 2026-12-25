@@ -69,6 +69,9 @@ object GeositeAdsReader {
 
     private const val CACHE_FILE_NAME = "geosite_ads_index.txt"
     private const val META_PREFIX = "# geosite_meta="
+    private const val TRIMMED_FILE_NAME = "geosite_ads_trimmed.dat"
+    private const val TRIMMED_CODE = "ADS"
+    internal const val TRIMMED_RULE = "ext:$TRIMMED_FILE_NAME:ads"
     private const val TYPE_DOMAIN = 2
     private const val TYPE_FULL = 3
     private const val MAX_ENTRY_BYTES = 32L * 1024L * 1024L
@@ -113,6 +116,116 @@ object GeositeAdsReader {
             val cn = matching("CN", domains)
             cn - matching("GOOGLE", cn) - matching("CATEGORY-AI-!CN", cn)
         }.getOrDefault(emptySet())
+    }
+
+    /** @property sinkholeRule the rule DNS blocks with, or null when it could not be prepared. */
+    data class AdsRuntime(val count: Int, val sinkholeRule: String?)
+
+    /**
+     * What a tunnel start needs to know about the ad category, without holding its 200,000 domains in memory.
+     *
+     * DNS blocks by domain, before the allow rule for a connection can help. So when [allowed] overlaps the category,
+     * DNS uses a copy without the overlapping entries. Connections still use the full category, after the allow rule.
+     */
+    @Synchronized
+    fun prepareAdsRuntime(context: Context, allowed: Set<String>): AdsRuntime {
+        val geositeFile = File(context.filesDir, "geosite.dat")
+        if (!geositeFile.exists() || geositeFile.length() <= 0L) return AdsRuntime(0, null)
+        return runCatching {
+            val meta = "$META_PREFIX${geositeFile.length()}:${geositeFile.lastModified()}"
+            val index = File(File(context.filesDir, "adblock_cache"), CACHE_FILE_NAME)
+            val isCurrent = index.exists() && index.bufferedReader(Charsets.UTF_8).use { it.readLine()?.trim() } == meta
+            if (!isCurrent && loadOrBuildAdsSet(context).isEmpty) return AdsRuntime(0, null)
+
+            val trimmed = File(context.filesDir, TRIMMED_FILE_NAME)
+            val stateFile = File(index.parentFile, "geosite_ads_trimmed.state")
+            val key = meta + "|" + allowed.sorted().joinToString(",")
+            stateFile.takeIf { it.exists() }?.readLines()?.takeIf { it.size == 3 && it[0] == key }?.let { (_, count, isTrimmed) ->
+                val count0 = count.toIntOrNull()
+                if (count0 != null && isTrimmed == "0") return AdsRuntime(count0, XrayConfigBuilder.GEOSITE_ADS_RULE)
+                if (count0 != null && trimmed.length() > 0L) return AdsRuntime(count0, TRIMMED_RULE)
+            }
+
+            val parentsOfAllowed = HashSet<String>()
+            allowed.forEach { d ->
+                var dot = d.indexOf('.')
+                while (dot >= 0) {
+                    parentsOfAllowed += d.substring(dot + 1)
+                    dot = d.indexOf('.', dot + 1)
+                }
+            }
+            var count = 0
+            var kept = 0
+            var bodyLength = 0L
+            fun forEachKept(action: (type: Int, domain: ByteArray) -> Unit) = index.useLines { lines ->
+                lines.forEach { line ->
+                    val type = if (line.startsWith("r:")) TYPE_DOMAIN else if (line.startsWith("f:")) TYPE_FULL else return@forEach
+                    count++
+                    val domain = line.substring(2)
+                    val coversAllowed = type == TYPE_DOMAIN && domain in parentsOfAllowed
+                    if (!coversAllowed && !AdBlockListManager.isDomainMatchedBySubtree(domain, allowed)) {
+                        action(type, domain.toByteArray(Charsets.UTF_8))
+                    }
+                }
+            }
+            if (allowed.isNotEmpty()) {
+                forEachKept { _, d ->
+                    kept++
+                    val message = 3 + varintSize(d.size) + d.size
+                    bodyLength += 1 + varintSize(message) + message
+                }
+            } else {
+                index.useLines { lines -> count = lines.count { it.startsWith("r:") || it.startsWith("f:") } }
+                kept = count
+            }
+            val total = count
+            if (kept < total) {
+                val code = TRIMMED_CODE.toByteArray(Charsets.UTF_8)
+                val tmp = File.createTempFile(TRIMMED_FILE_NAME, ".tmp", context.filesDir)
+                try {
+                    tmp.outputStream().buffered(64 * 1024).use { out ->
+                        out.write(0x0A)
+                        writeVarint(out, 1L + varintSize(code.size) + code.size + bodyLength)
+                        out.write(0x0A)
+                        writeVarint(out, code.size.toLong())
+                        out.write(code)
+                        forEachKept { type, d ->
+                            out.write(0x12)
+                            writeVarint(out, (3 + varintSize(d.size) + d.size).toLong())
+                            out.write(0x08)
+                            out.write(type)
+                            out.write(0x12)
+                            writeVarint(out, d.size.toLong())
+                            out.write(d)
+                        }
+                    }
+                    check(tmp.renameTo(trimmed)) { "rename failed" }
+                } finally {
+                    if (tmp.exists()) tmp.delete()
+                }
+            }
+            stateFile.writeText("$key\n$total\n${if (kept < total) 1 else 0}\n")
+            AdsRuntime(total, if (kept < total) TRIMMED_RULE else XrayConfigBuilder.GEOSITE_ADS_RULE)
+        }.getOrDefault(AdsRuntime(0, null))
+    }
+
+    private fun varintSize(value: Int): Int {
+        var size = 1
+        var rest = value ushr 7
+        while (rest != 0) {
+            size++
+            rest = rest ushr 7
+        }
+        return size
+    }
+
+    private fun writeVarint(out: java.io.OutputStream, value: Long) {
+        var rest = value
+        while (rest >= 0x80L) {
+            out.write(((rest and 0x7F) or 0x80).toInt())
+            rest = rest ushr 7
+        }
+        out.write(rest.toInt())
     }
 
     private fun readCachedIndex(cacheFile: File, expectedMeta: String): GeositeAdsSet? {

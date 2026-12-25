@@ -340,7 +340,9 @@ object FleetWorkScheduler {
         )
         if (missingIds.isNotEmpty() || outdated) {
             val oneTimeConstraints = when {
-                outdated || missingAfterFailure -> constraints
+                missingAfterFailure -> constraints
+                // Only the geosite switch makes them outdated: until the lists are fetched again most ads are not blocked
+                outdated && com.opsdeck.app.vpn.AdBlockListManager.hasOutdatedCacheFormat(context, enabledIds, customUrls, geositeAdsEnabled = true) -> constraints
                 else -> Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).setRequiresBatteryNotLow(true).build()
             }
             val upgradeRequest = OneTimeWorkRequestBuilder<AdBlockRefreshWorker>()

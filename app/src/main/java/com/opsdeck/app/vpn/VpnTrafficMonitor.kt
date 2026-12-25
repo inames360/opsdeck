@@ -209,9 +209,10 @@ internal class VpnTrafficMonitor(
                 adBlockOn = adBlockOn
             )
             val nowNotifMs = monotonicNowMs()
-            // Cap SystemUI NotificationManager Binder IPC to >=10s intervals while keeping in-app StateFlow live
+            // Each update redraws the notification shade; the in-app numbers stay live
+            val notifIntervalMs = notificationIntervalMs(pm?.isPowerSaveMode == true)
             if (updateNotification && payload.notifKey != lastNotifLine && nm != null &&
-                isCooldownElapsed(lastNotifPushMs, nowNotifMs, 10_000L)
+                isCooldownElapsed(lastNotifPushMs, nowNotifMs, notifIntervalMs)
             ) {
                 lastNotifLine = payload.notifKey
                 lastNotifPushMs = nowNotifMs
@@ -238,6 +239,8 @@ internal class VpnTrafficMonitor(
 
         internal fun isCooldownElapsed(lastMonoMs: Long, nowMonoMs: Long, cooldownMs: Long): Boolean =
             lastMonoMs <= 0L || (nowMonoMs - lastMonoMs) >= cooldownMs
+
+        internal fun notificationIntervalMs(isPowerSaveMode: Boolean): Long = if (isPowerSaveMode) 30_000L else 10_000L
 
         internal fun computeSampleIntervalMs(
             lowPower: Boolean,

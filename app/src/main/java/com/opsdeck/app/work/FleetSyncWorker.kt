@@ -52,6 +52,8 @@ class FleetSyncWorker(
         return try {
             doWorkLocked(isManual = isManual)
         } finally {
+            // Nobody is looking at the app: an idle session would keep waking the radio with keepalives
+            if (!com.opsdeck.app.model.SshEngine.isAppInForeground) com.opsdeck.app.model.SshConnectionManager.disconnectIdleBackgroundSessions("worker_done")
             runLock.unlock()
         }
     }

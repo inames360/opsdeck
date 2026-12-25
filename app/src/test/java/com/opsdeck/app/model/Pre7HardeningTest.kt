@@ -117,9 +117,10 @@ class Pre7HardeningTest {
         val withoutDedupe = AdBlockListManager.parseFilterListWithStats(rawList, maxDomains = 100)
         val withDedupe = AdBlockListManager.parseFilterListWithStats(rawList, maxDomains = 100, excludeMatchedBy = adsSet)
 
-        assertEquals(6, withoutDedupe.domains.size)
+        // googleads.g.doubleclick.net and sub.exact.ad.example are covered by their parents in the list itself
+        assertEquals(4, withoutDedupe.domains.size)
         // exact.ad.example is only a full: rule in geosite, so ||exact.ad.example^ must be kept to preserve subdomain blocking
-        assertEquals(listOf("exact.ad.example", "sub.exact.ad.example", "unique-ad-network.example"), withDedupe.domains)
+        assertEquals(listOf("exact.ad.example", "unique-ad-network.example"), withDedupe.domains)
     }
 
     @Test

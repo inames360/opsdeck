@@ -156,7 +156,7 @@ fun ConfigWorkManagerCard(
 
             if (lowPowerBatteryMode && periodicIntervalMin < com.opsdeck.app.work.FleetSyncBatteryPolicy.LOW_POWER_MIN_INTERVAL_MINUTES) {
                 Text(
-                    text = "60 min while Battery saver is on (saved: ${periodicIntervalMin} min)",
+                    text = "60 min while VPN Low-Power Mode is on (saved: ${periodicIntervalMin} min)",
                     style = MaterialTheme.typography.bodySmall,
                     color = AppColors.textSecondary
                 )

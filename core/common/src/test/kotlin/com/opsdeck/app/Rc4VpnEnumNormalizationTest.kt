@@ -33,4 +33,15 @@ class Rc4VpnEnumNormalizationTest {
         assertTrue(out.warnings[0], out.warnings.any { it.contains("tunnelMode") && it.contains("TUN_VPN") })
         assertTrue(out.warnings.any { it.contains("switchRule") && it.contains("fastest") })
     }
+
+    @Test
+    fun `the old LAN routing name still means split LAN`() {
+        val warnings = mutableListOf<String>()
+        val section = JsonParser.parseString(
+            """{"profiles":[{"id":"a","routingModeOverride":"BYPASS_LAN"},{"id":"b","routingModeOverride":"NEW_MODE"}]}"""
+        ).asJsonObject
+        val profiles = SectionMigrations.normalizeSectionData("vpn", section, warnings).getAsJsonArray("profiles")
+        assertEquals("BYPASS_LAN_AND_PRIVATE", profiles[0].asJsonObject.get("routingModeOverride").asString)
+        assertEquals(1, warnings.size)
+    }
 }

@@ -83,7 +83,7 @@ internal object XrayConfigSections {
     fun addDnsSinkhole(
         hosts: JsonObject,
         allowedSet: Set<String>,
-        sinkholeGeositeAds: Boolean,
+        geositeSinkholeRule: String?,
         customBlockedDomains: List<String>,
         baseDomains: List<String>,
         filterListDomains: List<String>,
@@ -94,7 +94,7 @@ internal object XrayConfigSections {
             hosts.addProperty("full:${XrayAdBlockConfigSupport.DOH_CANARY_DOMAIN}", "0.0.0.0")
         }
         // geosite ads at the DNS layer too, so blocking does not rely only on sniffing the TLS/HTTP domain
-        if (sinkholeGeositeAds) hosts.addProperty("geosite:category-ads-all", "0.0.0.0")
+        if (geositeSinkholeRule != null) hosts.addProperty(geositeSinkholeRule, "0.0.0.0")
         XrayAdBlockConfigSupport.collectDnsSinkholeDomains(
             customBlockedDomains = customBlockedDomains,
             baseDomains = baseDomains,

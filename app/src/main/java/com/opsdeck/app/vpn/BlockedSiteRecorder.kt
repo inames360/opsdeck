@@ -37,7 +37,11 @@ object BlockedSiteRecorder {
     /** Polls without a tunnel before giving up. The restart that turns the log on passes through "connecting". */
     private const val MAX_IDLE_POLLS = 4
 
-    private val DNS_BLOCK = Regex("""returning \d+ IP\(s\) for domain (\S+) -> \[0\.0\.0\.0]""")
+    // One 0.0.0.0 per matching rule, so a site on two lists has two
+    private val DNS_BLOCK = Regex("""returning \d+ IP\(s\) for domain (\S+) -> \[0\.0\.0\.0(?: 0\.0\.0\.0)*]""")
+
+    // Refused by the ad-blocking resolver, which has its own list
+    private val RESOLVER_BLOCK = Regex("""got answer: (\S+?)\.? TypeA -> \[0\.0\.0\.0]""")
 
     // UDP 443 is refused for every site so that it falls back to TCP: that is not a blocked site
     private val ROUTE_BLOCK = Regex("""taking detour \[block] for \[tcp:([^\]]+):\d+]""")
@@ -123,7 +127,7 @@ object BlockedSiteRecorder {
 
     /** Domain that this Xray log line reports as blocked, or null. */
     internal fun blockedDomain(line: String): String? {
-        val host = (DNS_BLOCK.find(line) ?: ROUTE_BLOCK.find(line))?.groupValues?.get(1)?.lowercase() ?: return null
+        val host = (DNS_BLOCK.find(line) ?: RESOLVER_BLOCK.find(line) ?: ROUTE_BLOCK.find(line))?.groupValues?.get(1)?.lowercase() ?: return null
         // Sinkholed on purpose so browsers use the VPN DNS
         if (host == "use-application-dns.net") return null
         // Also drops bare IP addresses, which cannot be allowlisted

@@ -441,6 +441,10 @@ class SecurityPreferences(context: Context) {
     }
 
     @Suppress("USELESS_ELVIS", "SENSELESS_COMPARISON")
+    /** Gson fills lists without checking for nulls, and a hand-edited file may hold blanks and repeats. */
+    private fun cleanStrings(values: List<String?>?): List<String> =
+        values.orEmpty().mapNotNull { it?.trim()?.takeIf { s -> s.isNotEmpty() } }.distinct()
+
     fun sanitizeDecodedVpnSettings(
         decoded: com.opsdeck.app.vpn.VpnSettings?,
         overrideProfiles: List<com.opsdeck.app.vpn.VpnProfile>? = null
@@ -495,14 +499,14 @@ class SecurityPreferences(context: Context) {
             activeProfileId = base.activeProfileId ?: safeProfiles.firstOrNull()?.id,
             defaultRoutingMode = base.defaultRoutingMode ?: com.opsdeck.app.vpn.VpnRoutingMode.GLOBAL_NO_ROUTING,
             bypassGeoIpCountries = safeBypassGeoIp,
-            enabledAdBlockListIds = base.enabledAdBlockListIds ?: com.opsdeck.app.vpn.AdBlockListManager.DEFAULT_ENABLED_LIST_IDS,
-            customAdBlockListUrls = base.customAdBlockListUrls ?: emptyList(),
-            customBlockedDomains = base.customBlockedDomains ?: emptyList(),
-            customAllowedDomains = base.customAllowedDomains ?: emptyList(),
+            enabledAdBlockListIds = base.enabledAdBlockListIds?.let(::cleanStrings) ?: com.opsdeck.app.vpn.AdBlockListManager.DEFAULT_ENABLED_LIST_IDS,
+            customAdBlockListUrls = cleanStrings(base.customAdBlockListUrls),
+            customBlockedDomains = cleanStrings(base.customBlockedDomains),
+            customAllowedDomains = cleanStrings(base.customAllowedDomains),
             adBlockOnlyAllApps = base.adBlockOnlyAllApps ?: true,
             geositeAdsEnabled = base.geositeAdsEnabled ?: true,
             perAppMode = base.perAppMode ?: com.opsdeck.app.vpn.PerAppProxyMode.ALL_APPS,
-            selectedAppPackages = base.selectedAppPackages ?: emptyList(),
+            selectedAppPackages = cleanStrings(base.selectedAppPackages),
             customPerAppPresets = safeCustomPresets,
             switchRule = base.switchRule ?: com.opsdeck.app.vpn.VpnServerSwitchRule.MANUAL_FAILOVER,
             preferredCountryCode = base.preferredCountryCode ?: "",

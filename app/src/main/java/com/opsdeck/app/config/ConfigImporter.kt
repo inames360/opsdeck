@@ -40,7 +40,10 @@ data class SectionPreview(
     val changed: List<String>,
     val unchangedCount: Int,
     val changedFields: List<String>,
-    val updatesSecrets: Boolean
+    val updatesSecrets: Boolean,
+    /** VPN servers that cannot be imported because neither the file nor this device has their link. */
+    val skippedServers: List<String> = emptyList(),
+    val warnings: List<String> = emptyList()
 ) {
     val hasChanges: Boolean get() = added.isNotEmpty() || removed.isNotEmpty() || changed.isNotEmpty() || changedFields.isNotEmpty() || updatesSecrets
 }
@@ -53,6 +56,9 @@ data class ImportSummary(
     val messages: List<String>,
     val sourceAppVersion: String
 ) {
+    /** Something from the file did not make it to the device. */
+    val isIncomplete: Boolean get() = applied.any { it.isIncomplete }
+
     fun describe(): String = buildString {
         append("Imported ${applied.size} section(s)")
         if (applied.isNotEmpty()) append(": " + applied.joinToString { "${it.section.title} (${it.count})" })
@@ -134,7 +140,7 @@ object ConfigImporter {
             data[section] = d
         }
         if (data.isEmpty()) warnings += "The file contains no section this app can import."
-        return ImportPlan(source, env, secrets, hadSecrets, warnings, migrations, data)
+        return ImportPlan(source, env, secrets?.let(ConfigImportPlanner::withoutBlankSecrets), hadSecrets, warnings, migrations, data)
     }
 
     /** Typed decoding + semantic checks. Throws [ConfigFormatException] naming the section. */
@@ -184,6 +190,15 @@ object ConfigImporter {
                 val items = (decoded.profiles ?: emptyList()).filterNotNull()
                 items.forEach { if ((it.id ?: "").isBlank() && (it.uuid ?: "").isBlank()) fail("a VPN profile has no id") }
                 checkUnique(items, "VPN profile id") { (it.id ?: "").ifBlank { it.uuid } }
+                // A value of the wrong type would otherwise drop every VPN setting in the file without a word
+                decoded.settings?.entrySet()?.forEach { (name, value) ->
+                    try {
+                        val single = JsonObject().apply { add(name, value) }
+                        ConfigJson.compact.fromJson(single, com.opsdeck.app.vpn.VpnSettings::class.java)
+                    } catch (e: Exception) {
+                        fail("VPN setting '$name' has an invalid value: ${(e.cause ?: e).message?.take(120)}")
+                    }
+                }
             }
             is PortForwardSectionData -> (decoded.rules ?: emptyList()).filterNotNull().forEach { checkPort(it.remotePort, "preset '${it.label}'") }
             is HostOverridesSectionData -> checkUnique((decoded.items ?: emptyList()).filterNotNull(), "host") { it.hostname }
@@ -197,6 +212,7 @@ object ConfigImporter {
     /** Dry run: computes what each selected section would become and diffs it against the device. No writes. */
     fun preview(context: Context, plan: ImportPlan, modes: Map<ConfigSection, ImportMode>): ImportPreview {
         val bridge = ConfigDeviceBridge(context)
+        val vpnUris = if (ConfigSection.VPN in plan.sectionData) bridge.vpnUris() else emptyMap()
         val previews = plan.availableSections.map { section ->
             val mode = modes[section] ?: ImportMode.SKIP
             val current = ConfigExporter.sectionTree(bridge.exportSection(section))
@@ -204,8 +220,19 @@ object ConfigImporter {
                 SectionPreview(section, mode, emptyList(), emptyList(), emptyList(), 0, emptyList(), false)
             } else {
                 val incoming = plan.sectionData.getValue(section)
-                val final = finalData(current, incoming, mode)
-                diff(section, mode, current, final, secretsFor(section, plan.secrets) != null)
+                val outcome = ConfigImportPlanner.resolve(section, current, incoming, mode, plan.secrets, vpnUris)
+                val isVpn = section == ConfigSection.VPN
+                val skipped = if (isVpn) {
+                    ConfigImportPlanner.removeServersWithoutLink(outcome.data, outcome.secrets, vpnUris)
+                } else emptyList()
+                val diff = diff(section, mode, current, outcome.data, secretsFor(section, plan.secrets) != null)
+                diff.copy(
+                    changedFields = if (isVpn) {
+                        diff.changedFields - "settings" + ConfigImportPlanner.changedVpnSettings(current, outcome.data)
+                    } else diff.changedFields,
+                    skippedServers = skipped,
+                    warnings = ConfigImportPlanner.protectionWarnings(section, current, outcome.data)
+                )
             }
         }
         return ImportPreview(previews, plan.warnings + plan.migrations.map { "Migrated $it" })
@@ -217,22 +244,25 @@ object ConfigImporter {
         val bridge = ConfigDeviceBridge(appCtx)
         val selected = plan.availableSections.filter { (modes[it] ?: ImportMode.SKIP) != ImportMode.SKIP }
         if (com.opsdeck.app.model.SecurityPreferences.isSecretWriteBlocked &&
-            plan.secrets != null &&
-            selected.any { secretsFor(it, plan.secrets) != null }
+            selected.any { it in CREDENTIAL_SECTIONS || secretsFor(it, plan.secrets) != null }
         ) {
             throw ImportFailedException(
-                "Cannot import credentials while Android Keystore is unavailable — unlock device and restart OpsDeck, or import without secrets",
+                "Cannot import credentials while Android Keystore is unavailable — unlock device and restart OpsDeck, or skip the VPN and credential sections",
                 null
             )
         }
-        val lowPowerBefore = runCatching { AppContainer.get(appCtx).securityPreferences.loadVpnSettings().lowPowerBatteryMode }.getOrNull()
+        val vpnBefore = runCatching { AppContainer.get(appCtx).securityPreferences.loadVpnSettings() }.getOrNull()
+        val lowPowerBefore = vpnBefore?.lowPowerBatteryMode
         val snapshot = bridge.snapshot()
         val notes = mutableListOf<ConfigDeviceBridge.ApplyNote>()
         try {
             selected.forEach { section ->
                 val current = ConfigExporter.sectionTree(bridge.exportSection(section))
-                val final = finalData(current, plan.sectionData.getValue(section), modes.getValue(section))
-                notes += bridge.applySection(section, final, plan.secrets)
+                val outcome = ConfigImportPlanner.resolve(
+                    section, current, plan.sectionData.getValue(section), modes.getValue(section), plan.secrets,
+                    if (section == ConfigSection.VPN) bridge.vpnUris() else emptyMap()
+                )
+                notes += bridge.applySection(section, outcome.data, outcome.secrets)
                 // Catalog-backed sections are read back by later sections (e.g. DNS after nodes)
                 AppCatalog.reload(appCtx)
                 afterSectionHookForTests?.invoke(section)
@@ -251,16 +281,21 @@ object ConfigImporter {
             throw ImportFailedException("Import failed and was rolled back: ${t.message ?: t.javaClass.simpleName}", t)
         }
         postApply(appCtx, selected, lowPowerBefore)
+        val needsReconnect = ConfigSection.VPN in selected &&
+            AppContainer.get(appCtx).securityPreferences.loadVpnSettings() != vpnBefore &&
+            VpnImportSignal.markChanged()
         ImportSummary(
             applied = notes,
             skipped = plan.availableSections - selected.toSet(),
-            messages = notes.flatMap { it.messages } + plan.warnings,
+            messages = notes.flatMap { it.messages } + plan.warnings +
+                listOfNotNull("Reconnect the VPN to use the imported settings".takeIf { needsReconnect }),
             sourceAppVersion = plan.envelope.appVersion.ifBlank { "unknown" }
         )
     }
 
-    private fun finalData(current: JsonElement, incoming: JsonElement, mode: ImportMode): JsonElement =
-        if (mode == ImportMode.REPLACE) incoming.deepCopy() else ConfigJsonMerge.merge(current, incoming)
+    /** Writing one of these rewrites stored credentials, also when the file itself has none. */
+    private val CREDENTIAL_SECTIONS =
+        setOf(ConfigSection.VPN, ConfigSection.TAILSCALE, ConfigSection.CLOUD_RE_IP, ConfigSection.SSH_HOST_OVERRIDES)
 
     private fun JsonObject.objOrNull(key: String): JsonObject? =
         get(key)?.takeIf { it.isJsonObject }?.asJsonObject

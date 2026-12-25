@@ -94,7 +94,9 @@ class Rc10VpnAdBlockImprovementsTest {
 
         val clean = AdBlockDomainInspector.inspect(ctx, "clean-site.example.org", settings)
         assertEquals(AdBlockDomainVerdict.NOT_BLOCKED, clean.verdict)
-        assertTrue(clean.matchedSources.isEmpty())
+        assertEquals(listOf(AdBlockDomainInspector.AD_DNS_NOTE), clean.matchedSources)
+        val plainDns = AdBlockDomainInspector.inspect(ctx, "clean-site.example.org", settings.copy(useAdBlockDns = false))
+        assertTrue(plainDns.matchedSources.isEmpty())
     }
 
     @Test

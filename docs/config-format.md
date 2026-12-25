@@ -1,4 +1,4 @@
-# `opsdeck-config` — OpsDeck configuration file format (`1.0.0-rc.19`)
+# `opsdeck-config` — OpsDeck configuration file format (`1.0.0-rc.20`)
 
 OpsDeck exports and imports its whole configuration as one JSON document. The same format is used for an
 optional seed bundled by a private build (the public build bundles none and starts empty). Machine-readable schema:
@@ -16,7 +16,7 @@ optional seed bundled by a private build (the public build bundles none and star
   "format": "opsdeck-config",
   "schemaVersion": 2,
   "minReaderVersion": 1,
-  "appVersion": "1.0.0-rc.19",
+  "appVersion": "1.0.0-rc.20",
   "exportedAt": "2026-12-01T15:04:05Z",
   "sections": { "fleet.nodes": { "version": 1, "data": { "items": [] } } },
   "extensions": {},
@@ -95,7 +95,8 @@ a valid `checksum` is **strictly required** because it is bound as GCM associate
 
 ## 4. Secrets
 
-* **Plain export** (default) has no `secrets` key. It contains no passwords, keys, tokens or proxy URIs.
+* **Plain export** (default) has no `secrets` key. It contains no passwords, keys, tokens or proxy URIs, so it cannot
+  bring VPN servers to another phone. A credential that is not set is left out of an encrypted export.
 * **Export with secrets** adds:
 
 ```json
@@ -146,7 +147,14 @@ Envelope and per-section migrations (`ConfigMigrations` + `SectionMigrations`) r
    applied migrations, and compatibility warnings, with quick presets (*Merge All*, *Replace All*, *Skip Unchanged*).
 3. **Mode per section** — *Merge* (add + update, keep items not in the file), *Replace* (section becomes
    exactly the file's content), *Skip*. Selective import = choosing a subset of sections.
+   - A blank text field in the file does not clear a filled-in one in *Merge*, and a missing or blank credential never
+     clears one on the device in either mode. A passphrase moves together with its key.
+   - VPN, *Merge*: a server with the same connection details as a saved one updates it and keeps its id here. Blocked
+     sites, allowed sites, custom list URLs and app presets are joined; when one side blocks a site and the other allows
+     it, the file decides. Every other VPN setting takes the file's value.
+   - VPN, *Replace*: a setting the file does not contain keeps its value on the device.
 4. **Atomic apply** — all affected stores and passthrough residue are snapshotted, written with synchronous commits,
    and restored to the snapshot if any step fails, followed by instant live runtime reload (`routingMode`, idle
    timeout, AdBlock lists, WorkManager schedules, VPN & ViewModel state). Malformed input never reaches this step.
-5. **Summary** — counts per section, skipped VPN profiles, warnings.
+5. **Summary** — counts per section, skipped VPN profiles, warnings. A running VPN is not restarted; the summary asks for a
+   reconnect when its settings changed.
