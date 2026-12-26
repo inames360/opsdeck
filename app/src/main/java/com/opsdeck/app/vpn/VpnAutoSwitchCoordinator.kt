@@ -49,6 +49,16 @@ internal class VpnAutoSwitchCoordinator(
     @Volatile
     internal var lastAutoSwitchAtMs: Long = 0L
 
+    /** What the user asked for. A change is acted on at once instead of at the next interval. */
+    private data class Wish(val rule: VpnServerSwitchRule, val country: String, val skipHkCn: Boolean)
+
+    private fun VpnSettings.wish() = Wish(
+        switchRule, if (switchRule.usesCountry) preferredCountryCode.trim().uppercase() else "", autoSwitchSkipHkCn
+    )
+
+    /** Wish behind a switch this loop started: a change made while the tunnel restarts is seen by the next loop. */
+    private var wishAtSwitch: Wish? = null
+
     // Outlive a session, because a refresh starts a new one
     private var lastRefreshProfileId: String? = null
     private var lastRefreshAtMs = 0L
@@ -101,6 +111,8 @@ internal class VpnAutoSwitchCoordinator(
             val readSettings: () -> VpnSettings = loadSettings ?: { prefs.loadVpnSettings() }
             val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
             var lastCheckAtMs = clock()
+            var checkedWish = wishAtSwitch ?: readSettings().wish()
+            wishAtSwitch = null
             // When a failover-rule live check fails inside the post-switch cooldown, re-run FULL once cooldown ends.
             var deferredFailoverDueAtMs = 0L
 
@@ -111,8 +123,8 @@ internal class VpnAutoSwitchCoordinator(
                 // Pending forced check / network change / expired deferred failover or retry: skip the interval wait
                 val nowWait = clock()
                 val eventDueAtMs = minOf(if (deferredFailoverDueAtMs > 0L) deferredFailoverDueAtMs else Long.MAX_VALUE, retryDueAtMs())
-                if (!forceCheckRequested.get() && !isNetworkDropDetected() && nowWait < eventDueAtMs) {
-                    val snapSettings = readSettings()
+                val snapSettings = readSettings()
+                if (!forceCheckRequested.get() && !isNetworkDropDetected() && nowWait < eventDueAtMs && snapSettings.wish() == checkedWish) {
                     val snapMode = VpnAutoCheckInterval.fromMinutes(snapSettings.autoCheckIntervalMinutes)
                     val isInteractive = pm?.isInteractive ?: true
                     val isPowerSaveOrDoze = (pm?.isPowerSaveMode == true) || (pm?.isDeviceIdleMode == true)
@@ -197,6 +209,8 @@ internal class VpnAutoSwitchCoordinator(
                     onSwitchToProfile(sessionId, activeProfileId, "")
                     break
                 }
+                val ruleChanged = settings.wish() != checkedWish
+                checkedWish = settings.wish()
                 val gate = VpnHealthPolicy.gateAutoCheck(
                     rule = settings.switchRule,
                     mode = checkMode,
@@ -206,7 +220,8 @@ internal class VpnAutoSwitchCoordinator(
                     nowMs = now,
                     lastCheckAtMs = lastCheckAtMs,
                     intervalMs = intervalMs,
-                    lastAutoSwitchAtMs = lastAutoSwitchAtMs
+                    lastAutoSwitchAtMs = lastAutoSwitchAtMs,
+                    ruleChanged = ruleChanged
                 )
                 if (gate == VpnHealthPolicy.AutoCheckGate.SKIP) {
                     if (currentSwitchRule() != settings.switchRule) {
@@ -290,7 +305,7 @@ internal class VpnAutoSwitchCoordinator(
                     }
 
                     // While the current tunnel is healthy, don't test all servers with the screen off or in battery saver
-                    if (pm != null && (!pm.isInteractive || pm.isPowerSaveMode) && normalizedLive > 0L) {
+                    if (pm != null && (!pm.isInteractive || pm.isPowerSaveMode) && normalizedLive > 0L && !ruleChanged) {
                         applySessionHealth(sessionId) {
                             it.copy(
                                 lastDelayMs = normalizedLive,
@@ -402,6 +417,7 @@ internal class VpnAutoSwitchCoordinator(
                         if (!isActive || !isLiveSession(sessionId)) break
                         deferredFailoverDueAtMs = 0L
                         lastAutoSwitchAtMs = checkedAt
+                        wishAtSwitch = checkedWish
                         SafeLog.i(TAG, "Auto-switching VPN server: ${decision.reason}")
                         onSwitchToProfile(sessionId, nextTarget.id, decision.reason)
                         break

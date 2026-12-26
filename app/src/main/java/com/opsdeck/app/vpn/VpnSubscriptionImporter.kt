@@ -143,3 +143,22 @@ object VpnSubscriptionImporter {
         }
     }
 }
+
+/**
+ * Adds the servers found on nodes ([uriByHost]: node name to share link). A server that is already saved is linked to
+ * its node instead of added twice.
+ */
+fun VpnSettings.withNodeServers(uriByHost: Map<String, String>): VpnSettings {
+    var servers = profiles
+    uriByHost.forEach { (host, uri) ->
+        val found = VpnSubscriptionImporter.parseSubscriptionPayload(uri).firstOrNull() ?: return@forEach
+        val key = VpnSubscriptionImporter.canonicalProfileKey(found.vlessUri)
+        val known = servers.find { VpnSubscriptionImporter.canonicalProfileKey(it.vlessUri) == key }
+        servers = when {
+            known == null -> VpnSubscriptionImporter.mergeImported(servers, listOf(found.copy(nodeHostname = host))).profiles
+            known.nodeHostname.isBlank() -> servers.map { if (it.id == known.id) it.copy(nodeHostname = host) else it }
+            else -> servers
+        }
+    }
+    return if (servers == profiles) this else copy(profiles = servers, activeProfileId = activeProfileId ?: servers.first().id)
+}

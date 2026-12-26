@@ -5,6 +5,17 @@ All notable changes to OpsDeck are documented here. Versions follow `MAJOR.MINOR
 stage*100 + N` (stage 0 = pre, 1 = rc, 2 = final). Pre-releases up to 1.0.0-pre.99 used
 `major*1_000_000 + minor*10_000 + patch*100 + N`, which had no room after pre.99.
 
+## 1.0.0-rc.28 (versionCode 10000128) — 2026-12-26 — RELEASE CANDIDATE
+Fixes from an audit of the new VPN tab. Saved settings and configuration files stay as they are. Checked in tests, not on a physical device.
+- Apps: "Only chosen apps" and "All except chosen apps" each keep their own list. Before, changing between them kept one list and so reversed its meaning: apps chosen for the VPN went around it.
+- Server: choosing "Fastest", or another country, while connected tests the servers and switches at once instead of at the next test (30 minutes by default).
+- Server: each choice remembers its switch. Looking at "Fastest" and going back to "I choose" no longer turns the backup server on again.
+- Server: while a backup is in use, the list shows "Backup in use" and "Your choice". "Apply and reconnect" no longer makes the backup your choice.
+- Home: before connecting, an automatic choice shows its rule ("Fastest in Japan") instead of a server it may not use. When the server in use is in another country, the row says so.
+- Add a server: a wrong link or a failed subscription is explained below the field; the message used to be hidden behind the sheet.
+- Add a server: "Get from my nodes" also adds the VPN servers it finds on your nodes. Before, it only updated saved ones.
+- More settings: the test interval is greyed out when no tests are needed. Ads only no longer says "Tap to block ads" while it is starting.
+
 ## 1.0.0-rc.27 (versionCode 10000127) — 2026-12-26 — RELEASE CANDIDATE
 Last part of the redesign: Settings, alerts and the other sheets. Saved settings and configuration files stay as they are. Checked in tests and rendered screens, not on a physical device.
 - Settings: a list that shows what is set, instead of one long page. A row opens its page; Back returns to the list.

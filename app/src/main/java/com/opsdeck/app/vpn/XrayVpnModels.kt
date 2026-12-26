@@ -144,6 +144,9 @@ data class VpnSettings(
     @SerializedName("keepPushServices") val keepPushServices: Boolean = false,
     @SerializedName("perAppMode") val perAppMode: PerAppProxyMode = PerAppProxyMode.ALL_APPS,
     @SerializedName("selectedAppPackages") val selectedAppPackages: List<String> = emptyList(),
+    /** The chosen apps of each mode while the other one is in use, see [withPerAppMode]; null = never kept. */
+    @SerializedName("onlyModeApps") val onlyModeApps: List<String>? = null,
+    @SerializedName("bypassModeApps") val bypassModeApps: List<String>? = null,
     @SerializedName("customPerAppPresets") val customPerAppPresets: List<CustomPerAppPreset> = emptyList(),
     /** Shorter idle-connection timeouts, fewer server tests and traffic samples, and host sync at most every 60 minutes. */
     @SerializedName("lowPowerBatteryMode") val lowPowerBatteryMode: Boolean = true,
@@ -153,6 +156,8 @@ data class VpnSettings(
     @SerializedName("autoConnectOnBoot") val autoConnectOnBoot: Boolean = false,
     /** 6-rule proxy server switching policy. */
     @SerializedName("switchRule") val switchRule: VpnServerSwitchRule = VpnServerSwitchRule.MANUAL_FAILOVER,
+    /** Names of the [VpnServerChooser] choices whose switch the user turned off, so coming back to one keeps it off. */
+    @SerializedName("chooserSwitchesOff") val chooserSwitchesOff: List<String>? = null,
     /** Preferred country code for Country Best / Country + Global Fallback rules (e.g. "DE"); blank = none chosen. */
     @SerializedName("preferredCountryCode") val preferredCountryCode: String = "",
     /** Off by default: automatic switching never picks a server tagged Hong Kong or China, where many AI services refuse access. */

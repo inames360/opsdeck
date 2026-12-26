@@ -9,6 +9,8 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.IconButton
 import com.opsdeck.app.vpn.withPickedServer
+import com.opsdeck.app.ui.vpn.VpnAddField
+import com.opsdeck.app.ui.vpn.VpnAddNotice
 import com.opsdeck.app.ui.vpn.VpnAddServerSheet
 import com.opsdeck.app.ui.vpn.VpnEverydaySettingsCard
 import com.opsdeck.app.ui.vpn.VpnExpertCard
@@ -134,8 +136,11 @@ fun VpnControlPanel(
     val lastSwitchReason by vpnViewModel.lastSwitchReason.collectAsStateWithLifecycle()
 
     val pages = rememberVpnPageStack()
-    var showTrafficSheet by rememberSaveable { mutableStateOf(false) }
-    var showAddServerSheet by rememberSaveable { mutableStateOf(false) }
+    // Not saved: after the app was recreated behind the app lock, a restored sheet would cover the lock
+    var showTrafficSheet by remember { mutableStateOf(false) }
+    var showAddServerSheet by remember { mutableStateOf(false) }
+    // Shown in the sheet, because a message of the page would be hidden behind it
+    var addServerNotice by remember { mutableStateOf<VpnAddNotice?>(null) }
 
     var importUriInput by remember { mutableStateOf("") }
     var subscriptionUrlInput by remember { mutableStateOf("") }
@@ -283,8 +288,11 @@ fun VpnControlPanel(
         pendingStartProfileId = null
     }
 
-    /** [picked]: the user chose this server, so an automatic rule must not replace it later. */
-    fun requestConnect(profileId: String?, honorSwitchRule: Boolean = true, picked: Boolean = false) {
+    /**
+     * [picked]: the user chose this server, so an automatic rule must not replace it later.
+     * [isRestart]: the server in use starts again. It may be a backup, so the user's own choice stays as it is.
+     */
+    fun requestConnect(profileId: String?, honorSwitchRule: Boolean = true, picked: Boolean = false, isRestart: Boolean = false) {
         val currentSettings = vpnViewModel.uiState.value.settings
         val anySynced = currentSettings.profiles.any { VpnServerSwitchEngine.isSyncedProfile(it) }
         val targetProfile = currentSettings.profiles.find { it.id == profileId } ?: currentSettings.activeProfile
@@ -310,7 +318,11 @@ fun VpnControlPanel(
             return
         }
         val targetId = targetProfile.id
-        val chosen = if (picked) currentSettings.withPickedServer(targetId) else currentSettings.withChosenServer(targetId)
+        val chosen = when {
+            isRestart -> currentSettings.copy(adBlockOnlyMode = false)
+            picked -> currentSettings.withPickedServer(targetId)
+            else -> currentSettings.withChosenServer(targetId)
+        }
         if (chosen != currentSettings) vpnViewModel.persistSettings(chosen, markDirtyIfConnected = false)
         vpnViewModel.clearPendingConfigChanges()
         val prepIntent = if (currentSettings.tunnelMode == VpnTunnelMode.PROXY_ONLY) null else VpnService.prepare(context)
@@ -366,7 +378,7 @@ fun VpnControlPanel(
         when {
             live.state != VpnConnectionState.CONNECTED && live.state != VpnConnectionState.CONNECTING -> return
             live.activeProfileId == OpsDeckVpnService.PROFILE_ID_ADBLOCK_ONLY -> requestBlockAdOnly(true)
-            else -> requestConnect(live.activeProfileId, honorSwitchRule = false)
+            else -> requestConnect(live.activeProfileId, honorSwitchRule = false, isRestart = true)
         }
     }
 
@@ -503,6 +515,7 @@ fun VpnControlPanel(
                             settings = settings,
                             server = effectiveActiveProfile,
                             isAdsOnly = isAdBlockOnlyMode,
+                            isConnected = isConnected,
                             activeRuleCount = if (isConnected && runtime.adBlockEnabled) runtime.adBlockDomainCount else 0,
                             onOpenTraffic = { showTrafficSheet = true },
                             onOpen = pages::open,
@@ -524,7 +537,10 @@ fun VpnControlPanel(
                     actions = serverActions,
                     onChangeRule = { vpnViewModel.persistSettings(it, markDirtyIfConnected = false) },
                     onTestSpeed = { runLatencyTest(vpnViewModel, context, messenger) },
-                    onAddServer = { showAddServerSheet = true }
+                    onAddServer = {
+                        addServerNotice = null
+                        showAddServerSheet = true
+                    }
                 )
 
                 VpnPage.ADBLOCK -> vpnAdBlockPageItems(
@@ -598,14 +614,18 @@ fun VpnControlPanel(
     if (showAddServerSheet) {
         VpnAddServerSheet(
             linkInput = importUriInput,
-            onLinkInputChange = { importUriInput = it },
+            onLinkInputChange = {
+                importUriInput = it
+                addServerNotice = null
+            },
+            notice = addServerNotice,
             onImportLink = {
                 val count = vpnViewModel.quickImportBulk(importUriInput)
                 if (count <= 0) {
                     val existingIdsBefore = vpnViewModel.uiState.value.settings.profiles.map { it.id }.toSet()
                     val single = vpnViewModel.quickImportVless(importUriInput)
                     if (single == null) {
-                        messenger.notify(context, resources.getString(R.string.vpn_uri_invalid), FeedbackLevel.ERROR)
+                        addServerNotice = VpnAddNotice(VpnAddField.LINK, resources.getString(R.string.vpn_uri_invalid), isError = true)
                     } else if (single.id in existingIdsBefore) {
                         importUriInput = ""
                         showAddServerSheet = false
@@ -622,17 +642,26 @@ fun VpnControlPanel(
                 }
             },
             subscriptionInput = subscriptionUrlInput,
-            onSubscriptionInputChange = { subscriptionUrlInput = it },
+            onSubscriptionInputChange = {
+                subscriptionUrlInput = it
+                addServerNotice = null
+            },
             onImportSubscription = {
+                addServerNotice = null
+                /** The import may outlive the sheet. */
+                fun tell(text: String, isError: Boolean) {
+                    if (showAddServerSheet) addServerNotice = VpnAddNotice(VpnAddField.SUBSCRIPTION, text, isError)
+                    else messenger.notify(context, text, if (isError) FeedbackLevel.ERROR else FeedbackLevel.INFO)
+                }
                 vpnViewModel.importSubscriptionUrl(subscriptionUrlInput) { added, updated, total, err ->
                     if (err != null) {
-                        messenger.notify(context, err, FeedbackLevel.ERROR)
+                        tell(err, isError = true)
                     } else if (updated > 0) {
                         subscriptionUrlInput = ""
                         showAddServerSheet = false
                         messenger.notify(context, resources.getString(R.string.vpn_sub_updated, added, updated, total), FeedbackLevel.SUCCESS)
                     } else if (added == 0) {
-                        messenger.notify(context, resources.getString(R.string.vpn_sub_all_saved, total), FeedbackLevel.INFO)
+                        tell(resources.getString(R.string.vpn_sub_all_saved, total), isError = false)
                     } else {
                         subscriptionUrlInput = ""
                         showAddServerSheet = false
@@ -653,8 +682,10 @@ fun VpnControlPanel(
             },
             onSyncNodes = {
                 showAddServerSheet = false
-                vpnViewModel.syncAllLinkedProfiles(nodes) { ok, total ->
-                    if (total == 0) {
+                vpnViewModel.syncServersFromNodes(nodes) { ok, total, added ->
+                    if (added > 0) {
+                        messenger.notify(context, resources.getString(R.string.vpn_nodes_added, added, ok), FeedbackLevel.SUCCESS)
+                    } else if (total == 0) {
                         messenger.notify(context, resources.getString(R.string.vpn_sync_none), FeedbackLevel.WARNING)
                     } else {
                         messenger.notify(

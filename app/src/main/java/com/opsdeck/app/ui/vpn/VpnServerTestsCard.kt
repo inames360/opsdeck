@@ -51,6 +51,8 @@ internal fun VpnServerTestsCard(
     var showCustomUrlInput by remember(currentUrl) { mutableStateOf(!isPresetUrl) }
     var customUrlDraft by remember(currentUrl) { mutableStateOf(if (isPresetUrl) "" else currentUrl) }
     val selectedInterval = VpnAutoCheckInterval.fromMinutes(settings.autoCheckIntervalMinutes)
+    // On the user's own server without a backup there is nothing to compare
+    val isUsed = settings.switchRule.usesPeriodicCheck
     AppCard {
         Text(
             text = stringResource(R.string.vpn_auto_latency_test),
@@ -58,7 +60,7 @@ internal fun VpnServerTestsCard(
             color = AppColors.textPrimary
         )
         Text(
-            text = when (selectedInterval) {
+            text = if (!isUsed) stringResource(R.string.vpn_auto_latency_unused) else when (selectedInterval) {
                 VpnAutoCheckInterval.NEVER -> stringResource(R.string.vpn_auto_latency_off)
                 VpnAutoCheckInterval.ON_DISCONNECT_ONLY -> stringResource(R.string.vpn_auto_latency_drop)
                 else -> stringResource(R.string.vpn_int_periodic, stringResource(selectedInterval.shortRes))
@@ -76,6 +78,7 @@ internal fun VpnServerTestsCard(
                 val isSel = selectedInterval == interval
                 FilterChip(
                     selected = isSel,
+                    enabled = isUsed,
                     onClick = { onSelectInterval(interval) },
                     label = {
                         Text(
