@@ -369,11 +369,17 @@ class ScreenRenderTest {
         session: VpnRuntimeSnapshot? = null,
         adBlockOnly: Boolean = false,
         rule: com.opsdeck.app.vpn.VpnServerSwitchRule = com.opsdeck.app.vpn.VpnServerSwitchRule.MANUAL_FAILOVER,
+        apps: com.opsdeck.app.vpn.PerAppProxyMode = com.opsdeck.app.vpn.PerAppProxyMode.ALL_APPS,
         interact: () -> Unit = {}
     ) {
         OpsDeckVpnService.resetStateForTests()
         session?.let(::fakeVpnSession)
         val context = composeRule.activity.applicationContext
+        installApps(
+            context, "com.anthropic.claude" to "Claude", "com.openai.chatgpt" to "ChatGPT", "com.google.android.gm" to "Gmail",
+            "com.android.chrome" to "Chrome", "org.telegram.messenger" to "Telegram", "com.spotify.music" to "Spotify",
+            "com.tencent.mm" to "WeChat", "com.eg.android.AlipayGphone" to "Alipay", "com.example.notes" to "Field notes"
+        )
         androidx.work.testing.WorkManagerTestInitHelper.initializeTestWorkManager(context)
         val now = System.currentTimeMillis()
         val profiles = listOf(
@@ -387,6 +393,10 @@ class ScreenRenderTest {
         AppContainer.get(context).securityPreferences.saveVpnSettings(
             VpnSettings(
                 profiles = profiles, activeProfileId = "p0", adBlockOnlyMode = adBlockOnly, switchRule = rule, preferredCountryCode = "JP",
+                perAppMode = apps, selectedAppPackages = listOf("com.anthropic.claude", "com.google.android.gm", "com.android.chrome"),
+                customPerAppPresets = if (apps == com.opsdeck.app.vpn.PerAppProxyMode.ALL_APPS) emptyList() else listOf(
+                    com.opsdeck.app.vpn.CustomPerAppPreset("c1", "Work phone", com.opsdeck.app.vpn.PerAppProxyMode.ONLY_SELECTED, listOf("com.android.chrome", "com.google.android.gm"))
+                ),
                 customBlockedDomains = listOf("ads.example.com"), customAllowedDomains = listOf("shop.example.com")
             )
         )
@@ -414,6 +424,22 @@ class ScreenRenderTest {
     @Test @Config(qualifiers = TALL) fun vpnAdBlockTall() = renderVpn("vpn_adblock_full", ThemeMode.DARK, R.string.vpn_page_adblock)
     @Test @Config(qualifiers = TALL) fun vpnAdBlockTallLight() = renderVpn("vpn_adblock_full", ThemeMode.LIGHT, R.string.vpn_page_adblock)
     @Test @Config(qualifiers = TALL) fun vpnAppsTall() = renderVpn("vpn_apps_full", ThemeMode.DARK, R.string.vpn_page_apps)
+    @Test @Config(qualifiers = TALL) fun vpnAppsOnly() = renderVpn("vpn_apps_only", ThemeMode.DARK, R.string.vpn_page_apps, apps = com.opsdeck.app.vpn.PerAppProxyMode.ONLY_SELECTED)
+    @Test fun vpnAppsBypass() = renderVpn("vpn_apps_bypass", ThemeMode.LIGHT, R.string.vpn_page_apps, apps = com.opsdeck.app.vpn.PerAppProxyMode.BYPASS_SELECTED)
+    @Test fun vpnAppsLargeFont() {
+        org.robolectric.RuntimeEnvironment.setFontScale(1.5f)
+        renderVpn("vpn_apps_font150", ThemeMode.DARK, R.string.vpn_page_apps, apps = com.opsdeck.app.vpn.PerAppProxyMode.ONLY_SELECTED)
+    }
+    @Test fun vpnAdBlockLargeFont() {
+        org.robolectric.RuntimeEnvironment.setFontScale(1.5f)
+        renderVpn("vpn_adblock_font150", ThemeMode.DARK, R.string.vpn_page_adblock)
+    }
+    @Test @Config(qualifiers = TALL) fun vpnAdBlockScope() = renderVpn("vpn_adblock_scope", ThemeMode.DARK, R.string.vpn_page_adblock, apps = com.opsdeck.app.vpn.PerAppProxyMode.ONLY_SELECTED)
+    @Test @Config(qualifiers = TALL) fun vpnFilterLists() = renderVpn("vpn_filter_lists", ThemeMode.DARK, R.string.vpn_page_adblock) { clickText("Filter lists") }
+    @Test fun vpnBrokenSite() = renderVpn("vpn_broken_site", ThemeMode.DARK, R.string.vpn_page_adblock) { clickText("Site or app not working?") }
+    @Test @Config(qualifiers = "b+zh+Hant-w400dp-h1300dp-xhdpi") fun vpnAppsChinese() = renderVpn("vpn_apps_zh", ThemeMode.DARK, R.string.vpn_page_apps, apps = com.opsdeck.app.vpn.PerAppProxyMode.ONLY_SELECTED)
+    @Test @Config(qualifiers = "b+zh+Hant-w400dp-h1300dp-xhdpi") fun vpnAdBlockChinese() = renderVpn("vpn_adblock_zh", ThemeMode.DARK, R.string.vpn_page_adblock)
+    @Test @Config(qualifiers = "b+zh+Hant-w400dp-h1300dp-xhdpi") fun vpnMoreChinese() = renderVpn("vpn_more_zh", ThemeMode.DARK, R.string.vpn_page_more)
     @Test @Config(qualifiers = TALL) fun vpnMoreTall() = renderVpn("vpn_more_full", ThemeMode.DARK, R.string.vpn_page_more)
     @Test fun vpnTrafficSheet() = renderVpn("vpn_traffic", ThemeMode.DARK, R.string.vpn_traffic_title)
     @Test fun vpnTrafficSheetLight() = renderVpn("vpn_traffic", ThemeMode.LIGHT, R.string.vpn_traffic_title)

@@ -7,6 +7,8 @@ import androidx.compose.ui.res.stringResource
 import com.opsdeck.app.R
 import com.opsdeck.app.vpn.AdBlockListManager
 import com.opsdeck.app.vpn.LanInterfaceKind
+import com.opsdeck.app.vpn.PerAppPresets
+import com.opsdeck.app.vpn.PerAppProxyMode
 import com.opsdeck.app.vpn.VpnAutoCheckInterval
 import com.opsdeck.app.vpn.VpnConnectionState
 import com.opsdeck.app.vpn.VpnHealth
@@ -88,6 +90,49 @@ internal val VpnRoutingMode.hintRes: Int
         VpnRoutingMode.BYPASS_LAN_AND_CN -> R.string.vpn_traffic_cn_hint
         VpnRoutingMode.BYPASS_LAN_CN_HK -> R.string.vpn_traffic_hk_hint
     }
+
+@get:StringRes
+internal val PerAppProxyMode.titleRes: Int
+    get() = when (this) {
+        PerAppProxyMode.ALL_APPS -> R.string.vpn_apps_all
+        PerAppProxyMode.BYPASS_SELECTED -> R.string.vpn_apps_mode_bypass
+        PerAppProxyMode.ONLY_SELECTED -> R.string.vpn_apps_mode_only
+    }
+
+@get:StringRes
+internal val PerAppProxyMode.hintRes: Int
+    get() = when (this) {
+        PerAppProxyMode.ALL_APPS -> R.string.vpn_apps_mode_all_hint
+        PerAppProxyMode.BYPASS_SELECTED -> R.string.vpn_apps_mode_bypass_hint
+        PerAppProxyMode.ONLY_SELECTED -> R.string.vpn_apps_mode_only_hint
+    }
+
+/** Name of a built-in app group, or null for one without a translated name. */
+@StringRes
+internal fun appGroupTitleRes(groupId: String): Int? = when (groupId) {
+    PerAppPresets.AI_APPS.id -> R.string.vpn_group_ai
+    PerAppPresets.GFW_GLOBAL.id -> R.string.vpn_group_blocked_cn
+    PerAppPresets.GOOGLE_SUITE.id -> R.string.vpn_group_google
+    PerAppPresets.SOCIAL_CHAT.id -> R.string.vpn_group_social
+    PerAppPresets.BROWSERS.id -> R.string.vpn_group_browsers
+    PerAppPresets.DEV_CLOUD.id -> R.string.vpn_group_work
+    PerAppPresets.MEDIA_NEWS.id -> R.string.vpn_group_media
+    PerAppPresets.BYPASS_CN_LOCAL.id -> R.string.vpn_group_cn
+    else -> null
+}
+
+/** Tag of an app row for [PerAppPresets.categoryTagFor]. */
+@StringRes
+internal fun appTagRes(tag: String): Int? = when (tag) {
+    "AI" -> R.string.vpn_group_ai
+    "Browser" -> R.string.vpn_group_browsers
+    "Google" -> R.string.vpn_group_google
+    "Social" -> R.string.vpn_group_social
+    "Dev" -> R.string.vpn_group_work
+    "Media" -> R.string.vpn_group_media
+    "CN" -> R.string.vpn_group_cn
+    else -> null
+}
 
 @get:StringRes
 internal val VpnTunnelMode.shortRes: Int

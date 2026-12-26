@@ -284,7 +284,7 @@ fun ServicesScreen(
                                 text = if (vpnState.state == VpnConnectionState.CONNECTED) {
                                     "${vpnState.routingMode.label} · ${vpnState.perAppSummary}${if (vpnState.adBlockEnabled) " · AdBlock" else ""}"
                                 } else {
-                                    "Per-App Proxy · No-Routing Direct Mode · Built-in AdBlock"
+                                    "Choose servers, apps and ad blocking"
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = AppColors.textSecondary

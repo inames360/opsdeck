@@ -1,18 +1,13 @@
 package com.opsdeck.app.vpn
 
-enum class PerAppProxyMode(val label: String, val subtitle: String) {
-    ALL_APPS(
-        label = "All Apps",
-        subtitle = "Proxy every installed app (OpsDeck itself is bypassed to prevent SSH loops)"
-    ),
-    BYPASS_SELECTED(
-        label = "Bypass Selected",
-        subtitle = "Proxy all apps EXCEPT the ones you select below"
-    ),
-    ONLY_SELECTED(
-        label = "Only Selected",
-        subtitle = "Proxy ONLY the apps you select below (all other apps go direct)"
-    )
+enum class PerAppProxyMode {
+    ALL_APPS,
+
+    /** The selected apps connect directly, all others use the VPN. */
+    BYPASS_SELECTED,
+
+    /** Only the selected apps use the VPN. */
+    ONLY_SELECTED
 }
 
 enum class PerAppPresetApplyMode {

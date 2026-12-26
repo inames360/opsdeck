@@ -10,7 +10,7 @@ import com.opsdeck.app.model.FleetNode
 import com.opsdeck.app.ui.components.VpnControlPanel
 
 /**
- * Dedicated top-level VPN tab hosting Xray-core VPN controls, Per-App Proxy (with curated presets & custom presets),
+ * Dedicated top-level VPN tab hosting Xray-core VPN controls, app choice (with groups and saved lists),
  * No-Routing / Split-LAN toggle, Low-Power Always-On Mode, and selectable AdBlock filter lists.
  */
 @Composable

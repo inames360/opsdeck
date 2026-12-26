@@ -150,13 +150,13 @@ class Rc3UiUxAuditTest {
         val row = uiSource("components/SettingControls.kt")
         assertTrue(row.contains("role = Role.Switch"))
         assertTrue(row.contains("Switch(checked = checked, onCheckedChange = null)"))
-        listOf("vpn/VpnAdBlockSection.kt", "vpn/VpnMoreSettings.kt").forEach { path ->
+        listOf("vpn/VpnAdBlockPage.kt", "vpn/VpnMoreSettings.kt").forEach { path ->
             val src = uiSource(path)
             assertTrue("$path should still have switches", src.contains("SwitchRow("))
             assertFalse("$path: use SwitchRow, not a bare Switch", Regex("""\bSwitch\(""").containsMatchIn(src))
         }
-        assertTrue(uiSource("vpn/VpnPerAppSection.kt").contains("No apps match the search."))
-        assertTrue(uiSource("vpn/VpnPerAppSection.kt").contains("role = Role.Checkbox"))
+        assertTrue(uiSource("vpn/VpnAppsPage.kt").contains("R.string.vpn_apps_none_found"))
+        assertTrue(uiSource("vpn/VpnAppsPage.kt").contains("role = Role.Checkbox"))
     }
 
     @Test
