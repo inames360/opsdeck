@@ -125,6 +125,12 @@ fun VpnSettings.trafficRouteRules(main: VpnProfile, appIds: Map<String, Int>, se
     }
 }
 
+/** Without a TUN Android cannot tell which app a connection belongs to, so [hasTun] off leaves the apps out. */
+fun VpnSettings.trafficRouteRules(context: Context, main: VpnProfile, hasTun: Boolean): List<TrafficRouteRule> {
+    val appIds = if (hasTun && usesTrafficRoutes) ConnectionApps.installedAppIds(context) else emptyMap()
+    return trafficRouteRules(main, appIds, context.packageName)
+}
+
 /** Tells Xray which app opened a connection, so apps can take different ways out while all of them stay in the VPN. */
 object ConnectionApps {
     /** Android names the owner of a connection to the VPN app since version 10. */
@@ -139,8 +145,9 @@ object ConnectionApps {
         return context.packageManager.getInstalledApplications(0).associate { it.packageName to it.uid % IDS_PER_USER }
     }
 
-    fun finder(context: Context): ProcessFinder? {
-        if (!isSupported) return null
+    /** Null when no route has apps, so connections are not looked up for nothing. */
+    fun finderFor(routes: List<TrafficRouteRule>, context: Context): ProcessFinder? {
+        if (!isSupported || routes.none { it.appIds.isNotEmpty() }) return null
         val manager = context.getSystemService(ConnectivityManager::class.java) ?: return null
         return ProcessFinder { network, sourceIp, sourcePort, targetIp, targetPort ->
             // Called from Go for each new connection. Unknown means that the rules for sites decide.

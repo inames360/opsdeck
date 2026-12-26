@@ -356,11 +356,7 @@ class OpsDeckVpnService : VpnService() {
             activeLocalHttpProxy = localProxy
 
             val resolvedAb = abInputs ?: VpnServiceRuntimeSupport.AdBlockRuntimeInputs(emptyList(), false, false, 0)
-            val trafficRoutes = if (isAdBlockOnly) emptyList() else {
-                // Without a TUN Android cannot tell which app a connection belongs to
-                val appIds = if (isProxyOnly || !settings.usesTrafficRoutes) emptyMap() else ConnectionApps.installedAppIds(applicationContext)
-                settings.trafficRouteRules(profile, appIds, packageName)
-            }
+            val trafficRoutes = if (isAdBlockOnly) emptyList() else settings.trafficRouteRules(applicationContext, profile, hasTun = !isProxyOnly)
             val configJson = VpnCoreLaunchSupport.buildCoreConfigJson(
                 isAdBlockOnly = isAdBlockOnly,
                 isProxyOnly = isProxyOnly,
@@ -422,7 +418,7 @@ class OpsDeckVpnService : VpnService() {
                 configJson = configJson,
                 tunFd = tunFdValue,
                 timeoutMs = CORE_START_TIMEOUT_MS,
-                appFinder = if (trafficRoutes.any { it.appIds.isNotEmpty() }) ConnectionApps.finder(applicationContext) else null,
+                appFinder = ConnectionApps.finderFor(trafficRoutes, applicationContext),
                 onTimedOut = {
                     // Close only the PFD created by this start attempt so a newer reconnect's TUN is never closed.
                     closeTunInterface(expected = establishedPfd)
