@@ -198,7 +198,7 @@ object VpnServiceRuntimeSupport {
         val secretBytes = ByteArray(12)
         SecureRandom().nextBytes(secretBytes)
         val password = secretBytes.joinToString("") { "%02x".format(it) }
-        return OpsDeckVpnService.LocalHttpProxyEndpoint(port = port, username = "sbx", password = password)
+        return OpsDeckVpnService.LocalHttpProxyEndpoint(port = port, username = "sbx", password = password, sshUsername = "sbx-ssh")
     }
 
     internal const val STALE_NEGATIVE_CACHE_MAX_AGE_MS = 90_000L

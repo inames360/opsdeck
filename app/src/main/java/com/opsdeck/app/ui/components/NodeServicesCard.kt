@@ -80,6 +80,20 @@ internal fun containerState(status: String): ContainerState {
 
 internal val NodeService.isActive: Boolean get() = status.equals("ACTIVE", ignoreCase = true)
 
+/** Not reachable now. What ran on it at the last check says nothing about what runs now. */
+internal val FleetNode.isGone: Boolean get() = !isOnline && !isUnprobed
+
+/** Stands in for the services of a node that is offline. */
+@Composable
+internal fun OfflineServicesCard(node: FleetNode, modifier: Modifier = Modifier) {
+    val seen = listOf(node.containers.size to "container", node.services.size to "system service")
+        .filter { it.first > 0 }
+        .joinToString(" and ") { (count, noun) -> "$count $noun${if (count == 1) "" else "s"}" }
+    SettingsGroup(title = node.hostname, modifier = modifier) {
+        StateLine(name = "Node is offline", detail = "$seen at the last check", state = "Unknown", level = StatusLevel.UNKNOWN)
+    }
+}
+
 /** Containers and system services of one node: what is broken first, working system services folded into one row. */
 @Composable
 internal fun NodeServicesCard(

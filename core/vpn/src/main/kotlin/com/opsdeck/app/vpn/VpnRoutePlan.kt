@@ -20,7 +20,8 @@ internal class VpnRoutePlan(
     private val tunInbound: Boolean,
     private val allowLanProxy: Boolean,
     customAllowedDomains: List<String>,
-    cnAllowedDomains: Set<String>
+    cnAllowedDomains: Set<String>,
+    private val sshProxyUser: String = ""
 ) {
     private val bypassCountries: List<String> = if (routingMode == VpnRoutingMode.GLOBAL_NO_ROUTING) {
         emptyList()
@@ -119,6 +120,11 @@ internal class VpnRoutePlan(
     }
 
     private fun addCountryRules(rules: JsonArray) {
+        // A firewall that blocks SSH blocks it to Hong Kong too; only servers inside China are better reached directly.
+        if (sshProxyUser.isNotEmpty()) {
+            if (bypassCn && hasGeoIpData) rules.add(XrayConfigSections.rule("direct", ips = listOf("geoip:cn"), user = sshProxyUser))
+            rules.add(XrayConfigSections.rule("proxy", user = sshProxyUser))
+        }
         // Keep Google & frontier AI services on proxy before GeoIP direct rules so HK/regional CDN edge IPs never bypass.
         if (hasGeoData) rules.add(XrayConfigSections.rule("proxy", domains = listOf("geosite:google", "geosite:category-ai-!cn")))
         if (hasGeoIpData) {

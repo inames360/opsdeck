@@ -248,6 +248,12 @@ class ScreenRenderTest {
     }
     @Test fun toolsLargeFont() { org.robolectric.RuntimeEnvironment.setFontScale(1.5f); render("tools_font150", ThemeMode.DARK) { WithChrome(NavTab.TOOLS) { Tools(ToolsSegment.PERFORMANCE) } } }
     @Test fun servicesLargeFont() { org.robolectric.RuntimeEnvironment.setFontScale(1.5f); render("services_font150", ThemeMode.DARK) { WithChrome(NavTab.SERVICES) { Services() } } }
+    @Test @Config(qualifiers = "b+zh+Hant-w400dp-h860dp-xhdpi") fun vpnRepairChinese() = render("vpn_repair_zh", ThemeMode.DARK) {
+        com.opsdeck.app.ui.vpn.VpnRecoverySheet("JP · Tokyo", "https://example.com", {}, {}, {}, {})
+    }
+    @Test fun vpnRepairLight() = render("vpn_repair", ThemeMode.LIGHT) {
+        com.opsdeck.app.ui.vpn.VpnRecoverySheet("JP · Tokyo", "https://example.com", {}, {}, {}, {})
+    }
     @Test fun terminalLight() = render("terminal", ThemeMode.LIGHT) {
         WithChrome(NavTab.TOOLS) { com.opsdeck.app.ui.screens.ActionsScreen(nodes = nodes, onCopyText = {}) }
     }

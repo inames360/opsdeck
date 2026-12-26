@@ -72,6 +72,7 @@ internal object VpnCoreLaunchSupport {
             localHttpProxyPort = localProxy.port,
             localHttpProxyUser = localProxy.username,
             localHttpProxyPassword = localProxy.password,
+            localSshProxyUser = localProxy.sshUsername,
             localSocksProxyPort = if (localSocksPort > 0) localSocksPort else VpnServiceRuntimeSupport.selectLocalSocksPort(isProxyOnly, lanPorts.portSet + localProxy.port),
             hasGeoIpData = hasGeoipDat,
             bypassGeoIpCountries = settings.bypassGeoIpCountries,

@@ -44,10 +44,20 @@ class MaintenanceViewModel(
 
     private var activeActionJob: Job? = null
 
+    /** Number of the newest task. A cancelled one ends later and must not touch what the next one shows. */
+    private var latestRun = 0
+
+    private fun finish(run: Int) {
+        if (run != latestRun) return
+        _uiState.update { it.copy(isExecuting = false, activeActionName = null) }
+        activeActionJob = null
+    }
+
     fun initialFallbackNode(nodes: List<FleetNode>): FleetNode? =
         nodes.firstOrNull() ?: container.nodeTelemetryGateway.getInitialNodes().firstOrNull()
 
     fun cancelActiveAction(hostname: String? = null) {
+        latestRun++
         activeActionJob?.cancel()
         activeActionJob = null
         _uiState.update { cur ->
@@ -71,6 +81,7 @@ class MaintenanceViewModel(
     ) {
         if (_uiState.value.isExecuting) return
         val hostKey = displayHost.lowercase()
+        val run = ++latestRun
         activeActionJob = viewModelScope.launch {
             onClearError()
             val header = "Running '${snippet.name}' on ${targets.joinToString(", ") { it.hostname }}…"
@@ -90,16 +101,13 @@ class MaintenanceViewModel(
                 }.takeLast(MAX_OUTPUT_CHARS)
                 _uiState.update { it.copy(outputByHost = it.outputByHost + (hostKey to formatted)) }
             } catch (e: CancellationException) {
-                val cancelled = ((_uiState.value.outputFor(displayHost)) + "\n[Cancelled]").takeLast(MAX_OUTPUT_CHARS)
-                _uiState.update { it.copy(outputByHost = it.outputByHost + (hostKey to cancelled)) }
                 throw e
             } catch (e: Exception) {
                 onError(e)
                 val errText = ((_uiState.value.outputFor(displayHost)) + "\n[ERROR: ${e.localizedMessage ?: "Snippet failed"}]").takeLast(MAX_OUTPUT_CHARS)
                 _uiState.update { it.copy(outputByHost = it.outputByHost + (hostKey to errText)) }
             } finally {
-                _uiState.update { it.copy(isExecuting = false, activeActionName = null) }
-                activeActionJob = null
+                finish(run)
             }
         }
     }
@@ -123,6 +131,7 @@ class MaintenanceViewModel(
     ) {
         if (_uiState.value.isExecuting) return
         val hostKey = node.hostname.lowercase()
+        val run = ++latestRun
         activeActionJob = viewModelScope.launch {
             onClearError()
             val header = "[Executing Maintenance Action: $actionName on ${node.hostname}...]\n$ $command\n".takeLast(MAX_OUTPUT_CHARS)
@@ -163,8 +172,7 @@ class MaintenanceViewModel(
                 val errText = ((_uiState.value.outputFor(node.hostname)) + "\n[ERROR: ${e.localizedMessage ?: "Execution failed"}]").takeLast(MAX_OUTPUT_CHARS)
                 _uiState.update { it.copy(outputByHost = it.outputByHost + (hostKey to errText)) }
             } finally {
-                _uiState.update { it.copy(isExecuting = false, activeActionName = null) }
-                activeActionJob = null
+                finish(run)
             }
         }
     }
@@ -177,6 +185,7 @@ class MaintenanceViewModel(
     ) {
         if (_uiState.value.isExecuting) return
         val hostKey = node.hostname.lowercase()
+        val run = ++latestRun
         activeActionJob = viewModelScope.launch {
             onClearError()
             val targetLabel = when {
@@ -231,8 +240,7 @@ class MaintenanceViewModel(
                 val errText = ((_uiState.value.outputFor(node.hostname)) + "\n[ERROR: ${e.localizedMessage ?: "Probe failed"}]").takeLast(MAX_OUTPUT_CHARS)
                 _uiState.update { it.copy(outputByHost = it.outputByHost + (hostKey to errText)) }
             } finally {
-                _uiState.update { it.copy(isExecuting = false, activeActionName = null) }
-                activeActionJob = null
+                finish(run)
             }
         }
     }

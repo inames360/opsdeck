@@ -18,7 +18,8 @@ internal object XrayConfigSections {
         ips: List<String> = emptyList(),
         domains: List<String> = emptyList(),
         port: String? = null,
-        network: String? = null
+        network: String? = null,
+        user: String? = null
     ): JsonObject = JsonObject().apply {
         addProperty("type", "field")
         if (inboundTag != null) add("inboundTag", strings(listOf(inboundTag)))
@@ -26,6 +27,7 @@ internal object XrayConfigSections {
         if (domains.isNotEmpty()) add("domain", strings(domains))
         if (port != null) addProperty("port", port)
         if (network != null) addProperty("network", network)
+        if (user != null) add("user", strings(listOf(user)))
         addProperty("outboundTag", outboundTag)
     }
 
@@ -140,14 +142,14 @@ internal object XrayConfigSections {
 
     fun socksInbound(port: Int, listen: String, user: String, password: String): JsonObject =
         proxyInbound("socks-in", port, listen, "socks", JsonObject().apply {
-            val accounts = accounts(user, password)
+            val accounts = accounts(listOf(user), password)
             addProperty("auth", if (accounts != null) "password" else "noauth")
             if (accounts != null) add("accounts", accounts)
             addProperty("udp", true)
         })
 
-    fun httpInbound(port: Int, listen: String, user: String, password: String): JsonObject =
-        proxyInbound("http-in", port, listen, "http", accounts(user, password)?.let { accounts ->
+    fun httpInbound(port: Int, listen: String, users: List<String>, password: String): JsonObject =
+        proxyInbound("http-in", port, listen, "http", accounts(users, password)?.let { accounts ->
             JsonObject().apply { add("accounts", accounts) }
         })
 
@@ -161,13 +163,16 @@ internal object XrayConfigSections {
             add("sniffing", sniffing())
         }
 
-    private fun accounts(user: String, password: String): JsonArray? {
-        if (user.isBlank() || password.isBlank()) return null
+    private fun accounts(users: List<String>, password: String): JsonArray? {
+        val names = users.filter { it.isNotBlank() }
+        if (names.isEmpty() || password.isBlank()) return null
         return JsonArray().apply {
-            add(JsonObject().apply {
-                addProperty("user", user)
-                addProperty("pass", password)
-            })
+            names.forEach { name ->
+                add(JsonObject().apply {
+                    addProperty("user", name)
+                    addProperty("pass", password)
+                })
+            }
         }
     }
 

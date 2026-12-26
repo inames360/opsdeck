@@ -483,6 +483,27 @@ object RealNetworkProbeEngine {
         }
     }
 
+    /** Ends the text of a [probeSshPort] result that came through the VPN; its time is no ping. */
+    const val VIA_VPN = "through the VPN"
+
+    /** Like [probeTcpHandshake], but a port that does not answer directly is also tried the way SSH goes while the VPN is on. */
+    suspend fun probeSshPort(resolvedIp: String, port: Int, timeoutMs: Int = 3000): Triple<Boolean, Long, String> {
+        val direct = probeTcpHandshake(resolvedIp, port, timeoutMs)
+        if (direct.first || port !in 1..65535) return direct
+        val route = SshVpnDialer.routeFor(resolvedIp) ?: return direct
+        return withContext(Dispatchers.IO) {
+            val startNs = System.nanoTime()
+            try {
+                SshVpnDialer.throughVpn(route, resolvedIp, port, timeoutMs).socket.close()
+                val elapsedMs = ((System.nanoTime() - startNs) / 1_000_000.0).roundToLong().coerceAtLeast(1L)
+                Triple(true, elapsedMs, "OPEN 🟢 $VIA_VPN")
+            } catch (e: java.io.IOException) {
+                SafeLog.d("RealNetworkProbeEngine", "probeSshPort: ${e.javaClass.simpleName}")
+                direct
+            }
+        }
+    }
+
     suspend fun probeTcpHandshake(
         resolvedIp: String,
         port: Int,

@@ -99,7 +99,7 @@ fun NodeDetailSheet(
     var showSftpExplorer by rememberSaveable(node.hostname) { mutableStateOf(false) }
     var showSystemLogs by rememberSaveable(node.hostname) { mutableStateOf(false) }
     var showMigrateIpDialog by rememberSaveable(node.hostname) { mutableStateOf(false) }
-    var initialIpTargetType by remember(node.hostname) { mutableStateOf(IpTargetType.PUBLIC_IP) }
+    var initialIpTargetType by rememberSaveable(node.hostname) { mutableStateOf(IpTargetType.PUBLIC_IP) }
     var pendingConfirm by remember(node.hostname) { mutableStateOf<PendingMaintenance?>(null) }
     var showRemoveHostConfirm by remember(node.hostname) { mutableStateOf(false) }
     val detailState by nodeDetailViewModel.uiState.collectAsStateWithLifecycle()

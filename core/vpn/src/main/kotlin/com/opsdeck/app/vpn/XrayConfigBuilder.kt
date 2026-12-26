@@ -221,6 +221,8 @@ object XrayConfigBuilder {
         localHttpProxyPort: Int = 10809,
         localHttpProxyUser: String = "",
         localHttpProxyPassword: String = "",
+        /** Login the app uses for its SSH connections; they take the VPN server even where a country goes direct. */
+        localSshProxyUser: String = "",
         localSocksProxyPort: Int = 10808,
         hasGeoIpData: Boolean = hasGeoData,
         bypassGeoIpCountries: List<String> = emptyList(),
@@ -256,7 +258,8 @@ object XrayConfigBuilder {
             tunInbound = enableTunInbound,
             allowLanProxy = allowLanProxy,
             customAllowedDomains = customAllowedDomains,
-            cnAllowedDomains = cnAllowedDomains
+            cnAllowedDomains = cnAllowedDomains,
+            sshProxyUser = localSshProxyUser
         )
         val baseDomains = if (includeDefaultDomains) DEFAULT_ADBLOCK_DOMAINS else emptyList()
 
@@ -281,7 +284,7 @@ object XrayConfigBuilder {
             }
             // Always keep lightweight loopback HTTP proxy listening so in-app API calls
             // (GCP Re-IP, Tailscale ACL, Cloudflare DNS, GitHub AdBlock lists) can tunnel through Xray behind China GFW
-            add(XrayConfigSections.httpInbound(localHttpProxyPort, proxyListen, localHttpProxyUser, localHttpProxyPassword))
+            add(XrayConfigSections.httpInbound(localHttpProxyPort, proxyListen, listOf(localHttpProxyUser, localSshProxyUser), localHttpProxyPassword))
             if (allowLanProxy && enableTunInbound) {
                 XrayAdBlockConfigSupport.buildLanProxyInbounds(lanSocksPort, lanHttpPort).forEach { add(it) }
             }

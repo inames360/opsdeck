@@ -406,7 +406,7 @@ fun ConfigScreen(
                             )
                             ChoiceRow(
                                 title = connectionLabel("public"),
-                                subtitle = "Works without Tailscale",
+                                subtitle = "Works without Tailscale. Goes through the VPN while it is on",
                                 selected = selectedConnMode == "public",
                                 onSelect = { handleRoutingModeSwitch("public", "public IP") }
                             )
