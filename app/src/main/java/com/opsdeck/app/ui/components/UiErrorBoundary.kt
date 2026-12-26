@@ -49,9 +49,9 @@ class ErrorBoundaryController {
         val lower = bounded.lowercase()
         return when {
             lower.contains("hostkey has been changed") || lower.contains("host key has been changed") ->
-                "SSH host key changed (rebuilt VPS or possible MITM). If expected, remove the old key in Settings → SSH Credentials → Known SSH Host Keys."
+                "The SSH key of this node has changed. If you reinstalled the node, remove the old key in Settings > SSH sign-in. If not, someone may be intercepting the connection."
             lower.contains("reject hostkey") || lower.contains("unknownhostkey") ->
-                "SSH host key rejected by strict verification. Add the server key or toggle strict mode in Settings → SSH Credentials → Known SSH Host Keys."
+                "This node is not in your list of known hosts. Add its key in Settings > SSH sign-in, or turn off \"Only connect to known hosts\" there."
             else -> bounded
         }
     }

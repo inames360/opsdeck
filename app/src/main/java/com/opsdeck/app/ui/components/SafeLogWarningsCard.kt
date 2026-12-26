@@ -1,6 +1,6 @@
 package com.opsdeck.app.ui.components
 
-import android.content.Context
+import androidx.compose.material.icons.filled.DataObject
 import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -28,7 +28,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
@@ -56,7 +55,7 @@ private enum class LogFilter(val label: String) {
     ALL("All"),
     ERRORS("Errors"),
     WARNINGS("Warnings"),
-    VPN("VPN / Xray")
+    VPN("VPN")
 }
 
 /**
@@ -114,12 +113,12 @@ fun SafeLogWarningsCard(modifier: Modifier = Modifier) {
                 )
                 Column {
                     Text(
-                        text = "App Error Log (${filtered.size})",
+                        text = "App log",
                         style = MaterialTheme.typography.titleMedium,
                         color = AppColors.textPrimary
                     )
                     Text(
-                        text = "Persistent VPN, Xray, SSH & crash logs (tap an entry for stack trace)",
+                        text = "Problems of the VPN, SSH and the app. Tap one for details.",
                         style = MaterialTheme.typography.bodySmall,
                         color = AppColors.textSecondary
                     )
@@ -127,9 +126,9 @@ fun SafeLogWarningsCard(modifier: Modifier = Modifier) {
             }
             StatusChip(
                 text = when {
-                    errorCount > 0 -> "$errorCount err"
-                    allEntries.isEmpty() -> "Clean"
-                    else -> "${allEntries.size}"
+                    errorCount > 0 -> if (errorCount == 1) "1 error" else "$errorCount errors"
+                    allEntries.isEmpty() -> "No problems"
+                    else -> if (allEntries.size == 1) "1 entry" else "${allEntries.size} entries"
                 },
                 level = when {
                     errorCount > 0 -> StatusLevel.CRITICAL
@@ -172,7 +171,7 @@ fun SafeLogWarningsCard(modifier: Modifier = Modifier) {
                 onClick = {
                     val export = SafeLog.formatAllForExport(AppVersion.getCurrentVersion(context))
                     ShareUtils.copyToClipboard(context, export, "OpsDeck Error Log", showLegacyToast = false)
-                    messenger.notify(context, "Copied ${allEntries.size} log entry(ies)", FeedbackLevel.SUCCESS)
+                    messenger.notify(context, "Log copied", FeedbackLevel.SUCCESS)
                 },
                 enabled = allEntries.isNotEmpty(),
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
@@ -180,18 +179,6 @@ fun SafeLogWarningsCard(modifier: Modifier = Modifier) {
                 Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(14.dp))
                 Spacer(Modifier.width(4.dp))
                 Text("Copy", fontSize = 12.sp)
-            }
-            OutlinedButton(
-                onClick = {
-                    val jsonExport = SafeLog.exportStructuredJson(AppVersion.getCurrentVersion(context))
-                    ShareUtils.copyToClipboard(context, jsonExport, "OpsDeck Diagnostics JSON", showLegacyToast = false)
-                    messenger.notify(context, "Copied structured JSON (${allEntries.size} entries)", FeedbackLevel.SUCCESS)
-                },
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-            ) {
-                Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(14.dp))
-                Spacer(Modifier.width(4.dp))
-                Text("JSON", fontSize = 12.sp)
             }
             OutlinedButton(
                 onClick = {
@@ -208,7 +195,7 @@ fun SafeLogWarningsCard(modifier: Modifier = Modifier) {
                         context.startActivity(chooser)
                     }.onFailure { err ->
                         SafeLog.w("ErrorLogUI", "shareLog", err)
-                        messenger.notify(context, "Could not open share sheet", FeedbackLevel.WARNING)
+                        messenger.notify(context, "No app to share with", FeedbackLevel.WARNING)
                     }
                 },
                 enabled = allEntries.isNotEmpty(),
@@ -219,19 +206,19 @@ fun SafeLogWarningsCard(modifier: Modifier = Modifier) {
                 Text("Share", fontSize = 12.sp)
             }
             Spacer(Modifier.weight(1f))
-            if (allEntries.isNotEmpty()) {
-                TextButton(
-                    onClick = {
-                        SafeLog.clear()
-                        expandedEntryId = null
-                        messenger.notify(context, "Cleared App Error Log", FeedbackLevel.INFO)
-                    },
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-                ) {
-                    Icon(Icons.Default.DeleteSweep, contentDescription = null, tint = AppColors.danger, modifier = Modifier.size(15.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Clear", fontSize = 12.sp, color = AppColors.danger)
-                }
+            MoreMenu(label = "More log actions") { close ->
+                MoreMenuItem("Copy as JSON", Icons.Default.DataObject, onClick = {
+                    close()
+                    val jsonExport = SafeLog.exportStructuredJson(AppVersion.getCurrentVersion(context))
+                    ShareUtils.copyToClipboard(context, jsonExport, "OpsDeck Diagnostics JSON", showLegacyToast = false)
+                    messenger.notify(context, "Log copied as JSON", FeedbackLevel.SUCCESS)
+                })
+                MoreMenuItem("Clear the log", Icons.Default.DeleteSweep, enabled = allEntries.isNotEmpty(), color = AppColors.danger, onClick = {
+                    close()
+                    SafeLog.clear()
+                    expandedEntryId = null
+                    messenger.notify(context, "Log cleared", FeedbackLevel.INFO)
+                })
             }
         }
 

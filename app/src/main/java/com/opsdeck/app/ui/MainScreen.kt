@@ -1,5 +1,6 @@
 package com.opsdeck.app.ui
 
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -394,6 +395,8 @@ fun MainScreen(
 
     MainScreenSecurityWindowEffect(context = context, isLockEnabled = isLockEnabled, isLocked = isLocked)
 
+    // The arrow of the top bar does what the Back button does: a settings page returns to the list first
+    val backDispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
     val terminalFullScreenActive = isTerminalFullScreen &&
         !showSettings &&
         currentTab == NavTab.TOOLS &&
@@ -445,7 +448,7 @@ fun MainScreen(
                     totalNodes = nodeList.size,
                     incidentCount = incidents.size,
                     isRefreshing = isRefreshingFleet || workUiState.isRunning,
-                    onCloseSettings = { showSettings = false },
+                    onCloseSettings = { backDispatcher?.onBackPressed() ?: run { showSettings = false } },
                     onRefresh = {
                         triggerLiveFleetProbe()
                         triggerAiGatewayProbe()
@@ -536,8 +539,6 @@ fun MainScreen(
                                     liveRefreshSeconds = securityPrefs.liveRefreshSeconds
                                     routingMode = com.opsdeck.app.model.AppContainer.get(context).sshSession.routingMode
                                 },
-                                onOpenDnsRequested = { showDnsSheet = true },
-                                onOpenNocRequested = { showNocConsole = true },
                                 onFleetInventoryReloaded = { reloaded -> fleetViewModel.replaceNodes(reloaded) },
                                 onThemeModeChange = onThemeModeChange,
                                 onLiveRefreshChange = {

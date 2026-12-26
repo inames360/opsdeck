@@ -1,7 +1,6 @@
 package com.opsdeck.app.ui.config
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -10,7 +9,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.EditNote
-import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
@@ -29,7 +27,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -41,8 +38,6 @@ import com.opsdeck.app.model.TailscaleApiSettings
 import com.opsdeck.app.ui.components.AppCard
 import com.opsdeck.app.ui.components.FeedbackLevel
 import com.opsdeck.app.ui.components.LocalAppMessenger
-import com.opsdeck.app.ui.components.StatusChip
-import com.opsdeck.app.ui.components.StatusLevel
 import com.opsdeck.app.ui.components.TailscaleAclSheet
 import com.opsdeck.app.ui.components.notify
 import com.opsdeck.app.ui.theme.AppColors
@@ -92,35 +87,11 @@ fun ConfigTailscaleCard(reloadKey: Int = 0) {
     }
 
     AppCard {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.weight(1f)
-            ) {
-                Icon(Icons.Default.Security, contentDescription = null, tint = AppColors.primary, modifier = Modifier.size(18.dp))
-                Column {
-                    Text(
-                        text = "Tailscale ACL & DERP API",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = AppColors.textPrimary
-                    )
-                    Text(
-                        text = "Edit HuJSON ACLs in-app & auto-sync derpMap IPv4 on Re-IP",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = AppColors.textSecondary
-                    )
-                }
-            }
-            StatusChip(
-                text = settings.authModeLabel,
-                level = if (settings.isConfigured) StatusLevel.OK else StatusLevel.UNKNOWN
-            )
-        }
+        Text(
+            text = "Lets you edit the access rules (ACL) of your Tailscale network here, and updates the address of your own relays when a node gets a new IP.",
+            style = MaterialTheme.typography.bodySmall,
+            color = AppColors.textSecondary
+        )
 
         Spacer(Modifier.height(10.dp))
 
@@ -143,8 +114,8 @@ fun ConfigTailscaleCard(reloadKey: Int = 0) {
         OutlinedTextField(
             value = tailnetInput,
             onValueChange = { tailnetInput = it },
-            label = { Text("Tailnet ID (default '-')") },
-            supportingText = { Text("Use '-' for your default tailnet, or your org/domain from Tailscale General settings.") },
+            label = { Text("Tailnet") },
+            supportingText = { Text("Leave - for your own network") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
@@ -155,7 +126,7 @@ fun ConfigTailscaleCard(reloadKey: Int = 0) {
             OutlinedTextField(
                 value = clientIdInput,
                 onValueChange = { clientIdInput = it },
-                label = { Text("OAuth Client ID") },
+                label = { Text("Client ID") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -163,8 +134,8 @@ fun ConfigTailscaleCard(reloadKey: Int = 0) {
             OutlinedTextField(
                 value = clientSecretInput,
                 onValueChange = { clientSecretInput = it },
-                label = { Text("OAuth Client Secret") },
-                supportingText = { Text("Tailscale Admin -> Settings -> Trust credentials -> scope: policy_file") },
+                label = { Text("Client secret") },
+                supportingText = { Text("Tailscale admin page > Settings > Trust credentials, scope policy_file") },
                 singleLine = true,
                 visualTransformation = if (showSecret) VisualTransformation.None else PasswordVisualTransformation(),
                 trailingIcon = {
@@ -181,8 +152,8 @@ fun ConfigTailscaleCard(reloadKey: Int = 0) {
             OutlinedTextField(
                 value = apiKeyInput,
                 onValueChange = { apiKeyInput = it },
-                label = { Text("Tailscale API Access Token (tskey-api-...)") },
-                supportingText = { Text("Tailscale Admin -> Settings -> Keys. Note: expires in <= 90 days.") },
+                label = { Text("API token (tskey-api-…)") },
+                supportingText = { Text("Tailscale admin page > Settings > Keys. Expires after 90 days at most.") },
                 singleLine = true,
                 visualTransformation = if (showSecret) VisualTransformation.None else PasswordVisualTransformation(),
                 trailingIcon = {
@@ -217,7 +188,7 @@ fun ConfigTailscaleCard(reloadKey: Int = 0) {
                     if (com.opsdeck.app.model.SecurityPreferences.isSecretWriteBlocked) {
                         messenger.notify(
                             context,
-                            "Cannot save Tailscale credentials while Android Keystore is unavailable",
+                            "Not saved: the secure storage of this phone is not available",
                             FeedbackLevel.ERROR
                         )
                         return@Button
@@ -244,7 +215,7 @@ fun ConfigTailscaleCard(reloadKey: Int = 0) {
                     if (isTesting) return@OutlinedButton
                     val candidate = buildCurrentSettings()
                     if (!candidate.isConfigured) {
-                        testStatus = false to "Enter OAuth Client ID + Secret or an API Token first."
+                        testStatus = false to "Enter a client ID and secret, or a token."
                         return@OutlinedButton
                     }
                     TailscaleAclClient.clearTokenCache()
@@ -256,7 +227,7 @@ fun ConfigTailscaleCard(reloadKey: Int = 0) {
                             res.onSuccess { doc ->
                                 prefs.saveTailscaleApiSettings(candidate)
                                 settings = candidate
-                                testStatus = true to "Connected: ${doc.hujson.lines().size} lines, ${doc.derpEntries.size} derpMap node(s) found."
+                                testStatus = true to "Connected. The rules have ${doc.hujson.lines().size} lines and ${doc.derpEntries.size} relays of your own."
                             }.onFailure { err ->
                                 testStatus = false to (err.localizedMessage ?: "Connection test failed.")
                             }
@@ -285,11 +256,11 @@ fun ConfigTailscaleCard(reloadKey: Int = 0) {
         ) {
             Icon(Icons.Default.EditNote, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
-            Text("Open Tailscale ACL & derpMap Editor")
+            Text("Edit access rules")
         }
         if (!settings.isConfigured) {
             Text(
-                text = "Save an OAuth client or API token above to edit the ACL.",
+                text = "Save a client or token first.",
                 style = MaterialTheme.typography.bodySmall,
                 color = AppColors.textMuted
             )

@@ -138,11 +138,8 @@ object IncidentTriageEngine {
                     if (!endsWith(".")) append(".")
                     append(" ")
                     append(extraWhy)
-                } else if (!hasHistory) {
-                    if (!endsWith(".")) append(".")
-                    append(" Run first probe to establish a baseline.")
                 }
-            }.ifBlank { "Run first probe to establish a baseline" }
+            }
 
             scored.add(
                 ScoredIncident(
@@ -345,7 +342,7 @@ object IncidentTriageEngine {
         }
 
         // 4. Empty history rule: if history for a node is empty (or entire history map is empty with no incidents),
-        // emit a single INFO incident with why="Run first probe to establish a baseline", etaHuman=null, priority=severityWeight only.
+        // emit a single INFO incident with why="Not checked yet. Check this node once to see its state.", etaHuman=null, priority=severityWeight only.
         val emptyHistoryNodes = normalizedHistory.filter { it.value.isEmpty() }.keys
         if (emptyHistoryNodes.isNotEmpty()) {
             for (emptyHost in emptyHistoryNodes.sorted()) {
@@ -364,7 +361,7 @@ object IncidentTriageEngine {
                                     category = category,
                                     severity = "INFO",
                                     priority = severityWeight("INFO"),
-                                    why = "Run first probe to establish a baseline",
+                                    why = "Not checked yet. Check this node once to see its state.",
                                     etaHuman = null,
                                     firstSeenMs = nowMs,
                                     actions = actionsForCategory(category)
@@ -390,7 +387,7 @@ object IncidentTriageEngine {
                             category = category,
                             severity = "INFO",
                             priority = severityWeight("INFO"),
-                            why = "Run first probe to establish a baseline",
+                            why = "Not checked yet. Check this node once to see its state.",
                             etaHuman = null,
                             firstSeenMs = nowMs,
                             actions = actionsForCategory(category)

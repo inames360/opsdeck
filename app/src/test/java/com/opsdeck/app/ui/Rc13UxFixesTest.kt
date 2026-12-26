@@ -15,7 +15,6 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import com.opsdeck.app.model.AlertSeverity
 import com.opsdeck.app.model.FleetAlert
@@ -105,7 +104,7 @@ class Rc13UxFixesTest {
                 )
             }
         }
-        composeRule.onNode(hasText("Sync UFW") and hasClickAction()).performClick()
+        composeRule.onNode(hasText("Reload firewall") and hasClickAction()).performClick()
         composeRule.onNodeWithText("Reload firewall on alpha?").assertExists()
         assertTrue("nothing may run before the user confirms", ran.isEmpty())
         composeRule.onNodeWithText("Reload").performClick()
@@ -135,8 +134,8 @@ class Rc13UxFixesTest {
         composeRule.setContent {
             OpsDeckTheme(themeMode = ThemeMode.DARK) { ConfigScreen(initialSection = CONFIG_SECTION_BACKUP) }
         }
-        composeRule.onNode(hasText("Backup") and hasClickAction()).performScrollTo().assertIsSelected()
-        assertTrue(composeRule.onAllNodesWithText("Import", substring = true).fetchSemanticsNodes().isNotEmpty())
+        composeRule.onNodeWithText("Export and import").assertExists()
+        composeRule.onNodeWithText("Import from a file").assertExists()
         val main = uiSource("MainScreen.kt")
         assertTrue(Regex("""onOpenConfigImport = \{\s+settingsSection = CONFIG_SECTION_BACKUP\s+showSettings = true""").containsMatchIn(main))
         assertFalse(uiSource("MainScreenTabContent.kt").contains("onOpenConfigImport = { onSelectTab"))

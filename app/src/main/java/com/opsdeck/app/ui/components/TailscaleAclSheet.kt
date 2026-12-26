@@ -120,7 +120,7 @@ fun TailscaleAclSheet(
 
     fun saveCurrentPolicy() {
         aclViewModel.saveCurrentPolicy(settings) {
-            messenger.notify(context, "Tailscale ACL saved", FeedbackLevel.SUCCESS)
+            messenger.notify(context, "Access rules saved", FeedbackLevel.SUCCESS)
         }
     }
 
@@ -138,7 +138,7 @@ fun TailscaleAclSheet(
     pendingDiscard?.let { action ->
         ConfirmActionDialog(
             title = "Discard ACL changes?",
-            message = "Your edits to the policy have not been saved to Tailscale.",
+            message = "Your changes have not been saved to Tailscale.",
             confirmLabel = "Discard",
             onConfirm = {
                 pendingDiscard = null
@@ -185,7 +185,7 @@ fun TailscaleAclSheet(
                     )
                     Column {
                         Text(
-                            text = "Tailscale ACL & derpMap",
+                            text = "Tailscale access rules",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold,
                             color = AppColors.textPrimary
@@ -203,12 +203,12 @@ fun TailscaleAclSheet(
                 ) {
                     StatusChip(
                         text = when {
-                            !settings.isConfigured -> "No Key"
-                            hasUnsavedChanges -> "Modified"
+                            !settings.isConfigured -> "Not set"
+                            hasUnsavedChanges -> "Not saved"
                             isBusy && uiState.originalText.isBlank() -> "Loading"
-                            // A failed or pending load leaves both texts empty; that is not "Synced"
+                            // A failed or pending load leaves both texts empty; that is not "Saved"
                             uiState.originalText.isBlank() -> "Not loaded"
-                            else -> "Synced"
+                            else -> "Saved"
                         },
                         level = when {
                             !settings.isConfigured -> StatusLevel.WARNING
@@ -240,12 +240,12 @@ fun TailscaleAclSheet(
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
-                            text = "Configure Tailscale API in Settings",
+                            text = "Not connected to Tailscale yet",
                             style = MaterialTheme.typography.labelLarge,
                             color = AppColors.textPrimary
                         )
                         Text(
-                            text = "Add a Tailscale OAuth Client (with policy_file scope) or API token under Settings -> Tailscale ACL & DERP API to edit your policy here, or open the Tailscale Admin Console directly.",
+                            text = "Save a client or API token in Settings > Tailscale to edit the rules here, or open the Tailscale website.",
                             style = MaterialTheme.typography.bodySmall,
                             color = AppColors.textSecondary
                         )
@@ -255,7 +255,7 @@ fun TailscaleAclSheet(
                         ) {
                             Icon(Icons.Default.OpenInBrowser, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text("Open Tailscale Admin ACLs")
+                            Text("Open the website")
                         }
                     }
                 }
@@ -264,7 +264,7 @@ fun TailscaleAclSheet(
                 if (derpEntries.isNotEmpty()) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
-                            text = "Detected derpMap Nodes (${derpEntries.size})",
+                            text = "Your own relays (${derpEntries.size})",
                             style = MaterialTheme.typography.labelMedium,
                             color = AppColors.textSecondary
                         )
@@ -287,7 +287,7 @@ fun TailscaleAclSheet(
                                             color = AppColors.textPrimary
                                         )
                                         Text(
-                                            text = if (entry.ipv4.isNotBlank()) "IPv4: ${entry.ipv4}" else "IPv4: DNS-only",
+                                            text = if (entry.ipv4.isNotBlank()) "IPv4: ${entry.ipv4}" else "IPv4: from DNS",
                                             style = AppTextStyles.mono.copy(fontSize = 12.sp),
                                             color = AppColors.primary
                                         )
@@ -328,7 +328,7 @@ fun TailscaleAclSheet(
                 OutlinedTextField(
                     value = policyText,
                     onValueChange = { aclViewModel.updatePolicyText(it) },
-                    label = { Text("Tailnet Policy File (HuJSON)") },
+                    label = { Text("Access rules (HuJSON)") },
                     textStyle = AppTextStyles.mono.copy(fontSize = 12.sp),
                     keyboardOptions = KeyboardOptions(
                         autoCorrectEnabled = false,
@@ -360,7 +360,7 @@ fun TailscaleAclSheet(
                     ) {
                         Icon(Icons.Default.Verified, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("Validate")
+                        Text("Check")
                     }
                     Button(
                         onClick = { saveCurrentPolicy() },
@@ -385,26 +385,26 @@ fun TailscaleAclSheet(
                         onClick = {
                             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                             cm?.setPrimaryClip(ClipData.newPlainText("Tailscale ACL", policyText))
-                            messenger.notify(context, "Copied HuJSON policy", FeedbackLevel.INFO)
+                            messenger.notify(context, "Rules copied", FeedbackLevel.INFO)
                         },
                         enabled = policyText.isNotBlank(),
                         modifier = Modifier.weight(1f)
                     ) {
                         Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Copy Policy")
+                        Text("Copy")
                     }
                     OutlinedButton(
                         onClick = {
                             if (!openTailscaleAdminAcls(context)) {
-                                messenger.notify(context, "No browser available to open Tailscale Web Console", FeedbackLevel.WARNING)
+                                messenger.notify(context, "No browser to open the website", FeedbackLevel.WARNING)
                             }
                         },
                         modifier = Modifier.weight(1f)
                     ) {
                         Icon(Icons.Default.OpenInBrowser, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Web Console")
+                        Text("Website")
                     }
                 }
             }

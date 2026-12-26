@@ -1,23 +1,24 @@
 package com.opsdeck.app.ui.config
 
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material.icons.filled.RestartAlt
+import com.opsdeck.app.ui.components.NavRow
+import com.opsdeck.app.ui.components.SwitchRow
+import com.opsdeck.app.ui.components.SettingsGroup
 import com.opsdeck.app.model.AppContainer
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -44,7 +45,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.opsdeck.app.model.SecurityPreferences
 import com.opsdeck.app.model.TofuHostKeyRepository
-import com.opsdeck.app.ui.components.AppCard
 import com.opsdeck.app.ui.components.ConfirmActionDialog
 import com.opsdeck.app.ui.components.ErrorBoundaryController
 import com.opsdeck.app.ui.components.FeedbackLevel
@@ -54,17 +54,12 @@ import com.opsdeck.app.ui.theme.AppColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
+/** Key and password used for every node, and which host keys are trusted. */
 @Composable
-fun ConfigSshCredentialsCard(
+internal fun SshSignInPage(
     securityPrefs: SecurityPreferences,
-    cfTokenInput: String,
     onCfTokenChange: (String) -> Unit,
-    cfZoneIdInput: String,
     onCfZoneIdChange: (String) -> Unit,
-    isTokenMasked: Boolean,
-    onToggleTokenMask: () -> Unit,
-    isZoneMasked: Boolean,
-    onToggleZoneMask: () -> Unit,
     errorBoundary: ErrorBoundaryController,
     onCredentialsSaved: () -> Unit,
     restoreVersion: Int = 0
@@ -110,114 +105,51 @@ fun ConfigSshCredentialsCard(
             sshPassphraseInput = securityPrefs.sshKeyPassphrase
         }
     }
-    var showPassword by remember { mutableStateOf(false) }
-    var showPassphrase by remember { mutableStateOf(false) }
 
-    AppCard(
-        modifier = Modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(0.dp)
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Icon(imageVector = Icons.Default.Key, contentDescription = null, tint = AppColors.success, modifier = Modifier.size(18.dp))
-                    Text(
-                        text = "SSH authentication & private key",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = AppColors.textPrimary
-                    )
-                }
-            }
-
-            Text(
-                text = "Stored encrypted on this device. Paste a private key and/or an account password; an optional key passphrase can be added below.",
-                style = MaterialTheme.typography.bodySmall,
-                color = AppColors.textSecondary
-            )
-
-            if (SecurityPreferences.isPlaintextFallbackActive) {
-                val warningText = if (SecurityPreferences.isSecretWriteBlocked) {
-                    "Android Keystore is unavailable on this device. Saving new SSH keys or API tokens is blocked to prevent plaintext storage. Unlock the device and restart OpsDeck to retry."
-                } else {
-                    "Warning: Android Keystore failed to initialize on this device; preferences fell back to private local storage."
-                }
+    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        KeystoreWarning()
+        SettingsGroup(title = "Key and password") {
+            Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
-                    text = warningText,
+                    text = "Used for every node that has no sign-in of its own. Stored encrypted on this phone.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = AppColors.warning,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(AppColors.background, shape = RoundedCornerShape(8.dp))
-                        .padding(10.dp)
+                    color = AppColors.textSecondary
                 )
-            }
-
-            OutlinedTextField(
-                value = sshKeyInput,
-                onValueChange = { sshKeyInput = it },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(130.dp),
-                label = { Text("SSH Private Key (OpenSSH Ed25519 / RSA PEM)", color = AppColors.textMuted) },
-                textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace, fontSize = 12.sp)
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
                 OutlinedTextField(
-                    value = sshPasswordInput,
-                    onValueChange = { sshPasswordInput = it },
-                    modifier = Modifier.weight(1f),
-                    singleLine = true,
-                    label = { Text("SSH Password (Optional)", fontSize = 12.sp, color = AppColors.textMuted) },
-                    visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
-                    trailingIcon = {
-                        IconButton(onClick = { showPassword = !showPassword }) {
-                            Icon(
-                                imageVector = if (showPassword) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                contentDescription = "Toggle Password",
-                                tint = AppColors.textSecondary,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
-                    }
+                    value = sshKeyInput,
+                    onValueChange = { sshKeyInput = it },
+                    modifier = Modifier.fillMaxWidth().height(130.dp),
+                    label = { Text("Private key") },
+                    placeholder = { Text("Paste an OpenSSH or PEM key") },
+                    textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace, fontSize = 12.sp)
                 )
-
-                OutlinedTextField(
-                    value = sshPassphraseInput,
-                    onValueChange = { sshPassphraseInput = it },
-                    modifier = Modifier.weight(1f),
-                    singleLine = true,
-                    label = { Text("Key Passphrase (Optional)", fontSize = 12.sp, color = AppColors.textMuted) },
-                    visualTransformation = if (showPassphrase) VisualTransformation.None else PasswordVisualTransformation(),
-                    trailingIcon = {
-                        IconButton(onClick = { showPassphrase = !showPassphrase }) {
-                            Icon(
-                                imageVector = if (showPassphrase) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                contentDescription = "Toggle Passphrase",
-                                tint = AppColors.textSecondary,
-                                modifier = Modifier.size(16.dp)
-                            )
+                SecretField("Key passphrase (optional)", sshPassphraseInput, { sshPassphraseInput = it })
+                SecretField("Password (if you use no key)", sshPasswordInput, { sshPasswordInput = it })
+                Button(
+                    onClick = {
+                        if (SecurityPreferences.isSecretWriteBlocked && (sshKeyInput.isNotBlank() || sshPasswordInput.isNotBlank())) {
+                            messenger.notify(context, KEYSTORE_BLOCKED_MESSAGE, FeedbackLevel.ERROR)
+                            return@Button
                         }
-                    }
-                )
+                        try {
+                            sshSession.saveCredentials(context = context, privateKey = sshKeyInput, password = sshPasswordInput, passphrase = sshPassphraseInput)
+                            errorBoundary.clear()
+                            messenger.notify(context, "Sign-in saved", FeedbackLevel.SUCCESS)
+                            onCredentialsSaved()
+                        } catch (e: Exception) {
+                            errorBoundary.reportError(e)
+                            messenger.notify(context, e.localizedMessage ?: "This is not a valid SSH key", FeedbackLevel.ERROR)
+                        }
+                    },
+                    enabled = sshKeyInput.isNotBlank() || sshPasswordInput.isNotBlank(),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                ) { Text("Save") }
             }
-
-            SettingSwitchRow(
-                title = "Strict host key verification",
-                subtitle = "Trust-On-First-Use (TOFU) automatically pins new server keys and blocks changed keys; enable strict mode to reject unknown hosts",
+        }
+        SettingsGroup(title = "Safety") {
+            SwitchRow(
+                title = "Only connect to known hosts",
+                subtitle = "Off: a new node is trusted the first time, and blocked if its key ever changes. On: its key must be listed here first.",
                 checked = strictHostKeyChecking,
                 onCheckedChange = {
                     strictHostKeyChecking = it
@@ -226,25 +158,22 @@ fun ConfigSshCredentialsCard(
                         runCatching { sshSession.loadIdentity(appContext) }
                         sshSession.disconnectAll("strict_host_key_changed")
                     }
-                }
+                },
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
             )
-
             if (strictHostKeyChecking || knownHostsList.isNotEmpty()) {
                 Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(AppColors.background, shape = RoundedCornerShape(8.dp))
-                        .padding(10.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        text = "Known SSH Host Keys (${knownHostsList.size})",
+                        text = "Known host keys (${knownHostsList.size})",
                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                         color = AppColors.textPrimary
                     )
                     if (knownHostsList.isEmpty()) {
                         Text(
-                            text = "No host keys pinned yet. Add an OpenSSH known_hosts line (e.g. [100.64.0.1]:2222 ssh-ed25519 AAAA...) before connecting with strict verification.",
+                            text = "None yet. With this switch on you can only connect to a node after adding its key here.",
                             style = MaterialTheme.typography.bodySmall,
                             color = AppColors.warning
                         )
@@ -285,7 +214,7 @@ fun ConfigSshCredentialsCard(
                             onValueChange = { newKnownHostInput = it },
                             modifier = Modifier.weight(1f),
                             singleLine = true,
-                            label = { Text("Add known_hosts entry", fontSize = 12.sp, color = AppColors.textMuted) },
+                            label = { Text("Add a known_hosts line", fontSize = 12.sp, color = AppColors.textMuted) },
                             placeholder = { Text("[host]:2222 ssh-ed25519 AAAA...", fontSize = 12.sp) }
                         )
                         OutlinedButton(
@@ -315,127 +244,129 @@ fun ConfigSshCredentialsCard(
                     }
                 }
             }
-
-            OutlinedTextField(
-                value = cfTokenInput,
-                onValueChange = onCfTokenChange,
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                label = { Text("Cloudflare API Token", fontSize = 12.sp, color = AppColors.textMuted) },
-                visualTransformation = if (isTokenMasked) PasswordVisualTransformation() else VisualTransformation.None,
-                trailingIcon = {
-                    IconButton(onClick = onToggleTokenMask) {
-                        Icon(
-                            imageVector = if (isTokenMasked) Icons.Default.Visibility else Icons.Default.VisibilityOff,
-                            contentDescription = "Toggle Token Mask",
-                            tint = AppColors.textSecondary,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                }
-            )
-
-            OutlinedTextField(
-                value = cfZoneIdInput,
-                onValueChange = onCfZoneIdChange,
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                label = { Text("Cloudflare Zone ID", fontSize = 12.sp, color = AppColors.textMuted) },
-                visualTransformation = if (isZoneMasked) PasswordVisualTransformation() else VisualTransformation.None,
-                trailingIcon = {
-                    IconButton(onClick = onToggleZoneMask) {
-                        Icon(
-                            imageVector = if (isZoneMasked) Icons.Default.Visibility else Icons.Default.VisibilityOff,
-                            contentDescription = "Toggle Zone ID Mask",
-                            tint = AppColors.textSecondary,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                }
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                // Only offered when this build ships built-in credentials (private flavor); never wipes credentials silently
-                if (builtInCredentials.hasAny) OutlinedButton(
-                    onClick = { confirmRestoreDefaults = true },
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(8.dp)
-                ) {
-                    Text("Restore defaults", color = AppColors.textPrimary, fontSize = 12.sp)
-                }
-                if (confirmRestoreDefaults) androidx.compose.material3.AlertDialog(
-                    onDismissRequest = { confirmRestoreDefaults = false },
-                    title = { Text("Restore built-in credentials?") },
-                    text = { Text("Replaces the global SSH key, password and Cloudflare settings with the ones bundled in this build, turns off strict host key checking and closes open SSH sessions.") },
-                    dismissButton = { androidx.compose.material3.TextButton(onClick = { confirmRestoreDefaults = false }) { Text("Cancel") } },
-                    confirmButton = { androidx.compose.material3.TextButton(onClick = {
-                        confirmRestoreDefaults = false
-                        val builtIn = builtInCredentials
-                        sshKeyInput = builtIn.sshPrivateKey
-                        sshPasswordInput = builtIn.sshPassword
-                        sshPassphraseInput = ""
-                        strictHostKeyChecking = false
-                        onCfTokenChange(builtIn.cloudflareToken)
-                        onCfZoneIdChange(builtIn.cloudflareZoneId)
-                        try {
-                            securityPrefs.strictHostKeyChecking = false
-                            sshSession.saveCredentials(context, sshKeyInput, sshPasswordInput, "")
-                            sshSession.loadIdentity(context)
-                            scope.launch(Dispatchers.IO) {
-                                sshSession.disconnectAll("restore_defaults")
-                            }
-                            securityPrefs.cloudflareApiToken = builtIn.cloudflareToken
-                            securityPrefs.cloudflareZoneId = builtIn.cloudflareZoneId
-                            errorBoundary.clear()
-                            messenger.notify(context, "Default SSH key and Cloudflare settings restored", FeedbackLevel.SUCCESS)
-                            onCredentialsSaved()
-                        } catch (e: Exception) {
-                            errorBoundary.reportError(e)
-                        }
-                    }) { Text("Restore") } }
+        }
+        if (builtInCredentials.hasAny) {
+            // Only offered when this build ships built-in credentials (private flavor); never wipes credentials silently
+            SettingsGroup(title = "Built-in sign-in") {
+                NavRow(
+                    title = "Restore built-in credentials",
+                    hint = "SSH key, password and Cloudflare settings of this build",
+                    icon = Icons.Default.RestartAlt,
+                    onClick = { confirmRestoreDefaults = true }
                 )
+            }
+        }
+    }
 
+    if (confirmRestoreDefaults) androidx.compose.material3.AlertDialog(
+        onDismissRequest = { confirmRestoreDefaults = false },
+        title = { Text("Restore built-in credentials?") },
+        text = { Text("Replaces the global SSH key, password and Cloudflare settings with the ones bundled in this build, turns off strict host key checking and closes open SSH sessions.") },
+        dismissButton = { androidx.compose.material3.TextButton(onClick = { confirmRestoreDefaults = false }) { Text("Cancel") } },
+        confirmButton = { androidx.compose.material3.TextButton(onClick = {
+            confirmRestoreDefaults = false
+            val builtIn = builtInCredentials
+            sshKeyInput = builtIn.sshPrivateKey
+            sshPasswordInput = builtIn.sshPassword
+            sshPassphraseInput = ""
+            strictHostKeyChecking = false
+            onCfTokenChange(builtIn.cloudflareToken)
+            onCfZoneIdChange(builtIn.cloudflareZoneId)
+            try {
+                securityPrefs.strictHostKeyChecking = false
+                sshSession.saveCredentials(context, sshKeyInput, sshPasswordInput, "")
+                sshSession.loadIdentity(context)
+                scope.launch(Dispatchers.IO) {
+                    sshSession.disconnectAll("restore_defaults")
+                }
+                securityPrefs.cloudflareApiToken = builtIn.cloudflareToken
+                securityPrefs.cloudflareZoneId = builtIn.cloudflareZoneId
+                errorBoundary.clear()
+                messenger.notify(context, "Default SSH key and Cloudflare settings restored", FeedbackLevel.SUCCESS)
+                onCredentialsSaved()
+            } catch (e: Exception) {
+                errorBoundary.reportError(e)
+            }
+        }) { Text("Restore") } }
+    )
+}
+
+private const val KEYSTORE_BLOCKED_MESSAGE = "Not saved: the secure storage of this phone is not available. Unlock the phone and restart OpsDeck."
+
+@Composable
+private fun KeystoreWarning() {
+    if (!SecurityPreferences.isPlaintextFallbackActive) return
+    Text(
+        text = if (SecurityPreferences.isSecretWriteBlocked) {
+            "The secure storage of this phone (Android Keystore) is not available, so keys and passwords cannot be saved. Unlock the phone and restart OpsDeck."
+        } else {
+            "The secure storage of this phone (Android Keystore) is not available. Settings are kept in the private storage of the app without extra encryption."
+        },
+        style = MaterialTheme.typography.bodySmall,
+        color = AppColors.warning
+    )
+}
+
+/** A single-line secret, hidden until the eye is tapped. */
+@Composable
+internal fun SecretField(label: String, value: String, onValueChange: (String) -> Unit, modifier: Modifier = Modifier) {
+    var isVisible by remember { mutableStateOf(false) }
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        modifier = modifier.fillMaxWidth(),
+        singleLine = true,
+        label = { Text(label) },
+        visualTransformation = if (isVisible) VisualTransformation.None else PasswordVisualTransformation(),
+        trailingIcon = {
+            IconButton(onClick = { isVisible = !isVisible }) {
+                Icon(
+                    imageVector = if (isVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                    contentDescription = if (isVisible) "Hide $label" else "Show $label",
+                    tint = AppColors.textSecondary
+                )
+            }
+        }
+    )
+}
+
+/** What the DNS checks need to compare and correct the records of the nodes. */
+@Composable
+internal fun CloudflarePage(
+    securityPrefs: SecurityPreferences,
+    token: String,
+    onTokenChange: (String) -> Unit,
+    zoneId: String,
+    onZoneIdChange: (String) -> Unit,
+    onSaved: () -> Unit
+) {
+    val context = LocalContext.current
+    val messenger = LocalAppMessenger.current
+    val domain = remember { com.opsdeck.app.config.AppCatalog.current.dnsDomain }
+    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        KeystoreWarning()
+        SettingsGroup(title = domain.ifBlank { "Your domain" }) {
+            Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    text = "With a token OpsDeck can correct the DNS record of a node when its IP changes. Without one it only compares.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = AppColors.textSecondary
+                )
+                SecretField("API token", token, onTokenChange)
+                SecretField("Zone ID", zoneId, onZoneIdChange)
                 Button(
                     onClick = {
-                        val hasSecretPayload = sshKeyInput.isNotBlank() || sshPasswordInput.isNotBlank() || cfTokenInput.isNotBlank()
-                        if (SecurityPreferences.isSecretWriteBlocked && hasSecretPayload) {
-                            messenger.notify(
-                                context,
-                                "Cannot save credentials while Android Keystore is unavailable — unlock device and restart OpsDeck",
-                                FeedbackLevel.ERROR
-                            )
+                        if (SecurityPreferences.isSecretWriteBlocked && token.isNotBlank()) {
+                            messenger.notify(context, KEYSTORE_BLOCKED_MESSAGE, FeedbackLevel.ERROR)
                             return@Button
                         }
-                        try {
-                            // Cloudflare / strict-mode settings can be saved without any SSH credential
-                            if (sshKeyInput.isNotBlank() || sshPasswordInput.isNotBlank()) {
-                                sshSession.saveCredentials(
-                                    context = context,
-                                    privateKey = sshKeyInput,
-                                    password = sshPasswordInput,
-                                    passphrase = sshPassphraseInput
-                                )
-                            }
-                            securityPrefs.cloudflareApiToken = cfTokenInput
-                            securityPrefs.cloudflareZoneId = cfZoneIdInput
-                            securityPrefs.strictHostKeyChecking = strictHostKeyChecking
-                            errorBoundary.clear()
-                            messenger.notify(context, "Configuration saved", FeedbackLevel.SUCCESS)
-                            onCredentialsSaved()
-                        } catch (e: Exception) {
-                            errorBoundary.reportError(e)
-                            messenger.notify(context, e.localizedMessage ?: "Invalid SSH key", FeedbackLevel.ERROR)
-                        }
+                        securityPrefs.cloudflareApiToken = token
+                        securityPrefs.cloudflareZoneId = zoneId
+                        messenger.notify(context, "Cloudflare settings saved", FeedbackLevel.SUCCESS)
+                        onSaved()
                     },
-                    modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.buttonColors(containerColor = AppColors.primary, contentColor = AppColors.onStatus),
-                    shape = RoundedCornerShape(8.dp)
-                ) {
-                    Text("Save settings", fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                }
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                ) { Text("Save") }
             }
         }
     }

@@ -82,10 +82,10 @@ fun ProxyConfigDialog(
         if (res.resultCode == Activity.RESULT_OK) {
             OpsDeckVpnService.startVpn(context, pendingConnectProfileId, honorSwitchRule = false)
             requestNotificationsIfNeeded()
-            messenger.notify(context, "Connecting Xray VPN via ${node.hostname}…", FeedbackLevel.SUCCESS)
+            messenger.notify(context, "Connecting the VPN through ${node.hostname}…", FeedbackLevel.SUCCESS)
             onVpnConnected?.invoke() ?: onDismiss()
         } else {
-            messenger.notify(context, "VPN permission denied by Android", FeedbackLevel.WARNING)
+            messenger.notify(context, "VPN permission denied. Tap Connect VPN to ask again.", FeedbackLevel.WARNING)
         }
         pendingConnectProfileId = null
     }
@@ -132,7 +132,7 @@ fun ProxyConfigDialog(
         } else {
             OpsDeckVpnService.startVpn(context, targetId, honorSwitchRule = false)
             requestNotificationsIfNeeded()
-            messenger.notify(context, "Connecting Xray VPN via ${node.hostname}…", FeedbackLevel.SUCCESS)
+            messenger.notify(context, "Connecting the VPN through ${node.hostname}…", FeedbackLevel.SUCCESS)
             onVpnConnected?.invoke() ?: onDismiss()
         }
     }
@@ -186,7 +186,7 @@ fun ProxyConfigDialog(
                 if (isLoading) {
                     CircularProgressIndicator(modifier = Modifier.padding(top = Spacing.sm))
                     Text(
-                        text = "Reading Xray config over SSH…",
+                        text = "Reading the proxy settings…",
                         style = MaterialTheme.typography.bodyMedium,
                         color = AppColors.textSecondary,
                         textAlign = TextAlign.Center
@@ -206,13 +206,13 @@ fun ProxyConfigDialog(
                     ProxyLinkBox(link = link)
                 } else {
                     Text(
-                        text = "Tap Load over SSH to inspect /etc/xray/config.json on ${node.hostname} and generate its VLESS QR code.",
+                        text = "Reads the proxy settings of ${node.hostname} over SSH and shows them as a link and QR code.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = AppColors.textSecondary,
                         textAlign = TextAlign.Center
                     )
                     Button(onClick = { loadProxyConfigOverSsh() }) {
-                        Text("Load over SSH")
+                        Text("Load")
                     }
                 }
             }

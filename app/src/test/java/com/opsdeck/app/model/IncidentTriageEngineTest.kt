@@ -161,7 +161,7 @@ class IncidentTriageEngineTest {
         val infoIncident = rankedFromEmptyMap.single()
         assertEquals("INFO", infoIncident.severity)
         assertEquals(10, infoIncident.priority)
-        assertEquals("Run first probe to establish a baseline", infoIncident.why)
+        assertEquals("Not checked yet. Check this node once to see its state.", infoIncident.why)
         assertNull(infoIncident.etaHuman)
     }
 

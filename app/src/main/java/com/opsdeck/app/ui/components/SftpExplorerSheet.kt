@@ -232,7 +232,6 @@ fun SftpExplorerSheet(
         SheetHeader(
             title = "Files · ${node.hostname}",
             onClose = { guardedLeaveEditor(onDismiss) },
-            subtitle = currentPath,
             icon = Icons.Default.Folder,
             actions = {
                 if (activeFileToEdit == null) {

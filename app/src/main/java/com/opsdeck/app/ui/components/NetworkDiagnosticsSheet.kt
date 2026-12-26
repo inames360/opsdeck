@@ -323,7 +323,7 @@ fun NetworkDiagnosticsSheet(
     AppBottomSheet(onDismiss = onDismiss) {
         SheetHeader(
             title = "Network diagnostics",
-            subtitle = "TCP, DNS and route checks from this phone",
+            subtitle = "Can this phone reach a server?",
             icon = Icons.Default.Radar,
             onClose = onDismiss
         )
@@ -337,7 +337,7 @@ fun NetworkDiagnosticsSheet(
         ) {
             // Target: host, port, presets and the two probe actions
             AppCard(modifier = Modifier.fillMaxWidth()) {
-                SectionHeader(title = "Target", subtitle = "Host and TCP port to check")
+                SectionHeader(title = "Target", subtitle = "Address and port to check")
                 Spacer(Modifier.height(Spacing.md))
                 Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                     OutlinedTextField(
@@ -398,9 +398,9 @@ fun NetworkDiagnosticsSheet(
                         if (isTesting) {
                             CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                             Spacer(Modifier.width(Spacing.sm))
-                            Text(text = "Probing…", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(text = "Checking…", maxLines = 1, overflow = TextOverflow.Ellipsis)
                         } else {
-                            Text(text = "Probe port $effectivePort", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(text = "Check port $effectivePort", maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                     FilledTonalButton(
@@ -416,7 +416,7 @@ fun NetworkDiagnosticsSheet(
                             Spacer(Modifier.width(Spacing.sm))
                             Text(text = "Scanning…", maxLines = 1, overflow = TextOverflow.Ellipsis)
                         } else {
-                            Text(text = "Scan Top 39 Ports", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(text = "Scan 39 ports", maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
@@ -434,7 +434,7 @@ fun NetworkDiagnosticsSheet(
                 val tcpPending = tcpOpen == null
                 ProbeSummaryCard(
                     icon = Icons.Default.Router,
-                    label = "TCP port $effectivePort",
+                    label = "Port $effectivePort",
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
@@ -460,7 +460,7 @@ fun NetworkDiagnosticsSheet(
                         )
                     } else {
                         Text(
-                            text = if (tcpOpen == null) "Not probed yet" else probeStatusDetail(tcpStatus),
+                            text = if (tcpOpen == null) "Not checked yet" else probeStatusDetail(tcpStatus),
                             style = MaterialTheme.typography.bodySmall,
                             color = AppColors.textSecondary,
                             maxLines = 3,
@@ -542,7 +542,7 @@ fun NetworkDiagnosticsSheet(
                     hopCount == 0 -> EmptyState(
                         icon = Icons.Default.Route,
                         title = "No route yet",
-                        message = "Run a probe to see the route."
+                        message = "Check a port to see the route."
                     )
                     else -> {
                         Spacer(Modifier.height(Spacing.sm))

@@ -11,7 +11,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import com.opsdeck.app.model.AppContainer
 import com.opsdeck.app.ui.components.ErrorBoundaryController
 import com.opsdeck.app.ui.components.ShareUtils
-import com.opsdeck.app.ui.config.ConfigSshCredentialsCard
+import com.opsdeck.app.ui.config.SshSignInPage
 import com.opsdeck.app.ui.theme.OpsDeckTheme
 import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertEquals
@@ -68,23 +68,17 @@ class Rc4ClipboardTest {
         val prefs = AppContainer.get(ctx).securityPreferences
         composeRule.setContent {
             OpsDeckTheme {
-                ConfigSshCredentialsCard(
+                SshSignInPage(
                     securityPrefs = prefs,
-                    cfTokenInput = "",
                     onCfTokenChange = {},
-                    cfZoneIdInput = "",
                     onCfZoneIdChange = {},
-                    isTokenMasked = true,
-                    onToggleTokenMask = {},
-                    isZoneMasked = true,
-                    onToggleZoneMask = {},
                     errorBoundary = ErrorBoundaryController(),
                     onCredentialsSaved = {}
                 )
             }
         }
         composeRule.waitForIdle()
-        assertTrue(composeRule.onAllNodesWithText("SSH authentication & private key").fetchSemanticsNodes().isNotEmpty())
+        assertTrue(composeRule.onAllNodesWithText("Private key").fetchSemanticsNodes().isNotEmpty())
         assertFalse(composeRule.onAllNodesWithContentDescription("Copy SSH Key").fetchSemanticsNodes().isNotEmpty())
     }
 }

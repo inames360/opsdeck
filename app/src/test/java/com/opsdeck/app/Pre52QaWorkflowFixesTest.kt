@@ -52,7 +52,7 @@ class Pre52QaWorkflowFixesTest {
         )
         assertTrue(
             "Web Console button must warn user when no browser is available",
-            src.contains("No browser available to open Tailscale Web Console")
+            src.contains("No browser to open the website")
         )
     }
 }

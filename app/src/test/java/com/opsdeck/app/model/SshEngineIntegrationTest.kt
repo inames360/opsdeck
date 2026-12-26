@@ -228,7 +228,7 @@ class SshEngineIntegrationTest {
         val session = SshEngine.getSession(node)
         SshEngine.configureCredentials("", "", "")
         assertFalse(session.isConnected)
-        assertTrue(SshEngine.executeCommand(node, "echo connected").contains("No SSH private key or password"))
+        assertTrue(SshEngine.executeCommand(node, "echo connected").contains("No SSH key or password"))
     }
 
     @Test

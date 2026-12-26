@@ -168,7 +168,7 @@ class NonSecretSettingsStore(
         set(value) = store.putLong("last_work_sync_ts", value)
 
     var lastWorkSyncSummary: String
-        get() = readString("last_work_sync_summary", "Not synced in background yet")
+        get() = readString("last_work_sync_summary", "Not checked in the background yet")
         set(value) = store.putString("last_work_sync_summary", value)
 
     var themeMode: String

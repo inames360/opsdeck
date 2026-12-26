@@ -1,5 +1,8 @@
 package com.opsdeck.app.ui.components
 
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.layout.heightIn
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -34,7 +37,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -208,7 +210,7 @@ fun MigrateIpDialog(
                     success = false,
                     updatedNode = node,
                     steps = liveSteps.toList(),
-                    summaryMessage = "Re-IP failed: ${e.localizedMessage ?: e.javaClass.simpleName}"
+                    summaryMessage = "Could not change the IP: ${e.localizedMessage ?: e.javaClass.simpleName}"
                 )
             } finally {
                 isMigrating = false
@@ -252,7 +254,7 @@ fun MigrateIpDialog(
                     success = false,
                     updatedNode = node,
                     steps = liveSteps.toList(),
-                    summaryMessage = "Re-IP failed: ${e.localizedMessage ?: e.javaClass.simpleName}"
+                    summaryMessage = "Could not change the IP: ${e.localizedMessage ?: e.javaClass.simpleName}"
                 )
             } finally {
                 isMigrating = false
@@ -290,7 +292,7 @@ fun MigrateIpDialog(
         icon = { Icon(imageVector = Icons.Default.Router, contentDescription = null, tint = AppColors.primary) },
         title = {
             Text(
-                text = "Re-IP ${node.hostname}",
+                text = "Change the IP of ${node.hostname}",
                 style = MaterialTheme.typography.titleLarge,
                 color = AppColors.textPrimary
             )
@@ -304,42 +306,23 @@ fun MigrateIpDialog(
             ) {
                 if (migrationResult == null && !isMigrating) {
                     Text(
-                        text = "Migrate ${node.hostname}'s network address, evict stale SSH sessions, sync linked VPN profile URIs, and update Cloudflare DNS / telemetry.",
+                        text = "Tells OpsDeck the new address of this node. Open SSH sessions to the old address are closed.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = AppColors.textSecondary
                     )
 
                     Spacer(Modifier.height(Spacing.xs))
 
-                    Text("Select IP Address Type:", style = MaterialTheme.typography.labelMedium, color = AppColors.textPrimary)
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        RadioButton(
-                            selected = targetType == IpTargetType.PUBLIC_IP,
-                            onClick = {
-                                targetType = IpTargetType.PUBLIC_IP
-                                newIpAddress = node.publicIp
-                            }
-                        )
-                        Text(
-                            text = "Public IP (${node.publicIp})",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = AppColors.textPrimary
-                        )
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        RadioButton(
-                            selected = targetType == IpTargetType.TAILSCALE_IP,
-                            onClick = {
-                                targetType = IpTargetType.TAILSCALE_IP
-                                newIpAddress = node.tailscaleIp
-                            }
-                        )
-                        Text(
-                            text = "Tailscale IP (${node.tailscaleIp})",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = AppColors.textPrimary
-                        )
-                    }
+                    SegmentedChoice(
+                        options = IpTargetType.entries,
+                        selected = targetType,
+                        onSelect = {
+                            targetType = it
+                            newIpAddress = if (it == IpTargetType.PUBLIC_IP) node.publicIp else node.tailscaleIp
+                        },
+                        label = { it.label },
+                        modifier = Modifier.fillMaxWidth()
+                    )
 
                     OutlinedTextField(
                         value = newIpAddress,
@@ -352,82 +335,38 @@ fun MigrateIpDialog(
                             } else if (newIpAddress.trim().equals(currentOldIp.trim(), ignoreCase = true)) {
                                 Text("Same as current ${targetType.label}", color = AppColors.warning)
                             } else {
-                                Text("Previous: $currentOldIp", color = AppColors.textMuted)
+                                Text("Now: $currentOldIp", color = AppColors.textMuted)
                             }
                         },
                         singleLine = true,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .semantics { contentDescription = "New IP Address Input" }
+                            .semantics { contentDescription = "New IP address" }
                     )
 
                     Spacer(Modifier.height(Spacing.xs))
 
                     if (targetType == IpTargetType.PUBLIC_IP && node.cloudflareDns.record.isNotBlank()) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(
-                                checked = updateCloudflareDns,
-                                onCheckedChange = { updateCloudflareDns = it }
-                            )
-                            Text(
-                                text = "Update Cloudflare A-Record (${node.cloudflareDns.record})",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = AppColors.textPrimary
-                            )
-                        }
+                        CheckRow("Update the DNS record", node.cloudflareDns.record, updateCloudflareDns, { updateCloudflareDns = it })
                     }
-
                     if (targetType == IpTargetType.PUBLIC_IP) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(
-                                checked = syncVpnProfiles,
-                                onCheckedChange = { syncVpnProfiles = it }
-                            )
-                            Text(
-                                text = "Sync linked VPN profiles (update URI IP & reconnect if active)",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = AppColors.textPrimary
-                            )
-                        }
+                        CheckRow(
+                            "Update VPN servers",
+                            "Servers on this node get the new IP; an active VPN reconnects",
+                            syncVpnProfiles,
+                            { syncVpnProfiles = it }
+                        )
                     }
-
                     if (targetType == IpTargetType.PUBLIC_IP && isDerpNode) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(
-                                checked = updateTailscaleDerpMap,
-                                enabled = tailscaleSettings.isConfigured,
-                                onCheckedChange = { updateTailscaleDerpMap = it }
-                            )
-                            Column {
-                                Text(
-                                    text = "Auto-update Tailscale derpMap IPv4",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = if (tailscaleSettings.isConfigured) AppColors.textPrimary else AppColors.textMuted
-                                )
-                                Text(
-                                    text = if (tailscaleSettings.isConfigured) {
-                                        "Uses ${tailscaleSettings.authModeLabel} to update derpMap via Tailscale API"
-                                    } else {
-                                        "DERP relay: you'll get a reminder after Re-IP (or add Tailscale API in Settings)"
-                                    },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = AppColors.textMuted
-                                )
-                            }
-                        }
-                    }
-
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(
-                            checked = verifyRemoteConnectivity,
-                            onCheckedChange = { verifyRemoteConnectivity = it }
-                        )
-                        Text(
-                            text = "Probe new IP (SSH & Ping verification)",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = AppColors.textPrimary
+                        CheckRow(
+                            "Update the Tailscale relay",
+                            if (tailscaleSettings.isConfigured) "Writes the new IP to your access rules" else "Needs Tailscale in Settings. You get a reminder instead.",
+                            updateTailscaleDerpMap,
+                            { updateTailscaleDerpMap = it },
+                            enabled = tailscaleSettings.isConfigured
                         )
                     }
+                    CheckRow("Test the new IP", "Checks that SSH answers there", verifyRemoteConnectivity, { verifyRemoteConnectivity = it })
 
                     if (targetType == IpTargetType.PUBLIC_IP && autoRotateProviderLabel != null) {
                         if (canAutoRotateCloud) {
@@ -438,11 +377,11 @@ fun MigrateIpDialog(
                             ) {
                                 Icon(imageVector = Icons.Default.CloudSync, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(8.dp))
-                                Text("Auto-Rotate via $autoRotateProviderLabel")
+                                Text("Get a new IP from $autoRotateProviderLabel")
                             }
                         } else {
                             Text(
-                                text = "Tip: Configure $autoRotateProviderLabel API key in Settings -> Cloud Auto-Re-IP for 1-tap automatic IP rotation, or enter a new IP manually above.",
+                                text = "With a $autoRotateProviderLabel key in Settings, OpsDeck can get a new IP for this node.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = AppColors.textMuted
                             )
@@ -460,7 +399,7 @@ fun MigrateIpDialog(
                                 text = if (isRequestingCloudIp) {
                                     "Requesting a new IP to replace $migratedFromIp…"
                                 } else {
-                                    "Migrating IP to $newIpAddress…"
+                                    "Changing the IP to $newIpAddress…"
                                 },
                                 style = MaterialTheme.typography.titleMedium,
                                 color = AppColors.primary
@@ -468,7 +407,7 @@ fun MigrateIpDialog(
                         }
                     } else migrationResult?.let { result ->
                         StatusChip(
-                            text = if (result.success) "Migration Succeeded" else "Migration Partial / Warning",
+                            text = if (result.success) "IP changed" else "Not everything worked",
                             level = if (result.success) StatusLevel.OK else StatusLevel.WARNING
                         )
                         Spacer(Modifier.height(Spacing.xs))
@@ -503,14 +442,14 @@ fun MigrateIpDialog(
                                             modifier = Modifier.size(18.dp)
                                         )
                                         Text(
-                                            text = "Reminder: Update Tailscale derpMap IP",
+                                            text = "Update the Tailscale relay too",
                                             style = MaterialTheme.typography.labelLarge,
                                             fontWeight = FontWeight.SemiBold,
                                             color = AppColors.textPrimary
                                         )
                                     }
                                     Text(
-                                        text = "$derpHost is a Tailscale DERP relay. Update \"IPv4\" in Tailscale Admin -> Access controls to $migratedIp.",
+                                        text = "$derpHost is a relay of your Tailscale network. Set its IPv4 to $migratedIp in the access rules.",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = AppColors.textPrimary
                                     )
@@ -536,7 +475,7 @@ fun MigrateIpDialog(
                                         ) {
                                             Icon(Icons.Default.OpenInBrowser, contentDescription = null, modifier = Modifier.size(14.dp))
                                             Spacer(Modifier.width(4.dp))
-                                            Text("TS Admin")
+                                            Text("Website")
                                         }
                                     }
                                     if (tailscaleSettings.isConfigured) {
@@ -546,7 +485,7 @@ fun MigrateIpDialog(
                                         ) {
                                             Icon(Icons.Default.EditNote, contentDescription = null, modifier = Modifier.size(16.dp))
                                             Spacer(Modifier.width(6.dp))
-                                            Text("Open In-App ACL Editor")
+                                            Text("Edit access rules here")
                                         }
                                     }
                                 }
@@ -600,7 +539,7 @@ fun MigrateIpDialog(
                         CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                         Spacer(Modifier.width(8.dp))
                     }
-                    Text(if (isMigrating) "Migrating..." else "Migrate IP")
+                    Text(if (isMigrating) "Changing…" else "Change IP")
                 }
             }
         },
@@ -630,4 +569,22 @@ internal fun autoRotateConfirmMessage(
     append("and connections through it drop.\n\n")
     append(if (dnsRecord.isNotBlank()) "DNS: $dnsRecord is updated.\n" else "DNS: not updated.\n")
     append(if (syncVpnProfiles) "VPN profiles: linked profiles are updated." else "VPN profiles: not updated.")
+}
+
+@Composable
+private fun CheckRow(title: String, hint: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit, enabled: Boolean = true) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .toggleable(value = checked, enabled = enabled, role = Role.Checkbox, onValueChange = onCheckedChange),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Checkbox(checked = checked, onCheckedChange = null, enabled = enabled)
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyMedium, color = if (enabled) AppColors.textPrimary else AppColors.textMuted)
+            Text(hint, style = MaterialTheme.typography.bodySmall, color = AppColors.textSecondary)
+        }
+    }
 }

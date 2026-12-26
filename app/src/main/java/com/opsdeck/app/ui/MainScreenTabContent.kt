@@ -242,8 +242,6 @@ internal fun MainScreenSettingsContent(
     onCopyText: (String, String) -> Unit,
     onRoutingModeSync: (String) -> Unit,
     onBackupRestored: () -> Unit,
-    onOpenDnsRequested: () -> Unit,
-    onOpenNocRequested: () -> Unit,
     onFleetInventoryReloaded: (List<FleetNode>) -> Unit,
     onThemeModeChange: (ThemeMode) -> Unit,
     onLiveRefreshChange: (Int) -> Unit,
@@ -257,8 +255,6 @@ internal fun MainScreenSettingsContent(
         onCopyText = onCopyText,
         onCredentialsSaved = { onRoutingModeSync(AppContainer.get(context).sshSession.routingMode) },
         onBackupRestored = onBackupRestored,
-        onOpenDnsRequested = onOpenDnsRequested,
-        onOpenNocRequested = onOpenNocRequested,
         onFleetInventoryChanged = {
             scope.launch {
                 val reloaded = withContext(Dispatchers.IO) { AppContainer.get(context).fleetRepository.loadSavedNodes(context) }

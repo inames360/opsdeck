@@ -21,7 +21,6 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
 import com.opsdeck.app.R
 import com.opsdeck.app.model.AppContainer
 import com.opsdeck.app.model.FleetHealthMonitor
@@ -286,6 +285,31 @@ class ScreenRenderTest {
 
     @Test fun settingsDark() = renderSettings(ThemeMode.DARK)
     @Test fun settingsLight() = renderSettings(ThemeMode.LIGHT)
+
+    @Test @Config(qualifiers = TALL) fun settingsBackgroundDark() = renderSettingsPage("background", "In the background")
+    @Test @Config(qualifiers = TALL) fun settingsLockDark() = renderSettingsPage("lock", "App lock")
+    @Test @Config(qualifiers = TALL) fun settingsConnectionDark() = renderSettingsPage("connection", "Connection")
+    @Test @Config(qualifiers = TALL) fun settingsSshDark() = renderSettingsPage("ssh", "SSH sign-in")
+    @Test @Config(qualifiers = TALL) fun settingsCloudDark() = renderSettingsPage("cloud", "Oracle and Google Cloud")
+    @Test @Config(qualifiers = TALL) fun settingsTailscaleDark() = renderSettingsPage("tailscale", "Tailscale")
+    @Test @Config(qualifiers = TALL) fun settingsCloudflareDark() = renderSettingsPage("cloudflare", "Cloudflare DNS")
+    @Test @Config(qualifiers = TALL) fun settingsLogDark() = renderSettingsPage("log", "App log")
+    @Test fun settingsLargeFont() {
+        org.robolectric.RuntimeEnvironment.setFontScale(1.5f)
+        androidx.work.testing.WorkManagerTestInitHelper.initializeTestWorkManager(composeRule.activity.applicationContext)
+        render("settings_font150", ThemeMode.DARK) { com.opsdeck.app.ui.screens.ConfigScreen(themeMode = ThemeMode.DARK) }
+    }
+    @Test fun alertsLargeFont() {
+        org.robolectric.RuntimeEnvironment.setFontScale(1.5f)
+        render("sheet_alerts_font150", ThemeMode.DARK) {
+            OverDashboard { HealthAlertsSheet(healthScore = 10, alerts = alerts, onDismiss = {}, onDismissAlert = {}, onClearAllAlerts = {}) }
+        }
+    }
+
+    private fun renderSettingsPage(name: String, row: String) {
+        androidx.work.testing.WorkManagerTestInitHelper.initializeTestWorkManager(composeRule.activity.applicationContext)
+        render("settings_$name", ThemeMode.DARK, interact = { clickText(row) }) { com.opsdeck.app.ui.screens.ConfigScreen(isLockEnabled = true, themeMode = ThemeMode.DARK) }
+    }
 
     private fun renderSettings(mode: ThemeMode) {
         // ConfigScreen observes WorkManager, which needs an explicit test initialisation under Robolectric
