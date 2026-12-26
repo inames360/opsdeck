@@ -5,6 +5,15 @@ All notable changes to OpsDeck are documented here. Versions follow `MAJOR.MINOR
 stage*100 + N` (stage 0 = pre, 1 = rc, 2 = final). Pre-releases up to 1.0.0-pre.99 used
 `major*1_000_000 + minor*10_000 + patch*100 + N`, which had no room after pre.99.
 
+## 1.0.0-rc.26 (versionCode 10000126) — 2026-12-26 — RELEASE CANDIDATE
+Second part of the redesign: Services and Tools. Settings and configuration files stay as they are. Checked in tests and rendered screens, not on a physical device.
+- Services: containers and system services are listed per node, nodes with something broken first. States are in plain words ("Stopped 2 hours ago with error 1"). Log, Restart and Stop are in the menu of a container.
+- Services: AI gateway, certificates and DNS are three rows. The VPN card is gone; the VPN has its own tab. The Proxy, AI and Monitoring filters are replaced by Problems, Containers and System; search finds the rest.
+- Services: a container that keeps restarting or reports itself as unhealthy counts as a problem; it used to be shown as running. An AI gateway with only one endpoint no longer counts as half broken.
+- Tasks: every task says what it does, and tasks a node does not support are left out. The result appears at the top instead of below the list.
+- Speed: two buttons, "Test speed" and "Latency"; the large and custom test and route tracing are in the menu. A node takes one row.
+- Terminal: text size, screen size, startup command and Copy SSH command are in one menu.
+
 ## 1.0.0-rc.25 (versionCode 10000125) — 2026-12-26 — RELEASE CANDIDATE
 The design of the VPN tab comes to the rest of the app. First part: Home, Nodes and the page of a node. Settings and configuration files stay as they are. Checked in tests and rendered screens, not on a physical device.
 - Home: starts with what needs attention. Each problem is named in plain words ("Disk almost full") and opens its node.

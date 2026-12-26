@@ -172,8 +172,8 @@ internal fun TerminalMuxBar(
                 },
                 colors = SuggestionChipDefaults.suggestionChipColors(
                     // The mux bar sits on the always-dark terminal card, so its chips use the terminal surface in both themes
-                    containerColor = if (isPrefix) AppColors.primary.copy(alpha = 0.16f) else AppColors.terminalSurface,
-                    labelColor = if (isPrefix) AppColors.primary else DarkAppPalette.textPrimary
+                    containerColor = if (isPrefix) DarkAppPalette.primary.copy(alpha = 0.16f) else AppColors.terminalSurface,
+                    labelColor = if (isPrefix) DarkAppPalette.primary else DarkAppPalette.textPrimary
                 )
             )
         }
@@ -195,7 +195,7 @@ internal fun FreeSshQuickConnectDialog(
     if (confirmClearRecent) {
         ConfirmActionDialog(
             title = "Clear all saved hosts?",
-            message = "Removes ${recentNodes.size} saved and recent ad-hoc hosts, including pinned bookmarks.",
+            message = "Removes all ${recentNodes.size} hosts, including those you asked to remember.",
             confirmLabel = "Clear all",
             onConfirm = onClearRecent,
             onDismiss = { confirmClearRecent = false }
@@ -205,18 +205,18 @@ internal fun FreeSshQuickConnectDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Free SSH Quick Connect") },
+        title = { Text("Connect to another host") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = "Connect to any server without adding it to your fleet. Paste a command like ssh root@203.0.113.4 -p 2222 or user@host:port.",
+                    text = "Use any server without adding it to your nodes. Paste an SSH command, or type user@host:port.",
                     style = MaterialTheme.typography.bodySmall,
                     color = AppColors.textSecondary
                 )
                 OutlinedTextField(
                     value = rawInput,
                     onValueChange = { rawInput = it },
-                    label = { Text("SSH target") },
+                    label = { Text("Host") },
                     placeholder = { Text("ssh root@203.0.113.4 -p 2222") },
                     singleLine = true,
                     keyboardOptions = TerminalKeyboardOptions,
@@ -224,13 +224,13 @@ internal fun FreeSshQuickConnectDialog(
                 )
                 if (parsedTarget != null) {
                     Text(
-                        text = "Target: ${parsedTarget.displayLabel} (port ${parsedTarget.port})",
+                        text = "Connects to ${parsedTarget.displayLabel} (port ${parsedTarget.port})",
                         style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace),
                         color = AppColors.primary
                     )
                 } else if (rawInput.isNotBlank()) {
                     Text(
-                        text = "Enter host, user@host:port, or ssh user@ip -p port",
+                        text = "Not a host yet. Try user@host:port.",
                         style = MaterialTheme.typography.labelSmall,
                         color = AppColors.warning
                     )
@@ -239,7 +239,7 @@ internal fun FreeSshQuickConnectDialog(
                     value = password,
                     onValueChange = { password = it },
                     label = { Text("Password (optional)") },
-                    placeholder = { Text("Leave blank to use saved SSH key") },
+                    placeholder = { Text("Empty: use the saved SSH key") },
                     visualTransformation = PasswordVisualTransformation(),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
@@ -252,7 +252,7 @@ internal fun FreeSshQuickConnectDialog(
                 ) {
                     Checkbox(checked = pinBookmark, onCheckedChange = null)
                     Text(
-                        text = "Pin bookmark across restarts (host/user/port only)",
+                        text = "Remember this host (without the password)",
                         style = MaterialTheme.typography.bodySmall,
                         color = AppColors.textSecondary
                     )
@@ -264,7 +264,7 @@ internal fun FreeSshQuickConnectDialog(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Saved / recent ad-hoc hosts",
+                            text = "Recent hosts",
                             style = MaterialTheme.typography.labelMedium,
                             color = AppColors.textSecondary
                         )

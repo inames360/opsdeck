@@ -155,7 +155,7 @@ internal fun TerminalAccessoryAndCommandBar(
             modifier = Modifier.weight(1f),
             placeholder = {
                 Text(
-                    if (isSecret) "Password (hidden, not saved)" else if (isConnected) "Type command..." else "ssh user@ip -p 2222 or command...",
+                    if (isSecret) "Password (hidden, not saved)" else if (isConnected) "Type a command" else "Command, or ssh user@host",
                     color = AppColors.textMuted
                 )
             },
@@ -214,7 +214,7 @@ internal fun TerminalStartupCommandDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = "Command run automatically when SSH connects (leave blank to disable).",
+                    text = "Runs each time you connect to this host. Leave it empty to run nothing.",
                     style = MaterialTheme.typography.bodySmall,
                     color = AppColors.textSecondary
                 )

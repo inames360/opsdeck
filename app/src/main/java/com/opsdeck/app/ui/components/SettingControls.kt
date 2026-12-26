@@ -1,5 +1,14 @@
 package com.opsdeck.app.ui.components
 
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.IconButton
+import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.foundation.layout.height
@@ -203,4 +212,28 @@ fun SettingsGroup(
         Spacer(Modifier.height(4.dp))
         AppCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(vertical = 4.dp), content = content)
     }
+}
+
+/** The menu behind three dots, for actions that are not needed every day. Call `close` before acting. */
+@Composable
+fun MoreMenu(label: String, modifier: Modifier = Modifier, tint: Color = AppColors.textSecondary, content: @Composable ColumnScope.(close: () -> Unit) -> Unit) {
+    var isOpen by remember { mutableStateOf(false) }
+    Box(modifier = modifier) {
+        IconButton(onClick = { isOpen = true }) {
+            Icon(Icons.Default.MoreVert, contentDescription = label, tint = tint)
+        }
+        DropdownMenu(expanded = isOpen, onDismissRequest = { isOpen = false }) {
+            content { isOpen = false }
+        }
+    }
+}
+
+@Composable
+fun MoreMenuItem(title: String, icon: ImageVector, onClick: () -> Unit, enabled: Boolean = true, color: Color = AppColors.textPrimary) {
+    DropdownMenuItem(
+        text = { Text(title, color = if (enabled) color else AppColors.textMuted) },
+        leadingIcon = { Icon(icon, contentDescription = null, tint = if (enabled) color else AppColors.textMuted) },
+        enabled = enabled,
+        onClick = onClick
+    )
 }

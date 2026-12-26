@@ -1,5 +1,6 @@
 package com.opsdeck.app.ui.screens
 
+import com.opsdeck.app.ui.components.CappedFontScale
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -55,7 +56,7 @@ fun ToolsScreen(
                         shape = SegmentedButtonDefaults.itemShape(index = index, count = ToolsSegment.entries.size),
                         icon = { SegmentedButtonDefaults.Icon(active = segment == option) { Icon(option.icon, contentDescription = null) } }
                     ) {
-                        Text(option.label)
+                        CappedFontScale { Text(option.label, maxLines = 1) }
                     }
                 }
             }

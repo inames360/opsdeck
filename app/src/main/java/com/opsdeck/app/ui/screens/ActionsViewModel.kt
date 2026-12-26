@@ -5,7 +5,6 @@ import androidx.lifecycle.AndroidViewModel
 import com.opsdeck.app.model.AppContainer
 import com.opsdeck.app.model.FleetNode
 import com.opsdeck.app.model.PersistentTerminalSession
-import com.opsdeck.app.model.SshConnectionManager
 import com.opsdeck.app.model.TerminalTabLayoutStore
 import kotlinx.coroutines.flow.StateFlow
 
@@ -35,9 +34,6 @@ class ActionsViewModel(
 
     fun initialFallbackNode(nodes: List<FleetNode>): FleetNode =
         nodes.firstOrNull() ?: container.nodeTelemetryGateway.getInitialNodes().firstOrNull() ?: FleetNode(hostname = "")
-
-    fun connectionStatus(node: FleetNode): SshConnectionManager.ServerStatus? =
-        container.terminalSessionGateway.connectionStatus(node)
 
     fun setAdHocPassword(hostname: String, password: String?) {
         container.terminalSessionGateway.setAdHocPassword(hostname, password)
