@@ -5,6 +5,14 @@ All notable changes to OpsDeck are documented here. Versions follow `MAJOR.MINOR
 stage*100 + N` (stage 0 = pre, 1 = rc, 2 = final). Pre-releases up to 1.0.0-pre.99 used
 `major*1_000_000 + minor*10_000 + patch*100 + N`, which had no room after pre.99.
 
+## 1.0.0-rc.32 (versionCode 10000132) — 2026-12-26 — RELEASE CANDIDATE
+Longer built-in lists for the different routes. Saved settings and configuration files stay as they are. Checked in tests, not on a physical device.
+- VPN: Hong Kong apps are now found automatically, as AI and Chinese apps already were: banks, wallets, government, transport, shopping, food, TV, news, phone companies, hospitals and schools. More than 300 apps are listed by name, and every app whose package name starts with "hk." counts as well.
+- VPN: about 80 more AI apps are recognised, also by the "AI & Agents" group on the Apps page. ChatGPT, Claude and Gemini were known before.
+- VPN: more than 140 AI sites that the bundled site database does not have, such as character.ai, suno.com, runwayml.com and replit.com, now take the AI route. About 100 more Hong Kong sites without a .hk address take the Hong Kong route.
+- VPN: Doubao, Kimi and DeepSeek count as Chinese apps, because they work without a VPN.
+- Apps you added to a route or took out of it stay as you left them.
+
 ## 1.0.0-rc.31 (versionCode 10000131) — 2026-12-26 — RELEASE CANDIDATE
 AI, Hong Kong and China can each take another way out while everything stays behind the ad blocking. Off until you turn it on; saved settings and configuration files stay as they are. Checked in tests and against the same Xray version on a computer, not on a physical device.
 - VPN: new page "Different routes". Send AI to one country, Hong Kong to another and China directly; all other traffic uses the server you chose. The first time it suggests Japan for AI, Hong Kong for Hong Kong and direct for China, as far as you have servers there.

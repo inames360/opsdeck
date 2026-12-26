@@ -391,7 +391,7 @@
     <string name="vpn_route_hk">香港</string>
     <string name="vpn_route_cn">中國</string>
     <string name="vpn_route_ai_hint">ChatGPT、Claude、Gemini 等 AI 網站和 App</string>
-    <string name="vpn_route_hk_hint">.hk 網站、設在香港的網站，以及你選的 App</string>
+    <string name="vpn_route_hk_hint">滙豐、港鐵、HKTVmall 等香港網站和 App</string>
     <string name="vpn_route_cn_hint">微信、支付寶、抖音等中國網站和 App</string>
     <string name="vpn_route_same">和其他流量一樣</string>
     <string name="vpn_route_direct">直接連線</string>
