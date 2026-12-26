@@ -41,7 +41,7 @@ class VpnBootReceiver : BroadcastReceiver() {
                     return@launch
                 }
 
-                SafeLog.i(TAG, "Boot completed -> auto-starting ${if (settings.adBlockOnlyMode) "Block Ad Only" else "Xray VPN (${settings.switchRule.shortLabel})"}")
+                SafeLog.i(TAG, "Boot completed -> auto-starting ${if (settings.adBlockOnlyMode) "Block Ad Only" else "Xray VPN (${settings.switchRule})"}")
                 runCatching {
                     OpsDeckVpnService.startVpn(
                         context = appCtx,

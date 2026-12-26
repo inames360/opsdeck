@@ -3,13 +3,17 @@ package com.opsdeck.app.ui.vpn
 import com.opsdeck.app.R
 import androidx.compose.ui.res.stringResource
 import android.content.Context
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import com.opsdeck.app.ui.components.AppMessenger
 import com.opsdeck.app.ui.components.FeedbackLevel
-import com.opsdeck.app.ui.components.StatusChip
 import com.opsdeck.app.ui.components.StatusLevel
-import com.opsdeck.app.ui.components.TagChip
+import com.opsdeck.app.ui.components.textOnTint
 import com.opsdeck.app.ui.components.notify
+import com.opsdeck.app.ui.theme.AppColors
 import com.opsdeck.app.vpn.VpnProfile
 import com.opsdeck.app.vpn.VpnServerSwitchEngine
 
@@ -27,26 +31,29 @@ internal fun latencyAge(checkedAtMs: Long, nowMs: Long): String? {
     }
 }
 
-/** Last latency result with its age. A result older than a day is shown without a verdict colour. */
+/** Last speed result with its age. A result older than a day is shown without a verdict colour. */
 @Composable
-internal fun VpnLatencyChip(profile: VpnProfile, nowMs: Long = System.currentTimeMillis()) {
+internal fun VpnLatencyText(profile: VpnProfile, nowMs: Long = System.currentTimeMillis()) {
     val delayMs = profile.lastRealDelayMs
     val isDown = delayMs == VpnServerSwitchEngine.DELAY_UNREACHABLE
     if (delayMs <= 0L && !isDown) return
     val age = latencyAge(profile.lastDelayCheckedAtMs, nowMs)
-    val label = (if (isDown) stringResource(R.string.vpn_down) else "$delayMs ms") + (if (age != null) " · $age" else "")
-    if (nowMs - profile.lastDelayCheckedAtMs > STALE_AFTER_MS) {
-        TagChip(text = label)
-    } else {
-        StatusChip(
-            text = label,
-            level = when {
-                isDown -> StatusLevel.CRITICAL
-                delayMs < 180L -> StatusLevel.OK
-                delayMs < 350L -> StatusLevel.WARNING
-                else -> StatusLevel.CRITICAL
-            }
+    val isStale = nowMs - profile.lastDelayCheckedAtMs > STALE_AFTER_MS
+    val level = when {
+        isStale -> StatusLevel.UNKNOWN
+        isDown -> StatusLevel.CRITICAL
+        delayMs < 180L -> StatusLevel.OK
+        delayMs < 350L -> StatusLevel.WARNING
+        else -> StatusLevel.CRITICAL
+    }
+    Column(horizontalAlignment = Alignment.End) {
+        Text(
+            text = if (isDown) stringResource(R.string.vpn_down) else "$delayMs ms",
+            style = MaterialTheme.typography.labelLarge,
+            color = level.textOnTint(),
+            maxLines = 1
         )
+        if (age != null) Text(age, style = MaterialTheme.typography.labelSmall, color = AppColors.textMuted, maxLines = 1)
     }
 }
 

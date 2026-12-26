@@ -1,0 +1,139 @@
+package com.opsdeck.app.ui.vpn
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material.icons.filled.Block
+import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.Route
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material3.Switch
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import com.opsdeck.app.R
+import com.opsdeck.app.ui.components.AppCard
+import com.opsdeck.app.ui.components.NavRow
+import com.opsdeck.app.vpn.AdBlockDomainInspector
+import com.opsdeck.app.vpn.PerAppProxyMode
+import com.opsdeck.app.vpn.VpnProfile
+import com.opsdeck.app.vpn.VpnServerChooser
+import com.opsdeck.app.vpn.VpnSettings
+import com.opsdeck.app.vpn.VpnTunnelMode
+import com.opsdeck.app.vpn.XrayConfigBuilder
+
+/** The four everyday settings with their current value, and the way to everything else. */
+@Composable
+internal fun VpnHomeCard(
+    settings: VpnSettings,
+    /** Server in use, or the one that would connect. */
+    server: VpnProfile?,
+    isAdsOnly: Boolean,
+    /** Blocked domains of the running tunnel, 0 while nothing runs. */
+    activeRuleCount: Int,
+    onOpenTraffic: () -> Unit,
+    onOpen: (VpnPage) -> Unit,
+    onToggleAdBlock: (Boolean) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        AppCard(contentPadding = PaddingValues(vertical = 4.dp)) {
+            NavRow(
+                title = stringResource(R.string.vpn_page_server),
+                value = if (isAdsOnly) stringResource(R.string.vpn_home_not_used) else serverValue(settings, server),
+                icon = Icons.Default.Public,
+                onClick = { onOpen(VpnPage.SERVER) }
+            )
+            NavRow(
+                title = stringResource(R.string.vpn_traffic_title),
+                value = if (isAdsOnly) stringResource(R.string.vpn_home_not_used) else trafficValue(settings, server),
+                icon = Icons.Default.Route,
+                onClick = onOpenTraffic
+            )
+            NavRow(
+                title = stringResource(R.string.vpn_page_apps),
+                value = appsValue(settings, isAdsOnly),
+                icon = Icons.Default.Apps,
+                onClick = { onOpen(VpnPage.APPS) }
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                val adBlockLabel = stringResource(R.string.vpn_page_adblock)
+                NavRow(
+                    title = adBlockLabel,
+                    value = adBlockValue(settings, server, isAdsOnly, activeRuleCount),
+                    icon = Icons.Default.Block,
+                    showChevron = isAdsOnly,
+                    onClick = { onOpen(VpnPage.ADBLOCK) },
+                    modifier = Modifier.weight(1f)
+                )
+                // Ads only always blocks, so there is nothing to switch
+                if (!isAdsOnly) {
+                    Switch(
+                        checked = settings.adBlockEnabled,
+                        onCheckedChange = onToggleAdBlock,
+                        modifier = Modifier.padding(end = 16.dp).semantics { contentDescription = adBlockLabel }
+                    )
+                }
+            }
+        }
+        AppCard(contentPadding = PaddingValues(0.dp)) {
+            NavRow(
+                title = stringResource(R.string.vpn_page_more),
+                hint = stringResource(R.string.vpn_home_more_hint),
+                icon = Icons.Default.Tune,
+                onClick = { onOpen(VpnPage.MORE) }
+            )
+        }
+    }
+}
+
+@Composable
+private fun serverValue(settings: VpnSettings, server: VpnProfile?): String {
+    if (server == null) return stringResource(R.string.vpn_add_server)
+    return when (VpnServerChooser.of(settings.switchRule)) {
+        VpnServerChooser.USER -> server.name
+        VpnServerChooser.FASTEST -> stringResource(R.string.vpn_home_fastest, server.name)
+        VpnServerChooser.COUNTRY -> if (settings.preferredCountryCode.isBlank()) server.name
+        else stringResource(R.string.vpn_home_fastest_in, countryName(settings.preferredCountryCode), server.name)
+    }
+}
+
+@Composable
+private fun trafficValue(settings: VpnSettings, server: VpnProfile?): String {
+    val mode = settings.effectiveRoutingMode(server)
+    val extra = if (!mode.bypassesLan) emptyList()
+    else XrayConfigBuilder.normalizeGeoIpBypassCountries(settings.bypassGeoIpCountries).filter { it !in mode.builtInGeoIpCountries }
+    val title = stringResource(mode.titleRes)
+    return if (extra.isEmpty()) title else "$title + ${extra.joinToString(", ")}"
+}
+
+@Composable
+private fun appsValue(settings: VpnSettings, isAdsOnly: Boolean): String {
+    val count = settings.selectedAppPackages.size
+    return when {
+        !isAdsOnly && settings.tunnelMode == VpnTunnelMode.PROXY_ONLY -> stringResource(R.string.vpn_local_proxy)
+        isAdsOnly && settings.effectiveAdBlockOnlyAllApps -> stringResource(R.string.vpn_apps_all)
+        settings.perAppMode == PerAppProxyMode.ALL_APPS -> stringResource(R.string.vpn_apps_all)
+        settings.perAppMode == PerAppProxyMode.BYPASS_SELECTED -> stringResource(R.string.vpn_apps_bypass, count)
+        else -> stringResource(R.string.vpn_apps_only, count)
+    }
+}
+
+@Composable
+private fun adBlockValue(settings: VpnSettings, server: VpnProfile?, isAdsOnly: Boolean, activeRuleCount: Int): String {
+    val isOn = isAdsOnly || settings.effectiveAdBlock(server)
+    val state = when {
+        isOn && activeRuleCount > 0 -> stringResource(R.string.vpn_home_ads_on, AdBlockDomainInspector.formatCompactRuleCount(activeRuleCount))
+        isOn -> stringResource(R.string.vpn_on)
+        else -> stringResource(R.string.vpn_off)
+    }
+    // A server can have its own ad setting, which wins over the switch
+    return if (!isAdsOnly && server != null && isOn != settings.adBlockEnabled) stringResource(R.string.vpn_home_ads_by_server, state, server.name) else state
+}

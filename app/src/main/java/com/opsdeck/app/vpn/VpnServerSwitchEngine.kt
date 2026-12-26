@@ -49,8 +49,11 @@ object VpnServerSwitchEngine {
     fun inferCountryCode(profile: VpnProfile): String {
         val explicit = (profile.countryCode ?: "").trim().uppercase()
         if (explicit.length in 2..3 && explicit.all { it.isLetter() }) return explicit
-        return flagEmojiCountry(profile.name ?: "") ?: "OTHER"
+        return flagEmojiCountry(profile.name ?: "") ?: COUNTRY_UNKNOWN
     }
+
+    /** Country code of a server whose country is not known. */
+    const val COUNTRY_UNKNOWN = "OTHER"
 
     private const val REGIONAL_INDICATOR_A = 0x1F1E6
 
@@ -89,7 +92,7 @@ object VpnServerSwitchEngine {
 
     /** Servers without a country tag: they cannot be recognised as Hong Kong or China. */
     fun untaggedProfiles(profiles: List<VpnProfile>): List<VpnProfile> =
-        profiles.filter { isSyncedProfile(it) && inferCountryCode(it) == "OTHER" }
+        profiles.filter { isSyncedProfile(it) && inferCountryCode(it) == COUNTRY_UNKNOWN }
 
     /** True when the server has a link this app can connect to. */
     fun isSyncedProfile(profile: VpnProfile): Boolean =

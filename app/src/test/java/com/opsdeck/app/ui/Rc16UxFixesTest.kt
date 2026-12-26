@@ -16,6 +16,7 @@ import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
@@ -83,7 +84,17 @@ class Rc16UxFixesTest {
         composeRule.setContent { OpsDeckTheme(themeMode = ThemeMode.DARK) { VpnScreen(nodes = emptyList()) } }
     }
 
-    private fun openTab(label: String) = composeRule.onNode(hasText(label) and isSelectable()).performClick()
+    private fun openPage(label: String) {
+        list().performScrollToNode(hasText(label))
+        composeRule.onNode(hasText(label) and hasClickAction()).performClick()
+        composeRule.waitForIdle()
+    }
+
+    private fun goBack() {
+        composeRule.onNodeWithContentDescription("Back").performClick()
+        composeRule.waitForIdle()
+    }
+
     private fun list() = composeRule.onAllNodes(hasScrollToNodeAction()).onFirst()
     private fun startedServices() = generateSequence { shadowOf(composeRule.activity.application).nextStartedService }.toList()
 
@@ -91,7 +102,7 @@ class Rc16UxFixesTest {
     fun adsOnlyAsksBeforeItReplacesARunningVpn() {
         showVpn()
         fakeVpnSession(VpnRuntimeSnapshot(state = VpnConnectionState.CONNECTED, activeProfileId = "p0", activeProfileName = "Tokyo"))
-        openTab("AdBlock")
+        openPage("Block ads")
         startedServices()
         list().performScrollToNode(hasText("Start"))
         composeRule.onNodeWithText("Start").performClick()
@@ -106,34 +117,39 @@ class Rc16UxFixesTest {
     @Test
     fun choosingAServerInServersLeavesAdsOnlyMode() {
         showVpn(VpnSettings(profiles = profiles, activeProfileId = "p0", adBlockOnlyMode = true))
-        openTab("Servers")
+        openPage("Server")
         list().performScrollToNode(hasText("Frankfurt"))
-        composeRule.onNode(hasText("Use") and hasClickAction()).performClick()
+        composeRule.onNode(hasText("Frankfurt") and isSelectable()).performClick()
         composeRule.waitForIdle()
-        openTab("Connect")
         composeRule.onNode(hasText("Frankfurt") and isSelectable()).assertIsSelected()
+        goBack()
+        composeRule.onNodeWithText("Tap to connect to Frankfurt").assertIsDisplayed()
         composeRule.onNode(hasText("VPN") and isSelectable()).assertIsSelected()
     }
 
     @Test
     fun everySectionKeepsItsOwnScrollPosition() {
         showVpn()
-        list().performScrollToNode(hasText("Auto-Connect on Boot"))
-        openTab("AdBlock")
+        openPage("More settings")
+        list().performScrollToNode(hasText("REALITY site test"))
+        goBack()
+        openPage("Block ads")
         composeRule.onNodeWithText("Site or app not working?").assertIsDisplayed()
-        openTab("Connect")
-        composeRule.onNodeWithText("Auto-Connect on Boot").assertIsDisplayed()
+        goBack()
+        openPage("More settings")
+        composeRule.onNodeWithText("REALITY site test").assertIsDisplayed()
     }
 
     @Test
     fun routingOfAServerIsPickedFromANamedMenu() {
         showVpn()
-        openTab("Servers")
+        openPage("Server")
         list().performScrollToNode(hasText("Tokyo"))
         assertNull(prefs.loadVpnSettings().profiles.first().routingModeOverride)
-        composeRule.onAllNodesWithText("Routing: Auto").onFirst().performClick()
-        composeRule.onNodeWithText("LAN + CN").performClick()
-        composeRule.onNodeWithText("Routing: LAN + CN").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("More actions for Tokyo").performClick()
+        composeRule.onNodeWithText("Traffic through the VPN").performClick()
+        composeRule.onNodeWithText("All except local network and China").performClick()
+        composeRule.onNodeWithText("Own traffic setting", substring = true).assertIsDisplayed()
         composeRule.waitUntil(5_000) { prefs.loadVpnSettings().profiles.first().routingModeOverride == VpnRoutingMode.BYPASS_LAN_AND_CN }
         assertNull("other servers keep theirs", prefs.loadVpnSettings().profiles[1].routingModeOverride)
     }
@@ -142,19 +158,19 @@ class Rc16UxFixesTest {
     fun tappingTheTextOfASettingTogglesIt() {
         showVpn()
         assertFalse(prefs.loadVpnSettings().autoConnectOnBoot)
-        list().performScrollToNode(hasText("Auto-Connect on Boot"))
-        composeRule.onNodeWithText("Auto-Connect on Boot").performClick()
+        openPage("More settings")
+        list().performScrollToNode(hasText("Connect when the phone starts"))
+        composeRule.onNodeWithText("Connect when the phone starts").performClick()
         composeRule.waitUntil(5_000) { prefs.loadVpnSettings().autoConnectOnBoot }
     }
 
     @Test
     fun skippingHongKongAndChinaIsSavedAndNamesServersWithoutACountry() {
         showVpn(VpnSettings(profiles = profiles.mapIndexed { i, p -> if (i == 0) p else p.copy(countryCode = "JP") }, activeProfileId = "p0"))
-        list().performScrollToNode(hasText("Auto-switch"))
-        composeRule.onNodeWithText("Auto-switch").performClick()
+        openPage("Server")
         val warning = hasText("No country set, so these are not skipped: ${profiles[0].name}.", substring = true)
         assertTrue(composeRule.onAllNodes(warning).fetchSemanticsNodes().isEmpty())
-        composeRule.onNodeWithText("Skip Hong Kong & China servers").performClick()
+        composeRule.onNodeWithText("Skip Hong Kong and China").performClick()
         composeRule.waitUntil(5_000) { prefs.loadVpnSettings().autoSwitchSkipHkCn }
         composeRule.waitUntil(5_000) { composeRule.onAllNodes(warning).fetchSemanticsNodes().isNotEmpty() }
     }

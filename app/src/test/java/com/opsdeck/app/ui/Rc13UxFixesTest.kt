@@ -72,9 +72,9 @@ class Rc13UxFixesTest {
     fun savedBlockAdOnlyModeIsShownOnTheVpnCardInsteadOfAServerName() {
         var picked: Boolean? = null
         showHero(adBlockOnly = true) { picked = it }
-        composeRule.onNodeWithText("Blocking ads · direct internet").assertExists()
+        composeRule.onNodeWithText("Tap to block ads without a VPN").assertExists()
         composeRule.onNodeWithContentDescription("Start ad blocking without VPN").assertExists()
-        assertTrue(composeRule.onAllNodesWithText("Primary Server").fetchSemanticsNodes().isEmpty())
+        assertTrue(composeRule.onAllNodesWithText("Primary Server", substring = true).fetchSemanticsNodes().isEmpty())
         composeRule.onNodeWithText("Ads only").assertIsSelected()
         composeRule.onNodeWithText("VPN").performClick()
         assertEquals(false, picked)
@@ -83,7 +83,7 @@ class Rc13UxFixesTest {
     @Test
     fun vpnModeShowsTheServerThatWillConnect() {
         showHero(adBlockOnly = false)
-        composeRule.onNodeWithText("Primary Server").assertExists()
+        composeRule.onNodeWithText("Tap to connect to Primary Server").assertExists()
         composeRule.onNodeWithContentDescription("Connect VPN").assertExists()
         composeRule.onNodeWithText("VPN").assertIsSelected()
     }
