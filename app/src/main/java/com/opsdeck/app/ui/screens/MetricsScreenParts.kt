@@ -1,5 +1,10 @@
 package com.opsdeck.app.ui.screens
 
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Check
+import com.opsdeck.app.ui.components.MoreMenuItem
+import com.opsdeck.app.ui.components.MoreMenu
 import android.net.TrafficStats
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -7,15 +12,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -23,12 +25,9 @@ import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Hub
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.automirrored.filled.AltRoute
-import androidx.compose.material.icons.filled.NetworkCheck
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
@@ -38,7 +37,6 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -46,16 +44,11 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -75,22 +68,15 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.opsdeck.app.model.FleetNode
 import com.opsdeck.app.model.NodeBenchmarkResult
 import com.opsdeck.app.ui.components.AppCard
-import com.opsdeck.app.ui.components.BenchmarkHistorySheet
 import com.opsdeck.app.ui.components.ChartSeries
-import com.opsdeck.app.ui.components.ErrorBoundaryBanner
-import com.opsdeck.app.ui.components.TrafficMatrixSheet
 import com.opsdeck.app.ui.components.SectionHeader
-import com.opsdeck.app.ui.components.StatusChip
 import com.opsdeck.app.ui.components.StatusDot
-import com.opsdeck.app.ui.components.StatusLevel
 import com.opsdeck.app.ui.components.TimeSeriesChart
 import com.opsdeck.app.ui.components.TracerouteHop
 import com.opsdeck.app.ui.components.healthLevel
-import com.opsdeck.app.ui.components.rememberErrorBoundary
 import com.opsdeck.app.ui.theme.AppColors
 import com.opsdeck.app.ui.theme.AppTextStyles
 import java.util.Locale
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 
@@ -172,7 +158,7 @@ internal fun ActiveBenchmarkProgressBanner(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "Testing: $testingHostName",
+                text = "Testing $testingHostName",
                 style = MaterialTheme.typography.bodySmall,
                 color = AppColors.primary,
                 fontWeight = FontWeight.Bold,
@@ -228,7 +214,7 @@ fun CustomBenchmarkDialog(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Icon(imageVector = Icons.Default.Tune, contentDescription = null, tint = AppColors.primary)
-                Text("Custom Speed Test", color = AppColors.textPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                Text("Custom test", color = AppColors.textPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
             }
         },
         text = {
@@ -237,13 +223,13 @@ fun CustomBenchmarkDialog(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text(
-                    text = "Configure custom payload size in Megabytes (1–$MAX_CUSTOM_BENCHMARK_MB MB) and duration limit in seconds (1–$MAX_CUSTOM_BENCHMARK_SECONDS s).",
+                    text = "Up to $MAX_CUSTOM_BENCHMARK_MB MB per node and $MAX_CUSTOM_BENCHMARK_SECONDS seconds.",
                     style = MaterialTheme.typography.bodySmall,
                     color = AppColors.textSecondary
                 )
                 if (isMetered) {
                     Text(
-                        text = "Metered connection detected: large payloads count against your mobile data plan per server.",
+                        text = "You are on mobile data. The test counts against your plan, once per node.",
                         style = MaterialTheme.typography.bodySmall,
                         color = AppColors.warning
                     )
@@ -253,7 +239,7 @@ fun CustomBenchmarkDialog(
                     value = mbText,
                     onValueChange = { mbText = it.filter { c -> c.isDigit() } },
                     modifier = Modifier.fillMaxWidth(),
-                    label = { Text("Payload Size (MB)", color = AppColors.textMuted) },
+                    label = { Text("Data per node (MB)", color = AppColors.textMuted) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     shape = RoundedCornerShape(10.dp)
@@ -263,7 +249,7 @@ fun CustomBenchmarkDialog(
                     value = secondsText,
                     onValueChange = { secondsText = it.filter { c -> c.isDigit() } },
                     modifier = Modifier.fillMaxWidth(),
-                    label = { Text("Duration / Timeout (Seconds)", color = AppColors.textMuted) },
+                    label = { Text("Time limit (seconds)", color = AppColors.textMuted) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     shape = RoundedCornerShape(10.dp)
@@ -283,7 +269,7 @@ fun CustomBenchmarkDialog(
                 colors = ButtonDefaults.buttonColors(containerColor = AppColors.primary, contentColor = AppColors.onStatus),
                 shape = RoundedCornerShape(8.dp)
             ) {
-                Text("Run Test", fontWeight = FontWeight.Bold)
+                Text("Test", fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
@@ -298,53 +284,163 @@ fun CustomBenchmarkDialog(
     )
 }
 
+/** The one place to start tests: two buttons for every day, the rest behind the menu. */
 @Composable
-internal fun SpeedFigure(label: String, mbps: Double?, icon: ImageVector, tint: Color, modifier: Modifier = Modifier) {
-    Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
-        Icon(imageVector = icon, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
-        Spacer(modifier = Modifier.width(6.dp))
-        Column {
-            Text(text = label, style = MaterialTheme.typography.labelSmall, color = AppColors.textMuted)
-            Text(
-                text = mbps?.let { String.format(Locale.US, "%.1f Mbps", it) } ?: "-- Mbps",
-                style = AppTextStyles.metricMedium,
-                color = AppColors.textPrimary
-            )
+internal fun SpeedTestCard(
+    isBenchmarking: Boolean,
+    isPingingAll: Boolean,
+    isTracingAll: Boolean,
+    onTest: (bytes: Long, timeoutMs: Long) -> Unit,
+    onCustomTest: () -> Unit,
+    onCheckLatency: () -> Unit,
+    onTraceAll: () -> Unit,
+    progress: @Composable () -> Unit
+) {
+    AppCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Speed to your nodes", style = MaterialTheme.typography.titleMedium, color = AppColors.textPrimary)
+                Text(
+                    text = if (isTracingAll) "Tracing the routes…" else "A test uses 20 MB per node",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = AppColors.textSecondary
+                )
+            }
+            MoreMenu(label = "More tests") { close ->
+                MoreMenuItem("Large test, 100 MB per node", Icons.Default.Speed, enabled = !isBenchmarking, onClick = { close(); onTest(100_000_000L, 60_000L) })
+                MoreMenuItem("Custom test…", Icons.Default.Tune, enabled = !isBenchmarking, onClick = { close(); onCustomTest() })
+                MoreMenuItem("Trace the route to all nodes", Icons.AutoMirrored.Filled.AltRoute, enabled = !isTracingAll, onClick = { close(); onTraceAll() })
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Column(modifier = Modifier.padding(end = 12.dp)) {
+            if (isBenchmarking) {
+                progress()
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = { onTest(20_000_000L, 20_000L) }, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
+                        Text("Test speed", maxLines = 1)
+                    }
+                    FilledTonalButton(onClick = onCheckLatency, enabled = !isPingingAll, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
+                        Text(if (isPingingAll) "Checking…" else "Latency", maxLines = 1)
+                    }
+                }
+            }
         }
     }
 }
 
 @Composable
-internal fun HopsFigure(
-    hops: Int,
-    isTracing: Boolean,
-    clickable: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Row(
-        modifier = modifier.let { if (clickable) it.clickable(onClick = onClick) else it },
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(
-            imageVector = Icons.AutoMirrored.Filled.AltRoute,
-            contentDescription = null,
-            tint = if (hops > 0) AppColors.success else AppColors.textMuted,
-            modifier = Modifier.size(18.dp)
-        )
-        Spacer(modifier = Modifier.width(6.dp))
-        Column {
-            Text(text = "Hops", style = MaterialTheme.typography.labelSmall, color = AppColors.textMuted)
-            Text(
-                text = when {
-                    isTracing -> "Tracing…"
-                    hops > 0 -> "$hops"
-                    else -> "--"
-                },
-                style = AppTextStyles.metricMedium,
-                color = if (clickable) AppColors.primary else AppColors.textPrimary
-            )
+internal fun SortByMenu(options: List<Pair<String, String>>, selected: String, onSelect: (String) -> Unit) {
+    var isOpen by remember { mutableStateOf(false) }
+    Box {
+        TextButton(onClick = { isOpen = true }) {
+            Text("Sort: ${options.firstOrNull { it.first == selected }?.second.orEmpty()}")
+            Icon(Icons.Default.ArrowDropDown, contentDescription = null)
         }
+        DropdownMenu(expanded = isOpen, onDismissRequest = { isOpen = false }) {
+            options.forEach { (mode, label) ->
+                DropdownMenuItem(
+                    text = { Text(label) },
+                    onClick = {
+                        onSelect(mode)
+                        isOpen = false
+                    },
+                    trailingIcon = if (mode == selected) {
+                        { Icon(Icons.Default.Check, contentDescription = "Selected") }
+                    } else null
+                )
+            }
+        }
+    }
+}
+
+/** One node: latency and hops under the name, the last speed test on the right. Tapping opens the history. */
+@Composable
+internal fun NodeSpeedCard(
+    node: FleetNode,
+    pingMs: Int,
+    noAnswer: Boolean,
+    result: NodeBenchmarkResult?,
+    hops: Int,
+    hasRoute: Boolean,
+    isTesting: Boolean,
+    isTracing: Boolean,
+    canTest: Boolean,
+    onTest: () -> Unit,
+    onTrace: () -> Unit,
+    onShowRoute: () -> Unit,
+    onShowHistory: () -> Unit
+) {
+    val upload = result?.appToServerMbps
+    val download = result?.serverToAppMbps
+    AppCard(
+        onClick = onShowHistory,
+        onClickLabel = "Show ${node.hostname} speed history",
+        contentPadding = PaddingValues(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            StatusDot(level = node.healthLevel())
+            Column(modifier = Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                Text(node.hostname, style = MaterialTheme.typography.titleSmall, color = AppColors.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    text = listOfNotNull(
+                        when {
+                            pingMs >= 0 -> "$pingMs ms"
+                            noAnswer -> "No answer"
+                            else -> null
+                        },
+                        when {
+                            isTracing -> "tracing…"
+                            hops == 1 -> "1 hop"
+                            hops > 1 -> "$hops hops"
+                            else -> null
+                        },
+                        node.regionDisplayName
+                    ).joinToString(" · "),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = when {
+                        noAnswer || pingMs >= 300 -> AppColors.danger
+                        pingMs >= 120 -> AppColors.warning
+                        else -> AppColors.textSecondary
+                    },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (upload == null && download == null) {
+                Text(if (isTesting) "Testing…" else "Not tested", style = MaterialTheme.typography.bodySmall, color = AppColors.textMuted)
+            } else {
+                Column(horizontalAlignment = Alignment.End) {
+                    SpeedLine("Upload", upload, Icons.Default.ArrowUpward, AppColors.primary)
+                    SpeedLine("Download", download, Icons.Default.ArrowDownward, AppColors.accent)
+                }
+            }
+            MoreMenu(label = "More for ${node.hostname}") { close ->
+                MoreMenuItem("Test speed", Icons.Default.Speed, enabled = canTest, onClick = { close(); onTest() })
+                MoreMenuItem("Trace the route", Icons.AutoMirrored.Filled.AltRoute, enabled = !isTracing, onClick = { close(); onTrace() })
+                if (hasRoute) MoreMenuItem("Show the route", Icons.Default.Hub, onClick = { close(); onShowRoute() })
+                MoreMenuItem("Speed history", Icons.Default.History, onClick = { close(); onShowHistory() })
+            }
+        }
+        if (isTesting || isTracing) {
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(top = 8.dp, end = 12.dp), strokeCap = StrokeCap.Round)
+        }
+        result?.errors?.forEach { message ->
+            Text(message, style = MaterialTheme.typography.bodySmall, color = AppColors.danger, modifier = Modifier.padding(top = 6.dp, end = 12.dp))
+        }
+    }
+}
+
+@Composable
+private fun SpeedLine(label: String, mbps: Double?, icon: ImageVector, tint: Color) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(14.dp))
+        Text(
+            text = mbps?.let { String.format(Locale.US, "%.1f Mbps", it) } ?: "--",
+            style = MaterialTheme.typography.bodySmall,
+            color = AppColors.textPrimary
+        )
     }
 }
 
@@ -360,7 +456,7 @@ internal fun TracerouteDetailsDialog(
         containerColor = AppColors.surface,
         title = {
             Text(
-                text = "Traceroute · $hostname (${hops.size} ${if (hops.size == 1) "hop" else "hops"})",
+                text = "Route to $hostname (${hops.size} ${if (hops.size == 1) "hop" else "hops"})",
                 style = MaterialTheme.typography.titleMedium,
                 color = AppColors.textPrimary
             )

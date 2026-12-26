@@ -32,11 +32,16 @@ data class AiGatewayStatus(
     val activeModelCount: Int
         get() = models.count { it.isAvailable }
 
+    /** Only the endpoints that are set up count: a gateway without Ollama is not half broken. */
     val overallStatus: HealthStatus
-        get() = when {
-            liteLlmStatus == HealthStatus.HEALTHY && ollamaStatus == HealthStatus.HEALTHY -> HealthStatus.HEALTHY
-            liteLlmStatus == HealthStatus.UNAVAILABLE && ollamaStatus == HealthStatus.UNAVAILABLE -> HealthStatus.UNAVAILABLE
-            else -> HealthStatus.DEGRADED
+        get() {
+            val all = listOf(liteLlmHost to liteLlmStatus, ollamaHost to ollamaStatus)
+            val states = all.filter { it.first.isNotBlank() }.ifEmpty { all }.map { it.second }
+            return when {
+                states.all { it == HealthStatus.HEALTHY } -> HealthStatus.HEALTHY
+                states.all { it == HealthStatus.UNAVAILABLE } -> HealthStatus.UNAVAILABLE
+                else -> HealthStatus.DEGRADED
+            }
         }
 }
 

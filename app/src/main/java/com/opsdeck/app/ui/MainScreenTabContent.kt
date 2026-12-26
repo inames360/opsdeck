@@ -163,7 +163,6 @@ internal fun MainScreenTabContent(
                     sslCerts = sslCerts,
                     onOpenSsl = onOpenSsl,
                     onOpenDns = onOpenDns,
-                    onOpenVpn = { onSelectTab(NavTab.VPN) },
                     onNodeUpdated = onNodeUpdated,
                     actionScope = scope
                 )
@@ -195,7 +194,6 @@ internal fun MainScreenTabContent(
                             onLivePingUpdated = onLivePingUpdated,
                             onRunBenchmark = onRunBenchmark,
                             onCancelBenchmark = onCancelBenchmark,
-                            onRefreshFleet = onRefreshFleet,
                             onNodeUpdated = onNodeUpdated
                         )
                     },

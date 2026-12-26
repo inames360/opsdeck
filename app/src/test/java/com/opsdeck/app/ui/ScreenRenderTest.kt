@@ -238,6 +238,20 @@ class ScreenRenderTest {
     @Test fun nodesLight() = render("nodes", ThemeMode.LIGHT) { WithChrome(NavTab.NODES) { Nodes() } }
     @Test fun servicesDark() = render("services", ThemeMode.DARK) { WithChrome(NavTab.SERVICES) { Services() } }
     @Test fun servicesLight() = render("services", ThemeMode.LIGHT) { WithChrome(NavTab.SERVICES) { Services() } }
+    @Test @Config(qualifiers = TALL) fun servicesTall() = render("services_full", ThemeMode.DARK) { WithChrome(NavTab.SERVICES) { Services() } }
+    @Test @Config(qualifiers = TALL) fun toolsTall() = render("tools_full", ThemeMode.DARK) { WithChrome(NavTab.TOOLS) { Tools(ToolsSegment.MAINTENANCE) } }
+    @Test @Config(qualifiers = TALL) fun speedTall() = render("speed_full", ThemeMode.DARK) { WithChrome(NavTab.TOOLS) { Tools(ToolsSegment.PERFORMANCE) } }
+    @Test fun toolsResult() = render("tools_result", ThemeMode.LIGHT) {
+        androidx.compose.foundation.layout.Column(verticalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceBetween) {
+            com.opsdeck.app.ui.screens.TaskResultCard("Load", "$ uptime\n 10:12:01 up 5 days, load average: 0.16, 0.10, 0.09", true, null, {}, {}, {})
+            com.opsdeck.app.ui.screens.TaskResultCard("Restart Xray", "$ systemctl restart xray\nERROR: Unit xray.service not found", false, false, {}, {}, {})
+        }
+    }
+    @Test fun toolsLargeFont() { org.robolectric.RuntimeEnvironment.setFontScale(1.5f); render("tools_font150", ThemeMode.DARK) { WithChrome(NavTab.TOOLS) { Tools(ToolsSegment.PERFORMANCE) } } }
+    @Test fun servicesLargeFont() { org.robolectric.RuntimeEnvironment.setFontScale(1.5f); render("services_font150", ThemeMode.DARK) { WithChrome(NavTab.SERVICES) { Services() } } }
+    @Test fun terminalLight() = render("terminal", ThemeMode.LIGHT) {
+        WithChrome(NavTab.TOOLS) { com.opsdeck.app.ui.screens.ActionsScreen(nodes = nodes, onCopyText = {}) }
+    }
     @Test fun toolsDark() = render("tools", ThemeMode.DARK) { WithChrome(NavTab.TOOLS) { Tools(ToolsSegment.MAINTENANCE) } }
     @Test fun speedDark() = render("speed", ThemeMode.DARK) { WithChrome(NavTab.TOOLS) { Tools(ToolsSegment.PERFORMANCE) } }
     @Test fun lockDark() = render("lock", ThemeMode.DARK) { SecurityLockScreen(correctPin = "1234", onUnlockSuccess = {}) }

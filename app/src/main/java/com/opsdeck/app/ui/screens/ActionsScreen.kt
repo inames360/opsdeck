@@ -1,5 +1,6 @@
 package com.opsdeck.app.ui.screens
 
+import com.opsdeck.app.ui.terminal.TerminalOptionsMenu
 import android.view.HapticFeedbackConstants
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
@@ -9,7 +10,6 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -33,27 +33,16 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.activity.compose.BackHandler
-import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExposedDropdownMenuAnchorType
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.SuggestionChipDefaults
 import androidx.compose.material3.Text
@@ -71,10 +60,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.opsdeck.app.model.FleetNode
 import com.opsdeck.app.model.PersistentTerminalSession
@@ -82,7 +69,6 @@ import com.opsdeck.app.model.SshQuickConnectParser
 import com.opsdeck.app.domain.HostStartupCommandPolicy
 import com.opsdeck.app.model.SshAdHocBookmarkStore
 import com.opsdeck.app.model.SshQuickConnectTarget
-import com.opsdeck.app.ui.components.AppCard
 import com.opsdeck.app.ui.components.ConfirmActionDialog
 import com.opsdeck.app.ui.components.StatusDot
 import com.opsdeck.app.ui.components.StatusLevel
@@ -196,11 +182,6 @@ fun ActionsScreen(
     val horizontalScrollState = rememberScrollState()
 
     val isImeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
-    val sshRevision by actionsViewModel.connectionStateRevision.collectAsStateWithLifecycle()
-    val serverStatus = remember(selectedNode, sshRevision, isConnected, isReconnecting) {
-        actionsViewModel.connectionStatus(selectedNode)
-    }
-
     var pendingCmd by remember(activeTabId) { mutableStateOf<String?>(null) }
     var pendingStartupCmd by remember(activeTabId) { mutableStateOf<String?>(null) }
     var startupCommandsMap by remember(securityPrefs) {
@@ -447,10 +428,9 @@ fun ActionsScreen(
 
     val sshHeaderStatusText = when {
         isReconnecting -> termSession.statusText
-        isConnected && (serverStatus?.reuseCount ?: 0) > 0 -> "SSH Reusing Session (${serverStatus?.reuseCount}×)"
-        isConnected -> "SSH Connected"
-        isConnecting -> "SSH Connecting…"
-        else -> termSession.statusText.ifBlank { "SSH Disconnected" }
+        isConnected -> "Connected"
+        isConnecting -> "Connecting…"
+        else -> termSession.statusText.removePrefix("SSH ").ifBlank { "Not connected" }
     }
 
     Column(
@@ -547,7 +527,7 @@ fun ActionsScreen(
                                 pulse = isReconnecting || isConnecting
                             )
                             Text(
-                                text = "${selectedNode.sshUser}@${selectedNode.hostname}:${selectedNode.sshPort} · $sshHeaderStatusText",
+                                text = "$sshHeaderStatusText · ${selectedNode.sshUser}@${selectedNode.hostname}",
                                 style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace),
                                 color = if (isReconnecting) AppColors.warning else DarkAppPalette.textSecondary,
                                 maxLines = 1,
@@ -558,110 +538,37 @@ fun ActionsScreen(
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            if (isFullScreen) {
-                                SuggestionChip(
-                                    onClick = { showMuxBar = !showMuxBar },
-                                    label = { Text("tmux", fontSize = 12.sp) },
-                                    colors = SuggestionChipDefaults.suggestionChipColors(
-                                        containerColor = if (showMuxBar) AppColors.primary.copy(alpha = 0.22f) else AppColors.terminalSurface,
-                                        labelColor = if (showMuxBar) AppColors.primary else DarkAppPalette.textSecondary
-                                    )
+                            SuggestionChip(
+                                onClick = { showMuxBar = !showMuxBar },
+                                label = { Text("tmux", fontSize = 12.sp) },
+                                colors = SuggestionChipDefaults.suggestionChipColors(
+                                    containerColor = if (showMuxBar) DarkAppPalette.primary.copy(alpha = 0.22f) else AppColors.terminalSurface,
+                                    labelColor = if (showMuxBar) DarkAppPalette.primary else DarkAppPalette.textSecondary
+                                )
+                            )
+                            IconButton(onClick = onToggleFullScreen) {
+                                Icon(
+                                    imageVector = if (isFullScreen) Icons.Default.FullscreenExit else Icons.Default.Fullscreen,
+                                    contentDescription = if (isFullScreen) "Exit full screen terminal" else "Full screen terminal",
+                                    tint = if (isFullScreen) DarkAppPalette.primary else DarkAppPalette.textSecondary
                                 )
                             }
-                            SuggestionChip(
-                                onClick = onToggleFullScreen,
-                                icon = {
-                                    Icon(
-                                        imageVector = if (isFullScreen) Icons.Default.FullscreenExit else Icons.Default.Fullscreen,
-                                        contentDescription = if (isFullScreen) "Exit full screen terminal" else "Full screen terminal",
-                                        modifier = Modifier.size(16.dp)
-                                    )
+                            TerminalOptionsMenu(
+                                fontSizeSp = terminalFontSp,
+                                onFontSizeChange = { size ->
+                                    terminalFontSp = size
+                                    securityPrefs.terminalFontSizeSp = size
                                 },
-                                label = { Text(if (isFullScreen) "Exit" else "Full screen", fontSize = 12.sp) },
-                                colors = SuggestionChipDefaults.suggestionChipColors(
-                                    containerColor = if (isFullScreen) AppColors.primary.copy(alpha = 0.22f) else AppColors.terminalSurface,
-                                    labelColor = if (isFullScreen) AppColors.primary else DarkAppPalette.textSecondary,
-                                    iconContentColor = if (isFullScreen) AppColors.primary else DarkAppPalette.textSecondary
-                                )
-                            )
-                        }
-                    }
-                    if (!isFullScreen) {
-                    Row(
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        SuggestionChip(
-                            onClick = { showMuxBar = !showMuxBar },
-                            label = { Text("tmux", fontSize = 12.sp, fontWeight = FontWeight.SemiBold) },
-                            colors = SuggestionChipDefaults.suggestionChipColors(
-                                containerColor = if (showMuxBar) AppColors.primary.copy(alpha = 0.22f) else AppColors.terminalSurface,
-                                labelColor = if (showMuxBar) AppColors.primary else DarkAppPalette.textSecondary
-                            )
-                        )
-                        val activeHostStartup = HostStartupCommandPolicy.resolveForHost(selectedNode.hostname, startupCommandsMap)
-                        SuggestionChip(
-                            onClick = { showStartupCmdDialog = true },
-                            label = {
-                                Text(
-                                    if (activeHostStartup != null) "Startup: on" else "Startup",
-                                    fontSize = 12.sp
-                                )
-                            },
-                            colors = SuggestionChipDefaults.suggestionChipColors(
-                                containerColor = if (activeHostStartup != null) AppColors.primary.copy(alpha = 0.18f) else AppColors.terminalSurface,
-                                labelColor = if (activeHostStartup != null) AppColors.primary else DarkAppPalette.textSecondary
-                            )
-                        )
-                        gridPresets.forEach { (label, dims) ->
-                            SuggestionChip(
-                                onClick = {
-                                    termSession.resizeGrid(label, dims.first, dims.second)
+                                gridSizes = gridPresets.map { it.first },
+                                selectedGridSize = selectedGridPreset,
+                                onGridSizeChange = { label ->
+                                    gridPresets.firstOrNull { it.first == label }?.let { (name, dims) -> termSession.resizeGrid(name, dims.first, dims.second) }
                                 },
-                                label = { Text(label, fontSize = 12.sp) },
-                                colors = SuggestionChipDefaults.suggestionChipColors(
-                                    containerColor = if (selectedGridPreset == label) AppColors.primary.copy(alpha = 0.2f) else AppColors.terminalSurface,
-                                    labelColor = if (selectedGridPreset == label) AppColors.primary else DarkAppPalette.textSecondary
-                                )
+                                startupCommand = HostStartupCommandPolicy.resolveForHost(selectedNode.hostname, startupCommandsMap),
+                                onEditStartupCommand = { showStartupCmdDialog = true },
+                                onCopySshCommand = { onCopyText(selectedNode.formattedSshCommand) }
                             )
                         }
-                        SuggestionChip(
-                            onClick = {
-                                val next = (terminalFontSp - 1).coerceAtLeast(9)
-                                terminalFontSp = next
-                                securityPrefs.terminalFontSizeSp = next
-                            },
-                            label = { Text("A-", fontSize = 12.sp) },
-                            colors = SuggestionChipDefaults.suggestionChipColors(
-                                containerColor = AppColors.terminalSurface,
-                                labelColor = DarkAppPalette.textSecondary
-                            )
-                        )
-                        SuggestionChip(
-                            onClick = {
-                                val next = (terminalFontSp + 1).coerceAtMost(18)
-                                terminalFontSp = next
-                                securityPrefs.terminalFontSizeSp = next
-                            },
-                            label = { Text("A+", fontSize = 12.sp) },
-                            colors = SuggestionChipDefaults.suggestionChipColors(
-                                containerColor = AppColors.terminalSurface,
-                                labelColor = DarkAppPalette.textSecondary
-                            )
-                        )
-                        IconButton(
-                            onClick = { onCopyText(selectedNode.formattedSshCommand) },
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.ContentCopy,
-                                contentDescription = "Copy SSH command",
-                                tint = DarkAppPalette.textSecondary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
-
                     }
 
                     AnimatedVisibility(
