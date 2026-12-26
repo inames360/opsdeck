@@ -18,6 +18,8 @@ import com.opsdeck.app.model.FleetAlert
 import com.opsdeck.app.model.IncidentTriageEngine
 import com.opsdeck.app.ui.components.HealthAlertsSheet
 import com.opsdeck.app.ui.components.alertSummary
+import com.opsdeck.app.ui.config.ConfigViewModel
+import com.opsdeck.app.ui.screens.CONFIG_SECTION_ALL
 import com.opsdeck.app.ui.screens.CONFIG_SECTION_BACKUP
 import com.opsdeck.app.ui.screens.ConfigScreen
 import com.opsdeck.app.ui.theme.OpsDeckTheme
@@ -50,9 +52,12 @@ class Rc27SettingsAndAlertsTest {
         WorkManagerTestInitHelper.initializeTestWorkManager(context)
     }
 
+    /** Built here: the default factory keeps the Application, and so the settings, of the first test of the process. */
+    private val configViewModel by lazy { ConfigViewModel(composeRule.activity.application) }
+
     private fun showSettings(section: String? = null) = composeRule.setContent {
         OpsDeckTheme {
-            if (section == null) ConfigScreen(isLockEnabled = true) else ConfigScreen(isLockEnabled = true, initialSection = section)
+            ConfigScreen(isLockEnabled = true, initialSection = section ?: CONFIG_SECTION_ALL, configViewModel = configViewModel)
         }
     }
 

@@ -26,6 +26,7 @@ import com.opsdeck.app.ui.components.isUnprobed
 import com.opsdeck.app.ui.components.hiddenAlertsText
 import com.opsdeck.app.ui.components.plainProblem
 import com.opsdeck.app.ui.components.problemLabels
+import com.opsdeck.app.ui.config.ConfigViewModel
 import com.opsdeck.app.ui.screens.ConfigScreen
 import com.opsdeck.app.ui.screens.hiddenProblemCount
 import com.opsdeck.app.ui.screens.homeHeadline
@@ -158,8 +159,11 @@ class Rc29AuditFixesTest {
 
     // ---- Settings
 
+    /** Built here: the default factory keeps the Application, and so the settings, of the first test of the process. */
+    private val configViewModel by lazy { ConfigViewModel(composeRule.activity.application) }
+
     private fun showSettings(work: FleetWorkUiState? = null) = composeRule.setContent {
-        OpsDeckTheme { ConfigScreen(isLockEnabled = true, sharedWorkUiState = work) }
+        OpsDeckTheme { ConfigScreen(isLockEnabled = true, sharedWorkUiState = work, configViewModel = configViewModel) }
     }
 
     private fun row(title: String) = composeRule.onNode(hasText(title) and hasClickAction())
