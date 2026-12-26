@@ -133,7 +133,7 @@ class Rc3UiUxAuditTest {
             "config/ConfigSshCredentialsCard.kt" to listOf("Remove host key for"),
             "components/TailscaleAclSheet.kt" to listOf("Discard ACL changes?"),
             "components/NodeDetailSheet.kt" to listOf("SshCommandCatalog.RELOAD_UFW -> \"Reload\""),
-            "vpn/VpnRoutingAndBatteryCard.kt" to listOf("R.string.vpn_lan_confirm_title"),
+            "vpn/VpnMoreSettings.kt" to listOf("R.string.vpn_lan_confirm_title"),
             "vpn/VpnLatencyHistoryCard.kt" to listOf("R.string.vpn_history_clear_title")
         )
         expected.forEach { (path, needles) ->
@@ -150,7 +150,7 @@ class Rc3UiUxAuditTest {
         val row = uiSource("components/SettingControls.kt")
         assertTrue(row.contains("role = Role.Switch"))
         assertTrue(row.contains("Switch(checked = checked, onCheckedChange = null)"))
-        listOf("vpn/VpnAdBlockSection.kt", "vpn/VpnRoutingAndBatteryCard.kt").forEach { path ->
+        listOf("vpn/VpnAdBlockSection.kt", "vpn/VpnMoreSettings.kt").forEach { path ->
             val src = uiSource(path)
             assertTrue("$path should still have switches", src.contains("SwitchRow("))
             assertFalse("$path: use SwitchRow, not a bare Switch", Regex("""\bSwitch\(""").containsMatchIn(src))

@@ -13,8 +13,6 @@ import com.opsdeck.app.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -28,9 +26,7 @@ import androidx.compose.material.icons.filled.BatterySaver
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Route
 import androidx.compose.material.icons.filled.Wifi
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -50,19 +46,18 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.opsdeck.app.ui.components.AppCard
 import com.opsdeck.app.ui.components.ConfirmActionDialog
+import com.opsdeck.app.ui.components.NavRow
 import com.opsdeck.app.ui.theme.AppColors
 import com.opsdeck.app.vpn.LanShareAddress
 import com.opsdeck.app.vpn.VpnLanShareHelper
-import com.opsdeck.app.vpn.VpnRoutingMode
 import com.opsdeck.app.vpn.VpnSettings
 import com.opsdeck.app.vpn.VpnTunnelMode
-import com.opsdeck.app.vpn.XrayConfigBuilder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-@OptIn(ExperimentalLayoutApi::class)
+/** Hotspot sharing, battery, live notification and start on boot. */
 @Composable
-internal fun VpnRoutingAndBatteryCard(
+internal fun VpnEverydaySettingsCard(
     settings: VpnSettings,
     onPersistSettings: (VpnSettings, Boolean) -> Unit,
     modifier: Modifier = Modifier,
@@ -90,110 +85,9 @@ internal fun VpnRoutingAndBatteryCard(
         )
     }
     AppCard(modifier = modifier) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Icon(Icons.Default.Route, contentDescription = null, tint = AppColors.primary, modifier = Modifier.size(18.dp))
-            Text(stringResource(R.string.vpn_routing_title), style = MaterialTheme.typography.titleMedium, color = AppColors.textPrimary)
-        }
-        Spacer(Modifier.height(8.dp))
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            VpnRoutingMode.entries.forEach { mode ->
-                FilterChip(
-                    selected = settings.defaultRoutingMode == mode,
-                    onClick = { onPersistSettings(settings.copy(defaultRoutingMode = mode), true) },
-                    label = {
-                        Text(
-                            text = stringResource(mode.shortRes),
-                            fontSize = 12.sp,
-                            maxLines = 1
-                        )
-                    }
-                )
-            }
-        }
-        Spacer(Modifier.height(4.dp))
-        Text(stringResource(settings.defaultRoutingMode.subtitleRes), style = MaterialTheme.typography.bodySmall, color = AppColors.textSecondary)
-        if (settings.defaultRoutingMode.bypassesLan) {
-            val builtInCodes = settings.defaultRoutingMode.builtInGeoIpCountries.toSet()
-            val extraCodes = settings.bypassGeoIpCountries.toSet()
-            Spacer(Modifier.height(8.dp))
-            Text(stringResource(R.string.vpn_geoip_title), style = MaterialTheme.typography.labelMedium, color = AppColors.textPrimary)
-            Spacer(Modifier.height(4.dp))
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                XrayConfigBuilder.SUPPORTED_GEOIP_BYPASS_COUNTRIES.forEach { (code, _) ->
-                    val isBuiltIn = code in builtInCodes
-                    val isSelected = isBuiltIn || code in extraCodes
-                    FilterChip(
-                        selected = isSelected,
-                        enabled = !isBuiltIn,
-                        onClick = {
-                            val next = if (code in extraCodes) {
-                                settings.bypassGeoIpCountries - code
-                            } else {
-                                XrayConfigBuilder.normalizeGeoIpBypassCountries(settings.bypassGeoIpCountries + code)
-                            }
-                            onPersistSettings(settings.copy(bypassGeoIpCountries = next), true)
-                        },
-                        label = {
-                            Text(
-                                text = if (isBuiltIn) "$code ✓" else code,
-                                fontSize = 12.sp,
-                                maxLines = 1
-                            )
-                        }
-                    )
-                }
-            }
-            Text(
-                text = stringResource(R.string.vpn_geoip_hint),
-                style = MaterialTheme.typography.bodySmall,
-                color = AppColors.textSecondary
-            )
-        }
-        Spacer(Modifier.height(10.dp))
-        Text(stringResource(R.string.vpn_tunnel_mode), style = MaterialTheme.typography.labelMedium, color = AppColors.textPrimary)
-        Spacer(Modifier.height(4.dp))
-        SegmentedChoice(
-            options = VpnTunnelMode.entries,
-            selected = settings.tunnelMode,
-            onSelect = { onPersistSettings(settings.copy(tunnelMode = it), true) },
-            label = { stringResource(it.shortRes) },
-            modifier = Modifier.fillMaxWidth()
-        )
-        Spacer(Modifier.height(4.dp))
-        Text(stringResource(settings.tunnelMode.subtitleRes), style = MaterialTheme.typography.bodySmall, color = AppColors.textSecondary)
-        if (settings.tunnelMode == VpnTunnelMode.TUN_VPN) {
-            Spacer(Modifier.height(8.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("TUN MTU", style = MaterialTheme.typography.labelMedium, color = AppColors.textPrimary)
-                SegmentedChoice(
-                    options = listOf(1280, 1400, 1500),
-                    selected = settings.tunMtu,
-                    onSelect = { onPersistSettings(settings.copy(tunMtu = it), true) },
-                    label = { it.toString() }
-                )
-            }
-            Text(
-                text = stringResource(R.string.vpn_mtu_hint),
-                style = MaterialTheme.typography.bodySmall,
-                color = AppColors.textSecondary
-            )
-        }
-        Spacer(Modifier.height(10.dp))
         SwitchRow(
             title = stringResource(R.string.vpn_lan_title),
-            subtitle = stringResource(R.string.vpn_lan_subtitle, lanHttpPort, lanSocksPort),
+            subtitle = stringResource(R.string.vpn_lan_subtitle),
             checked = settings.allowLanProxy,
             onCheckedChange = { if (it) confirmLanShare = true else onPersistSettings(settings.copy(allowLanProxy = false), true) },
             icon = Icons.Default.Wifi
@@ -278,6 +172,48 @@ internal fun VpnRoutingAndBatteryCard(
             checked = settings.autoConnectOnBoot,
             onCheckedChange = { onPersistSettings(settings.copy(autoConnectOnBoot = it), false) },
             icon = Icons.Default.Refresh
+        )
+    }
+}
+
+/** Settings most people never need: how traffic is captured, packet size and the REALITY site test. */
+@Composable
+internal fun VpnExpertCard(settings: VpnSettings, onPersistSettings: (VpnSettings) -> Unit, onOpenSniTester: () -> Unit) {
+    AppCard(contentPadding = PaddingValues(vertical = 16.dp)) {
+        Column(Modifier.padding(horizontal = 16.dp)) {
+            Text(stringResource(R.string.vpn_tunnel_mode), style = MaterialTheme.typography.titleSmall, color = AppColors.textPrimary)
+            Spacer(Modifier.height(4.dp))
+            SegmentedChoice(
+                options = VpnTunnelMode.entries,
+                selected = settings.tunnelMode,
+                onSelect = { onPersistSettings(settings.copy(tunnelMode = it)) },
+                label = { stringResource(it.shortRes) },
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(stringResource(settings.tunnelMode.subtitleRes), style = MaterialTheme.typography.bodySmall, color = AppColors.textSecondary)
+            if (settings.tunnelMode == VpnTunnelMode.TUN_VPN) {
+                Spacer(Modifier.height(8.dp))
+                Text(stringResource(R.string.vpn_mtu_title), style = MaterialTheme.typography.titleSmall, color = AppColors.textPrimary)
+                Spacer(Modifier.height(4.dp))
+                SegmentedChoice(
+                    options = listOf(1280, 1400, 1500),
+                    selected = settings.tunMtu,
+                    onSelect = { onPersistSettings(settings.copy(tunMtu = it)) },
+                    label = { it.toString() },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Text(
+                    text = stringResource(R.string.vpn_mtu_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = AppColors.textSecondary
+                )
+            }
+        }
+        NavRow(
+            title = stringResource(R.string.vpn_sni_title),
+            hint = stringResource(R.string.vpn_sni_hint),
+            onClick = onOpenSniTester
         )
     }
 }

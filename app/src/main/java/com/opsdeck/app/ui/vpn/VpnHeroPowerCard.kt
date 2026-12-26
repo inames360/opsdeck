@@ -1,9 +1,9 @@
 package com.opsdeck.app.ui.vpn
 
 import com.opsdeck.app.ui.components.CappedFontScale
-import androidx.compose.ui.text.style.TextAlign
 import com.opsdeck.app.R
 import androidx.compose.ui.res.stringResource
+import android.content.Context
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -24,16 +24,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
@@ -51,23 +52,19 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.opsdeck.app.ui.components.FeedbackLevel
 import com.opsdeck.app.ui.components.LocalAppMessenger
 import com.opsdeck.app.ui.components.notify
 import com.opsdeck.app.ui.components.StatusChip
 import com.opsdeck.app.ui.components.StatusLevel
-import com.opsdeck.app.ui.components.TagChip
 import com.opsdeck.app.ui.components.softTint
 import com.opsdeck.app.ui.theme.AppColors
 import com.opsdeck.app.ui.theme.AppTextStyles
 import com.opsdeck.app.ui.theme.Spacing
-import com.opsdeck.app.vpn.AdBlockDomainInspector
-import com.opsdeck.app.vpn.PerAppProxyMode
 import com.opsdeck.app.vpn.OpsDeckVpnService
 import com.opsdeck.app.vpn.VpnConnectionState
 import com.opsdeck.app.vpn.VpnHealth
-import com.opsdeck.app.vpn.VpnRoutingMode
+import com.opsdeck.app.vpn.VpnRuntimeSnapshot
 import com.opsdeck.app.vpn.VpnSettings
 import com.opsdeck.app.vpn.XrayCoreBridge
 import kotlinx.coroutines.Dispatchers
@@ -78,7 +75,6 @@ import kotlinx.coroutines.withContext
  * Isolated leaf composable collecting live 2-3s Proxy vs Direct speed updates so the rest
  * of the VPN tab (server list, AdBlock lists, Per-App rows) experiences zero recomposition.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun VpnHeroPowerCard(
     settings: VpnSettings,
@@ -135,89 +131,77 @@ fun VpnHeroPowerCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(Spacing.lg),
-            horizontalAlignment = Alignment.CenterHorizontally,
+                .padding(start = 20.dp, top = 20.dp, end = 20.dp, bottom = Spacing.sm),
             verticalArrangement = Arrangement.spacedBy(Spacing.md)
         ) {
-            Box(
-                modifier = Modifier
-                    .size(104.dp)
-                    .clip(CircleShape)
-                    .background(accentColor.softTint())
-                    // While connecting the icon is a spinner, so the button itself says what a tap does
-                    .clickable(
-                        role = Role.Button,
-                        onClickLabel = when {
-                            isConnecting -> stringResource(R.string.vpn_cancel_connecting)
-                            else -> powerLabel
-                        }
-                    ) {
-                        if (!isConnected && !isConnecting && !isCoreAvailable) {
-                            messenger.notify(context, XrayCoreBridge.MISSING_CORE_HINT, FeedbackLevel.WARNING)
-                        } else {
-                            onToggleConnect(isConnected || isConnecting)
-                        }
-                    },
-                contentAlignment = Alignment.Center
-            ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.lg)) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                    Text(
+                        text = stringResource(vpnTitleRes(runtime.state, runtime.health, isAdBlockOnly)),
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = if (runtime.state == VpnConnectionState.DISCONNECTED) AppColors.textPrimary else accentColor
+                    )
+                    Text(
+                        text = heroSubtitle(runtime, settings, isAdBlockOnly),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = AppColors.textSecondary
+                    )
+                    if (runtime.state != VpnConnectionState.ERROR && !isCoreAvailable) {
+                        Text(XrayCoreBridge.MISSING_CORE_HINT, style = MaterialTheme.typography.bodySmall, color = AppColors.warning)
+                    }
+                }
                 Box(
                     modifier = Modifier
-                        .size(76.dp)
+                        .size(92.dp)
                         .clip(CircleShape)
-                        .background(accentColor),
+                        .background(accentColor.softTint())
+                        // While connecting the icon is a spinner, so the button itself says what a tap does
+                        .clickable(
+                            role = Role.Button,
+                            onClickLabel = when {
+                                isConnecting -> stringResource(R.string.vpn_cancel_connecting)
+                                else -> powerLabel
+                            }
+                        ) {
+                            if (!isConnected && !isConnecting && !isCoreAvailable) {
+                                messenger.notify(context, XrayCoreBridge.MISSING_CORE_HINT, FeedbackLevel.WARNING)
+                            } else {
+                                onToggleConnect(isConnected || isConnecting)
+                            }
+                        },
                     contentAlignment = Alignment.Center
                 ) {
-                    if (isConnecting) {
-                        CircularProgressIndicator(
-                            modifier = Modifier
-                                .size(28.dp)
-                                .semantics { contentDescription = resources.getString(R.string.vpn_connecting_cancel_hint) },
-                            strokeWidth = 3.dp,
-                            color = AppColors.onStatus
-                        )
-                    } else {
-                        Icon(
-                            imageVector = Icons.Default.PowerSettingsNew,
-                            contentDescription = powerLabel,
-                            tint = AppColors.onStatus,
-                            modifier = Modifier.size(34.dp)
-                        )
+                    Box(
+                        modifier = Modifier
+                            .size(68.dp)
+                            .clip(CircleShape)
+                            .background(accentColor),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (isConnecting) {
+                            CircularProgressIndicator(
+                                modifier = Modifier
+                                    .size(28.dp)
+                                    .semantics { contentDescription = resources.getString(R.string.vpn_connecting_cancel_hint) },
+                                strokeWidth = 3.dp,
+                                color = AppColors.onStatus
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Default.PowerSettingsNew,
+                                contentDescription = powerLabel,
+                                tint = AppColors.onStatus,
+                                modifier = Modifier.size(32.dp)
+                            )
+                        }
                     }
                 }
             }
-
-            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = stringResource(vpnTitleRes(runtime.state, runtime.health, isAdBlockOnly)),
-                    style = MaterialTheme.typography.titleLarge,
-                    color = if (runtime.state == VpnConnectionState.DISCONNECTED) AppColors.textPrimary else accentColor
-                )
-                Text(
-                    text = when {
-                        isAdBlockOnly -> stringResource(R.string.vpn_adonly_subtitle)
-                        isConnected -> runtime.activeProfileName
-                        settings.activeProfile != null -> settings.activeProfile?.name.orEmpty()
-                        else -> stringResource(R.string.vpn_no_profiles)
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = AppColors.textSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (runtime.state == VpnConnectionState.ERROR) {
-                    Text(
-                        text = runtime.statusMessage,
-                        style = MaterialTheme.typography.bodySmall,
-                        textAlign = TextAlign.Center,
-                        color = AppColors.danger
-                    )
-                } else if (!isCoreAvailable) {
-                    Text(
-                        text = XrayCoreBridge.MISSING_CORE_HINT,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = AppColors.warning
-                    )
-                }
+            // Full width: an error can be long
+            if (runtime.state == VpnConnectionState.ERROR) {
+                Text(runtime.statusMessage, style = MaterialTheme.typography.bodyMedium, color = AppColors.danger)
+            } else if (isDegraded) {
+                Text(stringResource(R.string.vpn_no_traffic_hint), style = MaterialTheme.typography.bodyMedium, color = AppColors.textSecondary)
             }
 
             if (!isConnected && !isConnecting) {
@@ -234,108 +218,27 @@ fun VpnHeroPowerCard(
                 }
             }
 
-            val displayedProfile = (if (isConnected) settings.profiles.find { it.id == runtime.activeProfileId } else null)
-                ?: settings.activeProfile
-            val displayedRouting = if (isConnected) runtime.routingMode else settings.effectiveRoutingMode(displayedProfile)
-            val displayedAdBlock = isAdBlockOnly || if (isConnected) runtime.adBlockEnabled else settings.effectiveAdBlock(displayedProfile)
+            if (isConnected) VpnTrafficNumbers(runtime, isAdBlockOnly)
+            if (isConnected && runtime.lanHttpPort > 0) {
+                StatusChip(text = stringResource(R.string.vpn_lan_open_chip, runtime.lanHttpPort), level = StatusLevel.WARNING)
+            }
 
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                // Switch rule, routing and CDN only apply to a proxy server
-                if (!isAdBlockOnly) {
-                    TagChip(text = stringResource(settings.switchRule.shortRes))
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                TextButton(onClick = onOpenRecovery, contentPadding = PaddingValues(horizontal = Spacing.xs)) {
+                    val needsHelp = runtime.state == VpnConnectionState.ERROR || isDegraded
+                    Icon(if (needsHelp) Icons.Default.Build else Icons.Default.History, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(stringResource(if (needsHelp) R.string.vpn_recover else R.string.vpn_events))
                 }
-                val baseRoutingLabel = when (displayedRouting) {
-                    VpnRoutingMode.GLOBAL_NO_ROUTING -> stringResource(R.string.vpn_routing_none)
-                    VpnRoutingMode.BYPASS_LAN_AND_PRIVATE -> stringResource(R.string.vpn_routing_split_lan)
-                    VpnRoutingMode.BYPASS_LAN_AND_CN -> stringResource(R.string.vpn_routing_lan_cn)
-                    VpnRoutingMode.BYPASS_LAN_CN_HK -> stringResource(R.string.vpn_routing_lan_cn_hk)
-                }
-                val extraGeo = if (displayedRouting.bypassesLan) {
-                    val builtIn = displayedRouting.builtInGeoIpCountries.toSet()
-                    com.opsdeck.app.vpn.XrayConfigBuilder.normalizeGeoIpBypassCountries(settings.bypassGeoIpCountries)
-                        .filter { it !in builtIn }
-                } else {
-                    emptyList()
-                }
-                val routingChipLabel = when {
-                    extraGeo.isEmpty() -> baseRoutingLabel
-                    extraGeo.size == 1 -> "$baseRoutingLabel + ${extraGeo.first()}"
-                    else -> "$baseRoutingLabel + ${extraGeo.size} GeoIP"
-                }
-                if (!isAdBlockOnly) {
-                    TagChip(text = routingChipLabel)
-                }
-                val cfBadge = remember(displayedProfile?.cdnAddressOverride, displayedProfile?.cdnPortOverride, displayedProfile?.vlessUri) {
-                    val uriPort = displayedProfile?.vlessUri
-                        ?.let { com.opsdeck.app.vpn.XrayConfigBuilder.parseProxyUri(it)?.port }
-                        ?: 443
-                    displayedProfile?.cfOverrideBadgeLabel(defaultPort = uriPort)
-                }
-                if (cfBadge != null && !isAdBlockOnly) {
-                    TagChip(text = cfBadge)
-                }
-                if (displayedAdBlock) {
-                    val adBlockChipLabel = if (isConnected && runtime.adBlockDomainCount > 0) {
-                        "AdBlock · ${AdBlockDomainInspector.formatCompactRuleCount(runtime.adBlockDomainCount)}"
-                    } else {
-                        "AdBlock"
-                    }
-                    TagChip(text = adBlockChipLabel)
-                }
-                if (isConnected && runtime.lanHttpPort > 0) {
-                    StatusChip(text = stringResource(R.string.vpn_lan_open_chip, runtime.lanHttpPort), level = StatusLevel.WARNING)
-                }
-                TagChip(
-                    text = if (isConnected && runtime.perAppSummary.isNotBlank()) {
-                        runtime.perAppSummary
-                    } else if (!settings.adBlockOnlyMode && settings.tunnelMode == com.opsdeck.app.vpn.VpnTunnelMode.PROXY_ONLY) {
-                        stringResource(R.string.vpn_local_proxy)
-                    } else when (settings.perAppMode) {
-                        PerAppProxyMode.ALL_APPS -> stringResource(R.string.vpn_apps_all)
-                        PerAppProxyMode.BYPASS_SELECTED -> stringResource(R.string.vpn_apps_bypass, settings.selectedAppPackages.size)
-                        PerAppProxyMode.ONLY_SELECTED -> stringResource(R.string.vpn_apps_only, settings.selectedAppPackages.size)
-                    }
-                )
-                if (isConnected && runtime.activeProfileId != OpsDeckVpnService.PROFILE_ID_ADBLOCK_ONLY) {
-                    OutlinedButton(
+                if (isConnected && !isAdBlockOnly) {
+                    TextButton(
+                        enabled = !isMeasuringDelay,
+                        contentPadding = PaddingValues(horizontal = Spacing.xs),
                         onClick = {
-                            if (isMeasuringDelay) return@OutlinedButton
                             scope.launch {
                                 isMeasuringDelay = true
                                 try {
-                                    val probeUrl = settings.probeTestUrl.ifBlank { com.opsdeck.app.vpn.VpnServerSwitchEngine.DEFAULT_PROBE_URL }
-                                    val pingSessionId = runtime.sessionId
-                                    val coreGen = XrayCoreBridge.currentGeneration()
-                                    val delayMs = withContext(Dispatchers.IO) {
-                                        com.opsdeck.app.vpn.VpnServiceRuntimeSupport.probeLiveTunnelDelay(
-                                            primaryUrl = probeUrl,
-                                            coreGeneration = coreGen,
-                                            isStillLive = {
-                                                val s = OpsDeckVpnService.state.value
-                                                s.state == VpnConnectionState.CONNECTED && s.sessionId == pingSessionId
-                                            }
-                                        )
-                                    }
-                                    // Updates snapshot.health; a failure also triggers an immediate failover check
-                                    OpsDeckVpnService.updateMeasuredDelay(delayMs, context, pingSessionId)
-                                    val pingedProfileId = runtime.activeProfileId
-                                    if (!pingedProfileId.isNullOrBlank()) {
-                                        withContext(Dispatchers.IO) {
-                                            runCatching {
-                                                val recorded = if (delayMs > 0L) delayMs else com.opsdeck.app.vpn.VpnServerSwitchEngine.DELAY_UNREACHABLE
-                                                val now = System.currentTimeMillis()
-                                                com.opsdeck.app.vpn.VpnLatencyHistoryStore.recordBatch(context, mapOf(pingedProfileId to recorded), now)
-                                                com.opsdeck.app.model.AppContainer.get(context).securityPreferences.updateVpnSettings { cur ->
-                                                    cur.copy(profiles = cur.profiles.map { p ->
-                                                        if (p.id == pingedProfileId) p.copy(lastRealDelayMs = recorded, lastDelayCheckedAtMs = now) else p
-                                                    })
-                                                }
-                                            }
-                                        }
-                                    }
+                                    val delayMs = measureLiveDelay(context, settings, runtime)
                                     val msg = if (delayMs > 0) {
                                         resources.getString(R.string.vpn_delay_result, delayMs)
                                     } else {
@@ -346,86 +249,99 @@ fun VpnHeroPowerCard(
                                     isMeasuringDelay = false
                                 }
                             }
-                        },
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
-                        shape = RoundedCornerShape(999.dp)
-                    ) {
-                        Icon(Icons.Default.Speed, contentDescription = null, modifier = Modifier.size(14.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text(
-                            text = when {
-                                isMeasuringDelay -> "…"
-                                isDegraded -> stringResource(R.string.vpn_ping_failed)
-                                runtime.lastDelayMs > 0 -> "${runtime.lastDelayMs} ms"
-                                else -> stringResource(R.string.vpn_ping)
-                            },
-                            fontSize = 12.sp
-                        )
-                    }
-                }
-                OutlinedButton(
-                    onClick = onOpenRecovery,
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
-                    shape = RoundedCornerShape(999.dp)
-                ) {
-                    Icon(Icons.Default.Build, contentDescription = null, modifier = Modifier.size(14.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text(
-                        text = if (runtime.state == VpnConnectionState.ERROR || isDegraded) stringResource(R.string.vpn_recover) else stringResource(R.string.vpn_events),
-                        fontSize = 12.sp
-                    )
-                }
-            }
-
-            if (isConnected) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
-                ) {
-                    Surface(
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(14.dp),
-                        color = AppColors.surfaceVariant
-                    ) {
-                        Column(modifier = Modifier.padding(Spacing.md), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(stringResource(R.string.vpn_traffic_proxy), style = MaterialTheme.typography.labelSmall, color = AppColors.primary)
-                            Text(
-                                text = "↓${OpsDeckVpnService.formatRate(runtime.proxyRxBytesPerSec)}",
-                                style = AppTextStyles.metricMedium,
-                                color = AppColors.textPrimary
-                            )
-                            Text(
-                                text = "↑${OpsDeckVpnService.formatRate(runtime.proxyTxBytesPerSec)} · ${OpsDeckVpnService.formatBytes(runtime.proxyTotalRxBytes + runtime.proxyTotalTxBytes)}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = AppColors.textMuted,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
                         }
-                    }
-                    Surface(
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(14.dp),
-                        color = AppColors.surfaceVariant
                     ) {
-                        Column(modifier = Modifier.padding(Spacing.md), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(stringResource(R.string.vpn_traffic_direct), style = MaterialTheme.typography.labelSmall, color = AppColors.success)
-                            Text(
-                                text = "↓${OpsDeckVpnService.formatRate(runtime.directRxBytesPerSec)}",
-                                style = AppTextStyles.metricMedium,
-                                color = AppColors.textPrimary
-                            )
-                            Text(
-                                text = "↑${OpsDeckVpnService.formatRate(runtime.directTxBytesPerSec)} · ${OpsDeckVpnService.formatBytes(runtime.directTotalRxBytes + runtime.directTotalTxBytes)}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = AppColors.textMuted,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
+                        if (isMeasuringDelay) CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                        else Icon(Icons.Default.Speed, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(stringResource(R.string.vpn_ping))
                     }
                 }
             }
         }
     }
+}
+
+/** "Tokyo WS · 48 ms" while connected, otherwise what the power button will do. */
+@Composable
+private fun heroSubtitle(runtime: VpnRuntimeSnapshot, settings: VpnSettings, isAdBlockOnly: Boolean): String {
+    val serverName = settings.activeProfile?.name
+    return when {
+        isAdBlockOnly && runtime.state == VpnConnectionState.CONNECTED -> stringResource(R.string.vpn_adonly_subtitle)
+        isAdBlockOnly -> stringResource(R.string.vpn_tap_to_block)
+        runtime.state == VpnConnectionState.CONNECTED ->
+            if (runtime.lastDelayMs > 0) "${runtime.activeProfileName} · ${runtime.lastDelayMs} ms" else runtime.activeProfileName
+        runtime.state == VpnConnectionState.CONNECTING -> runtime.activeProfileName.ifBlank { serverName.orEmpty() }
+        serverName == null -> stringResource(R.string.vpn_no_profiles)
+        runtime.state == VpnConnectionState.ERROR -> runtime.activeProfileName.ifBlank { serverName }
+        else -> stringResource(R.string.vpn_tap_to_connect, serverName)
+    }
+}
+
+/** Speed and total of this session. Traffic that skips the VPN gets a line of its own once there is any. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun VpnTrafficNumbers(runtime: VpnRuntimeSnapshot, isAdBlockOnly: Boolean) {
+    val directTotal = runtime.directTotalRxBytes + runtime.directTotalTxBytes
+    val rx = if (isAdBlockOnly) runtime.directRxBytesPerSec else runtime.proxyRxBytesPerSec
+    val tx = if (isAdBlockOnly) runtime.directTxBytesPerSec else runtime.proxyTxBytesPerSec
+    val total = if (isAdBlockOnly) directTotal else runtime.proxyTotalRxBytes + runtime.proxyTotalTxBytes
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(20.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+            Text("↓ ${OpsDeckVpnService.formatRate(rx)}", style = AppTextStyles.metricMedium, color = AppColors.textPrimary)
+            Text("↑ ${OpsDeckVpnService.formatRate(tx)}", style = AppTextStyles.metricMedium, color = AppColors.textPrimary)
+            Text(
+                stringResource(R.string.vpn_total, OpsDeckVpnService.formatBytes(total)),
+                style = MaterialTheme.typography.bodySmall,
+                color = AppColors.textSecondary
+            )
+        }
+        if (!isAdBlockOnly && directTotal > 0L) {
+            Text(
+                text = stringResource(
+                    R.string.vpn_direct_line,
+                    OpsDeckVpnService.formatRate(runtime.directRxBytesPerSec),
+                    OpsDeckVpnService.formatRate(runtime.directTxBytesPerSec),
+                    OpsDeckVpnService.formatBytes(directTotal)
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = AppColors.textSecondary
+            )
+        }
+    }
+}
+
+/** Real delay of the running tunnel, saved for the server that was measured; 0 or less when nothing came back. */
+private suspend fun measureLiveDelay(context: Context, settings: VpnSettings, session: VpnRuntimeSnapshot): Long {
+    val probeUrl = settings.probeTestUrl.ifBlank { com.opsdeck.app.vpn.VpnServerSwitchEngine.DEFAULT_PROBE_URL }
+    val pingSessionId = session.sessionId
+    val coreGen = XrayCoreBridge.currentGeneration()
+    val delayMs = withContext(Dispatchers.IO) {
+        com.opsdeck.app.vpn.VpnServiceRuntimeSupport.probeLiveTunnelDelay(
+            primaryUrl = probeUrl,
+            coreGeneration = coreGen,
+            isStillLive = {
+                val s = OpsDeckVpnService.state.value
+                s.state == VpnConnectionState.CONNECTED && s.sessionId == pingSessionId
+            }
+        )
+    }
+    // Updates snapshot.health; a failure also triggers an immediate failover check
+    OpsDeckVpnService.updateMeasuredDelay(delayMs, context, pingSessionId)
+    val pingedProfileId = session.activeProfileId
+    if (!pingedProfileId.isNullOrBlank()) {
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val recorded = if (delayMs > 0L) delayMs else com.opsdeck.app.vpn.VpnServerSwitchEngine.DELAY_UNREACHABLE
+                val now = System.currentTimeMillis()
+                com.opsdeck.app.vpn.VpnLatencyHistoryStore.recordBatch(context, mapOf(pingedProfileId to recorded), now)
+                com.opsdeck.app.model.AppContainer.get(context).securityPreferences.updateVpnSettings { cur ->
+                    cur.copy(profiles = cur.profiles.map { p ->
+                        if (p.id == pingedProfileId) p.copy(lastRealDelayMs = recorded, lastDelayCheckedAtMs = now) else p
+                    })
+                }
+            }
+        }
+    }
+    return delayMs
 }

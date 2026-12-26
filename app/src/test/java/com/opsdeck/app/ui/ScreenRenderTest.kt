@@ -17,6 +17,8 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -257,23 +259,6 @@ class ScreenRenderTest {
     }
     @Test fun vpnHeroDark() = render("vpn_hero", ThemeMode.DARK, content = hero(adBlockOnly = false))
     @Test fun vpnHeroAdsOnlyDark() = render("vpn_hero_ads_only", ThemeMode.DARK, content = hero(adBlockOnly = true))
-    private fun autoSwitch(mode: ThemeMode) = render(
-        "vpn_autoswitch", mode, interact = { composeRule.onNodeWithText("Auto-switch").performClick() }
-    ) {
-        val uri = "vless://11111111-2222-3333-4444-555555555555@node.example.net:443?security=tls"
-        com.opsdeck.app.ui.vpn.VpnServerSwitchRuleCard(
-            settings = com.opsdeck.app.vpn.VpnSettings(
-                autoSwitchSkipHkCn = true,
-                profiles = listOf(
-                    com.opsdeck.app.vpn.VpnProfile(id = "a", name = "Tokyo", vlessUri = uri, countryCode = "JP"),
-                    com.opsdeck.app.vpn.VpnProfile(id = "b", name = "Home relay", vlessUri = uri)
-                )
-            ),
-            lastSwitchReason = "", onSelectRule = {}, onSelectCountry = {}, onSelectInterval = {}
-        )
-    }
-    @Test fun autoSwitchDark() = autoSwitch(ThemeMode.DARK)
-    @Test fun autoSwitchLight() = autoSwitch(ThemeMode.LIGHT)
 
     @Test fun terminalKeysDark() = render("terminal_keys", ThemeMode.DARK) {
         com.opsdeck.app.ui.terminal.TerminalAccessoryAndCommandBar(true, true, "", {}, {}, {})
@@ -377,38 +362,76 @@ class ScreenRenderTest {
     fun dashboardLandscape() = render("dashboard_landscape", ThemeMode.DARK) { WithChrome(NavTab.DASHBOARD) { Dashboard() } }
 
     // The full VPN tab, on a window tall enough to show each section without scrolling
-    private fun renderVpn(name: String, mode: ThemeMode, tab: Int = R.string.vpn_tab_connect, session: VpnRuntimeSnapshot? = null) {
+    private fun renderVpn(
+        name: String,
+        mode: ThemeMode,
+        page: Int? = null,
+        session: VpnRuntimeSnapshot? = null,
+        adBlockOnly: Boolean = false,
+        rule: com.opsdeck.app.vpn.VpnServerSwitchRule = com.opsdeck.app.vpn.VpnServerSwitchRule.MANUAL_FAILOVER,
+        interact: () -> Unit = {}
+    ) {
         OpsDeckVpnService.resetStateForTests()
         session?.let(::fakeVpnSession)
         val context = composeRule.activity.applicationContext
         androidx.work.testing.WorkManagerTestInitHelper.initializeTestWorkManager(context)
-        val profiles = listOf("Tokyo WS" to "node-a.example.net", "Singapore gRPC backup" to "node-b.example.net", "Frankfurt" to "node-c.example.net")
-            .mapIndexed { i, (label, host) ->
-                VpnProfile(id = "p$i", name = label, vlessUri = "vless://11111111-2222-3333-4444-555555555555@$host:443?security=tls&type=ws&host=$host&path=/x")
-            }
+        val now = System.currentTimeMillis()
+        val profiles = listOf(
+            Triple("Tokyo WS", "JP", 48L), Triple("Singapore gRPC backup", "SG", 212L), Triple("Frankfurt", "DE", -2L), Triple("Home relay", "", 0L)
+        ).mapIndexed { i, (label, country, delay) ->
+            VpnProfile(
+                id = "p$i", name = label, countryCode = country, lastRealDelayMs = delay, lastDelayCheckedAtMs = if (delay == 0L) 0L else now - 300_000L,
+                vlessUri = if (country.isEmpty()) "" else "vless://11111111-2222-3333-4444-555555555555@node-$i.example.net:443?security=tls&type=ws&host=node-$i.example.net&path=/x"
+            )
+        }
         AppContainer.get(context).securityPreferences.saveVpnSettings(
-            VpnSettings(profiles = profiles, activeProfileId = "p0", customBlockedDomains = listOf("ads.example.com"), customAllowedDomains = listOf("shop.example.com"))
+            VpnSettings(
+                profiles = profiles, activeProfileId = "p0", adBlockOnlyMode = adBlockOnly, switchRule = rule, preferredCountryCode = "JP",
+                customBlockedDomains = listOf("ads.example.com"), customAllowedDomains = listOf("shop.example.com")
+            )
         )
-        val label = composeRule.activity.getString(tab)
         render(name, mode, interact = {
-            // The bottom bar and chips can repeat the label; the section switcher is the selectable one
-            composeRule.onNode(hasText(label) and isSelectable()).performSemanticsAction(SemanticsActions.OnClick)
+            page?.let { clickText(composeRule.activity.getString(it)) }
+            interact()
         }) {
             WithChrome(NavTab.VPN) { VpnScreen(nodes = nodes) }
         }
     }
 
-    @Test fun vpnDark() = renderVpn("vpn_connect", ThemeMode.DARK)
-    @Test fun vpnLight() = renderVpn("vpn_connect", ThemeMode.LIGHT)
-    @Test @Config(qualifiers = TALL) fun vpnConnectTall() = renderVpn("vpn_connect_full", ThemeMode.DARK)
-    @Test @Config(qualifiers = TALL) fun vpnConfigTall() = renderVpn("vpn_config_full", ThemeMode.DARK, R.string.vpn_tab_config)
-    @Test @Config(qualifiers = TALL) fun vpnAdBlockTall() = renderVpn("vpn_adblock_full", ThemeMode.DARK, R.string.vpn_tab_adblock)
-    @Test @Config(qualifiers = TALL) fun vpnAdBlockTallLight() = renderVpn("vpn_adblock_full", ThemeMode.LIGHT, R.string.vpn_tab_adblock)
-    @Test @Config(qualifiers = TALL) fun vpnAppsTall() = renderVpn("vpn_apps_full", ThemeMode.DARK, R.string.vpn_tab_apps)
-    @Test @Config(qualifiers = "b+zh+Hant-w400dp-h860dp-xhdpi") fun vpnChinese() = renderVpn("vpn_connect_zh", ThemeMode.DARK)
+    /** The bottom bar can repeat a label, so take the first one that can be clicked. */
+    private fun clickText(text: String) {
+        composeRule.onAllNodes(hasText(text) and androidx.compose.ui.test.hasClickAction()).onFirst().performSemanticsAction(SemanticsActions.OnClick)
+        Snapshot.sendApplyNotifications()
+        composeRule.mainClock.advanceTimeBy(500)
+    }
+
+    @Test fun vpnDark() = renderVpn("vpn_home", ThemeMode.DARK)
+    @Test fun vpnLight() = renderVpn("vpn_home", ThemeMode.LIGHT)
+    @Test fun vpnAdsOnly() = renderVpn("vpn_home_ads_only", ThemeMode.DARK, adBlockOnly = true)
+    @Test @Config(qualifiers = TALL) fun vpnServerMe() = renderVpn("vpn_server_me", ThemeMode.DARK, R.string.vpn_page_server, session(VpnConnectionState.CONNECTED, VpnHealth.OK))
+    @Test @Config(qualifiers = TALL) fun vpnServerFastest() = renderVpn("vpn_server_fastest", ThemeMode.LIGHT, R.string.vpn_page_server, rule = com.opsdeck.app.vpn.VpnServerSwitchRule.SMART_STICKY)
+    @Test @Config(qualifiers = TALL) fun vpnServerCountry() = renderVpn("vpn_server_country", ThemeMode.DARK, R.string.vpn_page_server, rule = com.opsdeck.app.vpn.VpnServerSwitchRule.COUNTRY_BEST)
+    @Test @Config(qualifiers = TALL) fun vpnAdBlockTall() = renderVpn("vpn_adblock_full", ThemeMode.DARK, R.string.vpn_page_adblock)
+    @Test @Config(qualifiers = TALL) fun vpnAdBlockTallLight() = renderVpn("vpn_adblock_full", ThemeMode.LIGHT, R.string.vpn_page_adblock)
+    @Test @Config(qualifiers = TALL) fun vpnAppsTall() = renderVpn("vpn_apps_full", ThemeMode.DARK, R.string.vpn_page_apps)
+    @Test @Config(qualifiers = TALL) fun vpnMoreTall() = renderVpn("vpn_more_full", ThemeMode.DARK, R.string.vpn_page_more)
+    @Test fun vpnTrafficSheet() = renderVpn("vpn_traffic", ThemeMode.DARK, R.string.vpn_traffic_title)
+    @Test fun vpnTrafficSheetLight() = renderVpn("vpn_traffic", ThemeMode.LIGHT, R.string.vpn_traffic_title)
+    @Test fun vpnAddServerSheet() = renderVpn("vpn_add_server", ThemeMode.DARK, R.string.vpn_page_server) {
+        composeRule.onNodeWithContentDescription("Add a server").performSemanticsAction(SemanticsActions.OnClick)
+        Snapshot.sendApplyNotifications()
+        composeRule.mainClock.advanceTimeBy(1_000)
+        clickText("Paste a link")
+    }
+    @Test @Config(qualifiers = "b+zh+Hant-w400dp-h860dp-xhdpi") fun vpnChinese() = renderVpn("vpn_home_zh", ThemeMode.DARK)
+    @Test @Config(qualifiers = "b+zh+Hant-w400dp-h860dp-xhdpi") fun vpnServerChinese() = renderVpn("vpn_server_zh", ThemeMode.DARK, R.string.vpn_page_server, rule = com.opsdeck.app.vpn.VpnServerSwitchRule.COUNTRY_BEST)
     @Test fun vpnLargeFont() {
         org.robolectric.RuntimeEnvironment.setFontScale(1.5f)
-        renderVpn("vpn_connect_font150", ThemeMode.DARK)
+        renderVpn("vpn_home_font150", ThemeMode.DARK, session = session(VpnConnectionState.CONNECTED, VpnHealth.OK))
+    }
+    @Test fun vpnServerLargeFont() {
+        org.robolectric.RuntimeEnvironment.setFontScale(1.5f)
+        renderVpn("vpn_server_font150", ThemeMode.DARK, R.string.vpn_page_server)
     }
     @Test fun dashboardLargeFont() {
         org.robolectric.RuntimeEnvironment.setFontScale(1.5f)
@@ -416,7 +439,9 @@ class ScreenRenderTest {
     }
 
     private fun session(state: VpnConnectionState, health: VpnHealth = VpnHealth.UNKNOWN, message: String = "") =
-        VpnRuntimeSnapshot(state = state, health = health, activeProfileId = "p0", activeProfileName = "Tokyo WS", statusMessage = message)
+        VpnRuntimeSnapshot(state = state, health = health, activeProfileId = "p0", activeProfileName = "Tokyo WS", statusMessage = message,
+            lastDelayMs = if (health == VpnHealth.OK) 48L else -1L, adBlockEnabled = true, adBlockDomainCount = 214_000,
+            proxyRxBytesPerSec = 1_250_000L, proxyTxBytesPerSec = 84_000L, proxyTotalRxBytes = 312_000_000L, directRxBytesPerSec = 9_000L, directTotalRxBytes = 41_000_000L)
 
     @Test fun vpnConnecting() = renderVpn("vpn_state_connecting", ThemeMode.DARK, session = session(VpnConnectionState.CONNECTING))
     @Test fun vpnVerifying() = renderVpn("vpn_state_verifying", ThemeMode.DARK, session = session(VpnConnectionState.CONNECTED, VpnHealth.VERIFYING))
@@ -424,7 +449,7 @@ class ScreenRenderTest {
     @Test fun vpnNoTraffic() = renderVpn("vpn_state_no_traffic", ThemeMode.DARK, session = session(VpnConnectionState.CONNECTED, VpnHealth.DEGRADED))
     @Test fun vpnError() = renderVpn(
         "vpn_state_error", ThemeMode.DARK,
-        session = session(VpnConnectionState.ERROR, message = "Tokyo WS needs a vless:// link — open VPN > Servers and tap Sync SSH or Edit.")
+        session = session(VpnConnectionState.ERROR, message = "Tokyo WS needs a vless:// link — open VPN > Server to sync or edit it.")
     )
     @Test @Config(qualifiers = "w860dp-h400dp-land-xhdpi") fun vpnLandscape() = renderVpn("vpn_landscape", ThemeMode.DARK)
 }

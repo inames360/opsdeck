@@ -3,41 +3,25 @@ package com.opsdeck.app.vpn
 import androidx.compose.runtime.Immutable
 import com.google.gson.annotations.SerializedName
 
-enum class VpnServerSwitchRule(
-    val shortLabel: String,
-    val title: String,
-    val subtitle: String
-) {
-    AUTO_BEST_MS(
-        shortLabel = "Fastest",
-        title = "Fastest server",
-        subtitle = "Tests real latency through each server on schedule and picks the fastest reachable server"
-    ),
-    COUNTRY_BEST(
-        shortLabel = "Country Best",
-        title = "Country Best",
-        subtitle = "Picks the fastest server inside your chosen country only"
-    ),
-    MANUAL_FAILOVER(
-        shortLabel = "Manual + Failover",
-        title = "Manual + Auto Failover",
-        subtitle = "Stays on your selected server; switches to the fastest backup only if unreachable"
-    ),
-    MANUAL_STRICT(
-        shortLabel = "Manual Lock",
-        title = "Manual Strict Lock",
-        subtitle = "Never auto-switches away from your selected server, even if it cannot connect"
-    ),
-    COUNTRY_FALLBACK_GLOBAL(
-        shortLabel = "Country + Fallback",
-        title = "Country + Global Fallback",
-        subtitle = "Prefers fastest server in your country; fails over globally if that country is down"
-    ),
-    SMART_STICKY(
-        shortLabel = "Smart Sticky",
-        title = "Smart Sticky (Anti-Flap)",
-        subtitle = "Stays on current server while healthy; only switches if another is ≥40 ms faster or current fails"
-    );
+/** Stored server rules. The screen shows them as a [VpnServerChooser] with one switch. */
+enum class VpnServerSwitchRule {
+    /** Always the fastest reachable server. */
+    AUTO_BEST_MS,
+
+    /** The fastest server inside the chosen country only. */
+    COUNTRY_BEST,
+
+    /** Stays on the user's server and moves to a backup only while it cannot be reached. */
+    MANUAL_FAILOVER,
+
+    /** Never leaves the user's server, even if it cannot connect. */
+    MANUAL_STRICT,
+
+    /** Prefers the chosen country and uses other countries while all its servers are down. */
+    COUNTRY_FALLBACK_GLOBAL,
+
+    /** Like [AUTO_BEST_MS], but only moves for a clear gain or when the current server fails. */
+    SMART_STICKY;
 
     val usesCountry: Boolean
         get() = this == COUNTRY_BEST || this == COUNTRY_FALLBACK_GLOBAL
@@ -188,7 +172,7 @@ data class VpnSettings(
     companion object {
         const val CURRENT_SCHEMA_VERSION = 2
     }
-    /** The user picked a server. That always means VPN, so it leaves Ads only. */
+    /** Makes this server the active one. That always means VPN, so it leaves Ads only. */
     fun withChosenServer(profileId: String): VpnSettings = copy(activeProfileId = profileId, adBlockOnlyMode = false)
 
     val activeProfile: VpnProfile?

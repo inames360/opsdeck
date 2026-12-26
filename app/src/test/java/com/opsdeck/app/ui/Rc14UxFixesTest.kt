@@ -20,7 +20,7 @@ import com.opsdeck.app.ui.terminal.isSecretPrompt
 import com.opsdeck.app.ui.theme.OpsDeckTheme
 import com.opsdeck.app.ui.theme.ThemeMode
 import com.opsdeck.app.ui.vpn.VpnBlockedSitesCard
-import com.opsdeck.app.ui.vpn.VpnRoutingAndBatteryCard
+import com.opsdeck.app.ui.vpn.VpnEverydaySettingsCard
 import com.opsdeck.app.ui.vpn.filterListDescriptionRes
 import com.opsdeck.app.ui.vpn.latencyAge
 import com.opsdeck.app.ui.vpn.shortRes
@@ -37,8 +37,6 @@ import com.opsdeck.app.vpn.VpnAutoCheckInterval
 import com.opsdeck.app.vpn.VpnConnectionState
 import com.opsdeck.app.vpn.VpnHealth
 import com.opsdeck.app.vpn.VpnHealthPolicy
-import com.opsdeck.app.vpn.VpnRoutingMode
-import com.opsdeck.app.vpn.VpnServerSwitchRule
 import com.opsdeck.app.vpn.VpnSettings
 import com.opsdeck.app.vpn.VpnStatusWidgetProvider
 import com.opsdeck.app.vpn.VpnTunnelMode
@@ -137,11 +135,11 @@ class Rc14UxFixesTest {
         composeRule.setContent {
             OpsDeckTheme(themeMode = ThemeMode.DARK) {
                 androidx.compose.foundation.lazy.LazyColumn {
-                    item { VpnRoutingAndBatteryCard(settings = VpnSettings(), onPersistSettings = { s, _ -> saved.add(s) }) }
+                    item { VpnEverydaySettingsCard(settings = VpnSettings(), onPersistSettings = { s, _ -> saved.add(s) }) }
                 }
             }
         }
-        composeRule.onNodeWithText("Share VPN to Hotspot / LAN").performScrollTo().performClick()
+        composeRule.onNodeWithText("Share VPN over hotspot").performScrollTo().performClick()
         composeRule.onNodeWithText("Share VPN without a password?").assertExists()
         assertTrue(saved.isEmpty())
         composeRule.onNodeWithText("Share").performClick()
@@ -195,11 +193,7 @@ class Rc14UxFixesTest {
     @Test
     fun englishResourcesMatchTheTypes() {
         val text: (Int) -> String = { composeRule.activity.getString(it) }
-        VpnServerSwitchRule.entries.forEach {
-            assertEquals(listOf(it.shortLabel, it.title, it.subtitle), listOf(text(it.shortRes), text(it.titleRes), text(it.subtitleRes)))
-        }
         VpnAutoCheckInterval.entries.forEach { assertEquals(it.shortLabel, text(it.shortRes)) }
-        VpnRoutingMode.entries.forEach { assertEquals(it.shortLabel to it.subtitle, text(it.shortRes) to text(it.subtitleRes)) }
         VpnTunnelMode.entries.forEach { assertEquals(it.shortLabel to it.subtitle, text(it.shortRes) to text(it.subtitleRes)) }
         LanInterfaceKind.entries.forEach { assertEquals(it.label, text(it.labelRes)) }
         AdBlockListManager.BUILTIN_LISTS.filter { it.url.isNotBlank() }.forEach { list ->

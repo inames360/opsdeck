@@ -2,6 +2,7 @@ package com.opsdeck.app.ui.vpn
 
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import com.opsdeck.app.R
 import com.opsdeck.app.vpn.AdBlockListManager
@@ -10,46 +11,55 @@ import com.opsdeck.app.vpn.VpnAutoCheckInterval
 import com.opsdeck.app.vpn.VpnConnectionState
 import com.opsdeck.app.vpn.VpnHealth
 import com.opsdeck.app.vpn.VpnRoutingMode
-import com.opsdeck.app.vpn.VpnServerSwitchRule
+import com.opsdeck.app.vpn.VpnServerChooser
+import com.opsdeck.app.vpn.VpnServerSwitchEngine
 import com.opsdeck.app.vpn.VpnTunnelMode
+import java.util.Locale
 
 /*
  * Translated labels for VPN types. The English text on the types themselves stays for logs and notifications;
- * VpnTranslationTest keeps both in step.
+ * Rc14UxFixesTest keeps both in step.
  */
 
 @get:StringRes
-internal val VpnServerSwitchRule.shortRes: Int
+internal val VpnServerChooser.titleRes: Int
     get() = when (this) {
-        VpnServerSwitchRule.AUTO_BEST_MS -> R.string.vpn_rule_fastest
-        VpnServerSwitchRule.COUNTRY_BEST -> R.string.vpn_rule_country
-        VpnServerSwitchRule.MANUAL_FAILOVER -> R.string.vpn_rule_failover
-        VpnServerSwitchRule.MANUAL_STRICT -> R.string.vpn_rule_lock
-        VpnServerSwitchRule.COUNTRY_FALLBACK_GLOBAL -> R.string.vpn_rule_country_fb
-        VpnServerSwitchRule.SMART_STICKY -> R.string.vpn_rule_sticky
+        VpnServerChooser.USER -> R.string.vpn_choose_me
+        VpnServerChooser.FASTEST -> R.string.vpn_choose_fastest
+        VpnServerChooser.COUNTRY -> R.string.vpn_choose_country
     }
 
 @get:StringRes
-internal val VpnServerSwitchRule.titleRes: Int
+internal val VpnServerChooser.hintRes: Int
     get() = when (this) {
-        VpnServerSwitchRule.AUTO_BEST_MS -> R.string.vpn_rule_fastest_title
-        VpnServerSwitchRule.COUNTRY_BEST -> R.string.vpn_rule_country_title
-        VpnServerSwitchRule.MANUAL_FAILOVER -> R.string.vpn_rule_failover_title
-        VpnServerSwitchRule.MANUAL_STRICT -> R.string.vpn_rule_lock_title
-        VpnServerSwitchRule.COUNTRY_FALLBACK_GLOBAL -> R.string.vpn_rule_country_fb_title
-        VpnServerSwitchRule.SMART_STICKY -> R.string.vpn_rule_sticky_title
+        VpnServerChooser.USER -> R.string.vpn_choose_me_hint
+        VpnServerChooser.FASTEST -> R.string.vpn_choose_fastest_hint
+        VpnServerChooser.COUNTRY -> R.string.vpn_choose_country_hint
     }
 
 @get:StringRes
-internal val VpnServerSwitchRule.subtitleRes: Int
+internal val VpnServerChooser.switchTitleRes: Int
     get() = when (this) {
-        VpnServerSwitchRule.AUTO_BEST_MS -> R.string.vpn_rule_fastest_sub
-        VpnServerSwitchRule.COUNTRY_BEST -> R.string.vpn_rule_country_sub
-        VpnServerSwitchRule.MANUAL_FAILOVER -> R.string.vpn_rule_failover_sub
-        VpnServerSwitchRule.MANUAL_STRICT -> R.string.vpn_rule_lock_sub
-        VpnServerSwitchRule.COUNTRY_FALLBACK_GLOBAL -> R.string.vpn_rule_country_fb_sub
-        VpnServerSwitchRule.SMART_STICKY -> R.string.vpn_rule_sticky_sub
+        VpnServerChooser.USER -> R.string.vpn_switch_backup
+        VpnServerChooser.FASTEST -> R.string.vpn_switch_steady
+        VpnServerChooser.COUNTRY -> R.string.vpn_switch_abroad
     }
+
+@get:StringRes
+internal val VpnServerChooser.switchHintRes: Int
+    get() = when (this) {
+        VpnServerChooser.USER -> R.string.vpn_switch_backup_hint
+        VpnServerChooser.FASTEST -> R.string.vpn_switch_steady_hint
+        VpnServerChooser.COUNTRY -> R.string.vpn_switch_abroad_hint
+    }
+
+/** "Japan" for "JP", in the language of the app. */
+@Composable
+internal fun countryName(code: String): String {
+    if (code == VpnServerSwitchEngine.COUNTRY_UNKNOWN) return stringResource(R.string.vpn_country_unknown)
+    val locale = LocalConfiguration.current.locales[0]
+    return Locale("", code).getDisplayCountry(locale).ifBlank { code }
+}
 
 @get:StringRes
 internal val VpnAutoCheckInterval.shortRes: Int
@@ -62,21 +72,21 @@ internal val VpnAutoCheckInterval.shortRes: Int
     }
 
 @get:StringRes
-internal val VpnRoutingMode.shortRes: Int
+internal val VpnRoutingMode.titleRes: Int
     get() = when (this) {
-        VpnRoutingMode.GLOBAL_NO_ROUTING -> R.string.vpn_route_none
-        VpnRoutingMode.BYPASS_LAN_AND_PRIVATE -> R.string.vpn_routing_split_lan
-        VpnRoutingMode.BYPASS_LAN_AND_CN -> R.string.vpn_routing_lan_cn
-        VpnRoutingMode.BYPASS_LAN_CN_HK -> R.string.vpn_route_hk
+        VpnRoutingMode.GLOBAL_NO_ROUTING -> R.string.vpn_traffic_all
+        VpnRoutingMode.BYPASS_LAN_AND_PRIVATE -> R.string.vpn_traffic_lan
+        VpnRoutingMode.BYPASS_LAN_AND_CN -> R.string.vpn_traffic_cn
+        VpnRoutingMode.BYPASS_LAN_CN_HK -> R.string.vpn_traffic_hk
     }
 
 @get:StringRes
-internal val VpnRoutingMode.subtitleRes: Int
+internal val VpnRoutingMode.hintRes: Int
     get() = when (this) {
-        VpnRoutingMode.GLOBAL_NO_ROUTING -> R.string.vpn_route_none_sub
-        VpnRoutingMode.BYPASS_LAN_AND_PRIVATE -> R.string.vpn_route_lan_sub
-        VpnRoutingMode.BYPASS_LAN_AND_CN -> R.string.vpn_route_cn_sub
-        VpnRoutingMode.BYPASS_LAN_CN_HK -> R.string.vpn_route_hk_sub
+        VpnRoutingMode.GLOBAL_NO_ROUTING -> R.string.vpn_traffic_all_hint
+        VpnRoutingMode.BYPASS_LAN_AND_PRIVATE -> R.string.vpn_traffic_lan_hint
+        VpnRoutingMode.BYPASS_LAN_AND_CN -> R.string.vpn_traffic_cn_hint
+        VpnRoutingMode.BYPASS_LAN_CN_HK -> R.string.vpn_traffic_hk_hint
     }
 
 @get:StringRes

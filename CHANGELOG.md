@@ -5,6 +5,17 @@ All notable changes to OpsDeck are documented here. Versions follow `MAJOR.MINOR
 stage*100 + N` (stage 0 = pre, 1 = rc, 2 = final). Pre-releases up to 1.0.0-pre.99 used
 `major*1_000_000 + minor*10_000 + patch*100 + N`, which had no room after pre.99.
 
+## 1.0.0-rc.23 (versionCode 10000123) — 2026-12-26 — RELEASE CANDIDATE
+New VPN page. Settings and configuration files stay as they are. Checked in tests and rendered screens, not on a physical device.
+- The four tabs are gone. The VPN page shows the connection and then one row each for server, traffic, apps and ad blocking, with the current value. A row opens its page; Back returns.
+- Server: one page for choosing and managing servers. "I choose", "Fastest" and "Fastest in one country", each with one switch, replace the six rules.
+- Tapping a server now always keeps it. Under an automatic rule, the next speed test used to replace the server you had just picked.
+- Tapping the server that is already in use no longer restarts the connection.
+- All ways to add a server are behind the + button. Edit, share, sync, own traffic setting and remove are in the menu of each server.
+- Traffic: the choices say what they do, for example "All except my local network", and the change can be applied from the same sheet.
+- Hotspot sharing, battery, server tests and expert options moved to More settings.
+- The country choice starts with a country that has servers.
+
 ## 1.0.0-rc.22 (versionCode 10000122) — 2026-12-25 — RELEASE CANDIDATE
 Fixes from a debugging and a testing pass over rc.21. Reproduced with the app's own service in tests and the real Xray core, not on a physical device.
 - VPN: choosing a server while an automatic check was finishing, or a core that stopped with the screen off, could leave the app on "Connecting" with nothing connected. An automatic restart now waits for a running start.

@@ -312,7 +312,7 @@ class OpsDeckVpnService : VpnService() {
 
         // Checked before anything of the running connection changes
         val refusal = when {
-            !isAdBlockOnly && profile.vlessUri.isBlank() -> "${profile.name} needs a vless:// link — open VPN > Servers and tap Sync SSH or Edit."
+            !isAdBlockOnly && profile.vlessUri.isBlank() -> "${profile.name} needs a vless:// link — open VPN > Server to sync or edit it."
             !isAdBlockOnly && XrayConfigBuilder.parseProxyUri(profile.vlessUri) == null -> "Invalid VLESS/proxy config URI"
             !isAdBlockOnly -> VpnServerSwitchEngine.unsupportedReason(profile)
             else -> null

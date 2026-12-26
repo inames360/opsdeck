@@ -116,7 +116,7 @@ class VpnAdBlockAuditFixesTest {
 
         val sheet = File(root, "app/src/main/java/com/opsdeck/app/ui/components/VpnTunnelSheet.kt").readText()
         val reqStart = sheet.indexOf("fun requestBlockAdOnly(")
-        val reqBody = sheet.substring(reqStart, sheet.indexOf("LaunchedEffect(activeSubTab)", reqStart))
+        val reqBody = sheet.substring(reqStart, sheet.indexOf("fun applyPendingChanges(", reqStart))
         val prepareIdx = reqBody.indexOf("VpnService.prepare(context)")
         val persistTrueIdx = reqBody.indexOf("adBlockOnlyMode = true")
         assertTrue("VpnService.prepare must run before persisting adBlockOnlyMode = true", prepareIdx in 0 until persistTrueIdx)
