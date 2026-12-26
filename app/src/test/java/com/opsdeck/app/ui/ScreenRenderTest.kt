@@ -490,6 +490,15 @@ class ScreenRenderTest {
     @Test @Config(qualifiers = TALL) fun vpnMoreTall() = renderVpn("vpn_more_full", ThemeMode.DARK, R.string.vpn_page_more)
     @Test fun vpnTrafficSheet() = renderVpn("vpn_traffic", ThemeMode.DARK, R.string.vpn_traffic_title)
     @Test fun vpnTrafficSheetLight() = renderVpn("vpn_traffic", ThemeMode.LIGHT, R.string.vpn_traffic_title)
+    @Test fun vpnAddServerError() = render("vpn_add_server_error", ThemeMode.DARK) {
+        com.opsdeck.app.ui.vpn.AddField(
+            value = "hello", onValueChange = {}, label = "Paste a link", placeholder = "vless://", actionLabel = "Add", isBusy = false,
+            notice = com.opsdeck.app.ui.vpn.VpnAddNotice(
+                com.opsdeck.app.ui.vpn.VpnAddField.LINK, "Invalid proxy URI (supported: vless://, vmess://, trojan://, ss://)", isError = true
+            ),
+            onSubmit = {}
+        )
+    }
     @Test fun vpnAddServerSheet() = renderVpn("vpn_add_server", ThemeMode.DARK, R.string.vpn_page_server) {
         composeRule.onNodeWithContentDescription("Add a server").performSemanticsAction(SemanticsActions.OnClick)
         Snapshot.sendApplyNotifications()

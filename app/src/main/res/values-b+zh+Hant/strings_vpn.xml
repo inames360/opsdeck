@@ -164,7 +164,7 @@
     <string name="vpn_sub_imported">已匯入 %1$d 台新伺服器（訂閱共 %2$d 台）</string>
     <string name="vpn_sub_updated">訂閱：新增 %1$d、更新 %2$d（共 %3$d 台）</string>
     <string name="vpn_server_unsupported">無法使用 %1$s：%2$s</string>
-    <string name="vpn_sync_none">沒有可同步的伺服器</string>
+    <string name="vpn_sync_none">在你的節點上找不到 VPN 伺服器</string>
     <string name="vpn_synced">已透過 SSH 同步 %1$d/%2$d 台伺服器</string>
     <string name="vpn_restore_none">%1$d 台內建伺服器都已在清單內</string>
     <string name="vpn_restored">已還原 %1$d 台內建伺服器</string>
@@ -236,7 +236,7 @@
     <string name="vpn_choose_fastest">最快</string>
     <string name="vpn_choose_fastest_hint">測試所有伺服器，使用最好的一台</string>
     <string name="vpn_choose_country">指定國家中最快</string>
-    <string name="vpn_choose_country_hint">讓你的位置保持在該國家</string>
+    <string name="vpn_choose_country_hint">使用該國家中最好的一台</string>
     <string name="vpn_switch_backup">連不上時換用備用伺服器</string>
     <string name="vpn_switch_backup_hint">關閉：永遠留在你選的伺服器</string>
     <string name="vpn_switch_steady">避免頻繁切換</string>
@@ -263,7 +263,7 @@
     <string name="vpn_add_sub_hint">從網址匯入一批伺服器</string>
     <string name="vpn_add_sub_field">訂閱網址</string>
     <string name="vpn_add_nodes">從我的節點取得</string>
-    <string name="vpn_add_nodes_hint">透過 SSH 讀取已儲存伺服器的金鑰</string>
+    <string name="vpn_add_nodes_hint">透過 SSH 尋找並更新節點上的 VPN 伺服器</string>
     <string name="vpn_add_manual">手動輸入</string>
     <string name="vpn_add_manual_hint">所有欄位</string>
     <string name="vpn_add_restore_hint">加回 App 內建的伺服器</string>
@@ -338,4 +338,12 @@
     <string name="adb_allowed_always">一律允許</string>
     <string name="adb_blocked_always">一律封鎖</string>
     <string name="adb_remove_site">移除 %1$s</string>
+    <string name="vpn_home_not_in">%1$s · 不在%2$s</string>
+    <string name="vpn_auto_fastest">最快的伺服器</string>
+    <string name="vpn_auto_fastest_in">%1$s最快的伺服器</string>
+    <string name="vpn_tap_to_connect_auto">點一下連接 · %1$s</string>
+    <string name="vpn_server_backup_in_use">備用伺服器使用中</string>
+    <string name="vpn_server_your_choice">你選的伺服器</string>
+    <string name="vpn_auto_latency_unused">由你選擇伺服器且備用已關閉，不需要測試</string>
+    <string name="vpn_nodes_added">從節點取得：新增 %1$d 台、更新 %2$d 台</string>
 </resources>

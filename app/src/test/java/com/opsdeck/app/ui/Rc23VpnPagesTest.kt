@@ -144,7 +144,7 @@ class Rc23VpnPagesTest {
     @Test
     fun tappingAServerUnderFastestMakesItTheUsersChoice() {
         showVpn(base.copy(switchRule = VpnServerSwitchRule.SMART_STICKY))
-        composeRule.onNodeWithText("Fastest · Tokyo").assertIsDisplayed()
+        composeRule.onNodeWithText("Fastest server").assertIsDisplayed()
         tap("Server")
         list().performScrollToNode(hasText("Frankfurt"))
         composeRule.onNode(hasText("Frankfurt") and isSelectable()).performClick()
@@ -212,6 +212,26 @@ class Rc23VpnPagesTest {
         composeRule.waitForIdle()
         listOf("Scan QR code", "QR code from a picture", "Paste a link", "Subscription", "Get from my nodes", "Enter by hand")
             .forEach { composeRule.onNode(hasText(it) and hasClickAction()).performScrollTo().assertIsDisplayed() }
+    }
+
+    @Test
+    fun aBackupInUseDoesNotReplaceTheUsersChoice() {
+        showVpn(base.copy(activeProfileId = "p0", switchRule = VpnServerSwitchRule.MANUAL_FAILOVER, tunnelMode = com.opsdeck.app.vpn.VpnTunnelMode.PROXY_ONLY))
+        connectedTo("p2", "Frankfurt")
+        composeRule.waitForIdle()
+        tap("Server")
+        list().performScrollToNode(hasText("Your choice", substring = true))
+        composeRule.onNode(hasText("Tokyo") and hasText("Your choice", substring = true)).assertExists()
+        list().performScrollToNode(hasText("Backup in use", substring = true))
+        composeRule.onNode(hasText("Frankfurt") and hasText("Backup in use", substring = true)).assertExists()
+        systemBack()
+        startedServices()
+        composeRule.onNodeWithContentDescription("Block ads").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNode(hasText("Apply and reconnect") and hasClickAction()).performClick()
+        composeRule.waitForIdle()
+        assertEquals("p2", startedServices().last().getStringExtra(OpsDeckVpnService.EXTRA_PROFILE_ID))
+        assertEquals("p0", prefs.loadVpnSettings().activeProfileId)
     }
 
     @Test

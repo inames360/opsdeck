@@ -48,6 +48,7 @@ internal object VpnHealthPolicy {
      * Decides whether the auto-switch loop runs a check now.
      * - [forced] (failed post-connect probe / failed manual Ping) and [networkChanged]
      *   (underlying transport lost or regained) bypass the interval and the check mode.
+     * - [ruleChanged] (the user asked for another kind of server) checks at once, also right after a switch.
      * - Otherwise the user's interval / On-Drop / Never setting applies.
      */
     fun gateAutoCheck(
@@ -59,11 +60,13 @@ internal object VpnHealthPolicy {
         nowMs: Long,
         lastCheckAtMs: Long,
         intervalMs: Long,
-        lastAutoSwitchAtMs: Long = 0L
+        lastAutoSwitchAtMs: Long = 0L,
+        ruleChanged: Boolean = false
     ): AutoCheckGate {
         if (!rule.usesPeriodicCheck) {
             return if (forced || networkChanged) AutoCheckGate.LIVE_ONLY else AutoCheckGate.SKIP
         }
+        if (ruleChanged) return AutoCheckGate.FULL
         val inSwitchCooldown = lastAutoSwitchAtMs > 0L && nowMs - lastAutoSwitchAtMs in 0L until SWITCH_COOLDOWN_MS
         if (inSwitchCooldown && !coreStopped) {
             return if (forced || networkChanged || (!mode.isNever && !mode.isOnDisconnectOnly && (nowMs < lastCheckAtMs || nowMs - lastCheckAtMs >= intervalMs))) {

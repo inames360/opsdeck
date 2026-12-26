@@ -136,7 +136,14 @@ internal fun LazyListScope.vpnServerPageItems(
         val isUserChoice = VpnServerChooser.of(settings.switchRule) == VpnServerChooser.USER
         val isMarked = if (state.runningProfileId != null) profile.id == state.runningProfileId
         else !settings.adBlockOnlyMode && isUserChoice && profile.id == settings.activeProfile?.id
+        // A backup took over: the page still says which server the user chose
+        val isOnBackup = isUserChoice && state.runningProfileId != null && settings.activeProfile?.let { it.id != state.runningProfileId } == true
         VpnServerRow(
+            roleLabel = when {
+                profile.id == state.runningProfileId -> stringResource(if (isOnBackup) R.string.vpn_server_backup_in_use else R.string.vpn_server_in_use)
+                isOnBackup && profile.id == settings.activeProfile?.id -> stringResource(R.string.vpn_server_your_choice)
+                else -> null
+            },
             profile = profile,
             parsed = state.parsedUrisById[profile.id],
             linkedNode = findLinkedNode(profile),
@@ -238,6 +245,8 @@ internal fun VpnServerChooserCard(settings: VpnSettings, lastSwitchReason: Strin
 
 @Composable
 private fun VpnServerRow(
+    /** "In use", "Backup in use" or "Your choice"; null for the other servers. */
+    roleLabel: String?,
     profile: VpnProfile,
     parsed: ParsedVlessConfig?,
     linkedNode: FleetNode?,
@@ -277,7 +286,7 @@ private fun VpnServerRow(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = serverSummary(profile, parsed, isRunning, hasNode = linkedNode != null),
+                    text = serverSummary(profile, parsed, roleLabel, hasNode = linkedNode != null),
                     style = MaterialTheme.typography.bodySmall,
                     color = when {
                         isRunning -> AppColors.primary
@@ -333,11 +342,11 @@ private fun CountryBadge(code: String) {
 
 /** "In use · VLESS · REALITY", plus what makes this server different from the others. */
 @Composable
-private fun serverSummary(profile: VpnProfile, parsed: ParsedVlessConfig?, isRunning: Boolean, hasNode: Boolean): String {
+private fun serverSummary(profile: VpnProfile, parsed: ParsedVlessConfig?, roleLabel: String?, hasNode: Boolean): String {
     if (parsed == null) return stringResource(if (hasNode) R.string.vpn_server_needs_sync else R.string.vpn_server_no_link)
     val security = if (parsed.protocol == "shadowsocks") parsed.method else parsed.security
     return listOfNotNull(
-        if (isRunning) stringResource(R.string.vpn_server_in_use) else null,
+        roleLabel,
         parsed.protocol.uppercase(),
         security.uppercase().takeIf { it.isNotBlank() && it != "NONE" },
         if (profile.cfOverrideBadgeLabel(defaultPort = parsed.port) != null) "CDN" else null,

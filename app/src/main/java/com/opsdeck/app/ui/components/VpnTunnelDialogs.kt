@@ -116,7 +116,7 @@ internal fun VpnTunnelOverlayDialogs(
             text = {
                 Text(
                     text = "Remove \"${confirmDeleteProfile.name}\" from your servers? " +
-                        (if (DEFAULT_FLEET_VPN_PROFILES.isNotEmpty()) "You can restore built-in fleet servers anytime with \"Restore Fleet\"." else ""),
+                        (if (DEFAULT_FLEET_VPN_PROFILES.isNotEmpty()) "To get it back, tap \"Add a server\", then \"Restore\"." else ""),
                     style = MaterialTheme.typography.bodyMedium,
                     color = AppColors.textSecondary
                 )

@@ -80,6 +80,7 @@ import com.opsdeck.app.vpn.appGroups
 import com.opsdeck.app.vpn.resolveInstalledPresetPackages
 import com.opsdeck.app.vpn.withAppGroup
 import com.opsdeck.app.vpn.withAppsSavedAs
+import com.opsdeck.app.vpn.withPerAppMode
 import com.opsdeck.app.vpn.withSavedAppList
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -125,7 +126,7 @@ internal fun LazyListScope.vpnAppsPageItems(
                             title = stringResource(mode.titleRes),
                             subtitle = stringResource(mode.hintRes),
                             selected = mode == settings.perAppMode,
-                            onSelect = { if (mode != settings.perAppMode) onChange(settings.copy(perAppMode = mode)) }
+                            onSelect = { if (mode != settings.perAppMode) changeMany(settings.withPerAppMode(mode)) }
                         )
                     }
                 }

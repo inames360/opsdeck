@@ -268,13 +268,15 @@ private fun heroSubtitle(runtime: VpnRuntimeSnapshot, settings: VpnSettings, isA
     val serverName = settings.activeProfile?.name
     return when {
         isAdBlockOnly && runtime.state == VpnConnectionState.CONNECTED -> stringResource(R.string.vpn_adonly_subtitle)
-        isAdBlockOnly -> stringResource(R.string.vpn_tap_to_block)
+        isAdBlockOnly && runtime.state == VpnConnectionState.DISCONNECTED -> stringResource(R.string.vpn_tap_to_block)
+        isAdBlockOnly -> stringResource(R.string.vpn_adonly_subtitle)
         runtime.state == VpnConnectionState.CONNECTED ->
             if (runtime.lastDelayMs > 0) "${runtime.activeProfileName} · ${runtime.lastDelayMs} ms" else runtime.activeProfileName
         runtime.state == VpnConnectionState.CONNECTING -> runtime.activeProfileName.ifBlank { serverName.orEmpty() }
         serverName == null -> stringResource(R.string.vpn_no_profiles)
         runtime.state == VpnConnectionState.ERROR -> runtime.activeProfileName.ifBlank { serverName }
-        else -> stringResource(R.string.vpn_tap_to_connect, serverName)
+        else -> automaticChoice(settings)?.let { stringResource(R.string.vpn_tap_to_connect_auto, it) }
+            ?: stringResource(R.string.vpn_tap_to_connect, serverName)
     }
 }
 

@@ -26,6 +26,7 @@ import com.opsdeck.app.vpn.AdBlockDomainInspector
 import com.opsdeck.app.vpn.PerAppProxyMode
 import com.opsdeck.app.vpn.VpnProfile
 import com.opsdeck.app.vpn.VpnServerChooser
+import com.opsdeck.app.vpn.VpnServerSwitchEngine
 import com.opsdeck.app.vpn.VpnSettings
 import com.opsdeck.app.vpn.VpnTunnelMode
 import com.opsdeck.app.vpn.XrayConfigBuilder
@@ -37,6 +38,7 @@ internal fun VpnHomeCard(
     /** Server in use, or the one that would connect. */
     server: VpnProfile?,
     isAdsOnly: Boolean,
+    isConnected: Boolean,
     /** Blocked domains of the running tunnel, 0 while nothing runs. */
     activeRuleCount: Int,
     onOpenTraffic: () -> Unit,
@@ -47,7 +49,7 @@ internal fun VpnHomeCard(
         AppCard(contentPadding = PaddingValues(vertical = 4.dp)) {
             NavRow(
                 title = stringResource(R.string.vpn_page_server),
-                value = if (isAdsOnly) stringResource(R.string.vpn_home_not_used) else serverValue(settings, server),
+                value = if (isAdsOnly) stringResource(R.string.vpn_home_not_used) else serverValue(settings, server, isConnected),
                 icon = Icons.Default.Public,
                 onClick = { onOpen(VpnPage.SERVER) }
             )
@@ -95,14 +97,32 @@ internal fun VpnHomeCard(
 }
 
 @Composable
-private fun serverValue(settings: VpnSettings, server: VpnProfile?): String {
+private fun serverValue(settings: VpnSettings, server: VpnProfile?, isConnected: Boolean): String {
     if (server == null) return stringResource(R.string.vpn_add_server)
+    // Before connecting, the rule has not picked a server yet, so none is named
+    if (!isConnected) return automaticChoice(settings) ?: server.name
     return when (VpnServerChooser.of(settings.switchRule)) {
         VpnServerChooser.USER -> server.name
         VpnServerChooser.FASTEST -> stringResource(R.string.vpn_home_fastest, server.name)
-        VpnServerChooser.COUNTRY -> if (settings.preferredCountryCode.isBlank()) server.name
-        else stringResource(R.string.vpn_home_fastest_in, countryName(settings.preferredCountryCode), server.name)
+        VpnServerChooser.COUNTRY -> {
+            val country = settings.preferredCountryCode.trim()
+            when {
+                country.isEmpty() -> server.name
+                VpnServerSwitchEngine.inferCountryCode(server).equals(country, ignoreCase = true) ->
+                    stringResource(R.string.vpn_home_fastest_in, countryName(country), server.name)
+                else -> stringResource(R.string.vpn_home_not_in, server.name, countryName(country))
+            }
+        }
     }
+}
+
+/** "Fastest server" or "Fastest in Japan"; null when the user chooses the server. */
+@Composable
+internal fun automaticChoice(settings: VpnSettings): String? = when (VpnServerChooser.of(settings.switchRule)) {
+    VpnServerChooser.USER -> null
+    VpnServerChooser.FASTEST -> stringResource(R.string.vpn_auto_fastest)
+    VpnServerChooser.COUNTRY -> settings.preferredCountryCode.trim().takeIf { it.isNotEmpty() }
+        ?.let { stringResource(R.string.vpn_auto_fastest_in, countryName(it)) }
 }
 
 @Composable

@@ -22,6 +22,7 @@ import com.opsdeck.app.vpn.VpnLatencyHistoryStore
 import com.opsdeck.app.vpn.VpnServerSwitchEngine
 import com.opsdeck.app.vpn.VpnSubscriptionImporter
 import com.opsdeck.app.vpn.XrayCoreBridge
+import com.opsdeck.app.vpn.withNodeServers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -431,9 +432,10 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun syncAllLinkedProfiles(
+    /** Updates the servers that belong to a node and adds the ones that run on the other [nodes]. */
+    fun syncServersFromNodes(
         nodes: List<FleetNode>,
-        onComplete: (okCount: Int, totalCount: Int) -> Unit
+        onComplete: (okCount: Int, totalCount: Int, addedCount: Int) -> Unit
     ) {
         if (_uiState.value.isSyncingAll) return
         val nodesByHost = nodes.associateBy { it.hostname.lowercase() }
@@ -441,26 +443,29 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
             val node = profile.nodeHostname.takeIf { it.isNotBlank() }?.let { nodesByHost[it.lowercase()] }
             if (node != null) profile to node else null
         }
-        if (targets.isEmpty()) {
-            onComplete(0, 0)
+        val linkedHosts = targets.map { (_, node) -> node.hostname.lowercase() }.toSet()
+        val otherNodes = nodes.filter { it.hostname.lowercase() !in linkedHosts }
+        if (nodes.isEmpty()) {
+            onComplete(0, 0, 0)
             return
         }
         val targetIds = targets.map { it.first.id }.toSet()
         viewModelScope.launch {
             _uiState.update { it.copy(isSyncingAll = true, syncingProfileIds = it.syncingProfileIds + targetIds) }
             try {
-                val fetchedById: Map<String, String> = withContext(Dispatchers.IO) {
+                val (fetchedById, foundByHost) = withContext(Dispatchers.IO) {
                     coroutineScope {
-                        targets.map { (profile, node) ->
-                            async {
-                                val res = VlessSshFetcher.fetchLiveVlessUri(node, appContext)
-                                val uri = res.getOrNull()
-                                if (uri != null) profile.id to uri else null
-                            }
-                        }.awaitAll().filterNotNull().toMap()
+                        val linked = targets.map { (profile, node) ->
+                            async { VlessSshFetcher.fetchLiveVlessUri(node, appContext).getOrNull()?.let { profile.id to it } }
+                        }
+                        val others = otherNodes.map { node ->
+                            async { VlessSshFetcher.fetchLiveVlessUri(node, appContext).getOrNull()?.let { node.hostname to it } }
+                        }
+                        linked.awaitAll().filterNotNull().toMap() to others.awaitAll().filterNotNull().toMap()
                     }
                 }
-                if (fetchedById.isNotEmpty()) {
+                var addedCount = 0
+                if (fetchedById.isNotEmpty() || foundByHost.isNotEmpty()) {
                     val latest = withContext(Dispatchers.IO) { prefs.loadVpnSettings() }
                     val updatedProfiles = latest.profiles.map { p ->
                         val newUri = fetchedById[p.id]
@@ -476,9 +481,11 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
                             p
                         }
                     }
-                    persistSettings(latest.copy(profiles = updatedProfiles))
+                    val saved = latest.copy(profiles = updatedProfiles).withNodeServers(foundByHost)
+                    addedCount = saved.profiles.size - latest.profiles.size
+                    if (saved != latest) persistSettings(saved, markDirtyIfConnected = isRunningServerIn((saved.profiles - latest.profiles.toSet()).map { it.id }.toSet()))
                 }
-                onComplete(fetchedById.size, targets.size)
+                onComplete(fetchedById.size, targets.size, addedCount)
             } catch (e: CancellationException) {
                 throw e
             } finally {

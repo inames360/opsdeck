@@ -28,6 +28,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.opsdeck.app.R
 import com.opsdeck.app.ui.components.AppBottomSheet
@@ -36,12 +39,16 @@ import com.opsdeck.app.ui.components.SheetHeader
 
 internal enum class VpnAddField { NONE, LINK, SUBSCRIPTION }
 
+/** What came of the text in [field], shown below it. */
+internal data class VpnAddNotice(val field: VpnAddField, val text: String, val isError: Boolean)
+
 /** All ways to add a server. The two that need text open their field in place. */
 @Composable
 internal fun VpnAddServerSheet(
     linkInput: String,
     onLinkInputChange: (String) -> Unit,
     onImportLink: () -> Unit,
+    notice: VpnAddNotice?,
     subscriptionInput: String,
     onSubscriptionInputChange: (String) -> Unit,
     onImportSubscription: () -> Unit,
@@ -67,11 +74,11 @@ internal fun VpnAddServerSheet(
             NavRow(stringResource(R.string.vpn_add_image), onPickQrImage, hint = stringResource(R.string.vpn_add_image_hint), icon = Icons.Default.Image, showChevron = false)
             NavRow(stringResource(R.string.vpn_add_link), { toggle(VpnAddField.LINK) }, hint = stringResource(R.string.vpn_add_link_hint), icon = Icons.Default.Link, showChevron = false)
             if (openField == VpnAddField.LINK) {
-                AddField(linkInput, onLinkInputChange, stringResource(R.string.vpn_add_link), "vless://", stringResource(R.string.adb_add), isBusy = false, onImportLink)
+                AddField(linkInput, onLinkInputChange, stringResource(R.string.vpn_add_link), "vless://", stringResource(R.string.adb_add), isBusy = false, notice?.takeIf { it.field == VpnAddField.LINK }, onImportLink)
             }
             NavRow(stringResource(R.string.vpn_add_sub), { toggle(VpnAddField.SUBSCRIPTION) }, hint = stringResource(R.string.vpn_add_sub_hint), icon = Icons.Default.CloudDownload, showChevron = false)
             if (openField == VpnAddField.SUBSCRIPTION) {
-                AddField(subscriptionInput, onSubscriptionInputChange, stringResource(R.string.vpn_add_sub_field), "https://example.com/sub", stringResource(R.string.vpn_cfg_import), isImportingSubscription, onImportSubscription)
+                AddField(subscriptionInput, onSubscriptionInputChange, stringResource(R.string.vpn_add_sub_field), "https://example.com/sub", stringResource(R.string.vpn_cfg_import), isImportingSubscription, notice?.takeIf { it.field == VpnAddField.SUBSCRIPTION }, onImportSubscription)
             }
             NavRow(
                 title = stringResource(R.string.vpn_add_nodes),
@@ -90,18 +97,19 @@ internal fun VpnAddServerSheet(
 }
 
 @Composable
-private fun AddField(
+internal fun AddField(
     value: String,
     onValueChange: (String) -> Unit,
     label: String,
     placeholder: String,
     actionLabel: String,
     isBusy: Boolean,
+    notice: VpnAddNotice?,
     onSubmit: () -> Unit
 ) {
     Row(
         modifier = Modifier.fillMaxWidth().padding(start = 52.dp, end = 16.dp, bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalAlignment = Alignment.Top,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         OutlinedTextField(
@@ -110,9 +118,11 @@ private fun AddField(
             modifier = Modifier.weight(1f),
             singleLine = true,
             label = { Text(label) },
-            placeholder = { Text(placeholder) }
+            placeholder = { Text(placeholder) },
+            isError = notice?.isError == true,
+            supportingText = notice?.let { { Text(it.text, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) } }
         )
-        Button(onClick = onSubmit, enabled = value.isNotBlank() && !isBusy) {
+        Button(onClick = onSubmit, modifier = Modifier.padding(top = 12.dp), enabled = value.isNotBlank() && !isBusy) {
             if (isBusy) CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp) else Text(actionLabel)
         }
     }
