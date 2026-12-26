@@ -60,6 +60,8 @@ class Rc29AuditFixesTest {
     @Before
     fun setUp() {
         AppCatalog.resetForTests()
+        // Shared by all tests of the process: another class may have left settings behind
+        AppContainer.resetForTests()
         WorkManagerTestInitHelper.initializeTestWorkManager(context)
     }
 
