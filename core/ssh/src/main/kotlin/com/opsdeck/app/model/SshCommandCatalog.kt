@@ -239,7 +239,7 @@ object SshCommandCatalog {
         "sudo -n certbot certificates 2>&1 || certbot certificates 2>&1 || echo 'certbot not available'"
 
     const val RENEW_CERTS: String =
-        "sudo -n certbot renew --no-random-sleep-on-renew 2>&1 || echo 'certbot renew failed (needs passwordless sudo)'"
+        "sudo -n certbot renew --no-random-sleep-on-renew 2>&1 || { echo 'certbot renew failed (needs passwordless sudo)'; false; }"
 
     const val CLEAR_KERNEL_CACHE: String =
         "sudo -n sync && sudo -n sysctl -w vm.drop_caches=3 || (sync && sysctl -w vm.drop_caches=3)"
@@ -247,8 +247,9 @@ object SshCommandCatalog {
     const val DISK_USAGE: String =
         "df -h / 2>/dev/null; echo; (sudo -n du -xh / --max-depth=1 2>/dev/null || du -xh ~ --max-depth=1 2>/dev/null) | sort -rh | head -n 8"
 
+    /** `ufw reload` also succeeds when ufw is off and nothing was loaded, so its text decides. */
     const val RELOAD_UFW: String =
-        "sudo -n ufw reload 2>/dev/null || sudo -n iptables -L -n >/dev/null 2>&1 && echo 'Firewall verified'"
+        "OUT=$(LC_ALL=C sudo -n ufw reload 2>&1); RC=$?; echo \"\$OUT\"; case \"\$OUT\" in *'not enabled'*) RC=1;; esac; [ \"\$RC\" -eq 0 ]"
 
     fun processesOrFailedUnits(isFailedServiceAlert: Boolean): String =
         if (isFailedServiceAlert) {

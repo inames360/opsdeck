@@ -112,21 +112,28 @@ object FleetDataRepository {
         } else {
             coroutineScope {
                 candidatePorts.associateWith { port ->
-                    async(Dispatchers.IO) { RealNetworkProbeEngine.probeTcpHandshake(resolvedIp, port, 3000) }
+                    async(Dispatchers.IO) {
+                        if (port == 443) {
+                            RealNetworkProbeEngine.probeTcpHandshake(resolvedIp, port, 3000)
+                        } else {
+                            RealNetworkProbeEngine.probeSshPort(resolvedIp, port, 3000)
+                        }
+                    }
                 }.mapValues { it.value.await() }
             }
         }
-        val (portCustomOpen, rttCustom, _) = customPort?.let { portResults[it] } ?: Triple(false, -1L, "")
-        val (port2222Open, rtt2222, _) = portResults[2222] ?: Triple(false, -1L, "")
-        val (port22Open, rtt22, _) = portResults[22] ?: Triple(false, -1L, "")
-        val (port443Open, rtt443, _) = portResults[443] ?: Triple(false, -1L, "")
+        val (portCustomOpen, _, _) = customPort?.let { portResults[it] } ?: Triple(false, -1L, "")
+        val (port2222Open, _, _) = portResults[2222] ?: Triple(false, -1L, "")
+        val (port22Open, _, _) = portResults[22] ?: Triple(false, -1L, "")
+        val (port443Open, _, _) = portResults[443] ?: Triple(false, -1L, "")
 
         val finalSshPort = sshPort ?: when {
             port22Open -> 22
             port2222Open -> 2222
             else -> 22
         }
-        val rawMeasuredPing = listOf(rttCustom, rtt2222, rtt22, rtt443).filter { it > 0 }.minOrNull()?.toInt() ?: -1
+        val rawMeasuredPing = portResults.values.filterNot { it.third.endsWith(RealNetworkProbeEngine.VIA_VPN) }
+            .map { it.second }.filter { it > 0 }.minOrNull()?.toInt() ?: -1
         val isReachable = portCustomOpen || port2222Open || port22Open || port443Open
 
         val inferredHostname = customHostname?.takeIf { it.isNotBlank() } ?: if (cleanHost.contains(".") && !cleanHost.matches(STRICT_IPV4_REGEX)) {

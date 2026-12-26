@@ -142,6 +142,7 @@ internal object NodeProbeScriptBuilder {
                     set -- ${'$'}SVCS
                     for st in ${'$'}STATES; do
                         [ "${'$'}st" = "active" ] && echo "SERVICE|${'$'}1|ACTIVE"
+                        [ "${'$'}st" = "failed" ] && echo "SERVICE|${'$'}1|FAILED"
                         shift
                     done
                 fi

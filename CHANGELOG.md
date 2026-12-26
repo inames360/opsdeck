@@ -5,6 +5,19 @@ All notable changes to OpsDeck are documented here. Versions follow `MAJOR.MINOR
 stage*100 + N` (stage 0 = pre, 1 = rc, 2 = final). Pre-releases up to 1.0.0-pre.99 used
 `major*1_000_000 + minor*10_000 + patch*100 + N`, which had no room after pre.99.
 
+## 1.0.0-rc.30 (versionCode 10000130) — 2026-12-26 — RELEASE CANDIDATE
+SSH goes through the VPN, and the last older findings of the audits. Saved settings and configuration files stay as they are. Checked in tests and against the same Xray version on a computer, not on a physical device.
+- SSH: while the VPN is on, SSH, file transfer and node checks to public addresses go through the VPN server. Before, the app always connected directly, so a firewall that blocks SSH also blocked it with the VPN on. If the way through the VPN gives no answer, the direct one is used. Home network and Tailscale addresses stay direct, and "Ads only" has no server to go through.
+- SSH: with "Bypass LAN, CN & HK" SSH to Hong Kong goes through the server too; only servers in China are reached directly.
+- Adding a node and changing how nodes are reached now also find a node that answers only through the VPN.
+- Services: an offline node no longer lists its old containers as running. A system service that crashed is shown under "Problems".
+- Home: containers that are unhealthy count as a problem, one that finished normally does not. This is the same count as on the Services tab.
+- Tools: "Renew certificates" and "Reload firewall" fail when the server says so. Before, a failed renewal, or a firewall that is off, was reported as done.
+- Tools: stopping a task and starting the next one at once no longer shows the next one as finished.
+- Settings: leaving the page during "Reset to built-in data" no longer leaves the other tabs on the old data.
+- Nodes: turning the phone while changing the IP keeps the chosen kind of address.
+- VPN: the repair sheet and the questions before removing or sharing a server are in Chinese too, and in plain words.
+
 ## 1.0.0-rc.29 (versionCode 10000129) — 2026-12-26 — RELEASE CANDIDATE
 Fixes from an audit of the redesigned Home, Nodes, Services, Tools and Settings. Saved settings and configuration files stay as they are. Checked in tests and rendered screens, not on a physical device.
 - Nodes: the colour of a node, its problems, the "Problems" filter and the order of the list now agree. An offline node shows only "Offline", not numbers from before.

@@ -30,10 +30,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.opsdeck.app.R
 import com.opsdeck.app.ui.components.AppBottomSheet
 import com.opsdeck.app.ui.components.AppCard
 import com.opsdeck.app.ui.components.SheetHeader
@@ -44,12 +47,12 @@ import com.opsdeck.app.ui.theme.Spacing
 import com.opsdeck.app.vpn.VpnEventKind
 import com.opsdeck.app.vpn.VpnEventTimeline
 import com.opsdeck.app.vpn.XrayCoreBridge
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Guided 1-tap VPN Recovery & Live Event Timeline sheet.
@@ -66,33 +69,34 @@ fun VpnRecoverySheet(
     onDismiss: () -> Unit
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
+    val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     val events by VpnEventTimeline.events.collectAsStateWithLifecycle()
     var isProbing by remember { mutableStateOf(false) }
-    var probeResult by remember { mutableStateOf<String?>(null) }
+    var probeResult by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
     var isSpeedTesting by remember { mutableStateOf(false) }
-    var speedResult by remember { mutableStateOf<String?>(null) }
+    var speedResult by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
     val timeFmt = remember { SimpleDateFormat("HH:mm:ss", Locale.US) }
 
     AppBottomSheet(onDismiss = onDismiss) {
         SheetHeader(
-            title = "VPN Recovery & Timeline",
-            subtitle = activeProfileName.ifBlank { "No active server" },
+            title = stringResource(R.string.vpn_fix_title),
+            subtitle = activeProfileName.ifBlank { stringResource(R.string.vpn_fix_no_server) },
             icon = Icons.Default.Build,
             onClose = onDismiss
         )
 
         LazyColumn(
             modifier = Modifier.fillMaxWidth(),
-            contentPadding = PaddingValues(bottom = 24.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(Spacing.sm)
         ) {
             item(key = "recovery_actions", contentType = "recovery_card") {
                 AppCard {
-                    Text("Guided Recovery Steps", style = MaterialTheme.typography.titleMedium, color = AppColors.textPrimary)
+                    Text(stringResource(R.string.vpn_fix_steps), style = MaterialTheme.typography.titleMedium, color = AppColors.textPrimary)
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = "Test the tunnel first, then switch SNI / CF Clean IP or reconnect.",
+                        text = stringResource(R.string.vpn_fix_steps_hint),
                         style = MaterialTheme.typography.bodySmall,
                         color = AppColors.textSecondary
                     )
@@ -124,7 +128,11 @@ fun VpnRecoverySheet(
                                         if (com.opsdeck.app.vpn.OpsDeckVpnService.state.value.state == com.opsdeck.app.vpn.VpnConnectionState.CONNECTED) {
                                             com.opsdeck.app.vpn.OpsDeckVpnService.updateMeasuredDelay(ms, context, probeSessionId)
                                         }
-                                        probeResult = if (ms > 0L) "Tunnel healthy · $ms ms" else "Tunnel unreachable — try Reconnect, SNI, or CF Clean IP"
+                                        probeResult = if (ms > 0L) {
+                                            true to resources.getString(R.string.vpn_fix_ok, ms)
+                                        } else {
+                                            false to resources.getString(R.string.vpn_fix_failed)
+                                        }
                                     } finally {
                                         isProbing = false
                                     }
@@ -139,7 +147,7 @@ fun VpnRecoverySheet(
                                 Icon(Icons.Default.Speed, contentDescription = null, modifier = Modifier.size(16.dp))
                             }
                             Spacer(Modifier.width(6.dp))
-                            Text("1. Probe", fontSize = 12.sp)
+                            Text(stringResource(R.string.vpn_ping), fontSize = 12.sp)
                         }
 
                         OutlinedButton(
@@ -151,17 +159,17 @@ fun VpnRecoverySheet(
                         ) {
                             Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Reconnect", fontSize = 12.sp)
+                            Text(stringResource(R.string.vpn_fix_reconnect), fontSize = 12.sp)
                         }
                     }
 
-                    if (probeResult != null) {
+                    probeResult?.let { (isGood, text) ->
                         Spacer(Modifier.height(8.dp))
                         Text(
-                            text = probeResult.orEmpty(),
+                            text = text,
                             style = MaterialTheme.typography.bodySmall,
                             fontWeight = FontWeight.Medium,
-                            color = if (probeResult?.startsWith("Tunnel healthy") == true) AppColors.success else AppColors.warning
+                            color = if (isGood) AppColors.success else AppColors.warning
                         )
                     }
                     Spacer(Modifier.height(8.dp))
@@ -173,8 +181,13 @@ fun VpnRecoverySheet(
                                 speedResult = null
                                 val res = com.opsdeck.app.model.HttpTransport.probeDownloadSpeedKbps()
                                 speedResult = res.fold(
-                                    onSuccess = { r -> "Download speed: ${r.formatSpeed()} (${r.bytesRead / 1024} KB in ${r.elapsedMs} ms)" },
-                                    onFailure = { e -> "Speed test failed: ${e.localizedMessage ?: "unreachable"}" }
+                                    onSuccess = { r -> true to resources.getString(R.string.vpn_fix_speed_ok, r.formatSpeed(), r.bytesRead / 1024, r.elapsedMs) },
+                                    onFailure = { e ->
+                                        false to resources.getString(
+                                            R.string.vpn_fix_speed_failed,
+                                            e.localizedMessage ?: resources.getString(R.string.vpn_fix_unreachable)
+                                        )
+                                    }
                                 )
                                 isSpeedTesting = false
                             }
@@ -185,20 +198,20 @@ fun VpnRecoverySheet(
                         if (isSpeedTesting) {
                             CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
                             Spacer(Modifier.width(6.dp))
-                            Text("Testing 1 MB download…", fontSize = 12.sp)
+                            Text(stringResource(R.string.vpn_fix_speed_running), fontSize = 12.sp)
                         } else {
                             Icon(Icons.Default.Speed, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Speed Sanity Test (1 MB)", fontSize = 12.sp)
+                            Text(stringResource(R.string.vpn_fix_speed), fontSize = 12.sp)
                         }
                     }
-                    if (speedResult != null) {
+                    speedResult?.let { (isGood, text) ->
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            text = speedResult.orEmpty(),
+                            text = text,
                             style = MaterialTheme.typography.bodySmall,
                             fontWeight = FontWeight.Medium,
-                            color = if (speedResult?.startsWith("Download speed") == true) AppColors.success else AppColors.warning
+                            color = if (isGood) AppColors.success else AppColors.warning
                         )
                     }
 
@@ -216,7 +229,7 @@ fun VpnRecoverySheet(
                         ) {
                             Icon(Icons.Default.Security, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("2. REALITY SNI", fontSize = 12.sp)
+                            Text(stringResource(R.string.vpn_fix_sni), fontSize = 12.sp)
                         }
 
                         OutlinedButton(
@@ -228,7 +241,7 @@ fun VpnRecoverySheet(
                         ) {
                             Icon(Icons.Default.CloudSync, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("3. CF Clean IP", fontSize = 12.sp)
+                            Text(stringResource(R.string.vpn_fix_address), fontSize = 12.sp)
                         }
                     }
                 }
@@ -241,7 +254,7 @@ fun VpnRecoverySheet(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Recent VPN Events (${events.size})",
+                        text = stringResource(R.string.vpn_fix_events, events.size),
                         style = MaterialTheme.typography.titleSmall,
                         color = AppColors.textPrimary
                     )
@@ -250,7 +263,7 @@ fun VpnRecoverySheet(
                             onClick = { VpnEventTimeline.clear() },
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)
                         ) {
-                            Text("Clear", fontSize = 12.sp)
+                            Text(stringResource(R.string.vpn_clear), fontSize = 12.sp)
                         }
                     }
                 }
@@ -260,7 +273,7 @@ fun VpnRecoverySheet(
                 item(key = "timeline_empty", contentType = "empty") {
                     AppCard {
                         Text(
-                            text = "No VPN lifecycle events recorded in this session yet.",
+                            text = stringResource(R.string.vpn_fix_events_none),
                             style = MaterialTheme.typography.bodySmall,
                             color = AppColors.textSecondary
                         )
@@ -284,7 +297,7 @@ fun VpnRecoverySheet(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            StatusChip(text = ev.kind.label, level = level)
+                            StatusChip(text = stringResource(ev.kind.labelRes()), level = level)
                             Text(
                                 text = timeFmt.format(Date(ev.timestampMs)),
                                 style = MaterialTheme.typography.bodySmall,
@@ -304,4 +317,13 @@ fun VpnRecoverySheet(
             }
         }
     }
+}
+
+private fun VpnEventKind.labelRes(): Int = when (this) {
+    VpnEventKind.CONNECTED -> R.string.vpn_event_connected
+    VpnEventKind.DISCONNECTED -> R.string.vpn_event_disconnected
+    VpnEventKind.FAILOVER -> R.string.vpn_event_switched
+    VpnEventKind.WATCHDOG -> R.string.vpn_event_watchdog
+    VpnEventKind.NETWORK_DROP -> R.string.vpn_event_network
+    VpnEventKind.ERROR -> R.string.vpn_event_error
 }

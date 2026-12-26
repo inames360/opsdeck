@@ -5,7 +5,6 @@ import com.jcraft.jsch.SocketFactory
 import java.io.InputStream
 import java.io.OutputStream
 import java.net.ConnectException
-import java.net.InetSocketAddress
 import java.net.NoRouteToHostException
 import java.net.Socket
 import java.net.SocketTimeoutException
@@ -101,26 +100,21 @@ internal object SshSessionPolicyHelper {
 
     fun seconds(ms: Long): String = if (ms >= 120_000L) "${ms / 60_000} min" else "${(ms + 999) / 1000}s"
 
-    /** Bounds TCP connect only so an unreachable route falls back fast while slow handshakes still finish. */
+    /**
+     * Bounds TCP connect only so an unreachable route falls back fast while slow handshakes still finish.
+     * One per session: [SshVpnDialer] may have read ahead, so the session has to use its stream.
+     */
     class TcpSocketFactory(private val connectTimeoutMs: Int) : SocketFactory {
-        override fun createSocket(host: String, port: Int): Socket {
-            val socket = Socket()
-            try {
-                socket.keepAlive = true
-                socket.tcpNoDelay = true
-                socket.connect(InetSocketAddress(host, port), connectTimeoutMs)
-            } catch (e: Exception) {
-                try {
-                    socket.close()
-                } catch (closeErr: Exception) {
-                    SafeLog.w("SshSessionPolicyHelper", "closeSocket", closeErr)
-                }
-                throw e
-            }
-            return socket
-        }
+        @Volatile
+        private var dialed: SshVpnDialer.Dialed? = null
 
-        override fun getInputStream(socket: Socket): InputStream = socket.getInputStream()
+        val viaVpn: Boolean get() = dialed?.viaVpn == true
+
+        override fun createSocket(host: String, port: Int): Socket =
+            SshVpnDialer.dial(host, port, connectTimeoutMs).also { dialed = it }.socket
+
+        override fun getInputStream(socket: Socket): InputStream =
+            dialed?.takeIf { it.socket === socket }?.input ?: socket.getInputStream()
         override fun getOutputStream(socket: Socket): OutputStream = socket.getOutputStream()
     }
 
@@ -150,14 +144,17 @@ internal object SshSessionPolicyHelper {
             if (credentials.password.isNotEmpty()) {
                 session.setPassword(credentials.password.toByteArray(Charsets.UTF_8))
             }
-            session.setSocketFactory(TcpSocketFactory(tcpConnectTimeoutMs))
+            val sockets = TcpSocketFactory(tcpConnectTimeoutMs)
+            session.setSocketFactory(sockets)
             session.timeout = sessionConnectTimeoutMs
             session.connect(sessionConnectTimeoutMs)
             session.timeout = 0
             session.serverAliveInterval = keepAliveIntervalMs(SshEngine.isAppInForeground)
             session.serverAliveCountMax = 2
+            if (sockets.viaVpn) SshConnectionManager.log("SSH_VIA_VPN", "${session.host}:${session.port} goes through the VPN")
             return session
         } catch (e: Exception) {
+            SshVpnDialer.forgetDirect(session.host, session.port)
             try {
                 session.disconnect()
             } catch (closeErr: Exception) {

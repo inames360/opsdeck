@@ -109,6 +109,11 @@ object HttpTransport {
         if (!vpnConnected) return false
         val host = runCatching { URI(url).host?.lowercase()?.trim()?.removePrefix("[")?.removeSuffix("]") }.getOrNull().orEmpty()
         if (host.isEmpty()) return false
+        return isPublicHost(host)
+    }
+
+    /** False for this phone, the home network, link-local and Tailscale addresses. Names count as public. */
+    internal fun isPublicHost(host: String): Boolean {
         if (host == "localhost" || host == "::1" || host.startsWith("127.")) return false
         if (host.startsWith("fe80:") || host.startsWith("fc") && host.contains(":") || host.startsWith("fd") && host.contains(":")) return false
         if (host.startsWith("10.") || host.startsWith("192.168.") || host.startsWith("169.254.")) return false

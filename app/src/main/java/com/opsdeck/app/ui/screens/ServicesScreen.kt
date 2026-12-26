@@ -54,6 +54,7 @@ import com.opsdeck.app.ui.components.FeedbackLevel
 import com.opsdeck.app.ui.components.LocalAppMessenger
 import com.opsdeck.app.ui.components.NavRow
 import com.opsdeck.app.ui.components.NodeServicesCard
+import com.opsdeck.app.ui.components.OfflineServicesCard
 import com.opsdeck.app.ui.components.SettingsGroup
 import com.opsdeck.app.ui.components.SkeletonListCard
 import com.opsdeck.app.ui.components.StatusLevel
@@ -61,6 +62,7 @@ import com.opsdeck.app.ui.components.color
 import com.opsdeck.app.ui.components.containerState
 import com.opsdeck.app.ui.components.dnsSummary
 import com.opsdeck.app.ui.components.isActive
+import com.opsdeck.app.ui.components.isGone
 import com.opsdeck.app.ui.components.notify
 import com.opsdeck.app.ui.components.rememberErrorBoundary
 import com.opsdeck.app.ui.components.summarizeFleet
@@ -156,11 +158,11 @@ fun ServicesScreen(
     val dns = remember(nodes) { summarizeFleet(nodes).let { dnsSummary(it.dnsTotal, it.dnsMatched, it.dnsWrong) } }
     fun statusOf(node: FleetNode, container: DockerContainer) = containerStatusMap["${node.hostname}_${container.id}"] ?: container.status
     val isEmpty = allContainers.isEmpty() && allServices.isEmpty()
-    val problemCount = allContainers.count { (node, container) -> containerState(statusOf(node, container)).isProblem } +
-        allServices.count { (_, service) -> !service.isActive }
+    val problemCount = allContainers.count { (node, container) -> !node.isGone && containerState(statusOf(node, container)).isProblem } +
+        allServices.count { (node, service) -> !node.isGone && !service.isActive }
     val effectiveFilter = if (filter == ServiceFilter.PROBLEMS && problemCount == 0) ServiceFilter.ALL else filter
     val query = searchQuery.trim()
-    val visible = nodes.map { node ->
+    val visible = nodes.filter { !it.isGone || effectiveFilter != ServiceFilter.PROBLEMS }.map { node ->
         NodeServices(
             node = node,
             containers = node.containers.filter {
@@ -177,7 +179,8 @@ fun ServicesScreen(
     }.filter { it.containers.isNotEmpty() || it.services.isNotEmpty() }
         // Nodes with something broken come first; the order is otherwise that of the Nodes tab
         .sortedBy { entry ->
-            entry.containers.none { containerState(statusOf(entry.node, it)).isProblem } && entry.services.all { it.isActive }
+            entry.node.isGone ||
+                (entry.containers.none { containerState(statusOf(entry.node, it)).isProblem } && entry.services.all { it.isActive })
         }
 
     // Above the list, so a failure is seen wherever the list is scrolled to
@@ -281,6 +284,10 @@ fun ServicesScreen(
             }
 
             items(visible, key = { it.node.hostname }) { (node, containers, services) ->
+                if (node.isGone) {
+                    OfflineServicesCard(node)
+                    return@items
+                }
                 NodeServicesCard(
                     node = node,
                     containers = containers,

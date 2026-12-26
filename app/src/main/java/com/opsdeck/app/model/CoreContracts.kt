@@ -57,14 +57,14 @@ internal object DefaultSftpGateway : SftpGateway {
         SftpClient.deletePathResult(node, remotePath, isDirectory, context)
 }
 
-/** Interface boundary for raw TCP reachability probes (backed by [RealNetworkProbeEngine]). */
+/** Interface boundary for "does the SSH port answer?" (backed by [RealNetworkProbeEngine]). */
 interface NetworkProbeGateway {
     suspend fun probeTcpHandshake(host: String, port: Int, timeoutMs: Int): Triple<Boolean, Long, String>
 }
 
 internal object DefaultNetworkProbeGateway : NetworkProbeGateway {
     override suspend fun probeTcpHandshake(host: String, port: Int, timeoutMs: Int): Triple<Boolean, Long, String> =
-        RealNetworkProbeEngine.probeTcpHandshake(host, port, timeoutMs)
+        RealNetworkProbeEngine.probeSshPort(host, port, timeoutMs)
 }
 
 /** Interface boundary for WorkManager scheduling (backed by [FleetWorkScheduler]). */

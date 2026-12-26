@@ -731,7 +731,9 @@ class OpsDeckVpnService : VpnService() {
     data class LocalHttpProxyEndpoint(
         val port: Int,
         val username: String = "",
-        val password: String = ""
+        val password: String = "",
+        /** Second login of the same proxy, so routing can tell SSH from the app's other requests. */
+        val sshUsername: String = ""
     )
 
     companion object {

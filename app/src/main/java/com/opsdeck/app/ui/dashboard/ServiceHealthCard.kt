@@ -125,10 +125,15 @@ fun ServiceHealthCard(
         ServiceState(
             icon = Icons.Default.ViewInAr,
             name = "Containers",
-            detail = if (summary.containersTotal == 0) "No containers found" else "${summary.containersRunning} of ${summary.containersTotal} running",
+            detail = when {
+                summary.containersTotal == 0 -> "No containers found"
+                summary.containersWithProblem > 0 ->
+                    "${summary.containersWithProblem} of ${summary.containersTotal} ${if (summary.containersWithProblem == 1) "has" else "have"} a problem"
+                else -> "${summary.containersRunning} of ${summary.containersTotal} running"
+            },
             level = when {
                 summary.containersTotal == 0 -> StatusLevel.UNKNOWN
-                summary.containersRunning < summary.containersTotal -> StatusLevel.WARNING
+                summary.containersWithProblem > 0 -> StatusLevel.WARNING
                 else -> StatusLevel.OK
             },
             onClick = onOpenServices,

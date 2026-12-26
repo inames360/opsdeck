@@ -1,11 +1,5 @@
 package com.opsdeck.app.ui.config
 
-import androidx.compose.material.icons.filled.RestartAlt
-import androidx.compose.material.icons.filled.SaveAlt
-import androidx.compose.material.icons.filled.FileOpen
-import com.opsdeck.app.ui.components.SwitchRow
-import com.opsdeck.app.ui.components.SettingsGroup
-import com.opsdeck.app.ui.components.NavRow
 import android.content.Context
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -15,21 +9,24 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.FileOpen
+import androidx.compose.material.icons.filled.RestartAlt
+import androidx.compose.material.icons.filled.SaveAlt
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -44,8 +41,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
@@ -61,16 +58,20 @@ import com.opsdeck.app.config.ImportPreview
 import com.opsdeck.app.config.PasswordRequiredException
 import com.opsdeck.app.ui.components.FeedbackLevel
 import com.opsdeck.app.ui.components.LocalAppMessenger
+import com.opsdeck.app.ui.components.NavRow
+import com.opsdeck.app.ui.components.SettingsGroup
+import com.opsdeck.app.ui.components.SwitchRow
 import com.opsdeck.app.ui.components.notify
 import com.opsdeck.app.ui.theme.AppColors
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Export / import of the whole configuration as an `opsdeck-config` JSON file (see docs/config-format.md).
@@ -286,15 +287,18 @@ internal fun ExportImportPage(onImported: () -> Unit = {}) {
                 TextButton(onClick = {
                     confirmReset = false
                     runBusy {
-                        val outcome = withContext(Dispatchers.IO) { com.opsdeck.app.config.BuiltInSeed.resetToBuiltIn(context) }
-                        when (outcome) {
-                            is com.opsdeck.app.config.BuiltInSeed.Outcome.Applied -> {
-                                messenger.notify(context, "Built-in data restored. " + outcome.summary.describe(), FeedbackLevel.SUCCESS)
-                                onImported()
+                        // Runs to the end when the page is left: the other tabs still have to load what was written
+                        withContext(NonCancellable) {
+                            val outcome = withContext(Dispatchers.IO) { com.opsdeck.app.config.BuiltInSeed.resetToBuiltIn(context) }
+                            when (outcome) {
+                                is com.opsdeck.app.config.BuiltInSeed.Outcome.Applied -> {
+                                    messenger.notify(context, "Built-in data restored. " + outcome.summary.describe(), FeedbackLevel.SUCCESS)
+                                    onImported()
+                                }
+                                is com.opsdeck.app.config.BuiltInSeed.Outcome.Failed ->
+                                    messenger.notify(context, outcome.error.message ?: "Reset failed", FeedbackLevel.ERROR)
+                                else -> messenger.notify(context, "No built-in data is bundled in this build", FeedbackLevel.ERROR)
                             }
-                            is com.opsdeck.app.config.BuiltInSeed.Outcome.Failed ->
-                                messenger.notify(context, outcome.error.message ?: "Reset failed", FeedbackLevel.ERROR)
-                            else -> messenger.notify(context, "No built-in data is bundled in this build", FeedbackLevel.ERROR)
                         }
                     }
                 }) { Text("Reset") }

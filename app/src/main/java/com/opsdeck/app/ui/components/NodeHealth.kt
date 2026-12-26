@@ -249,6 +249,8 @@ data class FleetSummary(
     val sshConnected: Int,
     val containersRunning: Int,
     val containersTotal: Int,
+    /** Crashed, unhealthy or paused, as the Services tab counts them. */
+    val containersWithProblem: Int = 0,
     val failedUnits: Int,
     val failedUnitsHosts: List<String> = emptyList(),
     val maxFailedSshLogins: Int,
@@ -273,7 +275,7 @@ fun summarizeFleet(nodes: List<FleetNode>): FleetSummary {
     val fastestPingNode = pingNodes.minByOrNull { it.networkSpeed.pingMs }
     val rx = online.map { it.resources.netRxBytesPerSec }.filter { it >= 0 }
     val tx = online.map { it.resources.netTxBytesPerSec }.filter { it >= 0 }
-    val containers = online.flatMap { it.containers }
+    val containerStates = online.flatMap { it.containers }.map { containerState(it.status) }
     return FleetSummary(
         total = nodes.size,
         online = online.size,
@@ -291,8 +293,9 @@ fun summarizeFleet(nodes: List<FleetNode>): FleetSummary {
         minPingHost = fastestPingNode?.hostname,
         minPingMs = fastestPingNode?.networkSpeed?.pingMs,
         sshConnected = nodes.count { it.sshState() == SshState.CONNECTED },
-        containersRunning = containers.count { it.status.contains("Up", ignoreCase = true) || it.status.contains("running", ignoreCase = true) },
-        containersTotal = containers.size,
+        containersRunning = containerStates.count { it.isRunning },
+        containersTotal = containerStates.size,
+        containersWithProblem = containerStates.count { it.isProblem },
         // A node that reports failed units runs systemd, whatever its capability profile says;
         // matches FleetHealthMonitor so this card and the triage queue agree
         failedUnits = online.sumOf { it.resources.failedServicesCount.coerceAtLeast(0) },

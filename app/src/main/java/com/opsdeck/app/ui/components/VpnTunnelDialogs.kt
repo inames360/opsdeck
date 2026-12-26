@@ -18,9 +18,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.opsdeck.app.R
 import com.opsdeck.app.model.FleetNode
 import com.opsdeck.app.ui.theme.AppColors
 import com.opsdeck.app.ui.vpn.RealitySniTesterDialog
@@ -64,6 +67,7 @@ internal fun VpnTunnelOverlayDialogs(
     onDismissRecovery: () -> Unit,
     onDismissSniTester: () -> Unit
 ) {
+    val resources = LocalResources.current
     if (isAddingNewProfile || editingProfile != null) {
         val currentEditing = editingProfile
         VpnProfileEditorDialog(
@@ -96,13 +100,14 @@ internal fun VpnTunnelOverlayDialogs(
                     onRequestConnect(saved.id, false)
                     val cfLabel = saved.cfOverrideBadgeLabel()
                     val msg = if (cfLabel != null) {
-                        "Updated ${saved.name} · Reconnecting via $cfLabel…"
+                        resources.getString(R.string.vpn_updated_reconnecting_via, saved.name, cfLabel)
                     } else {
-                        "Updated ${saved.name} · Reconnecting…"
+                        resources.getString(R.string.vpn_updated_reconnecting, saved.name)
                     }
                     messenger.notify(context, msg, FeedbackLevel.SUCCESS)
                 } else {
-                    messenger.notify(context, if (currentEditing == null) "Added ${saved.name}" else "Updated ${saved.name}", FeedbackLevel.SUCCESS)
+                    val text = if (currentEditing == null) R.string.vpn_added else R.string.vpn_updated
+                    messenger.notify(context, resources.getString(text, saved.name), FeedbackLevel.SUCCESS)
                 }
                 onDismissEditor()
             }
@@ -112,11 +117,13 @@ internal fun VpnTunnelOverlayDialogs(
     if (confirmDeleteProfile != null) {
         AlertDialog(
             onDismissRequest = onDismissDelete,
-            title = { Text("Remove VPN server?") },
+            title = { Text(stringResource(R.string.vpn_remove_title)) },
             text = {
                 Text(
-                    text = "Remove \"${confirmDeleteProfile.name}\" from your servers? " +
-                        (if (DEFAULT_FLEET_VPN_PROFILES.isNotEmpty()) "To get it back, tap \"Add a server\", then \"Restore\"." else ""),
+                    text = stringResource(
+                        if (DEFAULT_FLEET_VPN_PROFILES.isNotEmpty()) R.string.vpn_remove_body_restore else R.string.vpn_remove_body,
+                        confirmDeleteProfile.name
+                    ),
                     style = MaterialTheme.typography.bodyMedium,
                     color = AppColors.textSecondary
                 )
@@ -132,17 +139,17 @@ internal fun VpnTunnelOverlayDialogs(
                         if (deletingRunningActive) {
                             OpsDeckVpnService.stopVpn(context)
                             vpnViewModel.clearPendingConfigChanges()
-                            messenger.notify(context, "Removed ${confirmDeleteProfile.name} & disconnected VPN", FeedbackLevel.INFO)
+                            messenger.notify(context, resources.getString(R.string.vpn_removed_disconnected, confirmDeleteProfile.name), FeedbackLevel.INFO)
                         } else {
-                            messenger.notify(context, "Removed ${confirmDeleteProfile.name}", FeedbackLevel.INFO)
+                            messenger.notify(context, resources.getString(R.string.vpn_removed, confirmDeleteProfile.name), FeedbackLevel.INFO)
                         }
                         onDismissDelete()
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = AppColors.danger, contentColor = AppColors.onStatus)
-                ) { Text("Remove") }
+                ) { Text(stringResource(R.string.vpn_cfg_menu_remove)) }
             },
             dismissButton = {
-                TextButton(onClick = onDismissDelete) { Text("Cancel") }
+                TextButton(onClick = onDismissDelete) { Text(stringResource(R.string.vpn_cancel)) }
             }
         )
     }
@@ -159,7 +166,7 @@ internal fun VpnTunnelOverlayDialogs(
                 ) {
                     QrCodeCanvas(data = qrProfileToShare.vlessUri, size = 210.dp)
                     Text(
-                        text = "Scan with v2rayN, v2rayNG, or Shadowrocket to import this server.",
+                        text = stringResource(R.string.vpn_qr_hint),
                         style = MaterialTheme.typography.bodySmall,
                         color = AppColors.textSecondary
                     )
@@ -169,9 +176,9 @@ internal fun VpnTunnelOverlayDialogs(
                 Button(
                     onClick = {
                         ShareUtils.copyToClipboard(context, qrProfileToShare.vlessUri, qrProfileToShare.name, showLegacyToast = false)
-                        messenger.notify(context, "Copied ${qrProfileToShare.name} URI", FeedbackLevel.SUCCESS)
+                        messenger.notify(context, resources.getString(R.string.vpn_qr_copied, qrProfileToShare.name), FeedbackLevel.SUCCESS)
                     }
-                ) { Text("Copy URI") }
+                ) { Text(stringResource(R.string.vpn_qr_copy)) }
             },
             dismissButton = {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -182,10 +189,10 @@ internal fun VpnTunnelOverlayDialogs(
                                 putExtra(Intent.EXTRA_SUBJECT, qrProfileToShare.name)
                                 putExtra(Intent.EXTRA_TEXT, qrProfileToShare.vlessUri)
                             }
-                            runCatching { context.startActivity(Intent.createChooser(send, "Share VPN URI")) }
+                            runCatching { context.startActivity(Intent.createChooser(send, resources.getString(R.string.vpn_qr_share_title))) }
                         }
-                    ) { Text("Share") }
-                    TextButton(onClick = onDismissQr) { Text("Close") }
+                    ) { Text(stringResource(R.string.vpn_share)) }
+                    TextButton(onClick = onDismissQr) { Text(stringResource(R.string.vpn_close)) }
                 }
             }
         )
@@ -239,11 +246,11 @@ internal fun VpnTunnelOverlayDialogs(
                                 markDirtyIfConnected = true
                             )
                         }
-                        messenger.notify(context, "Updated SNI for ${latest.name} to $domain", FeedbackLevel.SUCCESS)
+                        messenger.notify(context, resources.getString(R.string.vpn_sni_updated, latest.name, domain), FeedbackLevel.SUCCESS)
                     } else {
                         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                         cm?.setPrimaryClip(ClipData.newPlainText("REALITY SNI", domain))
-                        messenger.notify(context, "Copied SNI: $domain", FeedbackLevel.SUCCESS)
+                        messenger.notify(context, resources.getString(R.string.vpn_sni_copied, domain), FeedbackLevel.SUCCESS)
                     }
                     onDismissSniTester()
                 },
