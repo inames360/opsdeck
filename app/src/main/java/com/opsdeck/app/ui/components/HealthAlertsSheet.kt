@@ -73,11 +73,16 @@ private fun String.severityLabel(): String = when (uppercase()) {
     else -> "Info"
 }
 
-internal fun alertSummary(critical: Int, warnings: Int, info: Int): String = listOfNotNull(
+internal fun alertSummary(critical: Int, warnings: Int, info: Int, hidden: Int = 0): String = listOfNotNull(
     if (critical > 0) "$critical critical" else null,
     if (warnings > 0) "$warnings warning${if (warnings == 1) "" else "s"}" else null,
     if (info > 0) "$info info" else null
-).joinToString(" · ").ifEmpty { "All nodes are fine" }
+).joinToString(" · ").ifEmpty { if (hidden > 0) "No new alerts" else "All nodes are fine" }
+
+internal fun hiddenAlertsText(snoozed: Int, muted: Int): String = listOfNotNull(
+    if (snoozed > 0) "$snoozed snoozed" else null,
+    if (muted > 0) "$muted muted" else null
+).joinToString(" · ").ifEmpty { "Nothing needs your attention." }
 
 /** The button says what happens, not which tool does it. */
 internal fun TriageAction.plainLabel(): String = when (label) {
@@ -98,6 +103,8 @@ fun HealthAlertsSheet(
     onDismissAlert: (String) -> Unit,
     onMuteAlert: ((String) -> Unit)? = null,
     mutedCount: Int = 0,
+    /** Alerts put off for some hours; with none left to show, the sheet says so instead of "nothing". */
+    snoozedCount: Int = 0,
     onUnmuteAll: (() -> Unit)? = null,
     onClearAllAlerts: () -> Unit,
     onExecuteQuickFix: (suspend (FleetAlert) -> String)? = null,
@@ -202,7 +209,7 @@ fun HealthAlertsSheet(
     AppBottomSheet(onDismiss = onDismiss) {
         SheetHeader(
             title = "Alerts",
-            subtitle = alertSummary(critical, warnings, rankedIncidents.size - critical - warnings),
+            subtitle = alertSummary(critical, warnings, rankedIncidents.size - critical - warnings, hidden = snoozedCount + mutedCount),
             icon = Icons.Default.NotificationsActive,
             iconTint = scoreLevel.color(),
             onClose = onDismiss,
@@ -262,7 +269,7 @@ fun HealthAlertsSheet(
                     EmptyState(
                         icon = Icons.Default.CheckCircle,
                         title = "No alerts",
-                        message = "Nothing needs your attention."
+                        message = hiddenAlertsText(snoozedCount, mutedCount)
                     )
                 }
             }
@@ -341,7 +348,7 @@ private fun TriageIncidentCard(
             StatusDot(level = level, size = 10.dp, pulse = level == StatusLevel.CRITICAL)
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = problemLabel(incident.category),
+                    text = incident.plainProblem(),
                     style = MaterialTheme.typography.titleSmall,
                     color = AppColors.textPrimary
                 )
@@ -351,7 +358,7 @@ private fun TriageIncidentCard(
                     color = AppColors.textSecondary
                 )
             }
-            MoreMenu(label = "More for ${problemLabel(incident.category)} on ${incident.node}") { close ->
+            MoreMenu(label = "More for ${incident.plainProblem()} on ${incident.node}") { close ->
                 if (openNode != null && openNode != mainAction) {
                     MoreMenuItem("Open node", Icons.Default.Dns, enabled = actionsEnabled, onClick = {
                         close()

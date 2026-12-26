@@ -88,6 +88,10 @@ data class CloudflareDnsInfo(
 
     val isMismatch: Boolean
         get() = status.startsWith("mismatch", ignoreCase = true)
+
+    /** The record points elsewhere or does not exist. Without a record name there is nothing to be wrong. */
+    val isWrong: Boolean
+        get() = isMismatch || (record.isNotBlank() && status.contains("missing", ignoreCase = true))
 }
 
 @Immutable

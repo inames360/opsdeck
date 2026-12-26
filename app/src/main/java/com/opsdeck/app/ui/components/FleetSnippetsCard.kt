@@ -61,7 +61,7 @@ fun FleetSnippetsCard(
     pendingDestructive?.let { snippet ->
         ConfirmActionDialog(
             title = "Run ${snippet.name}?",
-            message = "This deletes data on ${targetNodes.joinToString(", ") { it.hostname }}.\n\n${snippet.command}",
+            message = "This can delete data, stop services or restart: ${targetNodes.joinToString(", ") { it.hostname }}.\n\n${snippet.command}",
             confirmLabel = "Run",
             onConfirm = { onRunSnippet(targetNodes, snippet) },
             onDismiss = { pendingDestructive = null }

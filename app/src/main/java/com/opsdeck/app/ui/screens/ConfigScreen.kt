@@ -1,37 +1,7 @@
 package com.opsdeck.app.ui.screens
 
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.heading
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.activity.compose.BackHandler
-import androidx.compose.runtime.key
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.LinkOff
-import androidx.compose.material.icons.filled.Pin
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.BugReport
-import androidx.compose.material.icons.filled.SwapVert
-import androidx.compose.material.icons.filled.Security
-import androidx.compose.material.icons.filled.CloudSync
-import androidx.compose.material.icons.filled.Hub
-import androidx.compose.material.icons.filled.Key
-import androidx.compose.material.icons.filled.Lock
-import com.opsdeck.app.ui.config.ConfigTailscaleCard
-import com.opsdeck.app.ui.config.ConfigCloudReIpCard
-import com.opsdeck.app.ui.config.NodeListFileGroup
-import com.opsdeck.app.ui.config.ExportImportPage
-import com.opsdeck.app.ui.config.SshSignInPage
-import com.opsdeck.app.ui.config.CloudflarePage
-import com.opsdeck.app.ui.config.BackgroundCheckPage
-import com.opsdeck.app.ui.components.SafeLogWarningsCard
-import com.opsdeck.app.ui.components.SwitchRow
-import com.opsdeck.app.ui.components.SettingsGroup
-import com.opsdeck.app.ui.components.SegmentedChoice
-import com.opsdeck.app.ui.components.NavRow
-import com.opsdeck.app.ui.components.ChoiceRow
-import com.opsdeck.app.model.AppContainer
-
 import android.Manifest
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -41,16 +11,28 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CloudSync
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Dns
+import androidx.compose.material.icons.filled.Hub
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.LinkOff
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Pin
+import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -58,17 +40,35 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.opsdeck.app.model.AppContainer
 import com.opsdeck.app.model.AppVersion
 import com.opsdeck.app.model.SshConnectionManager
-import com.opsdeck.app.ui.config.ConfigViewModel
 import com.opsdeck.app.ui.components.AppCard
+import com.opsdeck.app.ui.components.ChoiceRow
+import com.opsdeck.app.ui.components.ConfirmActionDialog
 import com.opsdeck.app.ui.components.ErrorBoundaryBanner
 import com.opsdeck.app.ui.components.FeedbackLevel
 import com.opsdeck.app.ui.components.LocalAppMessenger
+import com.opsdeck.app.ui.components.NavRow
+import com.opsdeck.app.ui.components.SafeLogWarningsCard
+import com.opsdeck.app.ui.components.SegmentedChoice
+import com.opsdeck.app.ui.components.SettingsGroup
+import com.opsdeck.app.ui.components.SwitchRow
 import com.opsdeck.app.ui.components.notify
 import com.opsdeck.app.ui.components.rememberErrorBoundary
+import com.opsdeck.app.ui.config.BackgroundCheckPage
+import com.opsdeck.app.ui.config.CloudflarePage
+import com.opsdeck.app.ui.config.ConfigCloudReIpCard
+import com.opsdeck.app.ui.config.ConfigTailscaleCard
+import com.opsdeck.app.ui.config.ConfigViewModel
+import com.opsdeck.app.ui.config.ExportImportPage
+import com.opsdeck.app.ui.config.NodeListFileGroup
+import com.opsdeck.app.ui.config.SshSignInPage
 import com.opsdeck.app.ui.theme.AppColors
 import com.opsdeck.app.ui.theme.ThemeMode
 import com.opsdeck.app.work.FleetWorkScheduler
@@ -171,7 +171,23 @@ fun ConfigScreen(
     var page by rememberSaveable(initialSection) {
         mutableStateOf(if (initialSection == CONFIG_SECTION_BACKUP) SettingsPage.BACKUP else SettingsPage.HOME)
     }
-    BackHandler(enabled = page != SettingsPage.HOME) { page = SettingsPage.HOME }
+    // Reported by the page that is open. Its text is not kept: it may be a key
+    var hasUnsaved by remember(page) { mutableStateOf(false) }
+    var confirmDiscard by remember { mutableStateOf(false) }
+    BackHandler(enabled = page != SettingsPage.HOME) { if (hasUnsaved) confirmDiscard = true else page = SettingsPage.HOME }
+    if (confirmDiscard) {
+        ConfirmActionDialog(
+            title = "Discard changes?",
+            message = "What you entered under ${page.title} is not saved yet.",
+            confirmLabel = "Discard",
+            onConfirm = {
+                configViewModel.setCfTokenInput(securityPrefs.cloudflareApiToken)
+                configViewModel.setCfZoneIdInput(securityPrefs.cloudflareZoneId)
+                page = SettingsPage.HOME
+            },
+            onDismiss = { confirmDiscard = false }
+        )
+    }
     // The list of settings keeps its place while a page is open; a page always starts at its top
     val homeListState = rememberLazyListState()
     val pageListState = key(page) { rememberLazyListState() }
@@ -215,6 +231,7 @@ fun ConfigScreen(
                     }
                 }
                 item(key = "refresh") {
+                    val savesBattery = remember(backupRestoreVersion, page) { securityPrefs.loadVpnSettings().lowPowerBatteryMode }
                     SettingsGroup(title = "Refresh") {
                         LabeledChoice("While the app is open, every … minutes") {
                             SegmentedChoice(
@@ -224,7 +241,9 @@ fun ConfigScreen(
                         }
                         NavRow(
                             title = "In the background",
-                            hint = if (configState.periodicSyncEnabled) "Every ${configState.periodicIntervalMin} min" else "Off",
+                            hint = if (configState.periodicSyncEnabled) {
+                                "Every ${com.opsdeck.app.work.FleetSyncBatteryPolicy.effectiveIntervalMinutes(configState.periodicIntervalMin.toLong(), savesBattery)} min"
+                            } else "Off",
                             icon = Icons.Default.Sync,
                             onClick = { page = SettingsPage.BACKGROUND }
                         )
@@ -249,6 +268,7 @@ fun ConfigScreen(
                         when {
                             securityPrefs.sshPrivateKey.isNotBlank() -> "Key saved"
                             securityPrefs.sshPassword.isNotBlank() -> "Password saved"
+                            securityPrefs.loadHostSshOverrides().values.any { it.hasCustomAuth } -> "Only for single nodes"
                             else -> null
                         }
                     }
@@ -274,11 +294,18 @@ fun ConfigScreen(
                         cloud.ociAccounts.keys.count { cloud.ociAccountForRegion(it) != null } + if (cloud.gcpAccount.isConfigured) 1 else 0
                     }
                     val hasTailscale = remember(backupRestoreVersion, page) { securityPrefs.loadTailscaleApiSettings().isConfigured }
-                    val hasCloudflare = remember(backupRestoreVersion, page) { securityPrefs.cloudflareApiToken.isNotBlank() }
+                    val cloudflare = remember(backupRestoreVersion, page) {
+                        val hasZone = securityPrefs.cloudflareZoneId.isNotBlank()
+                        when {
+                            securityPrefs.cloudflareApiToken.isBlank() -> if (hasZone) "API token is missing" else "Not set. DNS records are only compared."
+                            hasZone -> "Token saved"
+                            else -> "Zone ID is missing"
+                        }
+                    }
                     SettingsGroup(title = "Accounts") {
                         NavRow(
                             title = "Cloudflare DNS",
-                            hint = if (hasCloudflare) "Token saved" else "Not set. DNS records are only compared.",
+                            hint = cloudflare,
                             icon = Icons.Default.Dns,
                             onClick = { page = SettingsPage.CLOUDFLARE }
                         )
@@ -294,7 +321,7 @@ fun ConfigScreen(
                         )
                         NavRow(
                             title = "Tailscale",
-                            hint = if (hasTailscale) "Connected. Access rules can be edited." else "Not set. Needed to edit access rules.",
+                            hint = if (hasTailscale) "Key saved. Access rules can be edited." else "Not set. Needed to edit access rules.",
                             icon = Icons.Default.Security,
                             onClick = { page = SettingsPage.TAILSCALE }
                         )
@@ -448,6 +475,7 @@ fun ConfigScreen(
                     onCfZoneIdChange = { configViewModel.setCfZoneIdInput(it) },
                     errorBoundary = errorBoundary,
                     onCredentialsSaved = onCredentialsSaved,
+                    onUnsavedChange = { hasUnsaved = it },
                     restoreVersion = backupRestoreVersion
                 )
             }
@@ -459,13 +487,14 @@ fun ConfigScreen(
                     onTokenChange = { configViewModel.setCfTokenInput(it) },
                     zoneId = configState.cfZoneIdInput,
                     onZoneIdChange = { configViewModel.setCfZoneIdInput(it) },
-                    onSaved = onCredentialsSaved
+                    onSaved = onCredentialsSaved,
+                    onUnsavedChange = { hasUnsaved = it }
                 )
             }
 
-            SettingsPage.CLOUD -> item(key = "cloud") { ConfigCloudReIpCard(reloadKey = backupRestoreVersion) }
+            SettingsPage.CLOUD -> item(key = "cloud") { ConfigCloudReIpCard(backupRestoreVersion, onUnsavedChange = { hasUnsaved = it }) }
 
-            SettingsPage.TAILSCALE -> item(key = "tailscale") { ConfigTailscaleCard(reloadKey = backupRestoreVersion) }
+            SettingsPage.TAILSCALE -> item(key = "tailscale") { ConfigTailscaleCard(backupRestoreVersion, onUnsavedChange = { hasUnsaved = it }) }
 
             SettingsPage.BACKUP -> {
                 item(key = "export_import") { ExportImportPage(onImported = onConfigRestored) }

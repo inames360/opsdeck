@@ -1,21 +1,7 @@
 package com.opsdeck.app.ui.dashboard
 
-import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.getValue
-import com.opsdeck.app.ui.components.color
-import com.opsdeck.app.ui.components.SettingsGroup
-import com.opsdeck.app.ui.components.NavRow
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.HourglassEmpty
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -23,24 +9,39 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Dns
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.HourglassEmpty
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.ViewInAr
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import com.opsdeck.app.model.HealthStatus
 import com.opsdeck.app.ui.components.FleetSummary
+import com.opsdeck.app.ui.components.NavRow
+import com.opsdeck.app.ui.components.SettingsGroup
 import com.opsdeck.app.ui.components.StatusLevel
+import com.opsdeck.app.ui.components.color
+import com.opsdeck.app.ui.components.dnsSummary
 import com.opsdeck.app.ui.screens.DashboardState
 import com.opsdeck.app.ui.theme.AppColors
 import com.opsdeck.app.ui.theme.Spacing
@@ -63,29 +64,32 @@ fun ServiceHealthCard(
     modifier: Modifier = Modifier
 ) {
     val ai = state.aiStatus
-    val aiGatewayCfg = remember { com.opsdeck.app.config.AppCatalog.current.aiGateway }
-    val aiConfigured = aiGatewayCfg.liteLlm.hostname.isNotBlank() || aiGatewayCfg.liteLlm.fallbackHosts.isNotEmpty() ||
-        aiGatewayCfg.ollama.hostname.isNotBlank() || aiGatewayCfg.ollama.fallbackHosts.isNotEmpty()
+    val aiEndpoints = ai.endpoints
+    val aiChecked = ai.lastCheckTimestamp > 0L || ai.models.isNotEmpty()
     val certs = state.sslCerts
     val expiringSoon = remember(certs) { certs.filter { it.isReachable && it.remainingDays < 14 } }
     val expiringMonth = remember(certs) { certs.filter { it.isReachable && it.remainingDays in 14..30 } }
+    val untrusted = remember(certs) { certs.filter { it.isReachable && !it.isTrustedChain } }
     val unreachableCerts = remember(certs) { certs.count { !it.isReachable } }
     val nextExpiry = remember(certs) { certs.filter { it.isReachable }.minByOrNull { it.remainingDays } }
+
+    val dns = dnsSummary(summary.dnsTotal, summary.dnsMatched, summary.dnsWrong)
 
     val services = listOf(
         ServiceState(
             icon = Icons.Default.AutoAwesome,
             name = "AI gateway",
-            detail = if (!aiConfigured && ai.models.isEmpty() && ai.liteLlmLatencyMs < 0 && ai.ollamaLatencyMs < 0) {
-                "No AI gateway configured"
-            } else {
-                buildString {
-                    append("LiteLLM ${latencyLabel(ai.liteLlmLatencyMs, ai.liteLlmStatus)}")
-                    append(" · Ollama ${latencyLabel(ai.ollamaLatencyMs, ai.ollamaStatus)}")
-                    if (ai.models.isNotEmpty()) append(" · ${ai.activeModelCount} of ${ai.models.size} models")
-                }
+            detail = when {
+                aiEndpoints.isEmpty() -> "No AI gateway configured"
+                !aiChecked -> "Not checked yet"
+                else -> (
+                    aiEndpoints.map { (name, status) ->
+                        "$name ${latencyLabel(if (name == "Ollama") ai.ollamaLatencyMs else ai.liteLlmLatencyMs, status)}"
+                    } + listOfNotNull(if (ai.models.isNotEmpty()) "${ai.activeModelCount} of ${ai.models.size} models" else null)
+                    ).joinToString(" · ")
             },
-            level = if (ai.models.isEmpty() && ai.liteLlmLatencyMs < 0 && ai.ollamaLatencyMs < 0) StatusLevel.UNKNOWN else ai.overallStatus.toLevel(),
+            level = if (aiEndpoints.isEmpty() || !aiChecked) StatusLevel.UNKNOWN else ai.overallStatus.toLevel(),
+            isSetUp = aiEndpoints.isNotEmpty(),
             onClick = onOpenServices
         ),
         ServiceState(
@@ -93,13 +97,18 @@ fun ServiceHealthCard(
             name = "Certificates",
             detail = when {
                 certs.isEmpty() -> "Not checked yet"
+                untrusted.size == 1 -> "${untrusted.single().domain} is not trusted"
+                untrusted.isNotEmpty() -> "${untrusted.size} are not trusted"
+                expiringSoon.size == 1 -> expiringSoon.single().let { "${it.domain} expires in ${it.remainingDays} days" }
                 expiringSoon.isNotEmpty() -> "${expiringSoon.size} expire within 14 days"
-                unreachableCerts > 0 -> "$unreachableCerts could not be checked"
-                else -> "All valid" + (nextExpiry?.let { " · next expires in ${it.remainingDays} days" } ?: "")
+                else -> listOfNotNull(
+                    if (unreachableCerts > 0) "$unreachableCerts could not be checked" else "All valid",
+                    nextExpiry?.let { "${it.domain} expires in ${it.remainingDays} days" }
+                ).joinToString(" · ")
             },
             level = when {
                 certs.isEmpty() -> StatusLevel.UNKNOWN
-                expiringSoon.isNotEmpty() -> StatusLevel.CRITICAL
+                untrusted.isNotEmpty() || expiringSoon.isNotEmpty() -> StatusLevel.CRITICAL
                 expiringMonth.isNotEmpty() || unreachableCerts > 0 -> StatusLevel.WARNING
                 else -> StatusLevel.OK
             },
@@ -108,16 +117,9 @@ fun ServiceHealthCard(
         ServiceState(
             icon = Icons.Default.Dns,
             name = "Cloudflare DNS",
-            detail = when {
-                summary.dnsTotal == 0 -> "No DNS records configured"
-                summary.dnsMatched == summary.dnsTotal -> "All ${summary.dnsTotal} records are right"
-                else -> "${summary.dnsTotal - summary.dnsMatched} of ${summary.dnsTotal} records do not match"
-            },
-            level = when {
-                summary.dnsTotal == 0 -> StatusLevel.UNKNOWN
-                summary.dnsMatched == summary.dnsTotal -> StatusLevel.OK
-                else -> StatusLevel.WARNING
-            },
+            detail = dns.first,
+            level = dns.second,
+            isSetUp = summary.dnsTotal > 0,
             onClick = onOpenDns
         ),
         ServiceState(
@@ -129,7 +131,8 @@ fun ServiceHealthCard(
                 summary.containersRunning < summary.containersTotal -> StatusLevel.WARNING
                 else -> StatusLevel.OK
             },
-            onClick = onOpenServices
+            onClick = onOpenServices,
+            isSetUp = summary.containersTotal > 0
         ),
         ServiceState(
             icon = Icons.Default.Settings,
@@ -164,6 +167,8 @@ fun ServiceHealthCard(
     )
     val (broken, fine) = services.partition { it.level == StatusLevel.WARNING || it.level == StatusLevel.CRITICAL }
     val good = fine.count { it.level == StatusLevel.OK }
+    // What is not set up needs no check
+    val unchecked = fine.count { it.level == StatusLevel.UNKNOWN && it.isSetUp }
     var showFine by rememberSaveable { mutableStateOf(false) }
     SettingsGroup(title = "Services", modifier = modifier) {
         broken.forEach { ServiceRow(it) }
@@ -186,8 +191,8 @@ fun ServiceHealthCard(
             Text(
                 text = when {
                     good == 0 -> "Not checked yet"
-                    broken.isEmpty() && good == services.size -> "All $good are fine"
-                    else -> "$good fine" + if (fine.size > good) " · ${fine.size - good} not checked" else ""
+                    broken.isEmpty() && unchecked == 0 -> "All $good are fine"
+                    else -> "$good fine" + if (unchecked > 0) " · $unchecked not checked" else ""
                 },
                 style = MaterialTheme.typography.titleSmall,
                 color = AppColors.textPrimary,
@@ -199,7 +204,7 @@ fun ServiceHealthCard(
     }
 }
 
-private class ServiceState(val icon: ImageVector, val name: String, val detail: String, val level: StatusLevel, val onClick: () -> Unit)
+private class ServiceState(val icon: ImageVector, val name: String, val detail: String, val level: StatusLevel, val onClick: () -> Unit, val isSetUp: Boolean = true)
 
 @Composable
 private fun ServiceRow(service: ServiceState) {

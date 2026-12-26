@@ -39,7 +39,7 @@ internal data class SshCredentials(
                     }
                 }
                 require(client.identityRepository.identities.none { it.isEncrypted }) {
-                    "SSH private key is encrypted. Enter its key passphrase in Config."
+                    "SSH private key is encrypted. Enter its key passphrase in Settings > SSH sign-in."
                 }
             } catch (e: JSchException) {
                 throw IllegalArgumentException(

@@ -1,6 +1,5 @@
 package com.opsdeck.app.ui.config
 
-import com.opsdeck.app.ui.components.ConfirmActionDialog
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -19,6 +18,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -34,6 +34,7 @@ import com.opsdeck.app.model.GcpCloudAccount
 import com.opsdeck.app.model.GcpIpRotator
 import com.opsdeck.app.model.OciRegionAccount
 import com.opsdeck.app.ui.components.AppCard
+import com.opsdeck.app.ui.components.ConfirmActionDialog
 import com.opsdeck.app.ui.components.FeedbackLevel
 import com.opsdeck.app.ui.components.LocalAppMessenger
 import com.opsdeck.app.ui.components.notify
@@ -46,7 +47,7 @@ import com.opsdeck.app.ui.theme.AppTextStyles
  * to enable 1-tap automatic Public IP rotation in the Re-IP dialog.
  */
 @Composable
-fun ConfigCloudReIpCard(reloadKey: Int = 0) {
+fun ConfigCloudReIpCard(reloadKey: Int = 0, onUnsavedChange: (Boolean) -> Unit = {}) {
     val context = LocalContext.current
     val messenger = LocalAppMessenger.current
     val prefs = remember(context) { AppContainer.get(context).securityPreferences }
@@ -87,6 +88,13 @@ fun ConfigCloudReIpCard(reloadKey: Int = 0) {
     var gcpJson by remember(settings) { mutableStateOf(settings.gcpAccount.serviceAccountJson) }
     var gcpZone by remember(settings) { mutableStateOf(settings.gcpAccount.zone) }
     var gcpInstance by remember(settings) { mutableStateOf(settings.gcpAccount.instanceName) }
+
+    fun differs(region: String, draft: OciRegionAccount) =
+        draft != (settings.ociAccounts[region] ?: OciRegionAccount(region = region)).copy(region = region)
+    val hasUnsaved = ociDrafts.any { (region, draft) -> region != selectedTab && differs(region, draft) } ||
+        (!isGcpTab && differs(selectedTab, OciRegionAccount(selectedTab, ociTenancy, ociUser, ociFingerprint, ociPem, ociCompartment))) ||
+        gcpJson != settings.gcpAccount.serviceAccountJson || gcpZone != settings.gcpAccount.zone || gcpInstance != settings.gcpAccount.instanceName
+    LaunchedEffect(hasUnsaved) { onUnsavedChange(hasUnsaved) }
 
     var confirmClearGcp by remember { mutableStateOf(false) }
 

@@ -40,11 +40,15 @@ import com.opsdeck.app.ui.theme.AppColors
 
 /** What `docker ps` reported, in words. */
 internal data class ContainerState(val text: String, val level: StatusLevel, val isRunning: Boolean) {
-    val isProblem: Boolean get() = level != StatusLevel.OK
+    /** Stopped on purpose is neither good nor bad, so it is no problem. */
+    val isProblem: Boolean get() = level == StatusLevel.WARNING || level == StatusLevel.CRITICAL
 }
 
-/** Exit codes of a container that was stopped on purpose: a clean exit, SIGKILL and SIGTERM. */
-private val NORMAL_EXIT_CODES = setOf("0", "137", "143")
+/** Exit codes of a container that was stopped on purpose or was done: a clean exit and SIGTERM. */
+private val NORMAL_EXIT_CODES = setOf("0", "143")
+
+/** SIGKILL: out of memory, or it did not stop in time. */
+private const val KILLED_EXIT_CODE = "137"
 
 internal fun containerState(status: String): ContainerState {
     val text = status.trim()
@@ -62,9 +66,11 @@ internal fun containerState(status: String): ContainerState {
         lower.startsWith("exited") -> {
             val code = text.substringAfter('(', "").substringBefore(')')
             val ago = text.substringAfter(')', "").trim()
+            val isNormal = code in NORMAL_EXIT_CODES
             ContainerState(
-                text = listOf("Stopped", ago).filter { it.isNotEmpty() }.joinToString(" ") + if (code.isEmpty() || code in NORMAL_EXIT_CODES) "" else " with error $code",
-                level = StatusLevel.WARNING,
+                text = listOf(if (code == KILLED_EXIT_CODE) "Killed" else "Stopped", ago).filter { it.isNotEmpty() }.joinToString(" ") +
+                    if (code.isEmpty() || isNormal || code == KILLED_EXIT_CODE) "" else " with error $code",
+                level = if (isNormal) StatusLevel.UNKNOWN else StatusLevel.WARNING,
                 isRunning = false
             )
         }

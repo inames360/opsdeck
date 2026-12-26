@@ -127,7 +127,7 @@ object FleetHealthMonitor {
             }
 
             // 4. DNS Record Check
-            if (node.cloudflareDns.status.contains("missing", ignoreCase = true) || node.cloudflareDns.isMismatch) {
+            if (node.cloudflareDns.isWrong) {
                 alerts.add(
                     FleetAlert(
                         id = "dns_${node.hostname}",

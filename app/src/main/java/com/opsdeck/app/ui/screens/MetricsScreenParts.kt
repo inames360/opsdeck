@@ -223,7 +223,7 @@ fun CustomBenchmarkDialog(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text(
-                    text = "Up to $MAX_CUSTOM_BENCHMARK_MB MB per node and $MAX_CUSTOM_BENCHMARK_SECONDS seconds.",
+                    text = "The amount is sent once in each direction. Up to $MAX_CUSTOM_BENCHMARK_MB MB per node and $MAX_CUSTOM_BENCHMARK_SECONDS seconds.",
                     style = MaterialTheme.typography.bodySmall,
                     color = AppColors.textSecondary
                 )
@@ -239,7 +239,7 @@ fun CustomBenchmarkDialog(
                     value = mbText,
                     onValueChange = { mbText = it.filter { c -> c.isDigit() } },
                     modifier = Modifier.fillMaxWidth(),
-                    label = { Text("Data per node (MB)", color = AppColors.textMuted) },
+                    label = { Text("Data per node and direction (MB)", color = AppColors.textMuted) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     shape = RoundedCornerShape(10.dp)
@@ -301,13 +301,13 @@ internal fun SpeedTestCard(
             Column(modifier = Modifier.weight(1f)) {
                 Text("Speed to your nodes", style = MaterialTheme.typography.titleMedium, color = AppColors.textPrimary)
                 Text(
-                    text = if (isTracingAll) "Tracing the routes…" else "A test uses 20 MB per node",
+                    text = if (isTracingAll) "Tracing the routes…" else "Testing all uses up to 40 MB per node. A single node on Wi-Fi uses up to 200 MB.",
                     style = MaterialTheme.typography.bodySmall,
                     color = AppColors.textSecondary
                 )
             }
             MoreMenu(label = "More tests") { close ->
-                MoreMenuItem("Large test, 100 MB per node", Icons.Default.Speed, enabled = !isBenchmarking, onClick = { close(); onTest(100_000_000L, 60_000L) })
+                MoreMenuItem("Large test, up to 200 MB per node", Icons.Default.Speed, enabled = !isBenchmarking, onClick = { close(); onTest(100_000_000L, 60_000L) })
                 MoreMenuItem("Custom test…", Icons.Default.Tune, enabled = !isBenchmarking, onClick = { close(); onCustomTest() })
                 MoreMenuItem("Trace the route to all nodes", Icons.AutoMirrored.Filled.AltRoute, enabled = !isTracingAll, onClick = { close(); onTraceAll() })
             }

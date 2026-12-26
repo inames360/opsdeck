@@ -29,7 +29,7 @@ class Pre50WorkManagerAndHttpBoundsTest {
         )
         assertTrue(
             "observeFleetWorkStatus fallback must explicitly parenthesize if/else before ?:",
-            scheduler.contains("?: (if (latestFailedStale) periodicInfo else latestTerminal)")
+            scheduler.contains("?: (if (latestTerminalStale) periodicInfo else latestTerminal)")
         )
     }
 

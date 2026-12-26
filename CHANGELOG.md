@@ -5,6 +5,23 @@ All notable changes to OpsDeck are documented here. Versions follow `MAJOR.MINOR
 stage*100 + N` (stage 0 = pre, 1 = rc, 2 = final). Pre-releases up to 1.0.0-pre.99 used
 `major*1_000_000 + minor*10_000 + patch*100 + N`, which had no room after pre.99.
 
+## 1.0.0-rc.29 (versionCode 10000129) — 2026-12-26 — RELEASE CANDIDATE
+Fixes from an audit of the redesigned Home, Nodes, Services, Tools and Settings. Saved settings and configuration files stay as they are. Checked in tests and rendered screens, not on a physical device.
+- Nodes: the colour of a node, its problems, the "Problems" filter and the order of the list now agree. An offline node shows only "Offline", not numbers from before.
+- Nodes: a node that answers but sends no data says "No data over SSH" instead of "SSH login failed". The time of the last check in the node sheet keeps counting.
+- Home: a disk or memory that is only filling up says when it will be full ("Disk full in ~50h") instead of "almost full".
+- Home: with every alert snoozed or muted it says "No new alerts" and how many are hidden, instead of "Everything is fine". The alerts sheet does the same.
+- Home and Services: a service that is not set up no longer counts as "not checked". A certificate that is not trusted is shown, and the next one to expire is named.
+- DNS: records that were not checked are no longer counted as wrong. A node without a DNS name raises no alert.
+- AI: only the gateways you set up are counted, a gateway that is down is named, and no time is shown before the first check.
+- Services: a container that finished normally is no problem; one that was killed is, and says so.
+- Services, Tools and Network: an error shows above the list, wherever you have scrolled to.
+- Tools: tasks a node cannot run are listed below the others. The question before a risky command no longer claims it deletes data.
+- Network: speed tests state the real amount of data, sending and receiving together.
+- Settings: Back asks before it drops keys or passwords that are not saved.
+- Settings: a check that waits for a network is shown and can be stopped. "Notify me" is there without background checks too, and an old result no longer hides a newer one.
+- Settings: Cloudflare says when the Zone ID is missing, SSH sign-in knows about nodes with their own, and the interval includes the battery saver.
+
 ## 1.0.0-rc.28 (versionCode 10000128) — 2026-12-26 — RELEASE CANDIDATE
 Fixes from an audit of the new VPN tab. Saved settings and configuration files stay as they are. Checked in tests, not on a physical device.
 - Apps: "Only chosen apps" and "All except chosen apps" each keep their own list. Before, changing between them kept one list and so reversed its meaning: apps chosen for the VPN went around it.

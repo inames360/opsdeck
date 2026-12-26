@@ -269,16 +269,20 @@ fun NocConsoleDialog(
                                 ) {
                                     NocKpiTile(
                                         label = "AI Gateways",
-                                        value = when (aiStatus.overallStatus) {
-                                            HealthStatus.HEALTHY -> "2/2 Online"
-                                            HealthStatus.DEGRADED -> "Degraded"
-                                            HealthStatus.UNAVAILABLE -> "Offline"
+                                        value = when {
+                                            aiStatus.endpoints.isEmpty() -> "Not set up"
+                                            aiStatus.lastCheckTimestamp <= 0L -> "Not checked"
+                                            else -> "${aiStatus.endpoints.count { it.second != HealthStatus.UNAVAILABLE }}/${aiStatus.endpoints.size} Online"
                                         },
-                                        sub = "LiteLLM ${if (aiStatus.liteLlmLatencyMs > 0) "${aiStatus.liteLlmLatencyMs}ms" else "--"} · Ollama ${if (aiStatus.ollamaLatencyMs > 0) "${aiStatus.ollamaLatencyMs}ms" else "--"}",
-                                        accent = when (aiStatus.overallStatus) {
-                                            HealthStatus.HEALTHY -> AppColors.success
-                                            HealthStatus.DEGRADED -> AppColors.warning
-                                            HealthStatus.UNAVAILABLE -> AppColors.danger
+                                        sub = aiStatus.endpoints.joinToString(" · ") { (name, _) ->
+                                            val ms = if (name == "Ollama") aiStatus.ollamaLatencyMs else aiStatus.liteLlmLatencyMs
+                                            "$name ${if (ms > 0) "${ms}ms" else "--"}"
+                                        },
+                                        accent = when {
+                                            aiStatus.endpoints.isEmpty() || aiStatus.lastCheckTimestamp <= 0L -> AppColors.neutral
+                                            aiStatus.overallStatus == HealthStatus.HEALTHY -> AppColors.success
+                                            aiStatus.overallStatus == HealthStatus.DEGRADED -> AppColors.warning
+                                            else -> AppColors.danger
                                         },
                                         modifier = Modifier.weight(1f)
                                     )

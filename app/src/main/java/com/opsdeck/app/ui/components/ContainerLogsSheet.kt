@@ -61,7 +61,7 @@ import com.opsdeck.app.ui.theme.Spacing
 internal enum class LogSeverityFilter(val label: String) {
     ALL("All"),
     ERRORS("Errors"),
-    WARNINGS("Warnings")
+    WARNINGS("Warnings and errors")
 }
 
 /** Pure-JVM helper filtering live log lines by search query and severity level. */

@@ -214,7 +214,8 @@ object IncidentTriageEngine {
                                     why = why,
                                     etaHuman = etaHuman,
                                     firstSeenMs = firstSeenMs,
-                                    actions = actionsForCategory(diskCategory)
+                                    actions = actionsForCategory(diskCategory),
+                                    isForecast = etaHuman != null && latest.diskPercent < FleetHealthMonitor.DISK_WARNING_PERCENT
                                 ),
                                 etaSortHours = diskEtaHours ?: Double.MAX_VALUE
                             )
@@ -266,7 +267,8 @@ object IncidentTriageEngine {
                                     why = why,
                                     etaHuman = etaHuman,
                                     firstSeenMs = firstSeenMs,
-                                    actions = actionsForCategory(memCategory)
+                                    actions = actionsForCategory(memCategory),
+                                    isForecast = etaHuman != null && latest.memPercent < 85f
                                 ),
                                 etaSortHours = memEtaHours ?: Double.MAX_VALUE
                             )

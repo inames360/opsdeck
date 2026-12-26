@@ -269,7 +269,7 @@ fun MainScreen(
         val hasSshCredentials = securityPrefs.sshPrivateKey.isNotBlank() || securityPrefs.sshPassword.isNotEmpty() ||
             securityPrefs.loadHostSshOverrides().values.any { it.hasCustomAuth }
         if (!hasSshCredentials) {
-            messenger.show("No SSH credentials yet: add a key or password in Settings › Security & SSH to read node metrics", FeedbackLevel.WARNING)
+            messenger.show("No SSH credentials yet: add a key or password in Settings > SSH sign-in to read node metrics", FeedbackLevel.WARNING)
         }
         fleetViewModel.refreshFleetLive()
     }
@@ -663,6 +663,7 @@ fun MainScreen(
                 onSnoozeIncident = { snoozeIncidentForFourHours(it) },
                 onMuteIncident = { consoleState.muteIncidentPermanently(it) },
                 mutedIncidentCount = consoleState.mutedIncidentCount,
+                snoozedIncidentCount = consoleState.snoozedIncidentCount,
                 onUnmuteAllIncidents = { consoleState.unmuteAllPermanent() },
                 onExecuteAlertQuickFix = { alert -> handleAlertQuickFix(alert) },
                 onDismissDiagnostics = {

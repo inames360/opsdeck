@@ -34,7 +34,9 @@ data class FleetWorkUiState(
     val healthScore: Int? = null,
     val durationMs: Long? = null,
     val lastError: String? = null,
-    val runAttemptCount: Int = 0
+    val runAttemptCount: Int = 0,
+    /** A check the user asked for waits for a network, or for its next try. */
+    val isWaiting: Boolean = false
 )
 
 /**
@@ -162,18 +164,7 @@ object FleetWorkScheduler {
         wm.cancelUniqueWork(UNIQUE_AI_SSL_WORK_NAME)
     }
 
-    /**
-     * Cancels all active and scheduled fleet sync tasks.
-     */
-    fun cancelAllFleetSync(context: Context) {
-        val wm = WorkManager.getInstance(context)
-        val prefs = com.opsdeck.app.model.AppContainer.get(context).securityPreferences
-        prefs.periodicSyncEnabled = false
-        wm.cancelAllWorkByTag(FleetSyncWorker.TAG_FLEET_SYNC)
-        wm.cancelUniqueWork(UNIQUE_AI_SSL_WORK_NAME)
-    }
-
-    /** Stops a check that is running now. The periodic checks stay on: they are scheduled again after the cancel. */
+    /** Stops a check that is running or waits for its turn. The periodic checks stay on: they are scheduled again after the cancel. */
     fun stopRunningFleetSync(context: Context) {
         WorkManager.getInstance(context).cancelAllWorkByTag(FleetSyncWorker.TAG_FLEET_SYNC)
         val prefs = com.opsdeck.app.model.AppContainer.get(context).securityPreferences
@@ -251,12 +242,15 @@ object FleetWorkScheduler {
                 val latestTerminal = workInfos
                     .filter { it.state == WorkInfo.State.FAILED || it.state == WorkInfo.State.SUCCEEDED }
                     .maxByOrNull { it.outputData.getLong(FleetSyncWorker.KEY_TIMESTAMP_MS, 0L) }
-                val latestFailedStale = latestTerminal != null &&
-                    latestTerminal.state == WorkInfo.State.FAILED &&
-                    periodicInfo?.state == WorkInfo.State.ENQUEUED &&
-                    lastSuccessTs > latestTerminal.outputData.getLong(FleetSyncWorker.KEY_TIMESTAMP_MS, 0L)
+                // Periodic work never ends, so an old one-time result must not hide the newer periodic one
+                val terminalTs = latestTerminal?.outputData?.getLong(FleetSyncWorker.KEY_TIMESTAMP_MS, 0L) ?: 0L
+                val latestTerminalStale = latestTerminal != null && periodicInfo?.state == WorkInfo.State.ENQUEUED &&
+                    lastSuccessTs > terminalTs + if (latestTerminal.state == WorkInfo.State.FAILED) 0L else 60_000L
+                val waiting = workInfos.firstOrNull {
+                    FleetSyncWorker.TAG_PERIODIC_SYNC !in it.tags && (it.state == WorkInfo.State.ENQUEUED || it.state == WorkInfo.State.BLOCKED)
+                }
                 val activeOrLatest = workInfos.firstOrNull { it.state == WorkInfo.State.RUNNING }
-                    ?: (if (latestFailedStale) periodicInfo else latestTerminal)
+                    ?: (if (latestTerminalStale) periodicInfo else latestTerminal)
                     ?: workInfos.firstOrNull()
                     ?: return@map FleetWorkUiState()
 
@@ -291,7 +285,8 @@ object FleetWorkScheduler {
                     healthScore = output.getInt(FleetSyncWorker.KEY_HEALTH_SCORE, -1).takeIf { it >= 0 },
                     durationMs = output.getLong(FleetSyncWorker.KEY_DURATION_MS, -1L).takeIf { it >= 0L },
                     lastError = output.getString(FleetSyncWorker.KEY_ERROR_MESSAGE),
-                    runAttemptCount = activeOrLatest.runAttemptCount
+                    runAttemptCount = (if (isRunning) activeOrLatest else waiting ?: activeOrLatest).runAttemptCount,
+                    isWaiting = waiting != null && !isRunning
                 )
             }
     }
