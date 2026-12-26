@@ -383,4 +383,26 @@
     <string name="vpn_close">Close</string>
     <string name="vpn_sni_updated">%1$s now uses the site name %2$s</string>
     <string name="vpn_sni_copied">Copied %1$s</string>
+    <string name="vpn_page_routes">Different routes</string>
+    <string name="vpn_routes_switch">Use different routes</string>
+    <string name="vpn_routes_switch_hint">AI, Hong Kong and China can each leave another way. Ads are blocked on every route.</string>
+    <string name="vpn_routes_switch_hint_no_ads">AI, Hong Kong and China can each leave another way. Block ads is off now.</string>
+    <string name="vpn_route_ai">AI</string>
+    <string name="vpn_route_hk">Hong Kong</string>
+    <string name="vpn_route_cn">China</string>
+    <string name="vpn_route_ai_hint">ChatGPT, Claude, Gemini and other AI sites and apps</string>
+    <string name="vpn_route_hk_hint">.hk sites, sites hosted in Hong Kong and the apps you choose</string>
+    <string name="vpn_route_cn_hint">WeChat, Alipay, Douyin and other Chinese sites and apps</string>
+    <string name="vpn_route_same">Like all other traffic</string>
+    <string name="vpn_route_direct">Direct</string>
+    <string name="vpn_route_no_server">No server in %1$s. This traffic is blocked until you add one or choose another route.</string>
+    <string name="vpn_route_edit">Apps and your own sites</string>
+    <string name="vpn_route_counts">Apps: %1$d · Sites: %2$d</string>
+    <string name="vpn_route_sites">Your own sites</string>
+    <string name="vpn_route_sites_hint">Sites that should take this route too</string>
+    <string name="vpn_routes_note_proxy">With Local proxy only sites are recognised, not apps.</string>
+    <string name="vpn_routes_note_apps">Some apps skip the VPN on the Apps page. They get no ad blocking and no route.</string>
+    <string name="vpn_routes_use_all_apps">Use all apps</string>
+    <string name="vpn_routes_note_android">Before Android 10 only sites are recognised, not apps.</string>
+    <string name="vpn_routes_note_untagged">No country set, so not used here: %1$s. Set the country with Edit in the menu of the server.</string>
 </resources>

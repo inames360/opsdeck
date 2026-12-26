@@ -148,6 +148,10 @@ data class VpnSettings(
     @SerializedName("onlyModeApps") val onlyModeApps: List<String>? = null,
     @SerializedName("bypassModeApps") val bypassModeApps: List<String>? = null,
     @SerializedName("customPerAppPresets") val customPerAppPresets: List<CustomPerAppPreset> = emptyList(),
+    /** AI, Hong Kong and China each with their own way out while all apps stay in the VPN and its ad blocking. */
+    @SerializedName("trafficRoutesEnabled") val trafficRoutesEnabled: Boolean = false,
+    /** Null = never set up, so turning it on suggests the usual ones. */
+    @SerializedName("trafficRoutes") val trafficRoutes: List<TrafficRoute>? = null,
     /** Shorter idle-connection timeouts, fewer server tests and traffic samples, and host sync at most every 60 minutes. */
     @SerializedName("lowPowerBatteryMode") val lowPowerBatteryMode: Boolean = true,
     /** Live top-bar notification showing real-time Proxy vs Non-Proxy (Direct) speeds (pauses when screen is off). */

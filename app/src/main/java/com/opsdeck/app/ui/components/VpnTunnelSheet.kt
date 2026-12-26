@@ -1,59 +1,36 @@
 package com.opsdeck.app.ui.components
 
-import com.opsdeck.app.ui.components.SectionTitle
-import androidx.compose.foundation.lazy.rememberLazyListState
-import com.opsdeck.app.R
-import androidx.compose.ui.res.stringResource
 import android.Manifest
-import androidx.activity.compose.BackHandler
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material3.IconButton
-import com.opsdeck.app.vpn.withPickedServer
-import com.opsdeck.app.ui.vpn.VpnAddField
-import com.opsdeck.app.ui.vpn.VpnAddNotice
-import com.opsdeck.app.ui.vpn.VpnAddServerSheet
-import com.opsdeck.app.ui.vpn.VpnEverydaySettingsCard
-import com.opsdeck.app.ui.vpn.VpnExpertCard
-import com.opsdeck.app.ui.vpn.VpnHomeCard
-import com.opsdeck.app.ui.vpn.VpnPage
-import com.opsdeck.app.ui.vpn.VpnPageHeader
-import com.opsdeck.app.ui.vpn.VpnServerActions
-import com.opsdeck.app.ui.vpn.VpnServerPageState
-import com.opsdeck.app.ui.vpn.VpnServerTestsCard
-import com.opsdeck.app.ui.vpn.VpnTrafficSheet
-import com.opsdeck.app.ui.vpn.rememberVpnPageStack
-import com.opsdeck.app.ui.vpn.vpnServerPageItems
 import android.app.Activity
 import android.content.pm.PackageManager
 import android.net.VpnService
 import android.os.Build
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -61,36 +38,64 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.opsdeck.app.R
 import com.opsdeck.app.model.FleetNode
+import com.opsdeck.app.ui.components.SectionTitle
 import com.opsdeck.app.ui.theme.AppColors
 import com.opsdeck.app.ui.theme.Spacing
 import com.opsdeck.app.ui.vpn.VpnAdBlockActions
 import com.opsdeck.app.ui.vpn.VpnAdBlockInputs
+import com.opsdeck.app.ui.vpn.VpnAddField
+import com.opsdeck.app.ui.vpn.VpnAddNotice
+import com.opsdeck.app.ui.vpn.VpnAddServerSheet
 import com.opsdeck.app.ui.vpn.VpnAppsPageDialogs
 import com.opsdeck.app.ui.vpn.VpnAppsPageState
+import com.opsdeck.app.ui.vpn.VpnEverydaySettingsCard
+import com.opsdeck.app.ui.vpn.VpnExpertCard
 import com.opsdeck.app.ui.vpn.VpnHeroPowerCard
+import com.opsdeck.app.ui.vpn.VpnHomeCard
 import com.opsdeck.app.ui.vpn.VpnLatencyHistoryCard
-import com.opsdeck.app.ui.vpn.runLatencyTest
+import com.opsdeck.app.ui.vpn.VpnPage
+import com.opsdeck.app.ui.vpn.VpnPageHeader
+import com.opsdeck.app.ui.vpn.VpnServerActions
+import com.opsdeck.app.ui.vpn.VpnServerPageState
+import com.opsdeck.app.ui.vpn.VpnServerTestsCard
+import com.opsdeck.app.ui.vpn.VpnTrafficSheet
 import com.opsdeck.app.ui.vpn.VpnViewModel
+import com.opsdeck.app.ui.vpn.rememberVpnPageStack
+import com.opsdeck.app.ui.vpn.runLatencyTest
+import com.opsdeck.app.ui.vpn.titleRes
 import com.opsdeck.app.ui.vpn.vpnAdBlockPageItems
 import com.opsdeck.app.ui.vpn.vpnAppsPageItems
 import com.opsdeck.app.ui.vpn.vpnBrokenSitePageItems
 import com.opsdeck.app.ui.vpn.vpnFilterListsPageItems
+import com.opsdeck.app.ui.vpn.vpnRouteEditPageItems
+import com.opsdeck.app.ui.vpn.vpnRoutesPageItems
+import com.opsdeck.app.ui.vpn.vpnServerPageItems
 import com.opsdeck.app.vpn.BlockedSiteRecorder
 import com.opsdeck.app.vpn.DEFAULT_FLEET_VPN_PROFILES
 import com.opsdeck.app.vpn.OpsDeckVpnService
+import com.opsdeck.app.vpn.TrafficKind
 import com.opsdeck.app.vpn.VpnConnectionState
 import com.opsdeck.app.vpn.VpnProfile
 import com.opsdeck.app.vpn.VpnServerSwitchEngine
 import com.opsdeck.app.vpn.VpnServerSwitchRule
 import com.opsdeck.app.vpn.VpnTunnelMode
 import com.opsdeck.app.vpn.XrayConfigBuilder
+import com.opsdeck.app.vpn.appsOf
+import com.opsdeck.app.vpn.withPickedServer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -149,6 +154,8 @@ fun VpnControlPanel(
     var showRecoverySheet by remember { mutableStateOf(false) }
     val adBlockInputs = remember { VpnAdBlockInputs() }
     val appsPage = remember { VpnAppsPageState() }
+    val routeAppsPage = remember { VpnAppsPageState() }
+    var editedRoute by rememberSaveable { mutableStateOf(TrafficKind.AI) }
     // Survive the VPN-permission round trip even if the activity is recreated meanwhile
     var pendingStartProfileId by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingHonorSwitchRule by rememberSaveable { mutableStateOf(true) }
@@ -387,6 +394,14 @@ fun VpnControlPanel(
             appsPage.onTop = settings.selectedAppPackages.toSet()
             vpnViewModel.ensureInstalledAppsLoaded()
         }
+        if (pages.current == VpnPage.ROUTES) vpnViewModel.ensureInstalledAppsLoaded()
+    }
+    // Chosen apps on top once the list is there; not on each tap, so a row never moves away under the finger
+    LaunchedEffect(pages.current, editedRoute, uiState.installedApps.isEmpty()) {
+        if (pages.current == VpnPage.ROUTE_EDIT) {
+            vpnViewModel.ensureInstalledAppsLoaded()
+            routeAppsPage.onTop = settings.appsOf(editedRoute, uiState.installedApps.mapTo(HashSet()) { it.packageName }, context.packageName)
+        }
     }
     BackHandler(enabled = pages.current != VpnPage.HOME) { pages.back() }
 
@@ -452,7 +467,7 @@ fun VpnControlPanel(
     ) {
         val page = pages.current
         if (page != VpnPage.HOME) {
-            VpnPageHeader(title = stringResource(page.titleRes), onBack = pages::back) {
+            VpnPageHeader(title = stringResource(if (page == VpnPage.ROUTE_EDIT) editedRoute.titleRes else page.titleRes), onBack = pages::back) {
                 if (page == VpnPage.SERVER) {
                     IconButton(onClick = { showAddServerSheet = true }) {
                         Icon(Icons.Default.Add, contentDescription = stringResource(R.string.vpn_add_server), tint = AppColors.primary)
@@ -491,7 +506,7 @@ fun VpnControlPanel(
             state = listStates.getValue(page),
             modifier = Modifier.fillMaxWidth().weight(1f),
             contentPadding = PaddingValues(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(if (page == VpnPage.SERVER || page == VpnPage.APPS) 1.dp else Spacing.md)
+            verticalArrangement = Arrangement.spacedBy(if (page == VpnPage.SERVER || page == VpnPage.APPS || page == VpnPage.ROUTE_EDIT) 1.dp else Spacing.md)
         ) {
             when (page) {
                 VpnPage.HOME -> {
@@ -563,6 +578,20 @@ fun VpnControlPanel(
                 )
 
                 VpnPage.APPS -> vpnAppsPageItems(uiState, appsPage, isAdBlockOnlyMode, { vpnViewModel.persistSettings(it) }, context, messenger)
+
+                VpnPage.ROUTES -> vpnRoutesPageItems(
+                    uiState = uiState,
+                    adBlockOn = settings.effectiveAdBlock(effectiveActiveProfile),
+                    selfPackage = context.packageName,
+                    onChange = { vpnViewModel.persistSettings(it) },
+                    onEdit = { kind ->
+                        editedRoute = kind
+                        routeAppsPage.query = ""
+                        pages.open(VpnPage.ROUTE_EDIT)
+                    }
+                )
+
+                VpnPage.ROUTE_EDIT -> vpnRouteEditPageItems(uiState, editedRoute, routeAppsPage, context.packageName) { vpnViewModel.persistSettings(it) }
 
                 VpnPage.MORE -> {
                     item(key = "vpn_more_everyday") {

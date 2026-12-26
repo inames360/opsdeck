@@ -173,29 +173,10 @@ internal fun LazyListScope.vpnAppsPageItems(
     if (settings.perAppMode == PerAppProxyMode.ALL_APPS) return
     item(key = "vpn_apps_search") { AppListHeader(state, chosen.size) }
 
-    val query = state.query.trim()
-    val shown = uiState.installedApps
-        .filter { app ->
-            (!state.showChosenOnly || app.packageName in chosen) &&
-                (state.showSystemApps || !app.isSystem || app.packageName in chosen) &&
-                (query.isEmpty() || app.label.contains(query, ignoreCase = true) || app.packageName.contains(query, ignoreCase = true))
-        }
-        .sortedByDescending { it.packageName in state.onTop }
+    val shown = shownApps(uiState.installedApps, state, chosen).sortedByDescending { it.packageName in state.onTop }
     when {
-        uiState.isLoadingApps -> item(key = "vpn_apps_loading") {
-            Row(Modifier.padding(4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                Text(stringResource(R.string.vpn_apps_loading), style = MaterialTheme.typography.bodySmall, color = AppColors.textSecondary)
-            }
-        }
-        shown.isEmpty() -> item(key = "vpn_apps_empty") {
-            Text(
-                text = stringResource(if (query.isEmpty()) R.string.vpn_apps_none_chosen else R.string.vpn_apps_none_found),
-                style = MaterialTheme.typography.bodySmall,
-                color = AppColors.textSecondary,
-                modifier = Modifier.padding(4.dp)
-            )
-        }
+        uiState.isLoadingApps -> item(key = "vpn_apps_loading") { AppsLoading() }
+        shown.isEmpty() -> item(key = "vpn_apps_empty") { NoAppShown(state) }
         else -> itemsIndexed(items = shown, key = { _, app -> "app_${app.packageName}" }, contentType = { _, _ -> "app" }) { index, app ->
             AppRow(
                 app = app,
@@ -208,6 +189,34 @@ internal fun LazyListScope.vpnAppsPageItems(
             )
         }
     }
+}
+
+/** The apps that match the search and filters. */
+internal fun shownApps(apps: List<InstalledAppItem>, state: VpnAppsPageState, chosen: Set<String>): List<InstalledAppItem> {
+    val query = state.query.trim()
+    return apps.filter { app ->
+        (!state.showChosenOnly || app.packageName in chosen) &&
+            (state.showSystemApps || !app.isSystem || app.packageName in chosen) &&
+            (query.isEmpty() || app.label.contains(query, ignoreCase = true) || app.packageName.contains(query, ignoreCase = true))
+    }
+}
+
+@Composable
+internal fun AppsLoading() {
+    Row(Modifier.padding(4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+        Text(stringResource(R.string.vpn_apps_loading), style = MaterialTheme.typography.bodySmall, color = AppColors.textSecondary)
+    }
+}
+
+@Composable
+internal fun NoAppShown(state: VpnAppsPageState) {
+    Text(
+        text = stringResource(if (state.query.isBlank()) R.string.vpn_apps_none_chosen else R.string.vpn_apps_none_found),
+        style = MaterialTheme.typography.bodySmall,
+        color = AppColors.textSecondary,
+        modifier = Modifier.padding(4.dp)
+    )
 }
 
 /** One line below a card that says why the setting has no effect, or what is missing. */
@@ -339,6 +348,13 @@ private fun AppListHeader(state: VpnAppsPageState, chosenCount: Int) {
                 TextButton(onClick = { state.isClearing = true }) { Text(stringResource(R.string.vpn_apps_clear)) }
             }
         }
+        AppSearch(state)
+    }
+}
+
+@Composable
+internal fun AppSearch(state: VpnAppsPageState) {
+    Column {
         OutlinedTextField(
             value = state.query,
             onValueChange = { state.query = it },
@@ -372,7 +388,7 @@ private fun AppListHeader(state: VpnAppsPageState, chosenCount: Int) {
 
 /** The whole row toggles, and TalkBack reads the name with its state. */
 @Composable
-private fun AppRow(app: InstalledAppItem, isChosen: Boolean, onToggle: (Boolean) -> Unit, modifier: Modifier = Modifier) {
+internal fun AppRow(app: InstalledAppItem, isChosen: Boolean, onToggle: (Boolean) -> Unit, modifier: Modifier = Modifier) {
     Row(
         modifier = modifier
             .fillMaxWidth()

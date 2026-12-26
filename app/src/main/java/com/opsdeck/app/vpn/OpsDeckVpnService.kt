@@ -356,6 +356,7 @@ class OpsDeckVpnService : VpnService() {
             activeLocalHttpProxy = localProxy
 
             val resolvedAb = abInputs ?: VpnServiceRuntimeSupport.AdBlockRuntimeInputs(emptyList(), false, false, 0)
+            val trafficRoutes = if (isAdBlockOnly) emptyList() else settings.trafficRouteRules(applicationContext, profile, hasTun = !isProxyOnly)
             val configJson = VpnCoreLaunchSupport.buildCoreConfigJson(
                 isAdBlockOnly = isAdBlockOnly,
                 isProxyOnly = isProxyOnly,
@@ -369,7 +370,8 @@ class OpsDeckVpnService : VpnService() {
                 hasGeoipDat = hasGeoipDat,
                 lanPorts = lanPorts,
                 localSocksPort = endpoints.localSocksPort,
-                blockedSitesLogPath = BlockedSiteRecorder.sessionLogPath(applicationContext)
+                blockedSitesLogPath = BlockedSiteRecorder.sessionLogPath(applicationContext),
+                trafficRoutes = trafficRoutes
             )
             // Release cached filter-list references before Go allocates its domain matcher.
             abInputs = null
@@ -416,6 +418,7 @@ class OpsDeckVpnService : VpnService() {
                 configJson = configJson,
                 tunFd = tunFdValue,
                 timeoutMs = CORE_START_TIMEOUT_MS,
+                appFinder = ConnectionApps.finderFor(trafficRoutes, applicationContext),
                 onTimedOut = {
                     // Close only the PFD created by this start attempt so a newer reconnect's TUN is never closed.
                     closeTunInterface(expected = establishedPfd)

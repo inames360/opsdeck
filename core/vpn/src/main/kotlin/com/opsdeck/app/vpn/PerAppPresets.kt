@@ -55,7 +55,8 @@ object PerAppPresets {
 
     const val DEFAULT_SELF_PACKAGE = "com.opsdeck.app"
 
-    private val NON_EXCLUSIVE_AI_RUNTIME_PACKAGES = setOf(
+    /** In the AI group because AI apps need them, but not AI apps themselves. */
+    val NON_EXCLUSIVE_AI_RUNTIME_PACKAGES = setOf(
         "com.google.android.gms",
         "com.github.android",
         "com.microsoft.office.officehubrow"

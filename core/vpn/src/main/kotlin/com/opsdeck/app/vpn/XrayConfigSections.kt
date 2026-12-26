@@ -19,7 +19,8 @@ internal object XrayConfigSections {
         domains: List<String> = emptyList(),
         port: String? = null,
         network: String? = null,
-        user: String? = null
+        user: String? = null,
+        appIds: List<Int> = emptyList()
     ): JsonObject = JsonObject().apply {
         addProperty("type", "field")
         if (inboundTag != null) add("inboundTag", strings(listOf(inboundTag)))
@@ -28,6 +29,7 @@ internal object XrayConfigSections {
         if (port != null) addProperty("port", port)
         if (network != null) addProperty("network", network)
         if (user != null) add("user", strings(listOf(user)))
+        if (appIds.isNotEmpty()) add("process", strings(appIds.map { it.toString() }))
         addProperty("outboundTag", outboundTag)
     }
 

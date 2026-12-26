@@ -449,7 +449,9 @@ object VpnServiceRuntimeSupport {
         val geositeSinkholeRule: String? = if (includeGeositeAds) XrayConfigBuilder.GEOSITE_ADS_RULE else null,
         val blockedRegexPatterns: List<String> = emptyList(),
         /** Allowed domains found in `geosite:cn`, resolved only when an allowlist exists. */
-        val cnAllowedDomains: Set<String> = emptySet()
+        val cnAllowedDomains: Set<String> = emptySet(),
+        /** Allowed domains of AI services, resolved only while those have a way out of their own. */
+        val aiAllowedDomains: Set<String> = emptySet()
     )
 
     internal fun resolveAdBlockRuntimeInputs(
@@ -481,7 +483,7 @@ object VpnServiceRuntimeSupport {
         }
         val geosite = if (geositeAdsOn) GeositeAdsReader.prepareAdsRuntime(appCtx, allowedSet) else GeositeAdsReader.AdsRuntime(0, null)
         // Global mode never bypasses China, so skip the geosite scan there.
-        val mayBypassChina = settings.defaultRoutingMode != VpnRoutingMode.GLOBAL_NO_ROUTING ||
+        val mayBypassChina = settings.usesTrafficRoutes || settings.defaultRoutingMode != VpnRoutingMode.GLOBAL_NO_ROUTING ||
             settings.profiles.any { it.routingModeOverride != null }
         val totalDomainCount = listDomainCount + blockedRegexPatterns.size + geosite.count
         return AdBlockRuntimeInputs(
@@ -491,7 +493,8 @@ object VpnServiceRuntimeSupport {
             totalDomainCount = totalDomainCount,
             geositeSinkholeRule = geosite.sinkholeRule,
             blockedRegexPatterns = blockedRegexPatterns,
-            cnAllowedDomains = if (mayBypassChina) GeositeAdsReader.findCnDomains(appCtx, allowedSet) else emptySet()
+            cnAllowedDomains = if (mayBypassChina) GeositeAdsReader.findCnDomains(appCtx, allowedSet) else emptySet(),
+            aiAllowedDomains = if (settings.usesTrafficRoutes) GeositeAdsReader.findAiDomains(appCtx, allowedSet) else emptySet()
         )
     }
 }

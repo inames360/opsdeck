@@ -1,0 +1,251 @@
+package com.opsdeck.app.ui.vpn
+
+import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import com.opsdeck.app.R
+import com.opsdeck.app.ui.components.AppCard
+import com.opsdeck.app.ui.components.NavRow
+import com.opsdeck.app.ui.components.SectionTitle
+import com.opsdeck.app.ui.components.SwitchRow
+import com.opsdeck.app.ui.theme.AppColors
+import com.opsdeck.app.vpn.AdBlockListManager
+import com.opsdeck.app.vpn.ConnectionApps
+import com.opsdeck.app.vpn.PerAppProxyMode
+import com.opsdeck.app.vpn.TrafficKind
+import com.opsdeck.app.vpn.TrafficRoute
+import com.opsdeck.app.vpn.VpnServerSwitchEngine
+import com.opsdeck.app.vpn.VpnSettings
+import com.opsdeck.app.vpn.VpnTunnelMode
+import com.opsdeck.app.vpn.appsOf
+import com.opsdeck.app.vpn.routeCountries
+import com.opsdeck.app.vpn.routeOf
+import com.opsdeck.app.vpn.usesTrafficRoutes
+import com.opsdeck.app.vpn.withPerAppMode
+import com.opsdeck.app.vpn.withRoute
+import com.opsdeck.app.vpn.withRoutedApp
+import com.opsdeck.app.vpn.withRoutedSite
+import com.opsdeck.app.vpn.withTrafficRoutes
+
+@get:StringRes
+internal val TrafficKind.titleRes: Int
+    get() = when (this) {
+        TrafficKind.AI -> R.string.vpn_route_ai
+        TrafficKind.HONG_KONG -> R.string.vpn_route_hk
+        TrafficKind.CHINA -> R.string.vpn_route_cn
+    }
+
+@get:StringRes
+private val TrafficKind.hintRes: Int
+    get() = when (this) {
+        TrafficKind.AI -> R.string.vpn_route_ai_hint
+        TrafficKind.HONG_KONG -> R.string.vpn_route_hk_hint
+        TrafficKind.CHINA -> R.string.vpn_route_cn_hint
+    }
+
+@Composable
+private fun targetName(target: String): String = when (target) {
+    "" -> stringResource(R.string.vpn_route_same)
+    TrafficRoute.DIRECT -> stringResource(R.string.vpn_route_direct)
+    // The system name is too long for a chip
+    "HK" -> stringResource(R.string.vpn_route_hk)
+    else -> countryName(target)
+}
+
+/** "AI → Japan · China → Direct", or Off. */
+@Composable
+internal fun routesValue(settings: VpnSettings): String {
+    if (!settings.usesTrafficRoutes) return stringResource(R.string.vpn_off)
+    return TrafficKind.entries.map { settings.routeOf(it) }.filter { it.target.isNotEmpty() }
+        .map { "${stringResource(it.kind.titleRes)} → ${targetName(it.target)}" }.joinToString(" · ")
+}
+
+/** Which way AI, Hong Kong and China leave. Every way out stays behind the ad blocking of the VPN. */
+internal fun LazyListScope.vpnRoutesPageItems(
+    uiState: VpnUiState,
+    adBlockOn: Boolean,
+    selfPackage: String,
+    onChange: (VpnSettings) -> Unit,
+    onEdit: (TrafficKind) -> Unit
+) {
+    val settings = uiState.settings
+    item(key = "vpn_routes_switch") {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            AppCard(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)) {
+                SwitchRow(
+                    title = stringResource(R.string.vpn_routes_switch),
+                    subtitle = stringResource(if (adBlockOn) R.string.vpn_routes_switch_hint else R.string.vpn_routes_switch_hint_no_ads),
+                    checked = settings.trafficRoutesEnabled,
+                    onCheckedChange = { onChange(settings.withTrafficRoutes(it)) },
+                    modifier = Modifier.padding(vertical = 4.dp),
+                    titleStyle = MaterialTheme.typography.titleSmall
+                )
+            }
+            if (settings.trafficRoutesEnabled) RouteNotes(settings, onChange)
+        }
+    }
+    if (!settings.trafficRoutesEnabled) return
+    val installed = uiState.installedApps.mapTo(HashSet()) { it.packageName }
+    TrafficKind.entries.forEach { kind ->
+        item(key = "vpn_route_$kind") {
+            RouteCard(settings, kind, appCount = settings.appsOf(kind, installed, selfPackage).size, onChange = onChange, onEdit = { onEdit(kind) })
+        }
+    }
+}
+
+@Composable
+private fun RouteNotes(settings: VpnSettings, onChange: (VpnSettings) -> Unit) {
+    when {
+        settings.tunnelMode == VpnTunnelMode.PROXY_ONLY -> PageNote(stringResource(R.string.vpn_routes_note_proxy))
+        settings.perAppMode != PerAppProxyMode.ALL_APPS -> Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) { PageNote(stringResource(R.string.vpn_routes_note_apps)) }
+            TextButton(onClick = { onChange(settings.withPerAppMode(PerAppProxyMode.ALL_APPS)) }) { Text(stringResource(R.string.vpn_routes_use_all_apps)) }
+        }
+        !ConnectionApps.isSupported -> PageNote(stringResource(R.string.vpn_routes_note_android))
+    }
+    val untagged = VpnServerSwitchEngine.untaggedProfiles(settings.profiles)
+    if (untagged.isNotEmpty()) PageNote(stringResource(R.string.vpn_routes_note_untagged, untagged.joinToString(", ") { it.name }))
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun RouteCard(settings: VpnSettings, kind: TrafficKind, appCount: Int, onChange: (VpnSettings) -> Unit, onEdit: () -> Unit) {
+    val route = settings.routeOf(kind)
+    val countries = settings.routeCountries()
+    val lostCountry = route.country?.takeIf { it !in countries }
+    AppCard(contentPadding = PaddingValues(top = 16.dp, bottom = 4.dp)) {
+        Column(Modifier.padding(horizontal = 16.dp)) {
+            Text(stringResource(kind.titleRes), style = MaterialTheme.typography.titleSmall, color = AppColors.textPrimary)
+            Text(stringResource(kind.hintRes), style = MaterialTheme.typography.bodySmall, color = AppColors.textSecondary)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
+                (listOf("", TrafficRoute.DIRECT) + countries + listOfNotNull(lostCountry)).forEach { target ->
+                    key(target) {
+                        FilterChip(
+                            selected = target == route.target,
+                            onClick = { if (target != route.target) onChange(settings.withRoute(route.copy(target = target))) },
+                            label = { Text(targetName(target)) }
+                        )
+                    }
+                }
+            }
+            if (lostCountry != null) {
+                Text(
+                    text = stringResource(R.string.vpn_route_no_server, targetName(lostCountry)),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = AppColors.danger
+                )
+            }
+        }
+        if (route.target.isNotEmpty()) {
+            NavRow(
+                title = stringResource(R.string.vpn_route_edit),
+                value = stringResource(R.string.vpn_route_counts, appCount, route.sites.size),
+                onClick = onEdit
+            )
+        }
+    }
+}
+
+/** The user's own sites and the apps of one kind. */
+internal fun LazyListScope.vpnRouteEditPageItems(
+    uiState: VpnUiState,
+    kind: TrafficKind,
+    state: VpnAppsPageState,
+    selfPackage: String,
+    onChange: (VpnSettings) -> Unit
+) {
+    val settings = uiState.settings
+    item(key = "vpn_route_sites_$kind") { RouteSites(settings, kind, onChange) }
+    val chosen = settings.appsOf(kind, uiState.installedApps.mapTo(HashSet()) { it.packageName }, selfPackage)
+    item(key = "vpn_route_search") {
+        Column(Modifier.padding(top = 8.dp, bottom = 8.dp)) {
+            SectionTitle(stringResource(R.string.vpn_apps_chosen, chosen.size))
+            AppSearch(state)
+        }
+    }
+    if (uiState.isLoadingApps) {
+        item(key = "vpn_route_loading") { AppsLoading() }
+        return
+    }
+    val shown = shownApps(uiState.installedApps, state, chosen).sortedByDescending { it.packageName in state.onTop }
+    if (shown.isEmpty()) {
+        item(key = "vpn_route_empty") { NoAppShown(state) }
+        return
+    }
+    itemsIndexed(items = shown, key = { _, app -> "route_${app.packageName}" }, contentType = { _, _ -> "app" }) { index, app ->
+        AppRow(
+            app = app,
+            isChosen = app.packageName in chosen,
+            onToggle = { onChange(settings.withRoutedApp(kind, app.packageName, it)) },
+            modifier = Modifier.clip(groupedRowShape(index, shown.size))
+        )
+    }
+}
+
+@Composable
+private fun RouteSites(settings: VpnSettings, kind: TrafficKind, onChange: (VpnSettings) -> Unit) {
+    var typed by rememberSaveable(kind) { mutableStateOf("") }
+    val site = AdBlockListManager.normalizeCustomDomain(typed)
+    val route = settings.routeOf(kind)
+    AppCard(contentPadding = PaddingValues(vertical = 16.dp)) {
+        Column(Modifier.padding(horizontal = 16.dp)) {
+            Text(stringResource(R.string.vpn_route_sites), style = MaterialTheme.typography.titleSmall, color = AppColors.textPrimary)
+            Text(stringResource(R.string.vpn_route_sites_hint), style = MaterialTheme.typography.bodySmall, color = AppColors.textSecondary)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+            ) {
+                OutlinedTextField(
+                    value = typed,
+                    onValueChange = { typed = it },
+                    modifier = Modifier.weight(1f),
+                    singleLine = true,
+                    placeholder = { Text("example.com") },
+                    isError = typed.isNotBlank() && site == null
+                )
+                TextButton(
+                    enabled = site != null,
+                    onClick = {
+                        if (site != null) onChange(settings.withRoutedSite(kind, site))
+                        typed = ""
+                    }
+                ) { Text(stringResource(R.string.adb_add)) }
+            }
+        }
+        route.sites.forEach { own ->
+            key(own) {
+                RemovableRow(
+                    title = own,
+                    hint = targetName(route.target),
+                    removeLabel = stringResource(R.string.adb_remove_site, own),
+                    onRemove = { onChange(settings.withRoute(route.copy(sites = route.sites - own))) }
+                )
+            }
+        }
+    }
+}

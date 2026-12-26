@@ -108,14 +108,24 @@ object GeositeAdsReader {
         val file = File(context.filesDir, "geosite.dat")
         if (!file.exists() || file.length() <= 0L) return emptySet()
         return runCatching {
-            fun matching(code: String, candidates: Set<String>): Set<String> {
-                if (candidates.isEmpty()) return emptySet()
-                val set = BufferedInputStream(file.inputStream(), 32 * 1024).use { parseCategoryAdsAll(it, code) }
-                return candidates.filterTo(LinkedHashSet()) { set.matches(it) }
-            }
-            val cn = matching("CN", domains)
-            cn - matching("GOOGLE", cn) - matching("CATEGORY-AI-!CN", cn)
+            val cn = matching(file, "CN", domains)
+            cn - matching(file, "GOOGLE", cn) - matching(file, AI_CATEGORY, cn)
         }.getOrDefault(emptySet())
+    }
+
+    /** The [domains] that belong to AI services. Streams `geosite.dat`, so call it off the main thread. */
+    fun findAiDomains(context: Context, domains: Set<String>): Set<String> {
+        val file = File(context.filesDir, "geosite.dat")
+        if (domains.isEmpty() || !file.exists() || file.length() <= 0L) return emptySet()
+        return runCatching { matching(file, AI_CATEGORY, domains) }.getOrDefault(emptySet())
+    }
+
+    private const val AI_CATEGORY = "CATEGORY-AI-!CN"
+
+    private fun matching(file: File, code: String, candidates: Set<String>): Set<String> {
+        if (candidates.isEmpty()) return emptySet()
+        val set = BufferedInputStream(file.inputStream(), 32 * 1024).use { parseCategoryAdsAll(it, code) }
+        return candidates.filterTo(LinkedHashSet()) { set.matches(it) }
     }
 
     /** @property sinkholeRule the rule DNS blocks with, or null when it could not be prepared. */

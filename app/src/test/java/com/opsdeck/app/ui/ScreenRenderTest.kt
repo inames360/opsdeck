@@ -423,6 +423,7 @@ class ScreenRenderTest {
         adBlockOnly: Boolean = false,
         rule: com.opsdeck.app.vpn.VpnServerSwitchRule = com.opsdeck.app.vpn.VpnServerSwitchRule.MANUAL_FAILOVER,
         apps: com.opsdeck.app.vpn.PerAppProxyMode = com.opsdeck.app.vpn.PerAppProxyMode.ALL_APPS,
+        routes: List<com.opsdeck.app.vpn.TrafficRoute>? = null,
         interact: () -> Unit = {}
     ) {
         OpsDeckVpnService.resetStateForTests()
@@ -445,6 +446,7 @@ class ScreenRenderTest {
         }
         AppContainer.get(context).securityPreferences.saveVpnSettings(
             VpnSettings(
+                trafficRoutesEnabled = routes != null, trafficRoutes = routes,
                 profiles = profiles, activeProfileId = "p0", adBlockOnlyMode = adBlockOnly, switchRule = rule, preferredCountryCode = "JP",
                 perAppMode = apps, selectedAppPackages = listOf("com.anthropic.claude", "com.google.android.gm", "com.android.chrome"),
                 customPerAppPresets = if (apps == com.opsdeck.app.vpn.PerAppProxyMode.ALL_APPS) emptyList() else listOf(
@@ -470,6 +472,18 @@ class ScreenRenderTest {
 
     @Test fun vpnDark() = renderVpn("vpn_home", ThemeMode.DARK)
     @Test fun vpnLight() = renderVpn("vpn_home", ThemeMode.LIGHT)
+    private val threeRoutes = listOf(
+        com.opsdeck.app.vpn.TrafficRoute(com.opsdeck.app.vpn.TrafficKind.AI, "JP", sites = listOf("ai.example.com")),
+        com.opsdeck.app.vpn.TrafficRoute(com.opsdeck.app.vpn.TrafficKind.HONG_KONG, "HK", addedApps = listOf("com.example.notes")),
+        com.opsdeck.app.vpn.TrafficRoute(com.opsdeck.app.vpn.TrafficKind.CHINA, com.opsdeck.app.vpn.TrafficRoute.DIRECT)
+    )
+
+    @Test fun vpnHomeRoutes() = renderVpn("vpn_home_routes", ThemeMode.DARK, routes = threeRoutes)
+    @Test @Config(qualifiers = TALL) fun vpnRoutes() = renderVpn("vpn_routes", ThemeMode.DARK, R.string.vpn_page_routes, routes = threeRoutes)
+    @Test @Config(qualifiers = "b+zh+Hant-w400dp-h1300dp-xhdpi") fun vpnRoutesChinese() =
+        renderVpn("vpn_routes_zh", ThemeMode.LIGHT, R.string.vpn_page_routes, apps = com.opsdeck.app.vpn.PerAppProxyMode.BYPASS_SELECTED, routes = threeRoutes)
+    @Test @Config(qualifiers = TALL) fun vpnRouteEdit() =
+        renderVpn("vpn_route_edit", ThemeMode.DARK, R.string.vpn_page_routes, routes = threeRoutes) { clickText("Apps and your own sites") }
     @Test fun vpnAdsOnly() = renderVpn("vpn_home_ads_only", ThemeMode.DARK, adBlockOnly = true)
     @Test @Config(qualifiers = TALL) fun vpnServerMe() = renderVpn("vpn_server_me", ThemeMode.DARK, R.string.vpn_page_server, session(VpnConnectionState.CONNECTED, VpnHealth.OK))
     @Test @Config(qualifiers = TALL) fun vpnServerFastest() = renderVpn("vpn_server_fastest", ThemeMode.LIGHT, R.string.vpn_page_server, rule = com.opsdeck.app.vpn.VpnServerSwitchRule.SMART_STICKY)

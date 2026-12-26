@@ -46,6 +46,8 @@ internal enum class VpnPage(@param:StringRes val titleRes: Int) {
     ADBLOCK(R.string.vpn_page_adblock),
     FILTER_LISTS(R.string.adb_lists_title),
     BROKEN_SITE(R.string.adb_fix_title),
+    ROUTES(R.string.vpn_page_routes),
+    ROUTE_EDIT(R.string.vpn_page_routes),
     MORE(R.string.vpn_page_more)
 }
 

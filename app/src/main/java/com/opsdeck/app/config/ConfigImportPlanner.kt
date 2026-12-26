@@ -187,6 +187,8 @@ internal object ConfigImportPlanner {
         PRESETS to "app presets",
         "defaultRoutingMode" to "routing mode",
         "bypassGeoIpCountries" to "direct regions",
+        "trafficRoutesEnabled" to "different routes",
+        "trafficRoutes" to "routes for AI, Hong Kong and China",
         "switchRule" to "server switching",
         "allowLanProxy" to "LAN sharing",
         "lowPowerBatteryMode" to "low-power mode",
