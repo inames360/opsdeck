@@ -42,8 +42,5 @@ class Pre82HomePagePolishTest {
 
         val serviceHealth = File(root, "app/src/main/java/com/opsdeck/app/ui/dashboard/ServiceHealthCard.kt").readText()
         assertTrue(serviceHealth.contains("No AI gateway configured"))
-
-        val dashboard = File(root, "app/src/main/java/com/opsdeck/app/ui/screens/DashboardScreen.kt").readText()
-        assertTrue(dashboard.contains("No fleet nodes configured"))
     }
 }

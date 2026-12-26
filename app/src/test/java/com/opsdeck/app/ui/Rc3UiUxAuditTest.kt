@@ -52,14 +52,14 @@ class Rc3UiUxAuditTest {
     }
 
     @Test
-    fun fleetWithNoServersShowsAnEmptyStateWithAddServer() {
+    fun fleetWithNoNodesShowsAnEmptyStateWithAddNode() {
         composeRule.setContent {
             OpsDeckTheme(themeMode = ThemeMode.DARK) {
                 FleetScreen(nodes = emptyList(), onNodeSelect = {}, onCopyIp = {}, onAddHost = {})
             }
         }
-        composeRule.onNodeWithText("No servers yet").assertExists()
-        assertTrue(composeRule.onAllNodesWithText("Add server").fetchSemanticsNodes().isNotEmpty())
+        composeRule.onNodeWithText("No nodes yet").assertExists()
+        assertTrue(composeRule.onAllNodesWithText("Add node").fetchSemanticsNodes().isNotEmpty())
     }
 
     @Test
@@ -128,7 +128,7 @@ class Rc3UiUxAuditTest {
     fun destructiveTapsAskFirst() {
         val expected = mapOf(
             "screens/ActionsScreen.kt" to listOf("Close terminal tab?", "Switch to "),
-            "screens/DashboardScreen.kt" to listOf("Disconnect SSH?"),
+            "screens/HomeCards.kt" to listOf("Disconnect SSH?"),
             "terminal/TerminalQuickConnectAndMux.kt" to listOf("Clear all saved hosts?"),
             "config/ConfigSshCredentialsCard.kt" to listOf("Remove host key for"),
             "components/TailscaleAclSheet.kt" to listOf("Discard ACL changes?"),
@@ -174,6 +174,6 @@ class Rc3UiUxAuditTest {
         assertTrue(uiSource("MainScreenChrome.kt").contains("title = currentTab.title,"))
         val dash = uiSource("screens/DashboardScreen.kt")
         assertTrue(dash.contains("enabled = hasNodes || !action.needsNode"))
-        assertTrue(uiSource("screens/FleetScreen.kt").contains("\"No servers yet\""))
+        assertTrue(uiSource("screens/FleetScreen.kt").contains("\"No nodes yet\""))
     }
 }

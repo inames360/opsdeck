@@ -5,6 +5,14 @@ All notable changes to OpsDeck are documented here. Versions follow `MAJOR.MINOR
 stage*100 + N` (stage 0 = pre, 1 = rc, 2 = final). Pre-releases up to 1.0.0-pre.99 used
 `major*1_000_000 + minor*10_000 + patch*100 + N`, which had no room after pre.99.
 
+## 1.0.0-rc.25 (versionCode 10000125) — 2026-12-26 — RELEASE CANDIDATE
+The design of the VPN tab comes to the rest of the app. First part: Home, Nodes and the page of a node. Settings and configuration files stay as they are. Checked in tests and rendered screens, not on a physical device.
+- Home: starts with what needs attention. Each problem is named in plain words ("Disk almost full") and opens its node.
+- Home: services that work take one line; only broken ones are listed. Load is one card with the average and the busiest node instead of six tiles.
+- Home: the VPN card uses the same status words as the VPN tab. The Tailscale card is hidden when Tailscale is not installed.
+- Nodes: a card says what is wrong and shows no empty numbers for an offline node. Copy IP and Edit are in its menu. Only regions that have nodes are offered as a filter.
+- Node page: state and age of the data in one line, four everyday actions, and a "Tools" list that explains the rest.
+
 ## 1.0.0-rc.24 (versionCode 10000124) — 2026-12-26 — RELEASE CANDIDATE
 Second part of the new VPN page: Apps, Block ads and More settings. Settings and configuration files stay as they are. Checked in tests and rendered screens, not on a physical device.
 - Apps: choose "All apps", "All except chosen apps" or "Only chosen apps". A tap on a group (AI, Google, browsers and more) adds its apps, another tap takes them out. Before, a tap replaced the whole choice.

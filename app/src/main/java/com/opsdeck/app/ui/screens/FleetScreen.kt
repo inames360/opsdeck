@@ -1,5 +1,11 @@
 package com.opsdeck.app.ui.screens
 
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.derivedStateOf
+import com.opsdeck.app.ui.components.healthRank
+import com.opsdeck.app.ui.components.hasValidPing
+import com.opsdeck.app.ui.components.NavRow
+import androidx.compose.material.icons.filled.Check
 import com.opsdeck.app.model.FleetNodeSupport
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
@@ -14,7 +20,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -32,7 +37,6 @@ import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
-import androidx.compose.material.icons.filled.Radar
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SearchOff
@@ -50,7 +54,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -80,7 +83,6 @@ import com.opsdeck.app.ui.components.LocalAppMessenger
 import com.opsdeck.app.ui.components.NodeCard
 import com.opsdeck.app.ui.components.SkeletonListCard
 import com.opsdeck.app.ui.components.shouldShowFirstProbeBanner
-import com.opsdeck.app.ui.components.StatusChip
 import com.opsdeck.app.ui.components.StatusLevel
 import com.opsdeck.app.ui.components.healthLevel
 import com.opsdeck.app.ui.components.isOnline
@@ -92,9 +94,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private enum class NodeStatusFilter(val label: String) { ALL("All"), ISSUES("Issues"), OFFLINE("Offline") }
+private enum class NodeStatusFilter(val label: String) { ALL("All"), ISSUES("Problems"), OFFLINE("Offline") }
 
-private enum class NodeSort(val label: String) { HEALTH("Health"), NAME("Name"), CPU("CPU"), MEMORY("Memory"), PING("Latency") }
+private enum class NodeSort(val label: String) { HEALTH("Problems first"), NAME("Name"), CPU("CPU"), MEMORY("Memory"), PING("Latency") }
 
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -117,7 +119,6 @@ fun FleetScreen(
     var statusFilter by rememberSaveable { mutableStateOf(NodeStatusFilter.ALL) }
     var regionFilter by rememberSaveable { mutableStateOf(initialRegionFilter ?: "All") }
     var sort by rememberSaveable { mutableStateOf(NodeSort.HEALTH) }
-    var isSortMenuOpen by remember { mutableStateOf(false) }
     var showAddHostDialog by rememberSaveable { mutableStateOf(false) }
     var editingNode by remember { mutableStateOf<FleetNode?>(null) }
 
@@ -129,16 +130,13 @@ fun FleetScreen(
 
     val catalogRevision by com.opsdeck.app.config.AppCatalog.revision.collectAsStateWithLifecycle()
     val knownRegionCodes = remember(catalogRevision) { com.opsdeck.app.config.AppCatalog.regionOrder() }
+    // Only regions that have nodes; one region alone is nothing to choose from
     val regionOptions = remember(nodes, regionFilter, knownRegionCodes) {
-        val hasCustomRegion = nodes.any { it.regionShortCode !in knownRegionCodes }
-        buildList {
-            add("All")
-            addAll(knownRegionCodes)
-            if (regionFilter != "All" && regionFilter != "Custom" && regionFilter !in knownRegionCodes) {
-                add(regionFilter)
-            }
-            if (hasCustomRegion) add("Custom")
-        }
+        val used = nodes.map { it.regionShortCode }.toSet()
+        val known = knownRegionCodes.filter { it in used }
+        val hasCustom = used.any { it !in knownRegionCodes }
+        val codes = if (hasCustom) known + "Custom" else known
+        if (codes.size < 2 && regionFilter == "All") emptyList() else (listOf("All") + codes + regionFilter).distinct()
     }
 
     val visibleNodes = remember(nodes, searchQuery, statusFilter, regionFilter, sort, knownRegionCodes) {
@@ -168,19 +166,7 @@ fun FleetScreen(
                 NodeSort.CPU -> filtered.sortedByDescending { it.resources.cpuFraction ?: -1f }
                 NodeSort.MEMORY -> filtered.sortedByDescending { it.resources.memoryUsedFraction ?: -1f }
                 NodeSort.PING -> filtered.sortedBy {
-                    if (
-                        it.isOnline &&
-                        it.networkSpeed.pingMs > 0 &&
-                        com.opsdeck.app.model.RealNetworkProbeEngine.validatePingSanity(
-                            it,
-                            it.networkSpeed.pingMs.toLong(),
-                            it.networkSpeed.lastMeasuredRoute
-                        )
-                    ) {
-                        it.networkSpeed.pingMs
-                    } else {
-                        Int.MAX_VALUE
-                    }
+                    if (it.hasValidPing) it.networkSpeed.pingMs else Int.MAX_VALUE
                 }
             }
         }
@@ -190,42 +176,31 @@ fun FleetScreen(
     val showSkeleton = remember(isRefreshing, nodes) { isRefreshing && nodes.isNotEmpty() && nodes.all { it.isUnprobed } }
     val showFirstProbeBanner = remember(nodes) { shouldShowFirstProbeBanner(nodes) }
 
+    val listState = rememberLazyListState()
+    val isAtTop by remember { derivedStateOf { listState.firstVisibleItemIndex == 0 } }
+
     Box(modifier = modifier.fillMaxSize()) {
         PullToRefreshBox(isRefreshing = isRefreshing, onRefresh = onRefresh, modifier = Modifier.fillMaxSize()) {
             LazyColumn(
+                state = listState,
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(start = Spacing.lg, end = Spacing.lg, top = Spacing.sm, bottom = 96.dp),
                 verticalArrangement = Arrangement.spacedBy(Spacing.md)
             ) {
                 if (showFirstProbeBanner) {
                     item(key = "first_probe_banner") {
-                        AppCard(contentPadding = PaddingValues(horizontal = Spacing.md, vertical = Spacing.sm)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Refresh,
-                                    contentDescription = null,
-                                    tint = AppColors.primary,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Text(
-                                    text = "Tap Refresh to run the first probe",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = AppColors.textPrimary
-                                )
-                            }
+                        AppCard(contentPadding = PaddingValues(0.dp)) {
+                            NavRow(title = "Check your nodes for the first time", icon = Icons.Default.Refresh, onClick = onRefresh)
                         }
                     }
                 }
+                if (nodes.isNotEmpty()) {
                 item(key = "search") {
                     OutlinedTextField(
                         value = searchQuery,
                         onValueChange = { searchQuery = it },
                         modifier = Modifier.fillMaxWidth(),
-                        placeholder = { Text("Search host, IP, role or region") },
+                        placeholder = { Text("Search nodes") },
                         leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                         trailingIcon = {
                             if (searchQuery.isNotEmpty()) {
@@ -240,62 +215,49 @@ fun FleetScreen(
                     )
                 }
                 item(key = "filters") {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        LazyRow(
-                            modifier = Modifier.weight(1f),
-                            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            items(NodeStatusFilter.entries, key = { "status_${it.name}" }) { filter ->
-                                val count = when (filter) {
-                                    NodeStatusFilter.ALL -> nodes.size
-                                    NodeStatusFilter.ISSUES -> issues
-                                    NodeStatusFilter.OFFLINE -> offline
+                    Column {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            LazyRow(
+                                modifier = Modifier.weight(1f),
+                                horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                items(NodeStatusFilter.entries, key = { it.name }) { filter ->
+                                    val count = when (filter) {
+                                        NodeStatusFilter.ALL -> nodes.size
+                                        NodeStatusFilter.ISSUES -> issues
+                                        NodeStatusFilter.OFFLINE -> offline
+                                    }
+                                    FilterChip(
+                                        selected = statusFilter == filter,
+                                        onClick = { statusFilter = filter },
+                                        label = { Text("${filter.label} $count") }
+                                    )
                                 }
-                                FilterChip(
-                                    selected = statusFilter == filter,
-                                    onClick = { statusFilter = filter },
-                                    label = { Text("${filter.label} $count") }
-                                )
                             }
-                            item(key = "divider") {
-                                VerticalDivider(modifier = Modifier.height(24.dp).padding(horizontal = Spacing.xs), color = AppColors.outline)
-                            }
-                            items(regionOptions, key = { "region_$it" }) { region ->
-                                FilterChip(
-                                    selected = regionFilter == region,
-                                    onClick = { regionFilter = region },
-                                    label = { Text(region) }
-                                )
-                            }
+                            SortMenu(sort = sort, onSelect = { sort = it })
                         }
-                        IconButton(onClick = onRefresh, enabled = !isRefreshing) {
-                            if (isRefreshing) {
-                                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                            } else {
-                                Icon(Icons.Default.Refresh, contentDescription = "Refresh fleet over SSH")
-                            }
-                        }
-                        Box {
-                            IconButton(onClick = { isSortMenuOpen = true }) {
-                                Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = "Sort nodes, currently by ${sort.label}")
-                            }
-                            DropdownMenu(expanded = isSortMenuOpen, onDismissRequest = { isSortMenuOpen = false }) {
-                                NodeSort.entries.forEach { option ->
-                                    DropdownMenuItem(
-                                        text = { Text("Sort by ${option.label}") },
-                                        onClick = {
-                                            sort = option
-                                            isSortMenuOpen = false
-                                        },
-                                        trailingIcon = if (option == sort) {
-                                            { StatusChip(text = "Active", level = StatusLevel.OK) }
-                                        } else null
+                        if (regionOptions.isNotEmpty()) {
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                                items(regionOptions, key = { it }) { region ->
+                                    FilterChip(
+                                        selected = regionFilter == region,
+                                        onClick = { regionFilter = region },
+                                        label = {
+                                            Text(
+                                                when (region) {
+                                                    "All" -> "All regions"
+                                                    "Custom" -> "Other"
+                                                    else -> region
+                                                }
+                                            )
+                                        }
                                     )
                                 }
                             }
                         }
                     }
+                }
                 }
 
                 when {
@@ -304,9 +266,9 @@ fun FleetScreen(
                         // A fresh install has no servers: point at adding one instead of "no match"
                         EmptyState(
                             icon = Icons.Default.Dns,
-                            title = "No servers yet",
-                            message = "Add a server to start monitoring it, or import a config in Settings.",
-                            actionLabel = "Add server",
+                            title = "No nodes yet",
+                            message = "Add your first server, or import your config in Settings.",
+                            actionLabel = "Add node",
                             onAction = { showAddHostDialog = true }
                         )
                     }
@@ -339,16 +301,20 @@ fun FleetScreen(
             }
         }
 
-        ExtendedFloatingActionButton(
-            onClick = { showAddHostDialog = true },
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(Spacing.lg),
-            icon = { Icon(Icons.Default.Add, contentDescription = null) },
-            text = { Text("Add server") },
-            containerColor = AppColors.primary,
-            contentColor = AppColors.onStatus
-        )
+        // Only the plus while scrolling, so the button covers as little of the list as possible
+        if (nodes.isNotEmpty()) {
+            ExtendedFloatingActionButton(
+                onClick = { showAddHostDialog = true },
+                expanded = isAtTop,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(Spacing.lg),
+                icon = { Icon(Icons.Default.Add, contentDescription = if (isAtTop) null else "Add node") },
+                text = { Text("Add node") },
+                containerColor = AppColors.primary,
+                contentColor = AppColors.onStatus
+            )
+        }
     }
 
     if (showAddHostDialog || editingNode != null) {
@@ -388,11 +354,28 @@ fun FleetScreen(
     }
 }
 
-private fun healthRank(level: StatusLevel): Int = when (level) {
-    StatusLevel.CRITICAL -> 0
-    StatusLevel.WARNING -> 1
-    StatusLevel.OK -> 2
-    StatusLevel.UNKNOWN -> 3
+@Composable
+private fun SortMenu(sort: NodeSort, onSelect: (NodeSort) -> Unit) {
+    var isOpen by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { isOpen = true }) {
+            Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = "Sort nodes, currently by ${sort.label}")
+        }
+        DropdownMenu(expanded = isOpen, onDismissRequest = { isOpen = false }) {
+            NodeSort.entries.forEach { option ->
+                DropdownMenuItem(
+                    text = { Text(option.label) },
+                    onClick = {
+                        onSelect(option)
+                        isOpen = false
+                    },
+                    trailingIcon = if (option == sort) {
+                        { Icon(Icons.Default.Check, contentDescription = "Selected") }
+                    } else null
+                )
+            }
+        }
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -497,7 +480,7 @@ fun AddHostDialog(
             }
         }
         if (initialNode == null && FleetNodeSupport.isBuiltInNode(inferredKeyHost)) {
-            messenger.notify(context, "$inferredKeyHost is a built-in node", FeedbackLevel.WARNING)
+            messenger.notify(context, "$inferredKeyHost already exists", FeedbackLevel.WARNING)
             return
         }
         val overrideToSave = if (authMode == HostSshAuthMode.GLOBAL_DEFAULT) {
@@ -549,9 +532,9 @@ fun AddHostDialog(
                 messenger.notify(
                     context,
                     when {
-                        skipProbe -> "Saved ${detected.hostname} (${authMode.label} SSH) — synced across Fleet, Services & Terminal"
+                        skipProbe -> "Saved ${detected.hostname}"
                         ok -> "Added ${detected.hostname} (${detected.architecture}, ${detected.containers.size} containers)"
-                        else -> "Added ${detected.hostname} (offline — will retry on next refresh)"
+                        else -> "Added ${detected.hostname} (offline, checked again on the next refresh)"
                     },
                     if (ok || skipProbe) FeedbackLevel.SUCCESS else FeedbackLevel.WARNING
                 )
@@ -559,7 +542,7 @@ fun AddHostDialog(
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                messenger.notify(context, "Probe failed: ${e.message}", FeedbackLevel.ERROR)
+                messenger.notify(context, "Check failed: ${e.message}", FeedbackLevel.ERROR)
             } finally {
                 isDetecting = false
             }
@@ -569,7 +552,7 @@ fun AddHostDialog(
     AlertDialog(
         onDismissRequest = { if (!isDetecting) onDismiss() },
         containerColor = AppColors.surface,
-        title = { Text(if (initialNode != null) "Edit server · ${initialNode.hostname}" else "Add server") },
+        title = { Text(if (initialNode != null) "Edit ${initialNode.hostname}" else "Add node") },
         text = {
             Column(
                 modifier = Modifier
@@ -578,7 +561,7 @@ fun AddHostDialog(
                 verticalArrangement = Arrangement.spacedBy(Spacing.sm)
             ) {
                 Text(
-                    text = "Standard setup uses global SSH credentials. Expand Extra settings for per-host password/key login, Tailscale IP, DNS, or roles.",
+                    text = "The address is enough. The SSH login from Settings is used unless you choose another one below.",
                     style = MaterialTheme.typography.bodySmall,
                     color = AppColors.textSecondary
                 )
@@ -628,7 +611,7 @@ fun AddHostDialog(
                     )
                     Spacer(Modifier.width(Spacing.xs))
                     Text(
-                        text = if (showExtraSettings) "Hide extra settings" else "Extra settings (Auth, Tailscale, DNS, Roles)",
+                        text = if (showExtraSettings) "Hide more settings" else "More settings: login, Tailscale, DNS",
                         style = MaterialTheme.typography.labelLarge
                     )
                 }
@@ -636,7 +619,7 @@ fun AddHostDialog(
                 AnimatedVisibility(visible = showExtraSettings) {
                     Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                         Text(
-                            text = "SSH login method",
+                            text = "SSH login",
                             style = MaterialTheme.typography.labelMedium,
                             color = AppColors.textPrimary
                         )
@@ -751,7 +734,7 @@ fun AddHostDialog(
                     onClick = { saveHost(skipProbe = true) },
                     enabled = canSubmit
                 ) {
-                    Text("Save only")
+                    Text("Save without checking")
                 }
                 Button(
                     onClick = { saveHost(skipProbe = false) },
@@ -760,11 +743,9 @@ fun AddHostDialog(
                     if (isDetecting) {
                         CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = AppColors.onStatus)
                         Spacer(Modifier.width(Spacing.sm))
-                        Text("Probing…")
+                        Text("Checking…")
                     } else {
-                        Icon(Icons.Default.Radar, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(Spacing.xs))
-                        Text(if (initialNode != null) "Probe & save" else "Probe & add")
+                        Text(if (initialNode != null) "Check and save" else "Check and add")
                     }
                 }
             }
@@ -783,8 +764,8 @@ fun AddHostDialog(
     if (confirmRemoveHost && onRemoveCustomHost != null) {
         AlertDialog(
             onDismissRequest = { confirmRemoveHost = false },
-            title = { Text("Remove ${initialNode?.hostname ?: "host"}?") },
-            text = { Text("Removes this custom host, its saved SSH login and its cached metrics from this device.") },
+            title = { Text("Remove ${initialNode?.hostname ?: "node"}?") },
+            text = { Text("Removes this node, its saved SSH login and its history from this phone. The server itself is not touched.") },
             confirmButton = {
                 TextButton(onClick = {
                     confirmRemoveHost = false

@@ -11,6 +11,7 @@ import com.opsdeck.app.model.FleetAlert
 import com.opsdeck.app.model.FleetNode
 import com.opsdeck.app.model.NodeBenchmarkResult
 import com.opsdeck.app.model.SslCertificateInfo
+import com.opsdeck.app.model.TriageIncident
 import com.opsdeck.app.model.FleetPoint
 import com.opsdeck.app.ui.components.PhoneStatus
 import com.opsdeck.app.ui.components.StatusLevel
@@ -58,7 +59,6 @@ internal fun MainScreenTabContent(
     tabStateHolder: SaveableStateHolder,
     nodeList: List<FleetNode>,
     activeAlerts: List<FleetAlert>,
-    healthScore: Int,
     aiGatewayStatus: AiGatewayStatus,
     sslCerts: List<SslCertificateInfo>,
     fleetSeries: List<FleetPoint>,
@@ -68,10 +68,7 @@ internal fun MainScreenTabContent(
     isRefreshingFleet: Boolean,
     isRefreshingAi: Boolean,
     lastFleetRefreshMs: Long,
-    liveRefreshSeconds: Int,
-    isLiveRefreshedThisSession: Boolean,
-    incidentCritical: Int,
-    incidentWarning: Int,
+    incidents: List<TriageIncident>,
     fleetRegionFilter: String?,
     toolsSegmentName: String,
     terminalFullScreenActive: Boolean,
@@ -121,7 +118,6 @@ internal fun MainScreenTabContent(
                     state = DashboardState(
                         nodes = nodeList,
                         alerts = activeAlerts,
-                        healthScore = healthScore,
                         aiStatus = aiGatewayStatus,
                         sslCerts = sslCerts,
                         fleetSeries = fleetSeries,
@@ -130,10 +126,7 @@ internal fun MainScreenTabContent(
                         routingMode = routingMode,
                         isRefreshing = isRefreshingFleet,
                         lastRefreshMs = lastFleetRefreshMs,
-                        liveRefreshSeconds = liveRefreshSeconds,
-                        isLiveRefreshedThisSession = isLiveRefreshedThisSession,
-                        incidentCritical = incidentCritical,
-                        incidentWarning = incidentWarning
+                        incidents = incidents
                     ),
                     onRefresh = onRefreshAll,
                     onOpenAlerts = onOpenAlerts,
@@ -143,7 +136,6 @@ internal fun MainScreenTabContent(
                     onOpenSsl = onOpenSsl,
                     onOpenDns = onOpenDns,
                     onAction = onDashboardAction,
-                    onOpenRegion = { regionCode -> onOpenNodesWithFilter(regionCode) },
                     onOpenTerminal = onOpenTerminal,
                     onOpenVpn = { onSelectTab(NavTab.VPN) },
                     onOpenConfigImport = onOpenConfigImport
@@ -288,14 +280,12 @@ internal fun dispatchDashboardAction(
     context: Context,
     scope: CoroutineScope,
     messenger: com.opsdeck.app.ui.components.AppMessenger,
-    onRefreshAll: () -> Unit,
     onPendingNodeAction: (String) -> Unit,
     onOpenNoc: () -> Unit,
     onOpenDiagnostics: () -> Unit,
     onOpenSpeedTest: () -> Unit
 ) {
     when (action) {
-        DashboardAction.REFRESH -> onRefreshAll()
         DashboardAction.SSH, DashboardAction.FILES, DashboardAction.LOGS, DashboardAction.REBOOT -> onPendingNodeAction(action.name)
         DashboardAction.NOC -> onOpenNoc()
         DashboardAction.DIAGNOSE -> onOpenDiagnostics()

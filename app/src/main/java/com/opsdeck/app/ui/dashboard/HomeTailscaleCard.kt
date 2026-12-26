@@ -34,7 +34,7 @@ import com.opsdeck.app.ui.theme.Spacing
 
 /** Home dashboard card: read-only Tailscale status. Tapping opens the Tailscale app; OpsDeck never controls it. */
 @Composable
-fun HomeTailscaleCard(viewModel: TailscaleStatusViewModel = viewModel()) {
+fun HomeTailscaleCard(modifier: Modifier = Modifier, viewModel: TailscaleStatusViewModel = viewModel()) {
     val context = LocalContext.current
     val ui by viewModel.state.collectAsStateWithLifecycle()
     val local = ui.local
@@ -56,15 +56,19 @@ fun HomeTailscaleCard(viewModel: TailscaleStatusViewModel = viewModel()) {
         null
     }
 
+    // Nothing to show or open without the app
+    if (ui.loaded && !local.installed) return
+
     AppCard(
+        modifier = modifier,
         onClick = openTailscale,
         onClickLabel = if (openTailscale != null) "Open Tailscale" else null,
-        contentPadding = PaddingValues(horizontal = Spacing.md, vertical = Spacing.sm)
+        contentPadding = PaddingValues(horizontal = Spacing.lg, vertical = Spacing.md)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Icon(
                 imageVector = Icons.Default.Hub,

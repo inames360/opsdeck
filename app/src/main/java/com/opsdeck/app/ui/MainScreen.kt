@@ -153,7 +153,6 @@ fun MainScreen(
     val aiGatewayStatus = fleetState.aiGatewayStatus
     val sslCerts = fleetState.sslCerts
     val lastFleetRefreshMs = fleetState.lastFleetRefreshMs
-    val isLiveRefreshedThisSession = fleetState.isLiveRefreshedThisSession
     val savedNodesLoaded = fleetState.savedNodesLoaded
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     LaunchedEffect(fleetViewModel, lifecycleOwner) {
@@ -370,7 +369,6 @@ fun MainScreen(
             context = context,
             scope = scope,
             messenger = messenger,
-            onRefreshAll = { triggerLiveFleetProbe(); triggerAiGatewayProbe(); triggerSslCertProbe() },
             onPendingNodeAction = { pendingNodeActionName = it },
             onOpenNoc = { showNocConsole = true },
             onOpenDiagnostics = { showDiagnosticsSheet = true },
@@ -554,7 +552,6 @@ fun MainScreen(
                                 tabStateHolder = tabStateHolder,
                                 nodeList = nodeList,
                                 activeAlerts = activeAlerts,
-                                healthScore = healthScore,
                                 aiGatewayStatus = aiGatewayStatus,
                                 sslCerts = sslCerts,
                                 fleetSeries = fleetSeries,
@@ -564,10 +561,7 @@ fun MainScreen(
                                 isRefreshingFleet = isRefreshingFleet,
                                 isRefreshingAi = isRefreshingAi,
                                 lastFleetRefreshMs = lastFleetRefreshMs,
-                                liveRefreshSeconds = liveRefreshSeconds,
-                                isLiveRefreshedThisSession = isLiveRefreshedThisSession,
-                                incidentCritical = incidentCritical,
-                                incidentWarning = incidentWarning,
+                                incidents = incidents,
                                 fleetRegionFilter = fleetRegionFilter,
                                 toolsSegmentName = toolsSegmentName,
                                 terminalFullScreenActive = terminalFullScreenActive,

@@ -93,30 +93,6 @@ internal fun VpnPageHeader(title: String, onBack: () -> Unit, actions: @Composab
     }
 }
 
-/** Small heading above a card. */
-@Composable
-internal fun VpnSectionTitle(text: String, modifier: Modifier = Modifier, action: @Composable RowScope.() -> Unit = {}) {
-    Row(modifier = modifier.fillMaxWidth().heightIn(min = 32.dp).padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.labelLarge,
-            color = AppColors.textSecondary,
-            modifier = Modifier.weight(1f).semantics { heading() }
-        )
-        action()
-    }
-}
-
-/** A titled card of rows; the rows bring their own side padding. */
-@Composable
-internal fun SettingsGroup(title: String, content: @Composable ColumnScope.() -> Unit) {
-    Column {
-        VpnSectionTitle(title)
-        Spacer(Modifier.height(4.dp))
-        AppCard(contentPadding = PaddingValues(vertical = 4.dp), content = content)
-    }
-}
-
 /** Rows that follow each other look like one card: only the first and last one have round corners. */
 internal fun groupedRowShape(index: Int, count: Int) = when {
     count == 1 -> RoundedCornerShape(20.dp)

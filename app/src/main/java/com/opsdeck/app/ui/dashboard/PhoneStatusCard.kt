@@ -1,5 +1,7 @@
 package com.opsdeck.app.ui.dashboard
 
+import androidx.compose.foundation.layout.fillMaxWidth
+import com.opsdeck.app.ui.components.SectionTitle
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -26,7 +28,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.opsdeck.app.ui.components.AppCard
 import com.opsdeck.app.ui.components.PhoneStatus
-import com.opsdeck.app.ui.components.SectionHeader
 import com.opsdeck.app.ui.components.StatusChip
 import com.opsdeck.app.ui.components.StatusLevel
 import com.opsdeck.app.ui.components.color
@@ -38,9 +39,10 @@ import java.util.Locale
 @Composable
 fun PhoneStatusCard(phone: PhoneStatus, routingMode: String, modifier: Modifier = Modifier) {
     val needsVpn = routingMode == "tailscale" && !phone.isVpnActive
-    AppCard(modifier = modifier) {
-        SectionHeader(title = "This phone", subtitle = "Connection used to reach the fleet")
-        Spacer(Modifier.height(Spacing.md))
+    Column(modifier = modifier) {
+        SectionTitle("This phone")
+        Spacer(Modifier.height(Spacing.xs))
+        AppCard(modifier = Modifier.fillMaxWidth()) {
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
             PhoneFact(
                 icon = if (phone.isCharging) Icons.Default.BatteryChargingFull else Icons.Default.BatteryStd,
@@ -61,7 +63,7 @@ fun PhoneStatusCard(phone: PhoneStatus, routingMode: String, modifier: Modifier 
                 icon = if (phone.networkType == "Wi-Fi") Icons.Default.Wifi else Icons.Default.SettingsEthernet,
                 label = "Network",
                 value = phone.networkType,
-                detail = if (phone.isMetered) "Metered · speed tests use data" else "Unmetered",
+                detail = if (phone.isMetered) "Metered" else "Not metered",
                 level = if (phone.isOnline) StatusLevel.OK else StatusLevel.CRITICAL,
                 modifier = Modifier.weight(1f)
             )
@@ -73,12 +75,12 @@ fun PhoneStatusCard(phone: PhoneStatus, routingMode: String, modifier: Modifier 
             Icon(imageVector = Icons.Default.VpnLock, contentDescription = null, tint = AppColors.textSecondary, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(Spacing.md))
             Column(modifier = Modifier.weight(1f)) {
-                Text(text = "VPN / Tailscale", style = MaterialTheme.typography.bodyLarge, color = AppColors.textPrimary)
+                Text(text = "VPN / Tailscale", style = MaterialTheme.typography.titleSmall, color = AppColors.textPrimary)
                 Text(
                     text = when {
-                        needsVpn -> "Routing is Tailscale-only but no VPN is active"
-                        phone.isVpnActive -> "Active · routing: ${routingLabel(routingMode)}"
-                        else -> "Not active · routing: ${routingLabel(routingMode)}"
+                        needsVpn -> "Turn on Tailscale: nodes are only reachable through it"
+                        phone.isVpnActive -> "Nodes are reached by ${routingLabel(routingMode)}"
+                        else -> "Nodes are reached by ${routingLabel(routingMode)}"
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = if (needsVpn) AppColors.danger else AppColors.textSecondary
@@ -93,13 +95,14 @@ fun PhoneStatusCard(phone: PhoneStatus, routingMode: String, modifier: Modifier 
                 }
             )
         }
+        }
     }
 }
 
 private fun routingLabel(mode: String): String = when (mode) {
     "public" -> "public IP"
     "tailscale" -> "Tailscale only"
-    else -> "dual (Tailscale first)"
+    else -> "Tailscale first, then public IP"
 }
 
 @Composable

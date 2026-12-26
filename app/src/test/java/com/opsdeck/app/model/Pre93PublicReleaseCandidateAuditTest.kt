@@ -33,12 +33,12 @@ class Pre93PublicReleaseCandidateAuditTest {
         }
 
         val gradle = File(root, "app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 10_000_124"))
-        assertTrue(gradle.contains("""versionName = "1.0.0-rc.24""""))
+        assertTrue(gradle.contains("versionCode = 10_000_125"))
+        assertTrue(gradle.contains("""versionName = "1.0.0-rc.25""""))
 
         listOf("README.md", "ARCHITECTURE.md", "CHANGELOG.md", "PROJECT_CONTEXT.json", "docs/config-format.md").forEach { rel ->
             val text = File(root, rel).readText()
-            assertTrue("Missing 1.0.0-rc.24 in $rel", text.contains("1.0.0-rc.24"))
+            assertTrue("Missing 1.0.0-rc.25 in $rel", text.contains("1.0.0-rc.25"))
         }
 
         listOf("CONTRIBUTING.md", "SECURITY.md", ".github/workflows/android-ci.yml", ".github/workflows/release.yml").forEach { rel ->

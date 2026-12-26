@@ -180,7 +180,6 @@ class ScreenRenderTest {
             state = DashboardState(
                 nodes = nodes,
                 alerts = alerts,
-                healthScore = FleetHealthMonitor.calculateHealthScore(nodes, alerts),
                 aiStatus = SampleFleetData.aiStatus(),
                 sslCerts = SampleFleetData.sslCerts(),
                 fleetSeries = SampleFleetData.fleetSeries(),
@@ -188,17 +187,16 @@ class ScreenRenderTest {
                 phone = SampleFleetData.phone(),
                 routingMode = "dual",
                 isRefreshing = false,
-                lastRefreshMs = System.currentTimeMillis() - 12_000,
-                liveRefreshSeconds = 60
+                lastRefreshMs = System.currentTimeMillis() - 12_000
             ),
             onRefresh = {}, onOpenAlerts = {}, onOpenNode = {}, onOpenNodes = {}, onOpenServices = {},
-            onOpenSsl = {}, onOpenDns = {}, onAction = {}
+            onOpenSsl = {}, onOpenDns = {}, onAction = {}, onOpenTerminal = {}
         )
     }
 
     @Composable
     private fun Nodes() {
-        FleetScreen(nodes = nodes, onNodeSelect = {}, onCopyIp = {}, onAddHost = {}, nodeBeats = SampleFleetData.nodeBeats(nodes))
+        FleetScreen(nodes = nodes, onNodeSelect = {}, onCopyIp = {}, onAddHost = {}, nodeBeats = SampleFleetData.nodeBeats(nodes), onOpenTerminal = {})
     }
 
     @Composable
@@ -233,6 +231,8 @@ class ScreenRenderTest {
     }
 
     @Test fun dashboardDark() = render("dashboard", ThemeMode.DARK) { WithChrome(NavTab.DASHBOARD) { Dashboard() } }
+    @Test @Config(qualifiers = TALL) fun dashboardTall() = render("dashboard_full", ThemeMode.DARK) { WithChrome(NavTab.DASHBOARD) { Dashboard() } }
+    @Test @Config(qualifiers = TALL) fun dashboardTallLight() = render("dashboard_full", ThemeMode.LIGHT) { WithChrome(NavTab.DASHBOARD) { Dashboard() } }
     @Test fun dashboardLight() = render("dashboard", ThemeMode.LIGHT) { WithChrome(NavTab.DASHBOARD) { Dashboard() } }
     @Test fun nodesDark() = render("nodes", ThemeMode.DARK) { WithChrome(NavTab.NODES) { Nodes() } }
     @Test fun nodesLight() = render("nodes", ThemeMode.LIGHT) { WithChrome(NavTab.NODES) { Nodes() } }
@@ -301,6 +301,15 @@ class ScreenRenderTest {
     }
     @Test fun dnsLight() = render("sheet_dns", ThemeMode.LIGHT) {
         OverDashboard { AppBottomSheet(onDismiss = {}) { DnsScreen(nodes = nodes, onVerifyDns = {}, onClose = {}) } }
+    }
+    @Test @Config(qualifiers = TALL) fun nodeDetailTall() = render("sheet_node_full", ThemeMode.DARK) {
+        OverDashboard {
+            NodeDetailSheet(node = nodes.first { it.hostname == "charlie" }, history = SampleFleetData.nodeHistory(), onDismiss = {}, onCopyText = {}, onOpenSshTerminal = {})
+        }
+    }
+    @Test fun nodesLargeFont() {
+        org.robolectric.RuntimeEnvironment.setFontScale(1.5f)
+        render("nodes_font150", ThemeMode.DARK) { WithChrome(NavTab.NODES) { Nodes() } }
     }
     @Test fun nodeDetailDark() = render("sheet_node", ThemeMode.DARK) {
         OverDashboard {

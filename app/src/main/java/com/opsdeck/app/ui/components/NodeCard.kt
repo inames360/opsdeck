@@ -1,5 +1,12 @@
 package com.opsdeck.app.ui.components
 
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,10 +20,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.NetworkCheck
-import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Terminal
-import androidx.compose.material.icons.filled.ViewInAr
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -27,14 +31,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.opsdeck.app.model.FleetNode
-import com.opsdeck.app.model.RealNetworkProbeEngine
 import com.opsdeck.app.ui.theme.AppColors
 import com.opsdeck.app.ui.theme.AppTextStyles
 import com.opsdeck.app.ui.theme.Spacing
 
 /**
- * Inventory card: status + identity on top, CPU/RAM/disk bars in the middle, latency/uptime/containers below.
- * Includes a 1-tap SSH terminal launch button so operators can open a shell in 1 tap instead of 3.
+ * One node of the inventory: what it is, what is wrong with it, and how busy it is. A tap opens it, the terminal is one
+ * tap away, everything else is in its menu.
  */
 @Composable
 fun NodeCard(
@@ -48,14 +51,12 @@ fun NodeCard(
 ) {
     val level = node.healthLevel()
     val res = node.resources
-    val hasValidPing = node.isOnline &&
-        node.networkSpeed.pingMs > 0 &&
-        RealNetworkProbeEngine.validatePingSanity(node, node.networkSpeed.pingMs.toLong(), node.networkSpeed.lastMeasuredRoute)
+    val problems = remember(node) { node.problemLabels() }
     AppCard(
         modifier = modifier.fillMaxWidth(),
         onClick = onClick,
         onClickLabel = "Open ${node.hostname} details",
-        contentPadding = PaddingValues(start = Spacing.lg, top = Spacing.md, end = Spacing.xs, bottom = Spacing.md)
+        contentPadding = PaddingValues(start = Spacing.lg, top = Spacing.sm, end = Spacing.xs, bottom = Spacing.md)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             StatusDot(level = level, size = 12.dp)
@@ -63,7 +64,7 @@ fun NodeCard(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = node.hostname,
-                    style = MaterialTheme.typography.titleMedium.merge(AppTextStyles.metricMedium),
+                    style = MaterialTheme.typography.titleMedium,
                     color = AppColors.textPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -76,7 +77,6 @@ fun NodeCard(
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            StatusChip(text = node.healthLabel(), level = level)
             if (onOpenTerminal != null) {
                 IconButton(onClick = { onOpenTerminal(node) }) {
                     Icon(
@@ -86,70 +86,93 @@ fun NodeCard(
                     )
                 }
             }
-            if (onEditHost != null) {
-                IconButton(onClick = { onEditHost(node) }) {
-                    Icon(
-                        imageVector = Icons.Default.Edit,
-                        contentDescription = "Edit ${node.hostname}",
-                        tint = AppColors.textMuted
-                    )
-                }
-            }
-            IconButton(onClick = { onCopyIp(node.publicIp) }) {
-                Icon(imageVector = Icons.Default.ContentCopy, contentDescription = "Copy ${node.hostname} public IP", tint = AppColors.textMuted)
-            }
+            NodeMenu(node, onCopyIp, onEditHost)
         }
-        Spacer(Modifier.height(Spacing.sm))
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(end = Spacing.md),
-            horizontalArrangement = Arrangement.spacedBy(Spacing.md)
-        ) {
-            MiniMetric("CPU", res.cpuFraction, node.cpuLevel(), Modifier.weight(1f))
-            MiniMetric("RAM", res.memoryUsedFraction, node.memLevel(), Modifier.weight(1f))
-            MiniMetric("Disk", res.diskUsedFraction, node.diskLevel(), Modifier.weight(1f))
+        if (problems.isNotEmpty()) {
+            Text(
+                text = problems.joinToString(" · "),
+                style = MaterialTheme.typography.bodyMedium,
+                color = level.textOnTint(),
+                modifier = Modifier.padding(start = 24.dp, end = Spacing.md, top = 2.dp)
+            )
         }
-        Spacer(Modifier.height(Spacing.sm))
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(end = Spacing.md),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Spacing.md)
-        ) {
-            InfoLine(
-                icon = Icons.Default.NetworkCheck,
-                text = when {
-                    !node.isOnline -> "--"
-                    hasValidPing && node.networkSpeed.hopCount > 0 ->
-                        "${node.networkSpeed.pingMs} ms (${node.networkSpeed.hopCount}n) · ${node.networkSpeed.lastMeasuredRoute}"
-                    hasValidPing ->
-                        "${node.networkSpeed.pingMs} ms · ${node.networkSpeed.lastMeasuredRoute}"
-                    node.networkSpeed.lastMeasuredRoute.contains("Suspicious", ignoreCase = true) ->
-                        node.networkSpeed.lastMeasuredRoute
-                    else -> "--"
-                },
-                tint = if (node.isOnline) node.pingLevel().color() else AppColors.textMuted
-            )
-            InfoLine(
-                icon = Icons.Default.Schedule,
-                text = res.uptime.takeIf { it.isNotBlank() && it != "--" }?.let { "up ${compactUptime(it)}" } ?: "uptime --"
-            )
-            InfoLine(icon = Icons.Default.ViewInAr, text = "${res.dockerContainers}")
-            // The role tag takes what is left and ellipsizes, instead of squeezing the uptime down to "…"
-            Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-                TagChip(text = node.roles.firstOrNull() ?: node.provider)
+        // An unreachable node has no current numbers, so it shows none
+        if (node.isOnline) {
+            Spacer(Modifier.height(Spacing.md))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(end = Spacing.md),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.lg)
+            ) {
+                MiniMetric("CPU", res.cpuFraction, node.cpuLevel(), Modifier.weight(1f))
+                MiniMetric("Memory", res.memoryUsedFraction, node.memLevel(), Modifier.weight(1f))
+                MiniMetric("Disk", res.diskUsedFraction, node.diskLevel(), Modifier.weight(1f))
             }
         }
         if (beats.isNotEmpty()) {
-            Spacer(Modifier.height(Spacing.sm))
+            Spacer(Modifier.height(Spacing.md))
             HeartbeatBar(
                 beats = beats,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(end = Spacing.md)
             )
+        }
+        val facts = nodeFacts(node)
+        if (facts.isNotEmpty()) {
+            Spacer(Modifier.height(Spacing.sm))
+            Text(
+                text = facts.joinToString(" · "),
+                style = MaterialTheme.typography.bodySmall,
+                color = AppColors.textSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(end = Spacing.md)
+            )
+        }
+    }
+}
+
+/** Latency, uptime and containers; only what is known. */
+internal fun nodeFacts(node: FleetNode): List<String> = buildList {
+    if (node.isUnprobed) add("Not checked yet")
+    if (!node.isOnline) return@buildList
+    when {
+        node.hasValidPing -> add("${node.networkSpeed.pingMs} ms")
+        node.networkSpeed.lastMeasuredRoute.contains("Suspicious", ignoreCase = true) -> add(node.networkSpeed.lastMeasuredRoute)
+    }
+    node.resources.uptime.takeIf { it.isNotBlank() && it != "--" }?.let { add("up ${compactUptime(it)}") }
+    val containers = node.resources.dockerContainers
+    if (containers > 0) add("$containers container${if (containers == 1) "" else "s"}")
+}
+
+@Composable
+private fun NodeMenu(node: FleetNode, onCopyIp: (String) -> Unit, onEditHost: ((FleetNode) -> Unit)?) {
+    var isOpen by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { isOpen = true }) {
+            Icon(Icons.Default.MoreVert, contentDescription = "More for ${node.hostname}", tint = AppColors.textSecondary)
+        }
+        DropdownMenu(expanded = isOpen, onDismissRequest = { isOpen = false }) {
+            DropdownMenuItem(
+                text = { Text("Copy public IP") },
+                leadingIcon = { Icon(Icons.Default.ContentCopy, contentDescription = null) },
+                onClick = {
+                    isOpen = false
+                    onCopyIp(node.publicIp)
+                }
+            )
+            if (onEditHost != null) {
+                DropdownMenuItem(
+                    text = { Text("Edit node") },
+                    leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
+                    onClick = {
+                        isOpen = false
+                        onEditHost(node)
+                    }
+                )
+            }
         }
     }
 }

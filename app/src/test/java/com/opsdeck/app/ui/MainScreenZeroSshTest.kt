@@ -79,7 +79,7 @@ class MainScreenZeroSshTest {
         assertEquals(0, SshConnectionManager.acquireCallCount())
 
         // 3. Verify ISSUE-01 first-probe banner is visible on Dashboard when all nodes are unprobed, with zero SSH calls
-        composeRule.onNodeWithText("Tap Refresh to run the first probe").assertExists()
+        composeRule.onNodeWithText("Check your nodes for the first time").assertExists()
         assertEquals(0, fakeConnectCalls.get())
 
         // 4. Switch through every bottom navigation tab (Home, Nodes, Services, Terminal, Tools)
@@ -92,7 +92,7 @@ class MainScreenZeroSshTest {
             composeRule.mainClock.advanceTimeBy(1_000)
             composeRule.mainClock.advanceTimeBy(1_000)
             if (tab == NavTab.DASHBOARD || tab == NavTab.NODES) {
-                composeRule.onNodeWithText("Tap Refresh to run the first probe").assertExists()
+                composeRule.onNodeWithText("Check your nodes for the first time").assertExists()
             }
             assertEquals("Zero SSH connects expected after switching to ${tab.title}", 0, fakeConnectCalls.get())
             assertEquals("Zero acquire calls expected after switching to ${tab.title}", 0, SshConnectionManager.acquireCallCount())
