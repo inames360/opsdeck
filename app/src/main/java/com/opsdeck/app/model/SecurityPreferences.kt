@@ -440,6 +440,21 @@ class SecurityPreferences(context: Context) {
         }
     }
 
+    /** An unknown kind (from a newer version) is left out, and a target has to be a country code or direct. */
+    @Suppress("USELESS_ELVIS", "SENSELESS_COMPARISON", "UNNECESSARY_SAFE_CALL")
+    private fun cleanTrafficRoutes(routes: List<com.opsdeck.app.vpn.TrafficRoute?>?): List<com.opsdeck.app.vpn.TrafficRoute>? =
+        routes?.mapNotNull { route ->
+            if (route == null || route.kind == null) return@mapNotNull null
+            val target = route.target?.trim()?.uppercase().orEmpty()
+            val isKnown = target == com.opsdeck.app.vpn.TrafficRoute.DIRECT || (target.length in 2..3 && target.all { it in 'A'..'Z' })
+            route.copy(
+                target = if (isKnown) target else "",
+                addedApps = cleanStrings(route.addedApps),
+                removedApps = cleanStrings(route.removedApps),
+                sites = cleanStrings(route.sites).mapNotNull { com.opsdeck.app.vpn.AdBlockListManager.normalizeCustomDomain(it) }.distinct()
+            )
+        }?.distinctBy { it.kind }
+
     @Suppress("USELESS_ELVIS", "SENSELESS_COMPARISON")
     /** Gson fills lists without checking for nulls, and a hand-edited file may hold blanks and repeats. */
     private fun cleanStrings(values: List<String?>?): List<String> =
@@ -511,6 +526,7 @@ class SecurityPreferences(context: Context) {
             bypassModeApps = base.bypassModeApps?.let(::cleanStrings),
             chooserSwitchesOff = base.chooserSwitchesOff?.let(::cleanStrings),
             customPerAppPresets = safeCustomPresets,
+            trafficRoutes = cleanTrafficRoutes(base.trafficRoutes),
             switchRule = base.switchRule ?: com.opsdeck.app.vpn.VpnServerSwitchRule.MANUAL_FAILOVER,
             preferredCountryCode = base.preferredCountryCode ?: "",
             autoCheckIntervalMinutes = com.opsdeck.app.vpn.VpnAutoCheckInterval.fromMinutes(base.autoCheckIntervalMinutes).minutes,

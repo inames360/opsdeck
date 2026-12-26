@@ -11,6 +11,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import libv2ray.CoreCallbackHandler
 import libv2ray.CoreController
 import libv2ray.Libv2ray
+import libv2ray.ProcessFinder
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
@@ -134,6 +135,7 @@ object XrayCoreBridge {
         gen: Long,
         configJson: String,
         tunFd: Int,
+        appFinder: ProcessFinder?,
         onStatus: (code: Long, message: String) -> Unit
     ): Result<Unit> {
         val override = coreStarterOverride
@@ -166,6 +168,7 @@ object XrayCoreBridge {
             }
             val controller = Libv2ray.newCoreController(handler)
                 ?: return Result.failure(IllegalStateException("Libv2ray.newCoreController returned null"))
+            if (appFinder != null) controller.registerProcessFinder(appFinder)
             controller.startLoop(configJson, tunFd)
             if (startGeneration.get() != gen || stopping.get()) {
                 stopControllerSafely(controller)
@@ -203,7 +206,7 @@ object XrayCoreBridge {
         lastGenerationChangeMs.set(System.currentTimeMillis())
         lastGenerationChangeMonoMs.set(monotonicNowMs())
         stopping.set(false)
-        return startBlockingForGeneration(gen, configJson, tunFd, onStatus)
+        return startBlockingForGeneration(gen, configJson, tunFd, appFinder = null, onStatus)
     }
 
     /**
@@ -218,6 +221,8 @@ object XrayCoreBridge {
         configJson: String,
         tunFd: Int,
         timeoutMs: Long,
+        /** Names the app of a connection; needed when the configuration has rules for apps. */
+        appFinder: ProcessFinder? = null,
         onTimedOut: () -> Unit = {},
         onStatus: (code: Long, message: String) -> Unit = { _, _ -> }
     ): Result<Unit> {
@@ -228,7 +233,7 @@ object XrayCoreBridge {
         lastGenerationChangeMonoMs.set(monotonicNowMs())
         stopping.set(false)
         val deferred = startScope.async {
-            startBlockingForGeneration(gen, configJson, tunFd, onStatus)
+            startBlockingForGeneration(gen, configJson, tunFd, appFinder, onStatus)
         }
         val result = try {
             withTimeoutOrNull(timeoutMs) {
@@ -401,7 +406,9 @@ object XrayCoreBridge {
         val proxyRxBytes: Long = 0L,
         val proxyTxBytes: Long = 0L,
         val directRxBytes: Long = 0L,
-        val directTxBytes: Long = 0L
+        val directTxBytes: Long = 0L,
+        /** Part of [proxyRxBytes] that came through the server of a route, not the main one. */
+        val routedRxBytes: Long = 0L
     )
 
     /**
@@ -418,7 +425,8 @@ object XrayCoreBridge {
                 OutboundStatsDelta()
             }
         }
-        if (delta.proxyRxBytes > 0L) {
+        // Only the main server's own traffic proves that it works
+        if (delta.proxyRxBytes > delta.routedRxBytes) {
             recordProxyDownlinkActivity()
         }
         return delta
@@ -430,13 +438,16 @@ object XrayCoreBridge {
         var proxyTx = 0L
         var directRx = 0L
         var directTx = 0L
+        var routedRx = 0L
         raw.split(';').forEach { entry ->
             val parts = entry.trim().split(',')
             if (parts.size == 3) {
                 val tag = parts[0].trim().lowercase()
                 val dir = parts[1].trim().lowercase()
                 val value = parts[2].trim().toLongOrNull()?.coerceAtLeast(0L) ?: 0L
-                when (tag) {
+                val isRouted = tag.startsWith(TrafficRouteTags.PREFIX)
+                if (isRouted && dir == "downlink") routedRx += value
+                when (if (isRouted) "proxy" else tag) {
                     "proxy" -> if (dir == "downlink") proxyRx += value else if (dir == "uplink") proxyTx += value
                     "direct" -> if (dir == "downlink") directRx += value else if (dir == "uplink") directTx += value
                 }
@@ -446,7 +457,8 @@ object XrayCoreBridge {
             proxyRxBytes = proxyRx,
             proxyTxBytes = proxyTx,
             directRxBytes = directRx,
-            directTxBytes = directTx
+            directTxBytes = directTx,
+            routedRxBytes = routedRx
         )
     }
 }

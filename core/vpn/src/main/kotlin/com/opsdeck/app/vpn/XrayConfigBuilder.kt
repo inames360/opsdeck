@@ -52,6 +52,9 @@ data class ParsedVlessConfig(
 
 object XrayConfigBuilder {
 
+    /** Asked through a route server to see whether it still works. */
+    const val DEFAULT_ROUTE_PROBE_URL = "https://cp.cloudflare.com/generate_204"
+
     private val compactGson = com.opsdeck.app.model.JsonCodecs.compact
     private const val EMPTY_ARRAY = "[]"
     const val GEOSITE_ADS_RULE = "geosite:category-ads-all"
@@ -237,6 +240,10 @@ object XrayConfigBuilder {
         lanHttpPort: Int = XrayAdBlockConfigSupport.DEFAULT_LAN_HTTP_PORT,
         /** Allowed domains that belong to China: they keep the direct route and AliDNS while CN bypass is on. */
         cnAllowedDomains: Set<String> = emptySet(),
+        aiAllowedDomains: Set<String> = emptySet(),
+        /** Traffic that takes another way out than this server. */
+        trafficRoutes: List<TrafficRouteRule> = emptyList(),
+        routeProbeUrl: String = DEFAULT_ROUTE_PROBE_URL,
         blockedSitesLogPath: String? = null
     ): String {
         val rawParsed = parseProxyUri(vlessUri)
@@ -246,6 +253,7 @@ object XrayConfigBuilder {
             throw IllegalArgumentException(reason)
         }
 
+        val routes = TrafficRouteSections(trafficRoutes)
         val plan = VpnRoutePlan(
             serverAddress = parsed.address,
             routingMode = routingMode,
@@ -259,7 +267,9 @@ object XrayConfigBuilder {
             allowLanProxy = allowLanProxy,
             customAllowedDomains = customAllowedDomains,
             cnAllowedDomains = cnAllowedDomains,
-            sshProxyUser = localSshProxyUser
+            sshProxyUser = localSshProxyUser,
+            routes = routes,
+            aiAllowedDomains = aiAllowedDomains
         )
         val baseDomains = if (includeDefaultDomains) DEFAULT_ADBLOCK_DOMAINS else emptyList()
 
@@ -295,6 +305,7 @@ object XrayConfigBuilder {
             add(XrayAdBlockConfigSupport.buildDirectOutbound())
             add(XrayAdBlockConfigSupport.buildBlockOutbound())
             if (enableTunInbound) add(XrayConfigSections.dnsOutbound())
+            routes.addOutbounds(this)
         })
 
         val blockedDomains = if (!adBlockEnabled) null else XrayAdBlockConfigSupport.serializeBlockedDomainsArrayJson(
@@ -308,6 +319,7 @@ object XrayConfigBuilder {
         root.add("routing", JsonObject().apply {
             addProperty("domainStrategy", plan.domainStrategy)
             add("rules", plan.routingRules(hasBlockedDomains = blockedDomains != null))
+            routes.addBalancers(root, this, routeProbeUrl, lowPowerMode)
         })
 
         return finalizeConfigJson(root, blockedDomains)

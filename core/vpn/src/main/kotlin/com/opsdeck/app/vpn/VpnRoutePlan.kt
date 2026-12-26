@@ -21,18 +21,25 @@ internal class VpnRoutePlan(
     private val allowLanProxy: Boolean,
     customAllowedDomains: List<String>,
     cnAllowedDomains: Set<String>,
-    private val sshProxyUser: String = ""
+    private val sshProxyUser: String = "",
+    private val routes: TrafficRouteSections = TrafficRouteSections(emptyList()),
+    /** Allowed domains of AI services, needed only while those have a way out of their own. */
+    private val aiAllowedDomains: Set<String> = emptySet()
 ) {
     private val bypassCountries: List<String> = if (routingMode == VpnRoutingMode.GLOBAL_NO_ROUTING) {
         emptyList()
     } else {
         XrayConfigBuilder.normalizeGeoIpBypassCountries(routingMode.builtInGeoIpCountries + bypassGeoIpCountries)
     }
-    private val bypassCn = "CN" in bypassCountries
+    private val chinaRoute = routes.ruleFor(TrafficKind.CHINA)
+    private val hongKongRoute = routes.ruleFor(TrafficKind.HONG_KONG)
+
+    /** True when China goes direct, so its names are asked at a Chinese resolver too. */
+    private val bypassCn = "CN" in bypassCountries || chinaRoute?.exit == RouteExit.Direct
     private val bypassHk = "HK" in bypassCountries
 
-    /** The VPN server's own name, when it is not an IP address. It has to be resolved outside the tunnel. */
-    private val serverName: String? = serverAddress.trim().lowercase().takeIf { host ->
+    /** The servers' own names, where they are not IP addresses. They have to be resolved outside the tunnel. */
+    private val serverNames: List<String> = (listOf(serverAddress) + routes.serverAddresses).map { it.trim().lowercase() }.distinct().filter { host ->
         host.isNotEmpty() && !host.contains(":") && !host.matches(Regex("""^\d+\.\d+\.\d+\.\d+$"""))
     }
 
@@ -40,8 +47,8 @@ internal class VpnRoutePlan(
         if (adBlockEnabled) XrayAdBlockConfigSupport.normalizeAllowedSet(customAllowedDomains) else emptySet()
 
     // Allowing a domain must only undo the ad block, not pull a bypassed China / HK domain into the proxy.
-    private val cnDirectAllowed: Set<String> =
-        if (bypassCn && hasGeoData) allowedSet.filterTo(LinkedHashSet()) { it in cnAllowedDomains } else emptySet()
+    private val cnAllowed: Set<String> = if (hasGeoData) allowedSet.filterTo(LinkedHashSet()) { it in cnAllowedDomains } else emptySet()
+    private val cnDirectAllowed: Set<String> = if (bypassCn) cnAllowed else emptySet()
     private val directAllowed: Set<String> =
         if (bypassHk) cnDirectAllowed + allowedSet.filter { it.endsWith(".hk") } else cnDirectAllowed
 
@@ -60,10 +67,10 @@ internal class VpnRoutePlan(
                 add("full:dns.alidns.com")
                 add("full:cloudflare-dns.com")
             }
-            if (serverName != null) add("full:$serverName")
+            serverNames.forEach { add("full:$it") }
         }
         if (bootstrapNames.isNotEmpty()) add(XrayConfigSections.limitedDnsServer(ALIDNS_IPS.first(), bootstrapNames))
-        if (serverName != null) add(XrayConfigSections.limitedDnsServer(BOOTSTRAP_FALLBACK_IP, listOf("full:$serverName")))
+        if (serverNames.isNotEmpty()) add(XrayConfigSections.limitedDnsServer(BOOTSTRAP_FALLBACK_IP, serverNames.map { "full:$it" }))
 
         // China domains are answered by the geosite:cn AliDNS server instead.
         val allowDnsDomains = allowedSet - cnDirectAllowed
@@ -95,11 +102,15 @@ internal class VpnRoutePlan(
             XrayAdBlockConfigSupport.buildStrictDnsGuardRules().forEach { add(it) }
         }
         if (tunInbound) add(XrayConfigSections.blockQuicRule())
+        if (bypassCountries.isNotEmpty() || routes.rules.isNotEmpty()) addSshRules(this)
+        addTrafficRouteRules(this)
         if (bypassCountries.isNotEmpty()) addCountryRules(this)
     }
 
     private fun addAdBlockRules(rules: JsonArray, hasBlockedDomains: Boolean) {
-        val proxyAllowed = allowedSet - directAllowed
+        val routed = addAllowedRouteRules(rules)
+        val directAllowed = this.directAllowed - routed
+        val proxyAllowed = allowedSet - routed - directAllowed
         if (directAllowed.isNotEmpty()) rules.add(XrayAdBlockConfigSupport.buildAllowlistRoutingRule(directAllowed, outboundTag = "direct"))
         if (proxyAllowed.isNotEmpty()) rules.add(XrayAdBlockConfigSupport.buildAllowlistRoutingRule(proxyAllowed, outboundTag = "proxy"))
         if (hasBlockedDomains) rules.add(XrayConfigSections.blockedDomainsRule())
@@ -111,22 +122,76 @@ internal class VpnRoutePlan(
 
     /** GFW anti-poisoning: only the bootstrap resolvers and AliDNS are reached directly, all other DNS uses the proxy. */
     private fun addResolverRules(rules: JsonArray) {
-        if (bypassCn || serverName != null) {
-            val directIps = if (serverName != null) ALIDNS_IPS + BOOTSTRAP_FALLBACK_IP else ALIDNS_IPS
+        if (bypassCn || serverNames.isNotEmpty()) {
+            val directIps = if (serverNames.isNotEmpty()) ALIDNS_IPS + BOOTSTRAP_FALLBACK_IP else ALIDNS_IPS
             rules.add(XrayConfigSections.rule("direct", inboundTag = DNS_TAG, ips = directIps))
             rules.add(XrayConfigSections.rule("direct", inboundTag = DNS_TAG, domains = listOf("full:dns.alidns.com")))
         }
         rules.add(XrayConfigSections.rule("proxy", inboundTag = DNS_TAG))
     }
 
-    private fun addCountryRules(rules: JsonArray) {
-        // A firewall that blocks SSH blocks it to Hong Kong too; only servers inside China are better reached directly.
-        if (sshProxyUser.isNotEmpty()) {
-            if (bypassCn && hasGeoIpData) rules.add(XrayConfigSections.rule("direct", ips = listOf("geoip:cn"), user = sshProxyUser))
-            rules.add(XrayConfigSections.rule("proxy", user = sshProxyUser))
+    /**
+     * An allowed site skips the ad rules, but still leaves where its app or its kind does.
+     * Returns the sites that have a way out of their own.
+     */
+    private fun addAllowedRouteRules(rules: JsonArray): Set<String> {
+        if (routes.rules.isEmpty() || allowedSet.isEmpty()) return emptySet()
+        val allowed = allowedSet.map { "domain:$it" }
+        appRules().forEach { (route, appIds) ->
+            rules.add(routes.send(XrayConfigSections.rule("", inboundTag = "tun-in", domains = allowed, appIds = appIds), route.exit))
         }
+        val byRoute = allowedSet.groupBy { domain -> allowedRouteOf(domain) }
+        byRoute.forEach { (route, domains) ->
+            if (route != null) rules.add(routes.send(XrayConfigSections.rule("", domains = domains.map { "domain:$it" }), route.exit))
+        }
+        return byRoute.filterKeys { it != null }.values.flatten().toSet()
+    }
+
+    private fun allowedRouteOf(domain: String): TrafficRouteRule? {
+        fun List<String>.cover() = any { domain == it || domain.endsWith(".$it") }
+        return routes.rules.find { it.sites.cover() } ?: when {
+            domain in aiAllowedDomains -> routes.ruleFor(TrafficKind.AI)
+            domain.endsWith(".hk") || TrafficRouteSections.HONG_KONG_SITES.cover() -> hongKongRoute
+            domain in cnAllowed -> chinaRoute
+            else -> null
+        }
+    }
+
+    /** Android names the app of a connection only for traffic that comes through the TUN. */
+    private fun appRules(): List<Pair<TrafficRouteRule, List<Int>>> =
+        if (tunInbound) routes.rules.filter { it.appIds.isNotEmpty() }.map { it to it.appIds } else emptyList()
+
+    /** The user's own sites first, then the chosen apps, then what is known about each kind of site. */
+    private fun addTrafficRouteRules(rules: JsonArray) {
+        if (routes.rules.isEmpty()) return
+        fun add(route: TrafficRouteRule, rule: JsonObject) = rules.add(routes.send(rule, route.exit))
+        routes.rules.filter { it.sites.isNotEmpty() }.forEach { route ->
+            add(route, XrayConfigSections.rule("", domains = route.sites.map { "domain:$it" }))
+        }
+        appRules().forEach { (route, appIds) -> add(route, XrayConfigSections.rule("", inboundTag = "tun-in", appIds = appIds)) }
+        routes.ruleFor(TrafficKind.AI)?.let { if (hasGeoData) add(it, XrayConfigSections.rule("", domains = listOf(AI_SITES))) }
+        // Google and AI answer from Hong Kong addresses too, and must not follow the Hong Kong sites
+        if (hasGeoData) rules.add(XrayConfigSections.rule("proxy", domains = listOf("geosite:google", AI_SITES)))
+        hongKongRoute?.let { route ->
+            add(route, XrayConfigSections.rule("", domains = (listOf("hk") + TrafficRouteSections.HONG_KONG_SITES).map { "domain:$it" }))
+            if (hasGeoIpData) add(route, XrayConfigSections.rule("", ips = listOf("geoip:hk")))
+        }
+        chinaRoute?.let { route ->
+            if (hasGeoData) add(route, XrayConfigSections.rule("", domains = listOf("geosite:cn")))
+            if (hasGeoIpData) add(route, XrayConfigSections.rule("", ips = listOf("geoip:cn")))
+        }
+    }
+
+    /** A firewall that blocks SSH blocks it to Hong Kong too; only servers inside China are better reached directly. */
+    private fun addSshRules(rules: JsonArray) {
+        if (sshProxyUser.isEmpty()) return
+        if (bypassCn && hasGeoIpData) rules.add(XrayConfigSections.rule("direct", ips = listOf("geoip:cn"), user = sshProxyUser))
+        rules.add(XrayConfigSections.rule("proxy", user = sshProxyUser))
+    }
+
+    private fun addCountryRules(rules: JsonArray) {
         // Keep Google & frontier AI services on proxy before GeoIP direct rules so HK/regional CDN edge IPs never bypass.
-        if (hasGeoData) rules.add(XrayConfigSections.rule("proxy", domains = listOf("geosite:google", "geosite:category-ai-!cn")))
+        if (hasGeoData) rules.add(XrayConfigSections.rule("proxy", domains = listOf("geosite:google", AI_SITES)))
         if (hasGeoIpData) {
             rules.add(XrayConfigSections.rule("direct", ips = listOf("geoip:private") + bypassCountries.map { "geoip:${it.lowercase()}" }))
         }
@@ -143,10 +208,11 @@ internal class VpnRoutePlan(
      * CDN/edge sites without a geosite entry still go direct.
      */
     val domainStrategy: String =
-        if (bypassCountries.isNotEmpty() || (allowLanProxy && routingMode.bypassesLan)) "IPIfNonMatch" else "AsIs"
+        if (bypassCountries.isNotEmpty() || hongKongRoute != null || chinaRoute != null || (allowLanProxy && routingMode.bypassesLan)) "IPIfNonMatch" else "AsIs"
 
     private companion object {
         const val DNS_TAG = "dns-internal"
+        const val AI_SITES = "geosite:category-ai-!cn"
         const val BOOTSTRAP_FALLBACK_IP = "1.0.0.1"
         val ALIDNS_IPS = listOf("223.5.5.5", "223.6.6.6")
     }

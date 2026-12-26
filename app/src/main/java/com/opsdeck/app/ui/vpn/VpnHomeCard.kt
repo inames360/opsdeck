@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.CallSplit
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Public
@@ -58,6 +59,12 @@ internal fun VpnHomeCard(
                 value = if (isAdsOnly) stringResource(R.string.vpn_home_not_used) else trafficValue(settings, server),
                 icon = Icons.Default.Route,
                 onClick = onOpenTraffic
+            )
+            NavRow(
+                title = stringResource(R.string.vpn_page_routes),
+                value = if (isAdsOnly) stringResource(R.string.vpn_home_not_used) else routesValue(settings),
+                icon = Icons.AutoMirrored.Filled.CallSplit,
+                onClick = { onOpen(VpnPage.ROUTES) }
             )
             NavRow(
                 title = stringResource(R.string.vpn_page_apps),

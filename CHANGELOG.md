@@ -5,6 +5,14 @@ All notable changes to OpsDeck are documented here. Versions follow `MAJOR.MINOR
 stage*100 + N` (stage 0 = pre, 1 = rc, 2 = final). Pre-releases up to 1.0.0-pre.99 used
 `major*1_000_000 + minor*10_000 + patch*100 + N`, which had no room after pre.99.
 
+## 1.0.0-rc.31 (versionCode 10000131) — 2026-12-26 — RELEASE CANDIDATE
+AI, Hong Kong and China can each take another way out while everything stays behind the ad blocking. Off until you turn it on; saved settings and configuration files stay as they are. Checked in tests and against the same Xray version on a computer, not on a physical device.
+- VPN: new page "Different routes". Send AI to one country, Hong Kong to another and China directly; all other traffic uses the server you chose. The first time it suggests Japan for AI, Hong Kong for Hong Kong and direct for China, as far as you have servers there.
+- Ads are blocked before a route is chosen, so also in apps that connect directly, such as Douyin.
+- AI apps and Chinese apps are found automatically. You can add or remove apps for each route and add your own sites. Recognising apps needs Android 10; sites work on every version and with Local proxy too.
+- With two or more servers in a country the second one stands in while the first cannot be reached. Traffic never moves to another country: without a working server there it is blocked.
+- A site on your allow list keeps the route of its kind or its app.
+
 ## 1.0.0-rc.30 (versionCode 10000130) — 2026-12-26 — RELEASE CANDIDATE
 SSH goes through the VPN, and the last older findings of the audits. Saved settings and configuration files stay as they are. Checked in tests and against the same Xray version on a computer, not on a physical device.
 - SSH: while the VPN is on, SSH, file transfer and node checks to public addresses go through the VPN server. Before, the app always connected directly, so a firewall that blocks SSH also blocked it with the VPN on. If the way through the VPN gives no answer, the direct one is used. Home network and Tailscale addresses stay direct, and "Ads only" has no server to go through.

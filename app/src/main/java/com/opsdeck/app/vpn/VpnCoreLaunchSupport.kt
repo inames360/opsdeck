@@ -33,7 +33,8 @@ internal object VpnCoreLaunchSupport {
         hasGeoipDat: Boolean = hasGeositeDat,
         lanPorts: VpnServiceRuntimeSupport.LanProxyPorts = VpnServiceRuntimeSupport.LanProxyPorts(),
         localSocksPort: Int = 0,
-        blockedSitesLogPath: String? = null
+        blockedSitesLogPath: String? = null,
+        trafficRoutes: List<TrafficRouteRule> = emptyList()
     ): String = if (isAdBlockOnly) {
         XrayConfigBuilder.buildAdBlockOnlyConfigJson(
             useAdBlockDns = settings.useAdBlockDns,
@@ -82,6 +83,9 @@ internal object VpnCoreLaunchSupport {
             strictAdBlockDnsGuard = settings.strictAdBlockDnsGuard,
             blockedRegexPatterns = if (adBlockOn) adBlock.blockedRegexPatterns else emptyList(),
             cnAllowedDomains = adBlock.cnAllowedDomains,
+            aiAllowedDomains = adBlock.aiAllowedDomains,
+            trafficRoutes = trafficRoutes,
+            routeProbeUrl = settings.probeTestUrl.ifBlank { XrayConfigBuilder.DEFAULT_ROUTE_PROBE_URL },
             allowLanProxy = lanPorts.isActive,
             lanSocksPort = if (lanPorts.socksPort > 0) lanPorts.socksPort else 10808,
             lanHttpPort = if (lanPorts.httpPort > 0) lanPorts.httpPort else 10809,

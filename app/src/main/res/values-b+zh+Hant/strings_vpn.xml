@@ -383,4 +383,26 @@
     <string name="vpn_close">關閉</string>
     <string name="vpn_sni_updated">%1$s 改用網站名稱 %2$s</string>
     <string name="vpn_sni_copied">已複製 %1$s</string>
+    <string name="vpn_page_routes">分流</string>
+    <string name="vpn_routes_switch">使用分流</string>
+    <string name="vpn_routes_switch_hint">AI、香港和中國可以各走不同的線路，每條線路都會封鎖廣告。</string>
+    <string name="vpn_routes_switch_hint_no_ads">AI、香港和中國可以各走不同的線路。封鎖廣告目前是關閉的。</string>
+    <string name="vpn_route_ai">AI</string>
+    <string name="vpn_route_hk">香港</string>
+    <string name="vpn_route_cn">中國</string>
+    <string name="vpn_route_ai_hint">ChatGPT、Claude、Gemini 等 AI 網站和 App</string>
+    <string name="vpn_route_hk_hint">.hk 網站、設在香港的網站，以及你選的 App</string>
+    <string name="vpn_route_cn_hint">微信、支付寶、抖音等中國網站和 App</string>
+    <string name="vpn_route_same">和其他流量一樣</string>
+    <string name="vpn_route_direct">直接連線</string>
+    <string name="vpn_route_no_server">沒有%1$s的伺服器。加入伺服器或選其他線路之前，這些流量會被封鎖。</string>
+    <string name="vpn_route_edit">App 和自訂網站</string>
+    <string name="vpn_route_counts">App：%1$d · 網站：%2$d</string>
+    <string name="vpn_route_sites">自訂網站</string>
+    <string name="vpn_route_sites_hint">也要走這條線路的網站</string>
+    <string name="vpn_routes_note_proxy">使用本機代理時只能辨認網站，不能辨認 App。</string>
+    <string name="vpn_routes_note_apps">有些 App 在「App」頁設定為不經過 VPN，它們不會封鎖廣告，也不會分流。</string>
+    <string name="vpn_routes_use_all_apps">使用所有 App</string>
+    <string name="vpn_routes_note_android">Android 10 以下只能辨認網站，不能辨認 App。</string>
+    <string name="vpn_routes_note_untagged">以下伺服器未設定國家，因此不能用於分流：%1$s。請在伺服器選單點編輯來設定國家。</string>
 </resources>
