@@ -62,48 +62,6 @@ object PerAppPresets {
         "com.microsoft.office.officehubrow"
     )
 
-    // Keep "com.openai.chatgpt" ahead of "com.anthropic.claude" to preserve stable preset order.
-    private val AI_EXACT_PACKAGES = listOf(
-        // Frontier AI Assistants & Companions
-        "com.openai.chatgpt",                             // ChatGPT (OpenAI)
-        "com.openai.sora",                                // Sora (OpenAI)
-        "com.anthropic.claude",                           // Claude (Anthropic)
-        "com.anthropic.aibo",                             // Claude Duet (Anthropic)
-        "com.google.android.apps.bard",                   // Google Gemini
-        "com.google.android.apps.labs.language.tailwind", // NotebookLM / Gemini Notebook
-        "com.google.android.apps.labs.whisk",             // Google Flow / Whisk
-        "com.google.android.apps.antigravity",            // Google Antigravity
-        "ai.x.grok",                                      // Grok (xAI)
-        "ai.perplexity.app.android",                      // Perplexity
-        "ai.perplexity.app",                              // Perplexity (alt store ID)
-        "ai.perplexity.comet",                            // Perplexity Comet
-        "com.microsoft.copilot",                          // Microsoft Copilot
-        "com.microsoft.office.officehubrow",              // Microsoft 365 Copilot
-        "ai.mistral.chat",                                // Mistral Vibe / Le Chat
-        "com.facebook.stella",                            // Meta AI
-        "ai.inflection.pi",                               // Pi AI
-        // AI Agents, Research & Coding
-        "tech.butterfly.app",                             // Manus AI Agent
-        "ai.mainfunc.genspark",                           // Genspark AI Workspace
-        "com.poe.android",                                // Poe (Multi-model AI)
-        "com.replit.app",                                 // Replit AI Agent
-        "com.github.android",                             // GitHub (Copilot mobile)
-        "ai.character.app",                               // Character.AI
-        "com.you.browser",                                // You.com
-        "app.gamma.mobile",                               // Gamma
-        "com.aisense.otter",                              // Otter.ai
-        "com.selabs.speak",                               // Speak AI
-        // Generative Voice, Video & Music AI
-        "io.elevenlabs.coreapp",                          // ElevenLabs
-        "com.suno.android",                               // Suno AI
-        "com.luma.ai.dream.machine",                      // Luma Dream Machine
-        "com.heygen.app",                                 // HeyGen
-        "kling.ai.video.chat",                            // Kling AI
-        "ai.hailuo.video",                                // Hailuo AI
-        // OAuth & Play Integrity runtime (needed for app sign-in when Google services are blocked)
-        "com.google.android.gms"
-    ).distinct()
-
     private val AI_PACKAGE_PREFIXES = listOf(
         "com.anthropic.",
         "com.openai.",
@@ -263,7 +221,12 @@ object PerAppPresets {
         "ctrip.android.view",
         "com.MobileTicket",
         "com.tencent.qqlive",
-        "com.qiyi.video"
+        "com.qiyi.video",
+        // Chinese AI services, which work without a VPN
+        "com.larus.nova",
+        "com.bytedance.android.doubaoime",
+        "com.moonshot.kimichat",
+        "com.deepseek.chat"
     ).distinct()
 
     val AI_APPS = PerAppPreset(
@@ -272,7 +235,7 @@ object PerAppPresets {
         shortLabel = "AI & Agents",
         description = "Claude, Claude Duet, ChatGPT, Sora, Gemini, Grok, Perplexity & publisher auto-detect",
         targetMode = PerAppProxyMode.ONLY_SELECTED,
-        exactPackages = AI_EXACT_PACKAGES,
+        exactPackages = AiCatalog.APPS,
         packagePrefixes = AI_PACKAGE_PREFIXES
     )
 
@@ -329,7 +292,7 @@ object PerAppPresets {
         description = "AI & Agents + Google + Social + Browsers + Dev & Cloud + Media (all else goes direct)",
         targetMode = PerAppProxyMode.ONLY_SELECTED,
         exactPackages = (
-            AI_EXACT_PACKAGES +
+            AiCatalog.APPS +
                 GOOGLE_EXACT_PACKAGES +
                 SOCIAL_EXACT_PACKAGES +
                 BROWSERS_EXACT_PACKAGES +
@@ -346,6 +309,17 @@ object PerAppPresets {
         description = "Proxy all apps EXCEPT WeChat, Alipay, Taobao, JD, Meituan, Douyin, Bilibili & CN maps",
         targetMode = PerAppProxyMode.BYPASS_SELECTED,
         exactPackages = CN_LOCAL_EXACT_PACKAGES
+    )
+
+    /** For the Hong Kong route only, so it is not one of the groups offered on the Apps page. */
+    val HONG_KONG_APPS = PerAppPreset(
+        id = "hong_kong_apps",
+        label = "Hong Kong",
+        shortLabel = "Hong Kong",
+        description = "Banks, government, transport, shopping, TV and news apps of Hong Kong",
+        targetMode = PerAppProxyMode.ONLY_SELECTED,
+        exactPackages = HongKongCatalog.APPS,
+        packagePrefixes = HongKongCatalog.APP_PREFIXES
     )
 
     val ALL_BUILT_IN: List<PerAppPreset> = listOf(

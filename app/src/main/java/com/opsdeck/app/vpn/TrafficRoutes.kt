@@ -76,7 +76,7 @@ fun VpnSettings.appsOf(kind: TrafficKind, installed: Set<String>, selfPackage: S
     val route = routeOf(kind)
     val found = when (kind) {
         TrafficKind.AI -> PerAppPresets.resolve(PerAppPresets.AI_APPS, installed, selfPackage).packages - PerAppPresets.NON_EXCLUSIVE_AI_RUNTIME_PACKAGES
-        TrafficKind.HONG_KONG -> emptyList()
+        TrafficKind.HONG_KONG -> PerAppPresets.resolve(PerAppPresets.HONG_KONG_APPS, installed, selfPackage).packages
         TrafficKind.CHINA -> PerAppPresets.resolve(PerAppPresets.BYPASS_CN_LOCAL, installed, selfPackage).packages
     }
     val addedElsewhere = trafficRoutes.orEmpty().filter { it.kind != kind }.flatMap { it.addedApps }.toSet()

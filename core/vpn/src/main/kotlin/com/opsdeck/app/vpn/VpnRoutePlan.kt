@@ -37,6 +37,8 @@ internal class VpnRoutePlan(
     /** True when China goes direct, so its names are asked at a Chinese resolver too. */
     private val bypassCn = "CN" in bypassCountries || chinaRoute?.exit == RouteExit.Direct
     private val bypassHk = "HK" in bypassCountries
+    private val googleSites = if (hasGeoData) listOf("geosite:google") else emptyList()
+    private val aiSites = (if (hasGeoData) listOf(AI_SITES) else emptyList()) + AiCatalog.SITES.map { "domain:$it" }
 
     /** The servers' own names, where they are not IP addresses. They have to be resolved outside the tunnel. */
     private val serverNames: List<String> = (listOf(serverAddress) + routes.serverAddresses).map { it.trim().lowercase() }.distinct().filter { host ->
@@ -150,8 +152,8 @@ internal class VpnRoutePlan(
     private fun allowedRouteOf(domain: String): TrafficRouteRule? {
         fun List<String>.cover() = any { domain == it || domain.endsWith(".$it") }
         return routes.rules.find { it.sites.cover() } ?: when {
-            domain in aiAllowedDomains -> routes.ruleFor(TrafficKind.AI)
-            domain.endsWith(".hk") || TrafficRouteSections.HONG_KONG_SITES.cover() -> hongKongRoute
+            domain in aiAllowedDomains || AiCatalog.SITES.cover() -> routes.ruleFor(TrafficKind.AI)
+            domain.endsWith(".hk") || HongKongCatalog.SITES.cover() -> hongKongRoute
             domain in cnAllowed -> chinaRoute
             else -> null
         }
@@ -169,11 +171,11 @@ internal class VpnRoutePlan(
             add(route, XrayConfigSections.rule("", domains = route.sites.map { "domain:$it" }))
         }
         appRules().forEach { (route, appIds) -> add(route, XrayConfigSections.rule("", inboundTag = "tun-in", appIds = appIds)) }
-        routes.ruleFor(TrafficKind.AI)?.let { if (hasGeoData) add(it, XrayConfigSections.rule("", domains = listOf(AI_SITES))) }
+        routes.ruleFor(TrafficKind.AI)?.let { add(it, XrayConfigSections.rule("", domains = aiSites)) }
         // Google and AI answer from Hong Kong addresses too, and must not follow the Hong Kong sites
-        if (hasGeoData) rules.add(XrayConfigSections.rule("proxy", domains = listOf("geosite:google", AI_SITES)))
+        rules.add(XrayConfigSections.rule("proxy", domains = googleSites + aiSites))
         hongKongRoute?.let { route ->
-            add(route, XrayConfigSections.rule("", domains = (listOf("hk") + TrafficRouteSections.HONG_KONG_SITES).map { "domain:$it" }))
+            add(route, XrayConfigSections.rule("", domains = (listOf("hk") + HongKongCatalog.SITES).map { "domain:$it" }))
             if (hasGeoIpData) add(route, XrayConfigSections.rule("", ips = listOf("geoip:hk")))
         }
         chinaRoute?.let { route ->
@@ -191,7 +193,7 @@ internal class VpnRoutePlan(
 
     private fun addCountryRules(rules: JsonArray) {
         // Keep Google & frontier AI services on proxy before GeoIP direct rules so HK/regional CDN edge IPs never bypass.
-        if (hasGeoData) rules.add(XrayConfigSections.rule("proxy", domains = listOf("geosite:google", AI_SITES)))
+        rules.add(XrayConfigSections.rule("proxy", domains = googleSites + aiSites))
         if (hasGeoIpData) {
             rules.add(XrayConfigSections.rule("direct", ips = listOf("geoip:private") + bypassCountries.map { "geoip:${it.lowercase()}" }))
         }

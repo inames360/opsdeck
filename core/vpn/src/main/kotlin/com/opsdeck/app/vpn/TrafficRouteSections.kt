@@ -95,13 +95,6 @@ internal class TrafficRouteSections(val rules: List<TrafficRouteRule>) {
     companion object {
         private const val MAX_SERVERS = 2
 
-        /** Hong Kong sites that neither end in .hk nor always answer from a Hong Kong address. */
-        val HONG_KONG_SITES = listOf(
-            "lihkg.com", "hkgolden.com", "hk01.com", "mytvsuper.com", "tvb.com", "viu.tv", "now.com", "nowe.com",
-            "on.cc", "hket.com", "hkej.com", "mingpao.com", "stheadline.com", "openrice.com", "hktvmall.com",
-            "hangseng.com", "hkbea.com", "28hse.com"
-        )
-
         private fun usableConfig(server: RouteServer): Pair<RouteServer, ParsedVlessConfig>? {
             val parsed = XrayConfigBuilder.parseProxyUri(server.vlessUri) ?: return null
             val config = XrayConfigBuilder.applyCdnOverride(parsed, server.cdnAddress, server.cdnPort)

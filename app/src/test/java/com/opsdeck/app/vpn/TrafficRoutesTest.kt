@@ -142,6 +142,17 @@ class TrafficRoutesTest {
     }
 
     @Test
+    fun `Hong Kong apps are found, and one moved by the user leaves the list`() {
+        val installed = setOf("com.hangseng.rbmobile", "hk.alipay.wallet", "hk.gov.some.new.app", "com.tencent.mm", "com.deepseek.chat", "ai.replika.app", self)
+        val settings = VpnSettings()
+        assertEquals(setOf("com.hangseng.rbmobile", "hk.alipay.wallet", "hk.gov.some.new.app"), settings.appsOf(TrafficKind.HONG_KONG, installed, self))
+        assertEquals(setOf("com.tencent.mm", "com.deepseek.chat"), settings.appsOf(TrafficKind.CHINA, installed, self))
+        assertEquals(setOf("ai.replika.app"), settings.appsOf(TrafficKind.AI, installed, self))
+        val moved = settings.withRoutedApp(TrafficKind.CHINA, "hk.alipay.wallet", on = true)
+        assertEquals(setOf("com.hangseng.rbmobile", "hk.gov.some.new.app"), moved.appsOf(TrafficKind.HONG_KONG, installed, self))
+    }
+
+    @Test
     fun `nothing changes while it is off, and a local proxy has no rules for apps`() {
         val off = config(settings.withTrafficRoutes(false))
         assertFalse(off.toString().contains("route-") || off.toString().contains("process"))

@@ -391,7 +391,7 @@
     <string name="vpn_route_hk">Hong Kong</string>
     <string name="vpn_route_cn">China</string>
     <string name="vpn_route_ai_hint">ChatGPT, Claude, Gemini and other AI sites and apps</string>
-    <string name="vpn_route_hk_hint">.hk sites, sites hosted in Hong Kong and the apps you choose</string>
+    <string name="vpn_route_hk_hint">HSBC, MTR, HKTVmall and other Hong Kong sites and apps</string>
     <string name="vpn_route_cn_hint">WeChat, Alipay, Douyin and other Chinese sites and apps</string>
     <string name="vpn_route_same">Like all other traffic</string>
     <string name="vpn_route_direct">Direct</string>
