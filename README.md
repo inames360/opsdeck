@@ -1,10 +1,10 @@
 # OpsDeck (`com.opsdeck.app`)
 
-**Version:** `1.0.0-rc.23` (`versionCode 10000123`, **release candidate**) · **License:** GPL-3.0 ([LICENSE](LICENSE), [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)) · **Platform:** Android (`minSdk 24`, `compileSdk 35`, `targetSdk 35`) · **UI:** Jetpack Compose (Material 3) · **Architecture:** [ARCHITECTURE.md](ARCHITECTURE.md) · **Contributing:** [CONTRIBUTING.md](CONTRIBUTING.md)
+**Version:** `1.0.0-rc.24` (`versionCode 10000124`, **release candidate**) · **License:** GPL-3.0 ([LICENSE](LICENSE), [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)) · **Platform:** Android (`minSdk 24`, `compileSdk 35`, `targetSdk 35`) · **UI:** Jetpack Compose (Material 3) · **Architecture:** [ARCHITECTURE.md](ARCHITECTURE.md) · **Contributing:** [CONTRIBUTING.md](CONTRIBUTING.md)
 
 OpsDeck is an open-source native Android app for people who run their own servers: an SSH/SFTP terminal, fleet monitoring and alerts, cloud re-IP and DNS tools, Tailscale API/ACL tools, AI-gateway health checks, and a built-in Xray-core (`libv2ray.aar`) VPN client. **Nothing about any infrastructure is compiled in and the public build ships no sample data**: nodes, keys, VPN profiles, cloud accounts and rules all come from your own portable `opsdeck-config` JSON file or are added in the app.
 
-> **Release candidate.** `1.0.0-rc.23` is a 1.0.0 release candidate. Export your configuration before upgrading.
+> **Release candidate.** `1.0.0-rc.24` is a 1.0.0 release candidate. Export your configuration before upgrading.
 
 ## Quick Start
 

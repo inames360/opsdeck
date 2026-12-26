@@ -32,10 +32,10 @@ enum class VpnServerSwitchRule {
 
 enum class VpnAutoCheckInterval(val minutes: Int, val shortLabel: String, val label: String) {
     NEVER(-2, "Never", "Never test automatically"),
-    ON_DISCONNECT_ONLY(-1, "On Drop", "Only when VPN disconnects"),
-    TEN_MIN(10, "10m", "Every 10 min"),
-    THIRTY_MIN(30, "30m", "Every 30 min"),
-    SIX_HOURS(360, "6h", "Every 6 hours");
+    ON_DISCONNECT_ONLY(-1, "On drop", "Only when VPN disconnects"),
+    TEN_MIN(10, "10 min", "Every 10 min"),
+    THIRTY_MIN(30, "30 min", "Every 30 min"),
+    SIX_HOURS(360, "6 hours", "Every 6 hours");
 
     val isNever: Boolean get() = this == NEVER
     val isOnDisconnectOnly: Boolean get() = this == ON_DISCONNECT_ONLY
@@ -50,14 +50,14 @@ enum class VpnAutoCheckInterval(val minutes: Int, val shortLabel: String, val la
 
 enum class VpnTunnelMode(val shortLabel: String, val label: String, val subtitle: String) {
     TUN_VPN(
-        shortLabel = "TUN Mode",
+        shortLabel = "Whole phone",
         label = "TUN VPN (System-Wide)",
-        subtitle = "Captures all selected apps' TCP, UDP & DNS traffic via Android VpnService"
+        subtitle = "All chosen apps use the VPN (TUN)"
     ),
     PROXY_ONLY(
-        shortLabel = "Proxy Only",
+        shortLabel = "Local proxy",
         label = "Local Proxy (No TUN)",
-        subtitle = "Runs SOCKS5 :10808 & HTTP :10809 without claiming VPN slot (coexists with Tailscale)"
+        subtitle = "Only apps you point to SOCKS5 :10808 or HTTP :10809. Works next to another VPN such as Tailscale"
     )
 }
 

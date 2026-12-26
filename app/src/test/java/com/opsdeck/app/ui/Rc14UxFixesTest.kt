@@ -19,7 +19,7 @@ import com.opsdeck.app.ui.terminal.TerminalAccessoryAndCommandBar
 import com.opsdeck.app.ui.terminal.isSecretPrompt
 import com.opsdeck.app.ui.theme.OpsDeckTheme
 import com.opsdeck.app.ui.theme.ThemeMode
-import com.opsdeck.app.ui.vpn.VpnBlockedSitesCard
+import com.opsdeck.app.ui.vpn.VpnRecordingCard
 import com.opsdeck.app.ui.vpn.VpnEverydaySettingsCard
 import com.opsdeck.app.ui.vpn.filterListDescriptionRes
 import com.opsdeck.app.ui.vpn.latencyAge
@@ -111,12 +111,10 @@ class Rc14UxFixesTest {
         var started = false
         composeRule.setContent {
             OpsDeckTheme(themeMode = ThemeMode.DARK) {
-                VpnBlockedSitesCard(
-                    domainCheckInput = "", onDomainCheckInputChange = {}, domainInspection = null, isInspectingDomain = false,
-                    onCheckDomainClick = {}, onAllow = { allowed.add(it) }, onBlock = {},
+                VpnRecordingCard(
                     recording = BlockedSiteRecording(sites = listOf(BlockedSite("cdn.example.net", 1L, 3), BlockedSite("ok.example.net", 1L, 1))),
                     canRecord = true, allowedDomains = listOf("ok.example.net"),
-                    onStartRecording = { started = true }, onStopRecording = {}
+                    onRecord = { started = it }, onAllow = { allowed.add(it) }
                 )
             }
         }

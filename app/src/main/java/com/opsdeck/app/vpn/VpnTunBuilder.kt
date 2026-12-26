@@ -101,7 +101,7 @@ internal object VpnTunBuilder {
                 }
                 if (addedCount == 0) {
                     SafeLog.w(TAG, "Only-selected mode: 0 valid/installed apps selected; failing closed without establishing TUN")
-                    throw IllegalStateException("Per-App Proxy 'Only Selected Apps' has 0 installed apps selected — select at least one app in VPN > Apps.")
+                    throw IllegalStateException("\"Only chosen apps\" is on, but no installed app is chosen. Choose at least one in VPN > Apps.")
                 }
             }
         }

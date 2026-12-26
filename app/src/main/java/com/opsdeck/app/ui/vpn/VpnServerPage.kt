@@ -51,7 +51,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -147,14 +146,6 @@ internal fun LazyListScope.vpnServerPageItems(
             modifier = Modifier.clip(groupedRowShape(index, settings.profiles.size))
         )
     }
-}
-
-/** Rows that follow each other look like one card: only the first and last one have round corners. */
-private fun groupedRowShape(index: Int, count: Int) = when {
-    count == 1 -> RoundedCornerShape(20.dp)
-    index == 0 -> RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
-    index == count - 1 -> RoundedCornerShape(bottomStart = 20.dp, bottomEnd = 20.dp)
-    else -> RectangleShape
 }
 
 /** Three choices and the one switch that belongs to the current choice. */

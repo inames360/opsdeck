@@ -5,6 +5,15 @@ All notable changes to OpsDeck are documented here. Versions follow `MAJOR.MINOR
 stage*100 + N` (stage 0 = pre, 1 = rc, 2 = final). Pre-releases up to 1.0.0-pre.99 used
 `major*1_000_000 + minor*10_000 + patch*100 + N`, which had no room after pre.99.
 
+## 1.0.0-rc.24 (versionCode 10000124) — 2026-12-26 — RELEASE CANDIDATE
+Second part of the new VPN page: Apps, Block ads and More settings. Settings and configuration files stay as they are. Checked in tests and rendered screens, not on a physical device.
+- Apps: choose "All apps", "All except chosen apps" or "Only chosen apps". A tap on a group (AI, Google, browsers and more) adds its apps, another tap takes them out. Before, a tap replaced the whole choice.
+- Apps: the list shows app icons, and a tapped app stays where it is instead of jumping to the top.
+- Apps: everything on this page is now also in Traditional Chinese.
+- Block ads: the main switch is in the title bar. "What to block" and "Stronger blocking" say in plain words what each setting does.
+- Block ads: filter lists have their own page. "Site or app not working?" too, with recording, a site check and your own allowed and blocked sites in one place.
+- More settings: plain names for the connection type and the test interval.
+
 ## 1.0.0-rc.23 (versionCode 10000123) — 2026-12-26 — RELEASE CANDIDATE
 New VPN page. Settings and configuration files stay as they are. Checked in tests and rendered screens, not on a physical device.
 - The four tabs are gone. The VPN page shows the connection and then one row each for server, traffic, apps and ad blocking, with the current value. A row opens its page; Back returns.
