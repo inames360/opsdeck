@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -19,12 +21,20 @@ import com.opsdeck.app.model.FleetNode
 import com.opsdeck.app.ui.theme.AppColors
 import com.opsdeck.app.ui.theme.Spacing
 import java.util.Locale
+import kotlinx.coroutines.delay
 
 /** What is wrong with the node, and how old that information is. */
 @Composable
-internal fun NodeStateLines(node: FleetNode, checkedNow: Boolean, isRefreshing: Boolean, sshSession: Pair<String, StatusLevel>) {
+internal fun NodeStateLines(node: FleetNode, isRefreshing: Boolean, sshSession: Pair<String, StatusLevel>) {
     val problems = remember(node) { node.problemLabels() }
     val level = node.healthLevel()
+    // The sheet can stay open for long, so the age keeps counting
+    val nowMs by produceState(System.currentTimeMillis(), node.resources.probedAtMs) {
+        while (true) {
+            value = System.currentTimeMillis()
+            delay(if (value - node.resources.probedAtMs < 60_000L) 5_000L else 30_000L)
+        }
+    }
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(
             text = when {
@@ -37,14 +47,12 @@ internal fun NodeStateLines(node: FleetNode, checkedNow: Boolean, isRefreshing: 
         )
         Text(
             text = buildList {
-                add(
-                    when {
-                        isRefreshing -> "Checking now…"
-                        checkedNow -> "Checked just now"
-                        node.resources.probedAtMs > 0L -> "Checked ${formatRelativeTime(node.resources.probedAtMs)}"
-                        else -> "Never checked"
-                    }
-                )
+                when {
+                    isRefreshing -> add("Checking now…")
+                    node.resources.probedAtMs > 0L -> add("Checked ${formatRelativeTime(node.resources.probedAtMs, nowMs)}")
+                    // "Offline · Never checked" would contradict itself
+                    node.isUnprobed || node.isOnline -> add("Never checked")
+                }
                 when {
                     node.hasValidPing -> {
                         val hops = node.networkSpeed.hopCount

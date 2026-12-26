@@ -1,7 +1,5 @@
 package com.opsdeck.app.ui.screens
 
-import com.opsdeck.app.ui.components.UsageBar
-import com.opsdeck.app.ui.components.diskLevel
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -68,8 +66,10 @@ import com.opsdeck.app.ui.components.SettingsGroup
 import com.opsdeck.app.ui.components.StatusDot
 import com.opsdeck.app.ui.components.StatusLevel
 import com.opsdeck.app.ui.components.TimeSeriesChart
+import com.opsdeck.app.ui.components.UsageBar
 import com.opsdeck.app.ui.components.color
 import com.opsdeck.app.ui.components.cpuLevel
+import com.opsdeck.app.ui.components.diskLevel
 import com.opsdeck.app.ui.components.formatBitRate
 import com.opsdeck.app.ui.components.formatRelativeTime
 import com.opsdeck.app.ui.components.hasValidPing
@@ -78,6 +78,7 @@ import com.opsdeck.app.ui.components.healthRank
 import com.opsdeck.app.ui.components.isOnline
 import com.opsdeck.app.ui.components.isUnprobed
 import com.opsdeck.app.ui.components.memLevel
+import com.opsdeck.app.ui.components.plainProblem
 import com.opsdeck.app.ui.components.problemLabel
 import com.opsdeck.app.ui.components.problemsWithoutAlert
 import com.opsdeck.app.ui.components.softTint
@@ -96,29 +97,47 @@ internal data class HomeProblem(val name: String, val level: StatusLevel, val la
  * be in trouble without an alert, and then it is listed too, so this never says "fine" above a red node.
  */
 internal fun homeProblems(incidents: List<TriageIncident>?, alerts: List<FleetAlert>, nodes: List<FleetNode>): List<HomeProblem> {
-    val raised = incidents?.map { Triple(it.node, it.severity.uppercase(), it.category) }
-        ?: alerts.map { Triple(it.hostname, it.severity.name, it.title) }
-    val found = raised.mapNotNull { (name, severity, category) ->
+    val nodeByName = nodes.associateBy { it.hostname.lowercase() }
+    val raised = incidents?.map { Triple(it.node, it.severity.uppercase(), it.plainProblem()) }
+        ?: alerts.map { Triple(it.hostname, it.severity.name, problemLabel(it.title)) }
+    val found = raised.mapNotNull { (name, severity, label) ->
         val level = when (severity) {
             "CRITICAL" -> StatusLevel.CRITICAL
             "WARNING" -> StatusLevel.WARNING
             else -> return@mapNotNull null
         }
-        HomeProblem(name, level, listOf(problemLabel(category)))
+        HomeProblem(name, level, listOf(label))
     } + nodes.mapNotNull { node ->
         node.problemsWithoutAlert().takeIf { it.isNotEmpty() }?.let { labels ->
             HomeProblem(node.hostname, if (node.memLevel() == StatusLevel.CRITICAL) StatusLevel.CRITICAL else StatusLevel.WARNING, labels)
         }
     }
-    return found.groupBy { it.name }
-        .map { (name, parts) -> HomeProblem(name, StatusLevel.worstOf(parts.map { it.level }), parts.flatMap { it.labels }.distinct()) }
+    // The history knows a node by its lower-case name, so names are compared without case
+    return found.groupBy { it.name.lowercase() }
+        .map { (key, parts) ->
+            val node = nodeByName[key]
+            val labels = parts.flatMap { it.labels }.distinct()
+            HomeProblem(
+                name = node?.hostname ?: parts.first().name,
+                level = StatusLevel.worstOf(parts.map { it.level }),
+                // The other numbers are from before it went away
+                labels = if (node != null && !node.isOnline && !node.isUnprobed && "Offline" in labels) listOf("Offline") else labels
+            )
+        }
         .sortedBy { healthRank(it.level) }
 }
 
-internal fun homeHeadline(total: Int, isChecked: Boolean, problems: List<HomeProblem>): String = when {
+/** Nodes with a problem whose alerts are all snoozed or muted. */
+internal fun hiddenProblemCount(nodes: List<FleetNode>, problems: List<HomeProblem>): Int {
+    val listed = problems.map { it.name.lowercase() }.toSet()
+    return nodes.count { it.healthLevel() in setOf(StatusLevel.WARNING, StatusLevel.CRITICAL) && it.hostname.lowercase() !in listed }
+}
+
+internal fun homeHeadline(total: Int, isChecked: Boolean, problems: List<HomeProblem>, hidden: Int = 0): String = when {
     total == 0 -> "No nodes yet"
     problems.isNotEmpty() -> if (problems.size == 1) "1 needs attention" else "${problems.size} need attention"
     !isChecked -> "Not checked yet"
+    hidden > 0 -> "No new alerts"
     else -> "Everything is fine"
 }
 
@@ -135,11 +154,12 @@ internal fun HomeStatusCard(
     onOpenNode: (FleetNode) -> Unit
 ) {
     val problems = remember(state.incidents, state.alerts, state.nodes) { homeProblems(state.incidents, state.alerts, state.nodes) }
+    val hidden = remember(problems, state.nodes) { hiddenProblemCount(state.nodes, problems) }
     val total = state.nodes.size
     val isChecked = remember(state.nodes) { state.nodes.any { it.resources.probedAtMs > 0L || !it.isUnprobed } }
     val level = when {
         problems.isNotEmpty() -> problems.first().level
-        total == 0 || !isChecked -> StatusLevel.UNKNOWN
+        total == 0 || !isChecked || hidden > 0 -> StatusLevel.UNKNOWN
         else -> StatusLevel.OK
     }
     AppCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(vertical = Spacing.xs)) {
@@ -151,11 +171,18 @@ internal fun HomeStatusCard(
             Box(Modifier.size(48.dp).background(level.color().softTint(), CircleShape), contentAlignment = Alignment.Center) {
                 Icon(level.icon, contentDescription = null, tint = level.color(), modifier = Modifier.size(26.dp))
             }
-            Column(modifier = Modifier.weight(1f).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }) {
-                Text(homeHeadline(total, isChecked, problems), style = MaterialTheme.typography.titleLarge, color = AppColors.textPrimary)
+            Column(modifier = Modifier.weight(1f)) {
+                // Only the headline is announced: the age below changes all the time
+                Text(
+                    text = homeHeadline(total, isChecked, problems, hidden),
+                    style = MaterialTheme.typography.titleLarge,
+                    color = AppColors.textPrimary,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                )
                 Text(
                     text = if (total == 0) "Add a node, or import your config in Settings" else buildString {
                         append("$online of $total nodes online · ")
+                        if (hidden > 0) append("$hidden snoozed or muted · ")
                         append(lastCheckedText(state))
                     },
                     style = MaterialTheme.typography.bodySmall,
@@ -183,7 +210,7 @@ internal fun HomeStatusCard(
         // Some problems have no alert and are only fixed on the node itself
         if (state.incidents?.isNotEmpty() ?: state.alerts.isNotEmpty()) {
             RowDivider(start = 46.dp)
-            TextButton(onClick = onOpenAlerts, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Show details and fix") }
+            TextButton(onClick = onOpenAlerts, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(if (problems.isEmpty()) "Show alerts" else "Show details and fix") }
         }
         OpenSshSessionsRow()
     }
@@ -342,7 +369,7 @@ internal fun HomeLoadCard(nodes: List<FleetNode>, summary: FleetSummary, loading
                 LoadFact("Download", summary.rxBytesPerSec?.let { formatBitRate(it) } ?: "--", Modifier.weight(1f))
                 LoadFact("Upload", summary.txBytesPerSec?.let { formatBitRate(it) } ?: "--", Modifier.weight(1f))
                 if (summary.maxTempC != null) {
-                    LoadFact("Hottest", String.format(Locale.US, "%.0f °C", summary.maxTempC), Modifier.weight(1f), tempLevel(summary.maxTempC))
+                    LoadFact(if (nodes.size > 1 && summary.maxTempHost != null) "Hottest: ${summary.maxTempHost}" else "Hottest", String.format(Locale.US, "%.0f °C", summary.maxTempC), Modifier.weight(1f), tempLevel(summary.maxTempC))
                 } else {
                     LoadFact("Latency", summary.avgPingMs?.let { "$it ms" } ?: "--", Modifier.weight(1f))
                 }
@@ -387,7 +414,7 @@ private fun LoadRow(label: String, average: Float?, peakWord: String, peakNode: 
 @Composable
 private fun LoadFact(label: String, value: String, modifier: Modifier = Modifier, level: StatusLevel = StatusLevel.OK) {
     Column(modifier = modifier.semantics(mergeDescendants = true) {}) {
-        Text(label, style = MaterialTheme.typography.bodySmall, color = AppColors.textSecondary, maxLines = 1)
+        Text(label, style = MaterialTheme.typography.bodySmall, color = AppColors.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(
             text = value,
             style = MaterialTheme.typography.titleSmall,

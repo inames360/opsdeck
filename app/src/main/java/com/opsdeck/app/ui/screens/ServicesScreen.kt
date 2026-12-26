@@ -1,19 +1,11 @@
 package com.opsdeck.app.ui.screens
 
-import com.opsdeck.app.model.NodeService
-import com.opsdeck.app.ui.components.isActive
-import com.opsdeck.app.ui.components.color
-import com.opsdeck.app.ui.components.containerState
-import com.opsdeck.app.ui.components.SettingsGroup
-import com.opsdeck.app.ui.components.NodeServicesCard
-import com.opsdeck.app.ui.components.NavRow
-import com.opsdeck.app.ui.components.AiGatewayRow
-import com.opsdeck.app.model.AppContainer
-import com.opsdeck.app.model.SshCommands
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -38,18 +30,21 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.CoroutineScope
 import com.opsdeck.app.model.AiGatewayStatus
+import com.opsdeck.app.model.AppContainer
 import com.opsdeck.app.model.DockerContainer
 import com.opsdeck.app.model.FleetNode
+import com.opsdeck.app.model.NodeService
+import com.opsdeck.app.model.SshCommands
 import com.opsdeck.app.model.SslCertificateInfo
+import com.opsdeck.app.ui.components.AiGatewayRow
 import com.opsdeck.app.ui.components.AppCard
 import com.opsdeck.app.ui.components.ConfirmActionDialog
 import com.opsdeck.app.ui.components.ContainerLogsSheet
@@ -57,11 +52,20 @@ import com.opsdeck.app.ui.components.EmptyState
 import com.opsdeck.app.ui.components.ErrorBoundaryBanner
 import com.opsdeck.app.ui.components.FeedbackLevel
 import com.opsdeck.app.ui.components.LocalAppMessenger
+import com.opsdeck.app.ui.components.NavRow
+import com.opsdeck.app.ui.components.NodeServicesCard
+import com.opsdeck.app.ui.components.SettingsGroup
 import com.opsdeck.app.ui.components.SkeletonListCard
 import com.opsdeck.app.ui.components.StatusLevel
+import com.opsdeck.app.ui.components.color
+import com.opsdeck.app.ui.components.containerState
+import com.opsdeck.app.ui.components.dnsSummary
+import com.opsdeck.app.ui.components.isActive
 import com.opsdeck.app.ui.components.notify
 import com.opsdeck.app.ui.components.rememberErrorBoundary
+import com.opsdeck.app.ui.components.summarizeFleet
 import com.opsdeck.app.ui.theme.AppColors
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
 @Composable
@@ -149,8 +153,7 @@ fun ServicesScreen(
             else -> StatusLevel.OK
         }
     }
-    val dnsTotal = remember(nodes) { nodes.count { it.cloudflareDns.record.isNotBlank() } }
-    val dnsMatched = remember(nodes) { nodes.count { it.cloudflareDns.record.isNotBlank() && it.cloudflareDns.isVerifiedMatch } }
+    val dns = remember(nodes) { summarizeFleet(nodes).let { dnsSummary(it.dnsTotal, it.dnsMatched, it.dnsWrong) } }
     fun statusOf(node: FleetNode, container: DockerContainer) = containerStatusMap["${node.hostname}_${container.id}"] ?: container.status
     val isEmpty = allContainers.isEmpty() && allServices.isEmpty()
     val problemCount = allContainers.count { (node, container) -> containerState(statusOf(node, container)).isProblem } +
@@ -177,128 +180,120 @@ fun ServicesScreen(
             entry.containers.none { containerState(statusOf(entry.node, it)).isProblem } && entry.services.all { it.isActive }
         }
 
-    LazyColumn(
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        if (errorBoundary.currentError != null) {
-            item(key = "error_banner") { ErrorBoundaryBanner(controller = errorBoundary, onRetry = onRefreshFleet) }
-        }
-
-        item(key = "checks") {
-            SettingsGroup(title = "Checks") {
-                AiGatewayRow(status = aiGatewayStatus, isRefreshing = isRefreshingAi, onRefresh = onRefreshAi)
-                NavRow(
-                    title = "Certificates",
-                    hint = when {
-                        sslCerts.isEmpty() -> "Not checked yet"
-                        expiring > 0 -> "$expiring expire${if (expiring == 1) "s" else ""} within 14 days"
-                        reachableCertsCount < sslCerts.size -> "${sslCerts.size - reachableCertsCount} of ${sslCerts.size} could not be checked"
-                        expiringMonth > 0 -> "$expiringMonth expire${if (expiringMonth == 1) "s" else ""} within 30 days"
-                        else -> "All ${sslCerts.size} are valid"
-                    },
-                    icon = Icons.Default.Lock,
-                    iconTint = if (certLevel == StatusLevel.UNKNOWN) AppColors.textSecondary else certLevel.color(),
-                    onClick = onOpenSsl
-                )
-                NavRow(
-                    title = "Cloudflare DNS",
-                    hint = when {
-                        dnsTotal == 0 -> "No DNS records configured"
-                        dnsMatched == dnsTotal -> "All $dnsTotal records are right"
-                        else -> "${dnsTotal - dnsMatched} of $dnsTotal records do not match"
-                    },
+    // Above the list, so a failure is seen wherever the list is scrolled to
+    Column(modifier = modifier.fillMaxSize()) {
+        ErrorBoundaryBanner(controller = errorBoundary, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp), onRetry = onRefreshFleet)
+        LazyColumn(
+            modifier = Modifier.fillMaxWidth().weight(1f),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            item(key = "checks") {
+                SettingsGroup(title = "Checks") {
+                    AiGatewayRow(status = aiGatewayStatus, isRefreshing = isRefreshingAi, onRefresh = onRefreshAi)
+                    NavRow(
+                        title = "Certificates",
+                        hint = when {
+                            sslCerts.isEmpty() -> "Not checked yet"
+                            expiring > 0 -> "$expiring expire${if (expiring == 1) "s" else ""} within 14 days"
+                            reachableCertsCount < sslCerts.size -> "${sslCerts.size - reachableCertsCount} of ${sslCerts.size} could not be checked"
+                            expiringMonth > 0 -> "$expiringMonth expire${if (expiringMonth == 1) "s" else ""} within 30 days"
+                            else -> "All ${sslCerts.size} are valid"
+                        },
+                        icon = Icons.Default.Lock,
+                        iconTint = if (certLevel == StatusLevel.UNKNOWN) AppColors.textSecondary else certLevel.color(),
+                        onClick = onOpenSsl
+                    )
+                    NavRow(
+                        title = "Cloudflare DNS",
+                        hint = dns.first,
                     icon = Icons.Default.Dns,
-                    iconTint = when {
-                        dnsTotal == 0 -> AppColors.textSecondary
-                        dnsMatched == dnsTotal -> AppColors.success
-                        else -> AppColors.warning
-                    },
+                    iconTint = if (dns.second == StatusLevel.UNKNOWN) AppColors.textSecondary else dns.second.color(),
                     onClick = onOpenDns
+                    )
+                }
+            }
+
+            if (isEmpty && isRefreshingFleet) {
+                items(3, key = { "service_skeleton_$it" }) { SkeletonListCard() }
+            } else if (isEmpty) {
+                item(key = "empty_state") {
+                    AppCard(modifier = Modifier.fillMaxWidth()) {
+                        EmptyState(
+                            icon = Icons.Default.ViewInAr,
+                            title = if (nodes.isEmpty()) "No nodes yet" else "No services seen yet",
+                            message = if (nodes.isEmpty()) "Add a node on the Nodes tab. Its containers and system services are listed here."
+                            else "Check your nodes to list their Docker containers and system services.",
+                            actionLabel = if (nodes.isEmpty()) null else "Check now",
+                            onAction = if (nodes.isEmpty()) null else onRefreshFleet
+                        )
+                    }
+                }
+            }
+            if (isEmpty) return@LazyColumn
+
+            item(key = "search_bar") {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    placeholder = { Text("Search services") },
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                    trailingIcon = {
+                        if (searchQuery.isNotEmpty()) {
+                            IconButton(onClick = { searchQuery = "" }) {
+                                Icon(Icons.Default.Clear, contentDescription = "Clear search")
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    shape = MaterialTheme.shapes.extraLarge
                 )
             }
-        }
 
-        if (isEmpty && isRefreshingFleet) {
-            items(3, key = { "service_skeleton_$it" }) { SkeletonListCard() }
-        } else if (isEmpty) {
-            item(key = "empty_state") {
-                AppCard(modifier = Modifier.fillMaxWidth()) {
-                    EmptyState(
-                        icon = Icons.Default.ViewInAr,
-                        title = if (nodes.isEmpty()) "No nodes yet" else "No services seen yet",
-                        message = if (nodes.isEmpty()) "Add a node on the Nodes tab. Its containers and system services are listed here."
-                        else "Check your nodes to list their Docker containers and system services.",
-                        actionLabel = if (nodes.isEmpty()) null else "Check now",
-                        onAction = if (nodes.isEmpty()) null else onRefreshFleet
-                    )
-                }
-            }
-        }
-        if (isEmpty) return@LazyColumn
-
-        item(key = "search_bar") {
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = { searchQuery = it },
-                modifier = Modifier.fillMaxWidth(),
-                placeholder = { Text("Search services") },
-                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                trailingIcon = {
-                    if (searchQuery.isNotEmpty()) {
-                        IconButton(onClick = { searchQuery = "" }) {
-                            Icon(Icons.Default.Clear, contentDescription = "Clear search")
-                        }
+            item(key = "filters") {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(ServiceFilter.entries.filter { it != ServiceFilter.PROBLEMS || problemCount > 0 }, key = { it.name }) { option ->
+                        FilterChip(
+                            selected = effectiveFilter == option,
+                            onClick = { filter = option },
+                            label = { Text(if (option == ServiceFilter.PROBLEMS) "${option.label} $problemCount" else option.label) }
+                        )
                     }
-                },
-                singleLine = true,
-                shape = MaterialTheme.shapes.extraLarge
-            )
-        }
-
-        item(key = "filters") {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(ServiceFilter.entries.filter { it != ServiceFilter.PROBLEMS || problemCount > 0 }, key = { it.name }) { option ->
-                    FilterChip(
-                        selected = effectiveFilter == option,
-                        onClick = { filter = option },
-                        label = { Text(if (option == ServiceFilter.PROBLEMS) "${option.label} $problemCount" else option.label) }
-                    )
                 }
             }
-        }
 
-        if (visible.isEmpty()) {
-            item(key = "no_match") {
-                AppCard(modifier = Modifier.fillMaxWidth()) {
-                    EmptyState(
-                        icon = Icons.Default.SearchOff,
-                        title = "Nothing found",
-                        message = if (query.isEmpty()) "Nothing here with this filter." else "Nothing here is called \"$query\".",
-                        actionLabel = "Show all",
-                        onAction = {
-                            searchQuery = ""
-                            filter = ServiceFilter.ALL
-                        }
-                    )
+            if (visible.isEmpty()) {
+                item(key = "no_match") {
+                    AppCard(modifier = Modifier.fillMaxWidth()) {
+                        EmptyState(
+                            icon = Icons.Default.SearchOff,
+                            title = "Nothing found",
+                            message = if (query.isEmpty()) "Nothing here with this filter." else "Nothing here is called \"$query\".",
+                            actionLabel = "Show all",
+                            onAction = {
+                                searchQuery = ""
+                                filter = ServiceFilter.ALL
+                            }
+                        )
+                    }
                 }
             }
-        }
 
-        items(visible, key = { it.node.hostname }) { (node, containers, services) ->
-            NodeServicesCard(
-                node = node,
-                containers = containers,
-                services = services,
-                statusOf = { statusOf(node, it) },
-                isBusy = { "${node.hostname}_${it.id}" in busyContainerKeys },
-                showAllServices = query.isNotEmpty() || effectiveFilter == ServiceFilter.SYSTEM,
-                onOpenLogs = { activeLogsTarget = node to it },
-                onStart = { runContainerAction(node, it, "start", "Started", "Up · starting") },
-                onRestart = { pendingContainerAction = Triple(node, it, "restart") },
-                onStop = { pendingContainerAction = Triple(node, it, "stop") }
-            )
+            items(visible, key = { it.node.hostname }) { (node, containers, services) ->
+                NodeServicesCard(
+                    node = node,
+                    containers = containers,
+                    services = services,
+                    statusOf = { statusOf(node, it) },
+                    isBusy = { "${node.hostname}_${it.id}" in busyContainerKeys },
+                    showAllServices = query.isNotEmpty() || effectiveFilter == ServiceFilter.SYSTEM,
+                    onOpenLogs = { activeLogsTarget = node to it },
+                    onStart = { runContainerAction(node, it, "start", "Started", "Up · starting") },
+                    onRestart = { pendingContainerAction = Triple(node, it, "restart") },
+                    onStop = { pendingContainerAction = Triple(node, it, "stop") }
+                )
+            }
         }
     }
 

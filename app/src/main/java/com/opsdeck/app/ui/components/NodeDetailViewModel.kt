@@ -17,11 +17,8 @@ import kotlinx.coroutines.launch
 @Immutable
 data class NodeDetailUiState(
     val isRefreshing: Boolean = false,
-    val activeMaintenanceTask: String? = null,
-    val refreshedHosts: Set<String> = emptySet()
-) {
-    fun wasRefreshedInSheet(hostname: String): Boolean = hostname.lowercase() in refreshedHosts
-}
+    val activeMaintenanceTask: String? = null
+)
 
 /**
  * Feature ViewModel for [NodeDetailSheet], owning per-node telemetry refresh and service/reboot
@@ -49,11 +46,7 @@ class NodeDetailViewModel(
             _uiState.update { it.copy(isRefreshing = true) }
             try {
                 container.nodeTelemetryGateway.clearNetworkBackoff(node)
-                val updated = container.nodeTelemetryGateway.refreshNodeTelemetry(node)
-                onNodeUpdated(updated)
-                if (updated.resources.probedAtMs > node.resources.probedAtMs) {
-                    _uiState.update { it.copy(refreshedHosts = it.refreshedHosts + node.hostname.lowercase()) }
-                }
+                onNodeUpdated(container.nodeTelemetryGateway.refreshNodeTelemetry(node))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -97,7 +90,6 @@ class NodeDetailViewModel(
                     } else {
                         container.nodeTelemetryGateway.clearNetworkBackoff(node)
                         onNodeUpdated(container.nodeTelemetryGateway.refreshNodeTelemetry(node))
-                        _uiState.update { it.copy(refreshedHosts = it.refreshedHosts + node.hostname.lowercase()) }
                     }
                 }
             } catch (e: CancellationException) {

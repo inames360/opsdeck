@@ -124,23 +124,24 @@ internal fun BackgroundCheckPage(
                         if (periodicSyncEnabled) FleetWorkScheduler.scheduleAiAndSslWork(context, requireUnmeteredWifi = it)
                     }
                 )
-                SwitchRow(
-                    title = "Notify me",
-                    subtitle = "When a node goes offline or something is critical",
-                    checked = bgNotificationsEnabled,
-                    modifier = rowPadding,
-                    onCheckedChange = {
-                        onBgNotificationsEnabledChange(it)
-                        securityPrefs.backgroundNotificationsEnabled = it
-                        if (it &&
-                            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-                        ) {
-                            onRequestNotificationPermission()
-                        }
-                    }
-                )
             }
+            // Also for a check started by hand
+            SwitchRow(
+                title = "Notify me",
+                subtitle = "When a node goes offline or something is critical",
+                checked = bgNotificationsEnabled,
+                modifier = rowPadding,
+                onCheckedChange = {
+                    onBgNotificationsEnabledChange(it)
+                    securityPrefs.backgroundNotificationsEnabled = it
+                    if (it &&
+                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                    ) {
+                        onRequestNotificationPermission()
+                    }
+                }
+            )
         }
 
         SettingsGroup(title = "Last check") {
@@ -154,7 +155,13 @@ internal fun BackgroundCheckPage(
                     style = MaterialTheme.typography.bodyMedium,
                     color = AppColors.textPrimary
                 )
-                if (workUiState.isRunning || workUiState.state == WorkInfo.State.FAILED) {
+                if (workUiState.isWaiting) {
+                    Text(
+                        text = if (workUiState.runAttemptCount > 0) "The last try failed. Trying again soon." else "Waiting for a network connection",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = AppColors.textSecondary
+                    )
+                } else if (workUiState.isRunning || workUiState.state == WorkInfo.State.FAILED) {
                     Text(
                         text = workUiState.progressStage + if (workUiState.runAttemptCount > 0) " (attempt ${workUiState.runAttemptCount})" else "",
                         style = MaterialTheme.typography.bodySmall,
@@ -169,7 +176,7 @@ internal fun BackgroundCheckPage(
                     )
                 }
             }
-            if (workUiState.isRunning) {
+            if (workUiState.isRunning || workUiState.isWaiting) {
                 NavRow(
                     title = "Stop this check",
                     icon = Icons.Default.Close,

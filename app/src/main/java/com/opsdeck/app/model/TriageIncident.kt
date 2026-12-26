@@ -31,5 +31,6 @@ data class TriageIncident(
     val why: String,                // non-empty human sentence
     val etaHuman: String?,          // e.g. "~14h", "6 days", null if unknown
     val firstSeenMs: Long,
-    val actions: List<TriageAction> // reuse existing remediation callbacks
+    val actions: List<TriageAction>, // reuse existing remediation callbacks
+    val isForecast: Boolean = false // still below the limit; it only grows fast enough to reach it in [etaHuman]
 )

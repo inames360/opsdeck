@@ -53,7 +53,7 @@ class Rc26ServicesAndToolsTest {
         assertEquals(ContainerState("Restarting…", StatusLevel.OK, true), containerState("Up · restarting"))
         assertEquals(ContainerState("Stopped 2 hours ago with error 1", StatusLevel.WARNING, false), containerState("Exited (1) 2 hours ago"))
         // 137 is what `docker stop` leaves behind, not a failure
-        assertEquals(ContainerState("Stopped 3 days ago", StatusLevel.WARNING, false), containerState("Exited (137) 3 days ago"))
+        assertEquals(ContainerState("Killed 3 days ago", StatusLevel.WARNING, false), containerState("Exited (137) 3 days ago"))
         assertEquals(ContainerState("Never started", StatusLevel.WARNING, false), containerState("Created"))
         assertEquals(ContainerState("Paused", StatusLevel.WARNING, true), containerState("Up 1 hour (Paused)"))
         assertEquals(ContainerState("Stopped", StatusLevel.WARNING, false), containerState(""))
@@ -124,7 +124,7 @@ class Rc26ServicesAndToolsTest {
         }
         composeRule.onNodeWithText("Test speed").performClick()
         composeRule.onNodeWithContentDescription("More tests").performClick()
-        composeRule.onNodeWithText("Large test, 100 MB per node").performClick()
+        composeRule.onNodeWithText("Large test, up to 200 MB per node").performClick()
         assertEquals(listOf(20_000_000L, 100_000_000L), started)
     }
 

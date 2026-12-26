@@ -64,6 +64,13 @@ fun AiGatewayRow(status: AiGatewayStatus, isRefreshing: Boolean = false, onRefre
             checkedAt == null && status.models.isEmpty() -> "Not checked yet"
             status.models.isEmpty() -> "Checked $checkedAt"
             else -> "${status.activeModelCount} of ${status.models.size} models available"
+        }.let { text ->
+            val down = if (checkedAt == null) emptyList() else status.endpoints.filter { it.second == HealthStatus.UNAVAILABLE }.map { it.first }
+            when (down.size) {
+                0 -> text
+                1 -> "${down.single()} does not answer · $text"
+                else -> "${down.joinToString(" and ")} do not answer"
+            }
         },
         icon = Icons.Default.AutoAwesome,
         iconTint = if (checkedAt == null) AppColors.textSecondary else status.overallStatus.level().color(),

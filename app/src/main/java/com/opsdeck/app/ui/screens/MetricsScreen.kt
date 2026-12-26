@@ -1,20 +1,17 @@
 package com.opsdeck.app.ui.screens
 
-import com.opsdeck.app.ui.components.SettingsGroup
-import com.opsdeck.app.ui.components.SectionTitle
-import com.opsdeck.app.ui.components.NavRow
-import com.opsdeck.app.ui.components.EmptyState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.runtime.Composable
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -26,10 +23,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.opsdeck.app.model.FleetNode
 import com.opsdeck.app.model.NodeBenchmarkResult
 import com.opsdeck.app.ui.components.BenchmarkHistorySheet
+import com.opsdeck.app.ui.components.EmptyState
 import com.opsdeck.app.ui.components.ErrorBoundaryBanner
+import com.opsdeck.app.ui.components.NavRow
+import com.opsdeck.app.ui.components.SectionTitle
+import com.opsdeck.app.ui.components.SettingsGroup
 import com.opsdeck.app.ui.components.TrafficMatrixSheet
 import com.opsdeck.app.ui.components.rememberErrorBoundary
 import kotlinx.coroutines.Dispatchers
@@ -132,79 +135,79 @@ fun MetricsScreen(
         )
     }
 
-    LazyColumn(
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        if (errorBoundary.currentError != null) {
-            item(key = "error_banner") { ErrorBoundaryBanner(controller = errorBoundary, onRetry = { probeAllNodesRtt() }) }
-        }
+    // Above the list, so a failure is seen wherever the list is scrolled to
+    Column(modifier = modifier.fillMaxSize()) {
+        ErrorBoundaryBanner(controller = errorBoundary, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp), onRetry = { probeAllNodesRtt() })
+        LazyColumn(
+            modifier = Modifier.fillMaxWidth().weight(1f),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            if (nodes.isEmpty()) {
+                item(key = "empty_state") {
+                    EmptyState(
+                        icon = Icons.Default.Speed,
+                        title = "No nodes yet",
+                        message = "Add a node on the Nodes tab to measure how fast this phone reaches it."
+                    )
+                }
+            } else {
+                item(key = "speed_test") {
+                    SpeedTestCard(
+                        isBenchmarking = isBenchmarking,
+                        isPingingAll = isPingingAll,
+                        isTracingAll = isTracingAll,
+                        onTest = { bytes, timeoutMs -> onRunBenchmark(bytes, timeoutMs, null) },
+                        onCustomTest = { showCustomDialog = true },
+                        onCheckLatency = ::probeAllNodesRtt,
+                        onTraceAll = ::traceAllNodes
+                    ) {
+                        ActiveBenchmarkProgressBanner(
+                            testingHostName = testingHostName,
+                            benchmarkPhase = benchmarkPhase,
+                            liveSpeedMbps = liveSpeedMbps,
+                            onCancelBenchmark = onCancelBenchmark
+                        )
+                    }
+                }
+                item(key = "nodes_heading") {
+                    SectionTitle("Nodes") { SortByMenu(options = sortOptions, selected = sortMode, onSelect = { sortMode = it }) }
+                }
+            }
 
-        if (nodes.isEmpty()) {
-            item(key = "empty_state") {
-                EmptyState(
-                    icon = Icons.Default.Speed,
-                    title = "No nodes yet",
-                    message = "Add a node on the Nodes tab to measure how fast this phone reaches it."
+            items(rankedNodes, key = { it.hostname }, contentType = { "speed" }) { node ->
+                val rawPing = livePingMap[node.hostname] ?: node.networkSpeed.pingMs
+                val isSane = rawPing > 0 && metricsViewModel.validatePingSanity(node, rawPing.toLong(), node.networkSpeed.lastMeasuredRoute)
+                NodeSpeedCard(
+                    node = node,
+                    pingMs = if (isSane) rawPing else -1,
+                    noAnswer = !isSane && livePingMap.containsKey(node.hostname),
+                    result = liveSpeedResults[node.hostname],
+                    hops = liveHopMap[node.hostname] ?: node.networkSpeed.hopCount,
+                    hasRoute = liveTraceDetailsMap[node.hostname]?.first?.isNotEmpty() == true,
+                    isTesting = isBenchmarking && testingHostName == node.hostname,
+                    isTracing = node.hostname in tracingHosts,
+                    canTest = !isBenchmarking,
+                    onTest = { onRunBenchmark(metricsViewModel.defaultBenchmarkBytes(), 30_000L, node) },
+                    onTrace = { traceSingleNode(node) },
+                    onShowRoute = { selectedTraceHostname = node.hostname },
+                    onShowHistory = { selectedHistoryHostname = node.hostname }
                 )
             }
-        } else {
-            item(key = "speed_test") {
-                SpeedTestCard(
-                    isBenchmarking = isBenchmarking,
-                    isPingingAll = isPingingAll,
-                    isTracingAll = isTracingAll,
-                    onTest = { bytes, timeoutMs -> onRunBenchmark(bytes, timeoutMs, null) },
-                    onCustomTest = { showCustomDialog = true },
-                    onCheckLatency = ::probeAllNodesRtt,
-                    onTraceAll = ::traceAllNodes
-                ) {
-                    ActiveBenchmarkProgressBanner(
-                        testingHostName = testingHostName,
-                        benchmarkPhase = benchmarkPhase,
-                        liveSpeedMbps = liveSpeedMbps,
-                        onCancelBenchmark = onCancelBenchmark
+
+            item(key = "traffic") {
+                SettingsGroup(title = "Traffic") {
+                    NavRow(
+                        title = "Traffic of your nodes",
+                        hint = "How much each node received and sent",
+                        icon = Icons.Default.Hub,
+                        onClick = { showTrafficMatrixSheet = true }
                     )
                 }
             }
-            item(key = "nodes_heading") {
-                SectionTitle("Nodes") { SortByMenu(options = sortOptions, selected = sortMode, onSelect = { sortMode = it }) }
+            item(key = "live_device_traffic") {
+                LiveDeviceTrafficCard()
             }
-        }
-
-        items(rankedNodes, key = { it.hostname }, contentType = { "speed" }) { node ->
-            val rawPing = livePingMap[node.hostname] ?: node.networkSpeed.pingMs
-            val isSane = rawPing > 0 && metricsViewModel.validatePingSanity(node, rawPing.toLong(), node.networkSpeed.lastMeasuredRoute)
-            NodeSpeedCard(
-                node = node,
-                pingMs = if (isSane) rawPing else -1,
-                noAnswer = !isSane && livePingMap.containsKey(node.hostname),
-                result = liveSpeedResults[node.hostname],
-                hops = liveHopMap[node.hostname] ?: node.networkSpeed.hopCount,
-                hasRoute = liveTraceDetailsMap[node.hostname]?.first?.isNotEmpty() == true,
-                isTesting = isBenchmarking && testingHostName == node.hostname,
-                isTracing = node.hostname in tracingHosts,
-                canTest = !isBenchmarking,
-                onTest = { onRunBenchmark(metricsViewModel.defaultBenchmarkBytes(), 30_000L, node) },
-                onTrace = { traceSingleNode(node) },
-                onShowRoute = { selectedTraceHostname = node.hostname },
-                onShowHistory = { selectedHistoryHostname = node.hostname }
-            )
-        }
-
-        item(key = "traffic") {
-            SettingsGroup(title = "Traffic") {
-                NavRow(
-                    title = "Traffic of your nodes",
-                    hint = "How much each node received and sent",
-                    icon = Icons.Default.Hub,
-                    onClick = { showTrafficMatrixSheet = true }
-                )
-            }
-        }
-        item(key = "live_device_traffic") {
-            LiveDeviceTrafficCard()
         }
     }
 

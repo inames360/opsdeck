@@ -62,6 +62,7 @@ internal fun SshSignInPage(
     onCfZoneIdChange: (String) -> Unit,
     errorBoundary: ErrorBoundaryController,
     onCredentialsSaved: () -> Unit,
+    onUnsavedChange: (Boolean) -> Unit = {},
     restoreVersion: Int = 0
 ) {
     val context = LocalContext.current
@@ -96,6 +97,9 @@ internal fun SshSignInPage(
     var confirmRestoreDefaults by remember { mutableStateOf(false) }
     var sshPasswordInput by remember { mutableStateOf(securityPrefs.sshPassword) }
     var sshPassphraseInput by remember { mutableStateOf(securityPrefs.sshKeyPassphrase) }
+    var saved by remember { mutableStateOf(Triple(sshKeyInput, sshPasswordInput, sshPassphraseInput)) }
+    val hasUnsaved = saved != Triple(sshKeyInput, sshPasswordInput, sshPassphraseInput)
+    LaunchedEffect(hasUnsaved) { onUnsavedChange(hasUnsaved) }
     LaunchedEffect(restoreVersion) {
         if (restoreVersion > 0) {
             strictHostKeyChecking = securityPrefs.strictHostKeyChecking
@@ -103,6 +107,7 @@ internal fun SshSignInPage(
             sshKeyInput = securityPrefs.sshPrivateKey
             sshPasswordInput = securityPrefs.sshPassword
             sshPassphraseInput = securityPrefs.sshKeyPassphrase
+            saved = Triple(sshKeyInput, sshPasswordInput, sshPassphraseInput)
         }
     }
 
@@ -133,6 +138,7 @@ internal fun SshSignInPage(
                         }
                         try {
                             sshSession.saveCredentials(context = context, privateKey = sshKeyInput, password = sshPasswordInput, passphrase = sshPassphraseInput)
+                            saved = Triple(sshKeyInput, sshPasswordInput, sshPassphraseInput)
                             errorBoundary.clear()
                             messenger.notify(context, "Sign-in saved", FeedbackLevel.SUCCESS)
                             onCredentialsSaved()
@@ -275,6 +281,7 @@ internal fun SshSignInPage(
             try {
                 securityPrefs.strictHostKeyChecking = false
                 sshSession.saveCredentials(context, sshKeyInput, sshPasswordInput, "")
+                saved = Triple(sshKeyInput, sshPasswordInput, sshPassphraseInput)
                 sshSession.loadIdentity(context)
                 scope.launch(Dispatchers.IO) {
                     sshSession.disconnectAll("restore_defaults")
@@ -338,8 +345,12 @@ internal fun CloudflarePage(
     onTokenChange: (String) -> Unit,
     zoneId: String,
     onZoneIdChange: (String) -> Unit,
-    onSaved: () -> Unit
+    onSaved: () -> Unit,
+    onUnsavedChange: (Boolean) -> Unit = {}
 ) {
+    var saved by remember { mutableStateOf(securityPrefs.cloudflareApiToken to securityPrefs.cloudflareZoneId) }
+    val hasUnsaved = saved != (token to zoneId)
+    LaunchedEffect(hasUnsaved) { onUnsavedChange(hasUnsaved) }
     val context = LocalContext.current
     val messenger = LocalAppMessenger.current
     val domain = remember { com.opsdeck.app.config.AppCatalog.current.dnsDomain }
@@ -348,7 +359,7 @@ internal fun CloudflarePage(
         SettingsGroup(title = domain.ifBlank { "Your domain" }) {
             Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
-                    text = "With a token OpsDeck can correct the DNS record of a node when its IP changes. Without one it only compares.",
+                    text = "With a token and the Zone ID OpsDeck can correct the DNS record of a node when its IP changes. Without them it only compares.",
                     style = MaterialTheme.typography.bodySmall,
                     color = AppColors.textSecondary
                 )
@@ -362,7 +373,12 @@ internal fun CloudflarePage(
                         }
                         securityPrefs.cloudflareApiToken = token
                         securityPrefs.cloudflareZoneId = zoneId
-                        messenger.notify(context, "Cloudflare settings saved", FeedbackLevel.SUCCESS)
+                        saved = token to zoneId
+                        if (token.isBlank() != zoneId.isBlank()) {
+                            messenger.notify(context, if (zoneId.isBlank()) "Saved. The Zone ID is still missing" else "Saved. The API token is still missing", FeedbackLevel.WARNING)
+                        } else {
+                            messenger.notify(context, "Cloudflare settings saved", FeedbackLevel.SUCCESS)
+                        }
                         onSaved()
                     },
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)

@@ -31,7 +31,7 @@ internal object SshSessionPolicyHelper {
         waitMs: Long
     ): String = if (isAuthFailure) {
         "SSH login rejected for $target; retries paused for ${seconds(waitMs)} to avoid tripping the server's " +
-            "brute-force protection. Save corrected credentials in Config to retry now. Last error: $lastError"
+            "brute-force protection. Save corrected credentials in Settings > SSH sign-in to retry now. Last error: $lastError"
     } else {
         "SSH to $target paused after $consecutiveFailures failed attempt(s); retrying in ${seconds(waitMs)}. " +
             "Last error: $lastError"

@@ -569,15 +569,6 @@ fun SkeletonListCard(modifier: Modifier = Modifier) {
     }
 }
 
-/** Inline icon + text row used for secondary facts ("Uptime 4 days"). */
-@Composable
-fun InfoLine(icon: ImageVector, text: String, modifier: Modifier = Modifier, tint: Color = AppColors.textMuted) {
-    Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        Icon(imageVector = icon, contentDescription = null, tint = tint, modifier = Modifier.size(14.dp))
-        Text(text = text, style = MaterialTheme.typography.bodySmall, color = AppColors.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
-}
-
 /** Small labelled badge for neutral facts (role, region) — not a status. */
 @Composable
 fun TagChip(text: String, modifier: Modifier = Modifier, icon: ImageVector? = null) {

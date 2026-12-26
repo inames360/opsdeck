@@ -1,12 +1,5 @@
 package com.opsdeck.app.ui.screens
 
-import androidx.compose.foundation.lazy.rememberLazyListState
-import com.opsdeck.app.ui.components.FleetSnippetsCard
-import com.opsdeck.app.ui.components.SettingsGroup
-import com.opsdeck.app.ui.components.NodePickerSheet
-import com.opsdeck.app.ui.components.NavRow
-import com.opsdeck.app.ui.components.EmptyState
-import androidx.compose.material.icons.filled.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -18,10 +11,12 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Close
@@ -45,8 +40,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -58,14 +51,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.opsdeck.app.model.FleetNode
 import com.opsdeck.app.model.NodeCapabilities
 import com.opsdeck.app.model.SshCommandCatalog
 import com.opsdeck.app.ui.components.AppCard
 import com.opsdeck.app.ui.components.ConfirmActionDialog
+import com.opsdeck.app.ui.components.EmptyState
 import com.opsdeck.app.ui.components.ErrorBoundaryBanner
 import com.opsdeck.app.ui.components.FeedbackLevel
+import com.opsdeck.app.ui.components.FleetSnippetsCard
 import com.opsdeck.app.ui.components.LocalAppMessenger
+import com.opsdeck.app.ui.components.NavRow
+import com.opsdeck.app.ui.components.NodePickerSheet
+import com.opsdeck.app.ui.components.SettingsGroup
 import com.opsdeck.app.ui.components.ShareUtils
 import com.opsdeck.app.ui.components.StatusDot
 import com.opsdeck.app.ui.components.healthLevel
@@ -135,7 +135,12 @@ fun QuickMaintenanceScreen(
         )
     }
 
-    val groups = remember(caps) { buildMaintenanceCatalog(caps).filter { it.supported }.groupBy { it.group }.toSortedMap() }
+    val catalog = remember(caps) { buildMaintenanceCatalog(caps) }
+    // "Check" always shows: network diagnostics work without any task
+    val groups = remember(catalog) {
+        (mapOf(TaskGroup.CHECK to emptyList<MaintenanceAction>()) + catalog.filter { it.supported }.groupBy { it.group }).toSortedMap()
+    }
+    val unsupported = remember(catalog) { catalog.filter { !it.supported }.map { it.label }.distinct() }
     val listState = rememberLazyListState()
     // The result shows at the top, so that is where to look as soon as a task starts
     LaunchedEffect(isExecuting) { if (isExecuting) listState.animateScrollToItem(0) }
@@ -149,87 +154,98 @@ fun QuickMaintenanceScreen(
         }
     }
 
-    LazyColumn(
-        state = listState,
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        if (errorBoundary.currentError != null) {
-            item(key = "error_banner") { ErrorBoundaryBanner(controller = errorBoundary) }
-        }
-
-        item(key = "node") {
-            AppCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(vertical = 4.dp)) {
-                NavRow(
-                    title = "Node",
-                    value = "${selectedNode.hostname} · ${selectedNode.regionDisplayName}",
-                    leading = { StatusDot(level = selectedNode.healthLevel(), size = 12.dp) },
-                    // Locked while a task runs: switching node then used to drop the result and keep the spinner
-                    enabled = !isExecuting,
-                    onClick = { isPickingNode = true }
-                )
-            }
-        }
-
-        if (isExecuting || maintenanceOutput.isNotEmpty()) {
-            item(key = "result") {
-                TaskResultCard(
-                    title = activeActionName ?: lastResult?.actionName ?: "Result",
-                    output = maintenanceOutput,
-                    isRunning = isExecuting,
-                    isSuccess = lastResult?.isSuccess,
-                    onCancel = { maintenanceViewModel.cancelActiveAction(selectedNode.hostname) },
-                    onCopy = {
-                        ShareUtils.copyToClipboard(context, maintenanceOutput, "Maintenance Output", showLegacyToast = false)
-                        messenger.notify(context, "Result copied", FeedbackLevel.SUCCESS)
-                    },
-                    onClose = { maintenanceViewModel.clearOutput(selectedNode.hostname) }
-                )
-            }
-        }
-
-        groups.forEach { (group, actions) ->
-            item(key = group.name) {
-                SettingsGroup(title = group.label) {
-                    actions.forEach { action ->
-                        NavRow(
-                            title = action.label,
-                            hint = action.hint,
-                            icon = action.icon,
-                            iconTint = if (action.disruptive) AppColors.warning else AppColors.primary,
-                            showChevron = false,
-                            enabled = !isExecuting,
-                            onClick = { run(action) }
-                        )
-                    }
-                    if (group == TaskGroup.CHECK) {
-                        NavRow(
-                            title = "Network diagnostics",
-                            hint = "Find out why a connection to this node fails",
-                            icon = Icons.Default.Radar,
-                            onClick = { onOpenDiagnosticsForNode?.invoke(selectedNode) ?: onOpenDiagnostics() }
-                        )
-                    }
-                }
-            }
-        }
-
-        item(key = "fleet_snippets") {
-            FleetSnippetsCard(
-                selectedNode = selectedNode,
-                allNodes = nodes,
-                isBusy = isExecuting,
-                onRunSnippet = { targets, snippet ->
-                    maintenanceViewModel.runSnippet(
-                        displayHost = selectedNode.hostname,
-                        targets = targets,
-                        snippet = snippet,
-                        onClearError = { errorBoundary.clear() },
-                        onError = { errorBoundary.reportError(it) }
+    // Above the list, so a failure is seen wherever the list is scrolled to
+    Column(modifier = modifier.fillMaxSize()) {
+        ErrorBoundaryBanner(controller = errorBoundary, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp))
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxWidth().weight(1f),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item(key = "node") {
+                AppCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(vertical = 4.dp)) {
+                    NavRow(
+                        title = "Node",
+                        value = "${selectedNode.hostname} · ${selectedNode.regionDisplayName}",
+                        leading = { StatusDot(level = selectedNode.healthLevel(), size = 12.dp) },
+                        // Locked while a task runs: switching node then used to drop the result and keep the spinner
+                        enabled = !isExecuting,
+                        onClick = { isPickingNode = true }
                     )
                 }
-            )
+            }
+
+            if (isExecuting || maintenanceOutput.isNotEmpty()) {
+                item(key = "result") {
+                    TaskResultCard(
+                        title = activeActionName ?: lastResult?.actionName ?: "Result",
+                        output = maintenanceOutput,
+                        isRunning = isExecuting,
+                        isSuccess = lastResult?.isSuccess,
+                        onCancel = { maintenanceViewModel.cancelActiveAction(selectedNode.hostname) },
+                        onCopy = {
+                            ShareUtils.copyToClipboard(context, maintenanceOutput, "Maintenance Output", showLegacyToast = false)
+                            messenger.notify(context, "Result copied", FeedbackLevel.SUCCESS)
+                        },
+                        onClose = { maintenanceViewModel.clearOutput(selectedNode.hostname) }
+                    )
+                }
+            }
+
+            groups.forEach { (group, actions) ->
+                item(key = group.name) {
+                    SettingsGroup(title = group.label) {
+                        actions.forEach { action ->
+                            NavRow(
+                                title = action.label,
+                                hint = action.hint,
+                                icon = action.icon,
+                                iconTint = if (action.disruptive) AppColors.warning else AppColors.primary,
+                                showChevron = false,
+                                enabled = !isExecuting,
+                                onClick = { run(action) }
+                            )
+                        }
+                        if (group == TaskGroup.CHECK) {
+                            NavRow(
+                                title = "Network diagnostics",
+                                hint = "Find out why a connection to this node fails",
+                                icon = Icons.Default.Radar,
+                                onClick = { onOpenDiagnosticsForNode?.invoke(selectedNode) ?: onOpenDiagnostics() }
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (unsupported.isNotEmpty()) {
+                item(key = "unsupported") {
+                    Text(
+                        text = "Not available on this node: ${unsupported.joinToString(", ")}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = AppColors.textMuted,
+                        modifier = Modifier.padding(horizontal = 4.dp)
+                    )
+                }
+            }
+
+            item(key = "fleet_snippets") {
+                FleetSnippetsCard(
+                    selectedNode = selectedNode,
+                    allNodes = nodes,
+                    isBusy = isExecuting,
+                    onRunSnippet = { targets, snippet ->
+                        maintenanceViewModel.runSnippet(
+                            displayHost = selectedNode.hostname,
+                            targets = targets,
+                            snippet = snippet,
+                            onClearError = { errorBoundary.clear() },
+                            onError = { errorBoundary.reportError(it) }
+                        )
+                    }
+                )
+            }
         }
     }
 

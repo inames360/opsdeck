@@ -189,7 +189,8 @@ class MaintenanceViewModel(
                 it.copy(
                     isExecuting = true,
                     activeActionName = "Check AI Services",
-                    outputByHost = it.outputByHost + (hostKey to header)
+                    outputByHost = it.outputByHost + (hostKey to header),
+                    lastResultByHost = it.lastResultByHost - hostKey
                 )
             }
             try {

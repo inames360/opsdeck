@@ -4,7 +4,6 @@ import com.opsdeck.app.ui.components.StatusLevel
 import com.opsdeck.app.ui.components.compactUptime
 import com.opsdeck.app.ui.components.formatAxisValue
 import com.opsdeck.app.ui.components.formatBitRate
-import com.opsdeck.app.ui.components.formatLastUpdatedText
 import com.opsdeck.app.ui.components.healthLevel
 import com.opsdeck.app.ui.components.niceAxis
 import com.opsdeck.app.ui.components.shouldShowFirstProbeBanner
@@ -116,9 +115,6 @@ class TelemetryAndDashboardTest {
         assertEquals("4:10", compactUptime("4:10"))
         assertEquals("8.0 Mbps", formatBitRate(1_000_000))
         assertEquals("--", formatBitRate(-1))
-        assertEquals("Last Updated: never", formatLastUpdatedText(0L, 1_000_000L))
-        assertEquals("Last Updated: just now", formatLastUpdatedText(995_000L, 1_000_000L))
-        assertEquals("Last Updated: 5 minutes ago", formatLastUpdatedText(700_000L, 1_000_000L))
         assertEquals("SSH Disconnected", SshConnectionManager.PoolSummary(0, 0, 0).statusLabel)
         assertEquals("SSH Connected (2)", SshConnectionManager.PoolSummary(2, 0, 0).statusLabel)
         assertEquals("SSH Reusing Session (2)", SshConnectionManager.PoolSummary(2, 1, 5).statusLabel)

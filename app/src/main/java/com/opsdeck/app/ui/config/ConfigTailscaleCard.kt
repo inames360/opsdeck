@@ -22,6 +22,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -49,7 +50,7 @@ import kotlinx.coroutines.launch
  * to enable in-app ACL editing and automatic `derpMap` IPv4 updates during Re-IP.
  */
 @Composable
-fun ConfigTailscaleCard(reloadKey: Int = 0) {
+fun ConfigTailscaleCard(reloadKey: Int = 0, onUnsavedChange: (Boolean) -> Unit = {}) {
     val context = LocalContext.current
     val messenger = LocalAppMessenger.current
     val scope = rememberCoroutineScope()
@@ -62,6 +63,9 @@ fun ConfigTailscaleCard(reloadKey: Int = 0) {
     var clientIdInput by remember(settings) { mutableStateOf(settings.oauthClientId) }
     var clientSecretInput by remember(settings) { mutableStateOf(settings.oauthClientSecret) }
     var apiKeyInput by remember(settings) { mutableStateOf(settings.apiKey) }
+    val hasUnsaved = tailnetInput != settings.tailnet || clientIdInput != settings.oauthClientId ||
+        clientSecretInput != settings.oauthClientSecret || apiKeyInput != settings.apiKey
+    LaunchedEffect(hasUnsaved) { onUnsavedChange(hasUnsaved) }
     var showSecret by remember { mutableStateOf(false) }
 
     var isTesting by remember { mutableStateOf(false) }

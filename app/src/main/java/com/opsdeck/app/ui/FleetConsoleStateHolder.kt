@@ -75,6 +75,11 @@ class FleetConsoleStateHolder(
         persistDismissedAlerts()
     }
 
+    /** Alerts that come back by themselves. A snooze is kept under the id of the alert and of the incident; one of them counts. */
+    val snoozedIncidentCount: Int by derivedStateOf {
+        snoozedUntil.count { (id, until) -> '|' in id && until > nowMs && until < PERMANENT_MUTE_THRESHOLD_MS }
+    }
+
     val mutedIncidentCount: Int by derivedStateOf {
         dismissedAlertIds.count { entry ->
             val atIdx = entry.lastIndexOf('@')

@@ -6,6 +6,7 @@ import com.opsdeck.app.model.FleetNode
 import com.opsdeck.app.model.MetricSample
 import com.opsdeck.app.model.RealNetworkProbeEngine
 import com.opsdeck.app.model.SshConnectionManager
+import com.opsdeck.app.model.TriageIncident
 import java.util.Locale
 
 /** Health thresholds shared by tiles, cards and beats (alerts use the same values in FleetHealthMonitor). */
@@ -34,7 +35,7 @@ private val UPTIME_PART_REGEX = Regex("""(\d+)\s*(year|month|week|day|hour|minut
 
 enum class SshState(val label: String, val level: StatusLevel) {
     CONNECTED("SSH OK", StatusLevel.OK),
-    TCP_ONLY("SSH auth failed", StatusLevel.WARNING),
+    TCP_ONLY("No data over SSH", StatusLevel.WARNING),
     OFFLINE("Unreachable", StatusLevel.CRITICAL),
     UNPROBED("Not probed", StatusLevel.UNKNOWN)
 }
@@ -83,18 +84,6 @@ fun FleetNode.diskLevel(): StatusLevel =
 fun FleetNode.tempLevel(): StatusLevel =
     StatusLevel.forValue(resources.temperatureC, HealthThresholds.TEMP_WARN, HealthThresholds.TEMP_CRIT)
 
-fun FleetNode.pingLevel(): StatusLevel {
-    val ping = networkSpeed.pingMs
-    if (ping <= 0 || !RealNetworkProbeEngine.validatePingSanity(this, ping.toLong(), networkSpeed.lastMeasuredRoute)) {
-        return if (networkSpeed.lastMeasuredRoute.contains("Suspicious", ignoreCase = true)) {
-            StatusLevel.WARNING
-        } else {
-            StatusLevel.UNKNOWN
-        }
-    }
-    return StatusLevel.forValue(ping.toDouble(), HealthThresholds.PING_WARN, HealthThresholds.PING_CRIT)
-}
-
 /** True when the last latency is a plausible measurement and can be shown. */
 val FleetNode.hasValidPing: Boolean
     get() = isOnline && networkSpeed.pingMs > 0 &&
@@ -124,22 +113,37 @@ fun problemLabel(category: String): String = when (category) {
     else -> category
 }
 
+/** Like [problemLabel], but says when something is only expected, and what is wrong with a certificate. */
+fun TriageIncident.plainProblem(): String = when {
+    isForecast && category == "Low Disk Space" -> "Disk full in $etaHuman"
+    isForecast && category == "Low Available Memory" -> "Memory full in $etaHuman"
+    category == "TLS Certificate Trust" -> "Certificate is not trusted"
+    category == "TLS Certificate Expiry" -> when (etaHuman) {
+        null -> "Certificate could not be checked"
+        "0 days" -> "Certificate expires today"
+        else -> "Certificate expires in $etaHuman"
+    }
+    else -> problemLabel(category)
+}
+
 /** Problems that colour the node but that [FleetHealthMonitor] raises no alert for. */
 fun FleetNode.problemsWithoutAlert(): List<String> = buildList {
     if (!isOnline) return@buildList
     if (memLevel() == StatusLevel.WARNING || memLevel() == StatusLevel.CRITICAL) add("Low on memory")
-    if (sshState() == SshState.TCP_ONLY) add("SSH login failed")
+    if (sshState() == SshState.TCP_ONLY) add("No data over SSH")
 }
 
 /** What is wrong with this node in plain words; empty when it is healthy or was never checked. */
 fun FleetNode.problemLabels(): List<String> {
     if (isUnprobed) return emptyList()
+    // The other numbers are from before it went away
+    if (!isOnline) return listOf("Offline")
     val alerts = FleetHealthMonitor.generateAlerts(listOf(this)).filter { it.severity != AlertSeverity.INFO }
     val labels = (alerts.map { problemLabel(it.title) } + problemsWithoutAlert()).distinct()
     return if (labels.isEmpty() && healthLevel() != StatusLevel.OK) listOf(healthLabel()) else labels
 }
 
-/** Overall node health: offline is critical; otherwise the worst of its resource and service signals. */
+/** Overall node health: offline is critical; otherwise the worst of its signals and alerts, so it agrees with [problemLabels]. */
 fun FleetNode.healthLevel(): StatusLevel {
     if (isUnprobed) return StatusLevel.UNKNOWN
     if (!isOnline) return StatusLevel.CRITICAL
@@ -152,7 +156,13 @@ fun FleetNode.healthLevel(): StatusLevel {
             tempLevel(),
             if (sshState() == SshState.TCP_ONLY) StatusLevel.WARNING else StatusLevel.OK,
             if (resources.failedServicesCount > 0) StatusLevel.WARNING else StatusLevel.OK
-        )
+        ) + FleetHealthMonitor.generateAlerts(listOf(this)).map { alert ->
+            when (alert.severity) {
+                AlertSeverity.CRITICAL -> StatusLevel.CRITICAL
+                AlertSeverity.WARNING -> StatusLevel.WARNING
+                AlertSeverity.INFO -> StatusLevel.OK
+            }
+        }
     )
 }
 
@@ -210,20 +220,13 @@ fun formatRelativeTime(timestampMs: Long, nowMs: Long = System.currentTimeMillis
     }
 }
 
-/** Formats "Last Updated: X minutes ago" for the maintenance-first dashboard status header. */
-fun formatLastUpdatedText(timestampMs: Long, nowMs: Long = System.currentTimeMillis()): String {
-    if (timestampMs <= 0L) return "Last Updated: never"
-    val seconds = ((nowMs - timestampMs) / 1000).coerceAtLeast(0)
-    val age = when {
-        seconds < 10 -> "just now"
-        seconds < 60 -> "< 1 min ago"
-        seconds < 120 -> "1 minute ago"
-        seconds < 3600 -> "${seconds / 60} minutes ago"
-        seconds < 7200 -> "1 hour ago"
-        seconds < 86_400 -> "${seconds / 3600} hours ago"
-        else -> "${seconds / 86_400} days ago"
-    }
-    return "Last Updated: $age"
+/** "All 5 records are right", "1 of 5 records do not match" or how many still need a check. */
+fun dnsSummary(total: Int, matched: Int, wrong: Int): Pair<String, StatusLevel> = when {
+    total == 0 -> "No DNS records configured" to StatusLevel.UNKNOWN
+    wrong > 0 -> "$wrong of $total record${if (total == 1) "" else "s"} do${if (wrong == 1) "es" else ""} not match" to StatusLevel.WARNING
+    matched == total -> "All $total records are right" to StatusLevel.OK
+    matched == 0 -> "Not checked yet" to StatusLevel.UNKNOWN
+    else -> "$matched right · ${total - matched} not checked" to StatusLevel.UNKNOWN
 }
 
 /** Fleet-wide roll-up for the dashboard; values are null when no node has reported that metric yet. */
@@ -252,6 +255,8 @@ data class FleetSummary(
     val rebootPending: Int,
     val dnsMatched: Int,
     val dnsTotal: Int = 0,
+    /** Records known to be wrong or missing; the rest of the difference to [dnsTotal] was not checked. */
+    val dnsWrong: Int = 0,
     val lastProbeMs: Long
 )
 
@@ -298,6 +303,7 @@ fun summarizeFleet(nodes: List<FleetNode>): FleetSummary {
         rebootPending = online.count { it.resources.rebootRequired },
         dnsMatched = nodes.count { it.cloudflareDns.record.isNotBlank() && it.cloudflareDns.isVerifiedMatch },
         dnsTotal = nodes.count { it.cloudflareDns.record.isNotBlank() },
+        dnsWrong = nodes.count { it.cloudflareDns.isWrong },
         lastProbeMs = nodes.maxOfOrNull { it.resources.probedAtMs } ?: 0L
     )
 }

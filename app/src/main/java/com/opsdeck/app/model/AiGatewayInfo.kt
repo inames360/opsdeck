@@ -27,16 +27,21 @@ data class AiGatewayStatus(
     val ollamaLatencyMs: Long = -1L,
     val ollamaHost: String = AiGatewayLabels.ollama(),
     val models: List<LlmModelStatus> = emptyList(),
-    val lastCheckTimestamp: Long = System.currentTimeMillis()
+    /** 0 = never checked. */
+    val lastCheckTimestamp: Long = 0L
 ) {
+    /** The endpoints that are set up, by name. */
+    val endpoints: List<Pair<String, HealthStatus>>
+        get() = listOf(Triple("LiteLLM", liteLlmHost, liteLlmStatus), Triple("Ollama", ollamaHost, ollamaStatus))
+            .filter { (_, host, _) -> host.isNotBlank() }.map { (name, _, status) -> name to status }
+
     val activeModelCount: Int
         get() = models.count { it.isAvailable }
 
     /** Only the endpoints that are set up count: a gateway without Ollama is not half broken. */
     val overallStatus: HealthStatus
         get() {
-            val all = listOf(liteLlmHost to liteLlmStatus, ollamaHost to ollamaStatus)
-            val states = all.filter { it.first.isNotBlank() }.ifEmpty { all }.map { it.second }
+            val states = endpoints.map { it.second }.ifEmpty { listOf(liteLlmStatus, ollamaStatus) }
             return when {
                 states.all { it == HealthStatus.HEALTHY } -> HealthStatus.HEALTHY
                 states.all { it == HealthStatus.UNAVAILABLE } -> HealthStatus.UNAVAILABLE
@@ -82,7 +87,11 @@ data class QuickMaintenanceResult(
 object AiGatewayLabels {
     private fun label(e: com.opsdeck.app.config.AiEndpoint): String {
         val ip = e.fallbackHosts.firstOrNull().orEmpty()
-        return if (e.hostname.isBlank()) "" else "${e.hostname} ($ip:${e.port})"
+        return when {
+            e.hostname.isBlank() -> if (ip.isBlank()) "" else "$ip:${e.port}"
+            ip.isBlank() -> "${e.hostname}:${e.port}"
+            else -> "${e.hostname} ($ip:${e.port})"
+        }
     }
     fun liteLlm(): String = label(com.opsdeck.app.config.AppCatalog.current.aiGateway.liteLlm)
     fun ollama(): String = label(com.opsdeck.app.config.AppCatalog.current.aiGateway.ollama)

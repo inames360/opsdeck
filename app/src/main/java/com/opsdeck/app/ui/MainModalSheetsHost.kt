@@ -73,6 +73,7 @@ internal fun MainModalSheetsHost(
     onSnoozeIncident: (String) -> Unit,
     onMuteIncident: (String) -> Unit = {},
     mutedIncidentCount: Int = 0,
+    snoozedIncidentCount: Int = 0,
     onUnmuteAllIncidents: () -> Unit = {},
     onExecuteAlertQuickFix: suspend (FleetAlert) -> String,
     onDismissDiagnostics: () -> Unit,
@@ -133,6 +134,7 @@ internal fun MainModalSheetsHost(
                     .forEach { onMuteIncident(it.id) }
             },
             mutedCount = mutedIncidentCount,
+            snoozedCount = snoozedIncidentCount,
             onUnmuteAll = onUnmuteAllIncidents,
             onClearAllAlerts = {
                 incidents.forEach { onSnoozeIncident(it.id) }

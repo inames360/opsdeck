@@ -106,7 +106,6 @@ fun NodeDetailSheet(
     val isCustomHost = remember(node.hostname) { nodeDetailViewModel.isCustomHost(node.hostname) }
     val activeMaintenanceTask = detailState.activeMaintenanceTask
     val isRefreshing = detailState.isRefreshing
-    val refreshedInSheet = detailState.wasRefreshedInSheet(node.hostname)
 
     // Render child ModalBottomSheets exclusively to avoid stacking multiple ModalBottomSheets simultaneously
     if (showDiagnosticsSheet) {
@@ -187,7 +186,7 @@ fun NodeDetailSheet(
                     Icon(imageVector = Icons.Default.Close, contentDescription = "Close node details")
                 }
             }
-            NodeStateLines(node, checkedNow = refreshedInSheet, isRefreshing = isRefreshing, sshSession = sshLiveLabel to sshLiveLevel)
+            NodeStateLines(node, isRefreshing = isRefreshing, sshSession = sshLiveLabel to sshLiveLevel)
 
             ErrorBoundaryBanner(controller = banner, onRetry = { refreshNode() })
 

@@ -166,14 +166,15 @@ object AiGatewayProbeEngine {
                 else -> HealthStatus.HEALTHY
             },
             liteLlmLatencyMs = liteLlmLatency,
-            liteLlmHost = if (liteLlmHostUsed.isBlank()) "" else "$liteLlmHostUsed:4000",
+            // Set up for a node that is gone: that is a failure, not "not set up"
+            liteLlmHost = if (liteLlmHostUsed.isBlank()) gateway.liteLlm.hostname else "$liteLlmHostUsed:4000",
             ollamaStatus = when {
                 !ollamaOk -> HealthStatus.UNAVAILABLE
                 ollamaLatency > 1000 -> HealthStatus.DEGRADED
                 else -> HealthStatus.HEALTHY
             },
             ollamaLatencyMs = ollamaLatency,
-            ollamaHost = if (ollamaHostUsed.isBlank()) "" else "$ollamaHostUsed:11434",
+            ollamaHost = if (ollamaHostUsed.isBlank()) gateway.ollama.hostname else "$ollamaHostUsed:11434",
             models = modelStatuses,
             lastCheckTimestamp = System.currentTimeMillis()
         )

@@ -148,7 +148,6 @@ class Pre24ViewModelsTest {
         ShadowLooper.runUiThreadTasksIncludingDelayedTasks()
 
         assertEquals(5_000L, latestNode?.resources?.probedAtMs)
-        assertTrue(vm.uiState.value.wasRefreshedInSheet("node-tokyo-1"))
         assertEquals(listOf("node-tokyo-1"), backoffCleared)
 
         // Reboot path disconnects node and marks offline

@@ -107,7 +107,7 @@ fun DnsScreen(
         }
         if (!cfConfigured && dnsNodes.isNotEmpty()) {
             Text(
-                text = "Records are only compared. To correct them from here, add a Cloudflare token in Settings.",
+                text = "Records are only compared. To correct them from here, add a Cloudflare token and Zone ID in Settings.",
                 style = MaterialTheme.typography.bodySmall,
                 color = AppColors.textSecondary,
                 modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.xs)
