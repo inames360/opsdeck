@@ -173,6 +173,15 @@ object FleetWorkScheduler {
         wm.cancelUniqueWork(UNIQUE_AI_SSL_WORK_NAME)
     }
 
+    /** Stops a check that is running now. The periodic checks stay on: they are scheduled again after the cancel. */
+    fun stopRunningFleetSync(context: Context) {
+        WorkManager.getInstance(context).cancelAllWorkByTag(FleetSyncWorker.TAG_FLEET_SYNC)
+        val prefs = com.opsdeck.app.model.AppContainer.get(context).securityPreferences
+        if (prefs.periodicSyncEnabled) {
+            schedulePeriodicFleetSync(context, prefs.periodicSyncIntervalMinutes.toLong(), prefs.periodicSyncWifiOnly)
+        }
+    }
+
     const val UNIQUE_AI_SSL_WORK_NAME = "OpsDeckAiAndSslPeriodicWork"
     const val TAG_AI_SSL_WORK = "ai_ssl_work"
 

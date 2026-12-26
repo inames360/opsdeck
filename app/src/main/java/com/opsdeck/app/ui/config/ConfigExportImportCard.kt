@@ -1,5 +1,11 @@
 package com.opsdeck.app.ui.config
 
+import androidx.compose.material.icons.filled.RestartAlt
+import androidx.compose.material.icons.filled.SaveAlt
+import androidx.compose.material.icons.filled.FileOpen
+import com.opsdeck.app.ui.components.SwitchRow
+import com.opsdeck.app.ui.components.SettingsGroup
+import com.opsdeck.app.ui.components.NavRow
 import android.content.Context
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -7,9 +13,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.padding
@@ -19,17 +23,14 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -58,7 +59,6 @@ import com.opsdeck.app.config.ImportMode
 import com.opsdeck.app.config.ImportPlan
 import com.opsdeck.app.config.ImportPreview
 import com.opsdeck.app.config.PasswordRequiredException
-import com.opsdeck.app.ui.components.AppCard
 import com.opsdeck.app.ui.components.FeedbackLevel
 import com.opsdeck.app.ui.components.LocalAppMessenger
 import com.opsdeck.app.ui.components.notify
@@ -78,7 +78,7 @@ import java.util.Locale
  * Import accepts config files and always shows a preview before writing.
  */
 @Composable
-fun ConfigExportImportCard(onImported: () -> Unit = {}) {
+internal fun ExportImportPage(onImported: () -> Unit = {}) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val messenger = LocalAppMessenger.current
@@ -195,63 +195,50 @@ fun ConfigExportImportCard(onImported: () -> Unit = {}) {
         }
     }
 
-    AppCard {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Icon(Icons.Default.SwapVert, contentDescription = null, tint = AppColors.primary, modifier = Modifier.size(18.dp))
-            Column {
-                Text("Config Export & Import (.json)", style = MaterialTheme.typography.titleMedium, color = AppColors.textPrimary)
-                Text(
-                    "Whole configuration as opsdeck-config JSON. Imports .json with a preview first.",
-                    style = MaterialTheme.typography.bodySmall, color = AppColors.textSecondary
-                )
-            }
-        }
-        Spacer(Modifier.height(10.dp))
-        OutlinedTextField(
-            value = password,
-            onValueChange = { password = it },
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = true,
-            label = { Text("Secrets / backup password", fontSize = 12.sp) },
-            visualTransformation = if (maskPassword) PasswordVisualTransformation() else VisualTransformation.None,
-            trailingIcon = {
-                IconButton(onClick = { maskPassword = !maskPassword }) {
-                    Icon(
-                        imageVector = if (maskPassword) Icons.Default.Visibility else Icons.Default.VisibilityOff,
-                        contentDescription = if (maskPassword) "Show password" else "Hide password",
-                        modifier = Modifier.size(18.dp)
+    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        SettingsGroup(title = "Export") {
+            // Whole row toggles and TalkBack reads the label with the switch: this decides whether secrets leave the device
+            SwitchRow(
+                title = "Include VPN servers, keys and passwords",
+                subtitle = "They are encrypted with a password you choose. Without them the file cannot restore your servers.",
+                checked = includeSecrets,
+                onCheckedChange = {
+                    includeSecrets = it
+                    if (!it) {
+                        password = ""
+                        repeatPassword = ""
+                    }
+                },
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+            )
+            if (includeSecrets) {
+                Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SecretField("Password for the file", password, { password = it })
+                    OutlinedTextField(
+                        value = repeatPassword,
+                        onValueChange = { repeatPassword = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        label = { Text("Repeat the password") },
+                        isError = repeatPassword.isNotEmpty() && repeatPassword != password,
+                        visualTransformation = PasswordVisualTransformation()
                     )
                 }
             }
-        )
-        // Whole row toggles and TalkBack reads the label with the switch: this decides whether secrets leave the device
-        SettingSwitchRow(
-            title = "Include VPN servers, keys and passwords (encrypted)",
-            checked = includeSecrets,
-            onCheckedChange = { includeSecrets = it },
-            secondary = true
-        )
-        if (includeSecrets) {
-            OutlinedTextField(
-                value = repeatPassword,
-                onValueChange = { repeatPassword = it },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                label = { Text("Repeat password", fontSize = 12.sp) },
-                isError = repeatPassword.isNotEmpty() && repeatPassword != password,
-                visualTransformation = if (maskPassword) PasswordVisualTransformation() else VisualTransformation.None
-            )
-        }
-        Spacer(Modifier.height(6.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-            Button(
+            NavRow(
+                title = "Save to a file",
+                hint = "Settings, nodes and lists as one .json file",
+                icon = Icons.Default.SaveAlt,
                 enabled = !busy,
-                modifier = Modifier.weight(1f),
+                showChevron = false,
                 onClick = { if (secretsPasswordOk()) saveLauncher.launch(exportFileName()) }
-            ) { Text("Export") }
-            OutlinedButton(
+            )
+            NavRow(
+                title = "Share",
+                hint = "Send the same file to another app",
+                icon = Icons.Default.Share,
                 enabled = !busy,
-                modifier = Modifier.weight(1f),
+                showChevron = false,
                 onClick = {
                     if (secretsPasswordOk()) runBusy {
                         val res = withContext(Dispatchers.IO) { runCatching { writeShareFile(context, ConfigExporter.export(context, exportOptions())) } }
@@ -265,16 +252,27 @@ fun ConfigExportImportCard(onImported: () -> Unit = {}) {
                             .onFailure { messenger.notify(context, it.message ?: "Share failed", FeedbackLevel.ERROR) }
                     }
                 }
-            ) {
-                Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
-                Text(" Share")
-            }
-            OutlinedButton(enabled = !busy, modifier = Modifier.weight(1f), onClick = { openLauncher.launch(arrayOf("*/*")) }) { Text("Import") }
+            )
         }
-        if (remember(context) { com.opsdeck.app.config.BuiltInSeed.isBundled(context) }) {
-            Spacer(Modifier.height(6.dp))
-            OutlinedButton(enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = { confirmReset = true }) {
-                Text("Reset to built-in data")
+        SettingsGroup(title = "Import") {
+            NavRow(
+                title = "Import from a file",
+                hint = "You see what changes before anything is written",
+                icon = Icons.Default.FileOpen,
+                enabled = !busy,
+                showChevron = false,
+                onClick = { openLauncher.launch(arrayOf("*/*")) }
+            )
+            if (remember(context) { com.opsdeck.app.config.BuiltInSeed.isBundled(context) }) {
+                NavRow(
+                    title = "Reset to built-in data",
+                    hint = "Replaces everything with the data of this build",
+                    icon = Icons.Default.RestartAlt,
+                    iconTint = AppColors.warning,
+                    enabled = !busy,
+                    showChevron = false,
+                    onClick = { confirmReset = true }
+                )
             }
         }
     }
@@ -313,11 +311,11 @@ fun ConfigExportImportCard(onImported: () -> Unit = {}) {
                     pendingEncryptedError = null
                 }
             },
-            title = { Text("Encrypted secrets") },
+            title = { Text("This file has a password") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "Enter the export password to include credentials, or import everything except credentials.",
+                        text = "Enter the password that was chosen for the export. Without it, everything except VPN servers, keys and passwords can be imported.",
                         style = MaterialTheme.typography.bodySmall,
                         color = AppColors.textSecondary
                     )
@@ -349,7 +347,7 @@ fun ConfigExportImportCard(onImported: () -> Unit = {}) {
                         enabled = !busy,
                         onClick = { prepareImport(raw, withoutSecrets = true) }
                     ) {
-                        Text("Import without secrets")
+                        Text("Import without them")
                     }
                 }
             },
@@ -358,7 +356,7 @@ fun ConfigExportImportCard(onImported: () -> Unit = {}) {
                     enabled = !busy && password.isNotEmpty(),
                     onClick = { prepareImport(raw, withoutSecrets = false) }
                 ) {
-                    Text("Unlock & Preview")
+                    Text("Continue")
                 }
             },
             dismissButton = {
@@ -389,7 +387,7 @@ fun ConfigExportImportCard(onImported: () -> Unit = {}) {
     if (currentPlan != null && currentPreview != null) {
         AlertDialog(
             onDismissRequest = { if (!busy) { plan = null; preview = null } },
-            title = { Text("Import preview") },
+            title = { Text("What will change") },
             text = {
                 LazyColumn(modifier = Modifier.heightIn(max = 460.dp)) {
                     item(key = "preset_bar") {
@@ -400,17 +398,17 @@ fun ConfigExportImportCard(onImported: () -> Unit = {}) {
                             FilterChip(
                                 selected = false,
                                 onClick = { applyBulkImportPreset(modes, currentPreview, BulkImportPreset.MERGE_ALL) },
-                                label = { Text("Merge All", fontSize = 12.sp) }
+                                label = { Text("Merge all", fontSize = 12.sp) }
                             )
                             FilterChip(
                                 selected = false,
                                 onClick = { applyBulkImportPreset(modes, currentPreview, BulkImportPreset.REPLACE_ALL) },
-                                label = { Text("Replace All", fontSize = 12.sp) }
+                                label = { Text("Replace all", fontSize = 12.sp) }
                             )
                             FilterChip(
                                 selected = false,
                                 onClick = { applyBulkImportPreset(modes, currentPreview, BulkImportPreset.SKIP_UNCHANGED) },
-                                label = { Text("Skip Unchanged", fontSize = 12.sp) }
+                                label = { Text("Skip unchanged", fontSize = 12.sp) }
                             )
                         }
                     }
@@ -465,7 +463,7 @@ fun ConfigExportImportCard(onImported: () -> Unit = {}) {
                             onImported()
                         }.onFailure { messenger.notify(context, it.message ?: "Import failed", FeedbackLevel.ERROR) }
                     }
-                }) { Text("Apply ($activeCount)") }
+                }) { Text("Import ($activeCount)") }
             },
             dismissButton = { TextButton(enabled = !busy, onClick = { plan = null; preview = null }) { Text("Cancel") } }
         )

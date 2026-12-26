@@ -1,5 +1,8 @@
 package com.opsdeck.app.ui.components
 
+import androidx.compose.material.icons.filled.NotificationsOff
+import androidx.compose.material.icons.filled.Dns
+import androidx.compose.material.icons.filled.Snooze
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -25,14 +28,11 @@ import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -71,6 +71,20 @@ private fun String.severityLabel(): String = when (uppercase()) {
     "CRITICAL" -> "Critical"
     "WARNING" -> "Warning"
     else -> "Info"
+}
+
+internal fun alertSummary(critical: Int, warnings: Int, info: Int): String = listOfNotNull(
+    if (critical > 0) "$critical critical" else null,
+    if (warnings > 0) "$warnings warning${if (warnings == 1) "" else "s"}" else null,
+    if (info > 0) "$info info" else null
+).joinToString(" · ").ifEmpty { "All nodes are fine" }
+
+/** The button says what happens, not which tool does it. */
+internal fun TriageAction.plainLabel(): String = when (label) {
+    "Sync UFW" -> "Reload firewall"
+    "Preview renew" -> "Show certificate"
+    "SSH terminal" -> "Open terminal"
+    else -> label
 }
 
 /** Quick fixes that interrupt service get a confirmation step before running. */
@@ -188,10 +202,20 @@ fun HealthAlertsSheet(
     AppBottomSheet(onDismiss = onDismiss) {
         SheetHeader(
             title = "Alerts",
-            subtitle = "Fleet health $healthScore% · ${rankedIncidents.size} ranked incident${if (rankedIncidents.size == 1) "" else "s"}",
+            subtitle = alertSummary(critical, warnings, rankedIncidents.size - critical - warnings),
             icon = Icons.Default.NotificationsActive,
             iconTint = scoreLevel.color(),
-            onClose = onDismiss
+            onClose = onDismiss,
+            actions = {
+                if (rankedIncidents.isNotEmpty()) {
+                    MoreMenu(label = "More alert actions") { close ->
+                        MoreMenuItem("Snooze all for 4 hours", Icons.Default.Snooze, onClick = {
+                            close()
+                            onClearAllAlerts()
+                        })
+                    }
+                }
+            }
         )
 
         Column(
@@ -200,15 +224,6 @@ fun HealthAlertsSheet(
                 .padding(horizontal = Spacing.lg),
             verticalArrangement = Arrangement.spacedBy(Spacing.md)
         ) {
-            if (rankedIncidents.isNotEmpty()) {
-                Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                    if (critical > 0) StatusChip(text = "$critical critical", level = StatusLevel.CRITICAL)
-                    if (warnings > 0) StatusChip(text = "$warnings warning${if (warnings == 1) "" else "s"}", level = StatusLevel.WARNING)
-                    val info = rankedIncidents.size - critical - warnings
-                    if (info > 0) StatusChip(text = "$info info", level = StatusLevel.UNKNOWN)
-                }
-            }
-
             lastActionOutput?.let { output ->
                 Column(
                     modifier = Modifier
@@ -219,13 +234,13 @@ fun HealthAlertsSheet(
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            text = "Last action output",
+                            text = "Result",
                             style = MaterialTheme.typography.labelLarge,
                             color = DarkAppPalette.textSecondary,
                             modifier = Modifier.weight(1f)
                         )
                         IconButton(onClick = { lastActionOutput = null }) {
-                            Icon(imageVector = Icons.Default.Clear, contentDescription = "Clear output", tint = DarkAppPalette.textSecondary)
+                            Icon(imageVector = Icons.Default.Clear, contentDescription = "Close result", tint = DarkAppPalette.textSecondary)
                         }
                     }
                     SelectionContainer {
@@ -246,8 +261,8 @@ fun HealthAlertsSheet(
                 AppCard {
                     EmptyState(
                         icon = Icons.Default.CheckCircle,
-                        title = "All clear",
-                        message = "No active incidents across the fleet."
+                        title = "No alerts",
+                        message = "Nothing needs your attention."
                     )
                 }
             }
@@ -272,15 +287,6 @@ fun HealthAlertsSheet(
                     )
                 }
             }
-            OutlinedButton(
-                onClick = onClearAllAlerts,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = Spacing.lg)
-                    .heightIn(min = 48.dp)
-            ) {
-                Text("Snooze all incidents (4h)")
-            }
         }
         if (mutedCount > 0 && onUnmuteAll != null) {
             Spacer(Modifier.height(Spacing.sm))
@@ -290,7 +296,7 @@ fun HealthAlertsSheet(
                     .fillMaxWidth()
                     .padding(horizontal = Spacing.lg)
             ) {
-                Text("Unmute $mutedCount permanently muted alert(s)", color = AppColors.textSecondary)
+                Text(if (mutedCount == 1) "Show 1 muted alert again" else "Show $mutedCount muted alerts again", color = AppColors.textSecondary)
             }
         }
         Spacer(Modifier.height(Spacing.xl))
@@ -323,88 +329,66 @@ private fun TriageIncidentCard(
     onActionClick: (TriageAction) -> Unit
 ) {
     val level = incident.severity.severityToLevel()
-    val nonSnoozeActions = remember(incident.actions) {
-        incident.actions.filter { it.kind != TriageActionKind.SNOOZE }
-    }
+    val openNode = remember(incident.actions) { incident.actions.find { it.kind == TriageActionKind.OPEN_NODE_DETAIL } }
+    val mainAction = remember(incident.actions) { incident.actions.firstOrNull { it.kind != TriageActionKind.SNOOZE } }
 
-    AppCard(contentPadding = PaddingValues(start = Spacing.lg, end = Spacing.md, top = Spacing.md, bottom = Spacing.sm)) {
+    AppCard(contentPadding = PaddingValues(start = Spacing.lg, end = Spacing.xs, top = Spacing.xs, bottom = Spacing.sm)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             StatusDot(level = level, size = 10.dp, pulse = level == StatusLevel.CRITICAL)
-            Text(
-                text = "${incident.category} · ${incident.node}",
-                style = MaterialTheme.typography.titleSmall,
-                color = AppColors.textPrimary,
-                modifier = Modifier.weight(1f)
-            )
-        }
-        Spacer(Modifier.height(6.dp))
-        @OptIn(ExperimentalLayoutApi::class)
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
-            verticalArrangement = Arrangement.spacedBy(Spacing.xs)
-        ) {
-            incident.etaHuman?.let { eta ->
-                StatusChip(text = "ETA $eta", level = level)
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = problemLabel(incident.category),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = AppColors.textPrimary
+                )
+                Text(
+                    text = listOf(incident.node, incident.region, incident.severity.severityLabel()).filter { it.isNotBlank() }.joinToString(" · "),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = AppColors.textSecondary
+                )
             }
-            StatusChip(text = "P${incident.priority} · ${incident.severity.severityLabel()}", level = level)
+            MoreMenu(label = "More for ${problemLabel(incident.category)} on ${incident.node}") { close ->
+                if (openNode != null && openNode != mainAction) {
+                    MoreMenuItem("Open node", Icons.Default.Dns, enabled = actionsEnabled, onClick = {
+                        close()
+                        onActionClick(openNode)
+                    })
+                }
+                if (onMuteForever != null) {
+                    MoreMenuItem("Mute for good", Icons.Default.NotificationsOff, enabled = actionsEnabled, onClick = {
+                        close()
+                        onMuteForever()
+                    })
+                }
+            }
         }
-        Spacer(Modifier.height(6.dp))
         Text(
             text = incident.why,
             style = MaterialTheme.typography.bodyMedium,
             color = AppColors.textSecondary,
-            modifier = Modifier.padding(end = Spacing.xs)
+            modifier = Modifier.padding(top = Spacing.xs, end = Spacing.md)
         )
-        Spacer(Modifier.height(8.dp))
-        // Wraps onto a second line on narrow screens; a single scrolling Row clipped "Open node" off-screen
+        // Wraps instead of cutting a label off on narrow screens or with a large font
         @OptIn(ExperimentalLayoutApi::class)
         FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
-            verticalArrangement = Arrangement.spacedBy(Spacing.xs)
+            modifier = Modifier.fillMaxWidth().padding(top = Spacing.xs),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
         ) {
-            TagChip(text = "${incident.node} (${incident.region})", modifier = Modifier.align(Alignment.CenterVertically))
+            if (mainAction != null) {
+                FilledTonalButton(onClick = { onActionClick(mainAction) }, enabled = actionsEnabled) {
+                    if (isRunning) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                        Spacer(Modifier.width(Spacing.sm))
+                    }
+                    Text(mainAction.plainLabel())
+                }
+            }
             TextButton(onClick = onSnooze4h, enabled = actionsEnabled) {
-                Text("Snooze 4h", color = AppColors.textSecondary)
-            }
-            if (onMuteForever != null) {
-                TextButton(onClick = onMuteForever, enabled = actionsEnabled) {
-                    Text("Mute permanently", color = AppColors.textMuted)
-                }
-            }
-            nonSnoozeActions.forEachIndexed { idx, action ->
-                if (idx == 0) {
-                    Button(
-                        onClick = { onActionClick(action) },
-                        enabled = actionsEnabled,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = AppColors.primary,
-                            contentColor = AppColors.onStatus
-                        )
-                    ) {
-                        if (isRunning) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(16.dp),
-                                strokeWidth = 2.dp,
-                                color = AppColors.onStatus
-                            )
-                            Spacer(Modifier.width(Spacing.xs))
-                        }
-                        Text(action.label)
-                    }
-                } else {
-                    FilledTonalButton(
-                        onClick = { onActionClick(action) },
-                        enabled = actionsEnabled
-                    ) {
-                        Text(action.label)
-                    }
-                }
+                Text("Snooze 4 h", color = AppColors.textSecondary)
             }
         }
     }

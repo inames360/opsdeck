@@ -120,6 +120,7 @@ fun problemLabel(category: String): String = when (category) {
     "Failed Systemd Services" -> "Failed services"
     "High Swap Memory Usage" -> "Swap almost full"
     "SSH Brute Force Attempts" -> "Many failed SSH logins"
+    "Baseline Probe" -> "Not checked yet"
     else -> category
 }
 

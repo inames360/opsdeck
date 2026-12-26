@@ -48,9 +48,9 @@ private fun FleetNode.dnsLevel(): StatusLevel = when {
 
 private fun FleetNode.dnsLabel(): String = when {
     cloudflareDns.isVerifiedMatch -> "Match"
-    cloudflareDns.isMismatch -> "Mismatch"
-    cloudflareDns.status.equals("unverified", ignoreCase = true) -> "Unverified"
-    else -> "Missing"
+    cloudflareDns.isMismatch -> "Wrong IP"
+    cloudflareDns.status.equals("unverified", ignoreCase = true) -> "Not checked"
+    else -> "No record"
 }
 
 /** Cloudflare zone records for every node; shown inside a bottom sheet from the dashboard, Services and Settings. */
@@ -102,12 +102,12 @@ fun DnsScreen(
                     Icon(imageVector = Icons.Default.Sync, contentDescription = null, modifier = Modifier.size(18.dp))
                 }
                 Spacer(Modifier.width(Spacing.sm))
-                Text(if (isSyncing) "Verifying…" else "Verify & sync records")
+                Text(if (isSyncing) "Checking…" else if (cfConfigured) "Check and correct" else "Check records")
             }
         }
         if (!cfConfigured && dnsNodes.isNotEmpty()) {
             Text(
-                text = "Cloudflare API token or Zone ID not set — verification uses public DNS only until configured in Settings.",
+                text = "Records are only compared. To correct them from here, add a Cloudflare token in Settings.",
                 style = MaterialTheme.typography.bodySmall,
                 color = AppColors.textSecondary,
                 modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.xs)
@@ -117,7 +117,7 @@ fun DnsScreen(
             EmptyState(
                 icon = Icons.Default.Dns,
                 title = "No DNS records configured",
-                message = "Assign a Cloudflare DNS hostname to a server on the Nodes tab to verify and sync records here.",
+                message = "Add a DNS name to a node on the Nodes tab to check it here.",
                 modifier = Modifier.fillMaxWidth()
             )
             return@Column

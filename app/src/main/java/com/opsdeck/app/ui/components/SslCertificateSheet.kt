@@ -80,7 +80,7 @@ fun SslCertificateSheet(
             EmptyState(
                 icon = Icons.Default.Lock,
                 title = if (isRefreshing) "Checking certificates…" else "No certificates checked yet",
-                message = "The TLS certificate of each fleet domain is inspected for issuer and expiry.",
+                message = "Shows who issued the certificate of each domain and when it expires.",
                 actionLabel = if (isRefreshing) null else "Check now",
                 onAction = if (isRefreshing) null else onRefresh
             )
@@ -89,11 +89,11 @@ fun SslCertificateSheet(
                 modifier = Modifier.padding(horizontal = Spacing.lg),
                 horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
             ) {
-                if (expiring > 0) StatusChip(text = "$expiring expire < 14 days", level = StatusLevel.CRITICAL)
+                if (expiring > 0) StatusChip(text = "$expiring expire within 14 days", level = StatusLevel.CRITICAL)
                 if (soon > 0) StatusChip(text = "$soon within 30 days", level = StatusLevel.WARNING)
                 if (untrusted > 0) StatusChip(text = "$untrusted untrusted", level = StatusLevel.CRITICAL)
                 if (unreachable > 0) StatusChip(text = "$unreachable unreachable", level = StatusLevel.CRITICAL)
-                if (expiring + soon + untrusted + unreachable == 0) StatusChip(text = "All valid > 30 days", level = StatusLevel.OK)
+                if (expiring + soon + untrusted + unreachable == 0) StatusChip(text = "All valid for 30 days or more", level = StatusLevel.OK)
             }
             LazyColumn(
                 modifier = Modifier

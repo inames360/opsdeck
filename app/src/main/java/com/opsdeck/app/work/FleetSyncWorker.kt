@@ -103,7 +103,7 @@ class FleetSyncWorker(
             val hasHostCredentials = prefs.loadHostSshOverrides().values.any { it.hasCustomAuth }
             if (!hasGlobalCredentials && !hasHostCredentials) {
                 prefs.lastWorkSyncTimestamp = System.currentTimeMillis()
-                prefs.lastWorkSyncSummary = "Skipped: no SSH credentials configured"
+                prefs.lastWorkSyncSummary = "Not checked: no SSH key or password is saved"
                 return@withContext Result.success(
                     workDataOf(
                         KEY_ERROR_MESSAGE to "No SSH credentials configured; background sync skipped.",
@@ -116,7 +116,7 @@ class FleetSyncWorker(
             val currentNodes = FleetDataRepository.loadSavedNodes(applicationContext)
             if (currentNodes.isEmpty()) {
                 prefs.lastWorkSyncTimestamp = System.currentTimeMillis()
-                prefs.lastWorkSyncSummary = "Skipped: no fleet nodes configured"
+                prefs.lastWorkSyncSummary = "Not checked: there are no nodes yet"
                 return@withContext Result.success(
                     workDataOf(
                         KEY_ERROR_MESSAGE to "No fleet nodes configured; background sync skipped.",
@@ -205,7 +205,7 @@ class FleetSyncWorker(
 
             prefs.lastWorkSyncTimestamp = System.currentTimeMillis()
             // Same wording as the live line in Settings
-            prefs.lastWorkSyncSummary = "Last run: $onlineCount/$total online · health $healthScore% · $durationMs ms"
+            prefs.lastWorkSyncSummary = "$onlineCount of $total nodes online"
 
             // 7. Do not spin-retry when all nodes are unreachable (saves battery when offline/roaming)
             val criticalAlerts = alerts.filter { it.severity == AlertSeverity.CRITICAL }

@@ -93,9 +93,9 @@ class SshCredentialResolver {
                 return resolved
             }
         }
-        val saved = globalCredentials ?: throw IllegalStateException("Save SSH credentials in Config first.")
+        val saved = globalCredentials ?: throw IllegalStateException("No SSH sign-in is saved. Add one in Settings > SSH sign-in.")
         check(saved.privateKey.isNotBlank() || saved.password.isNotEmpty()) {
-            "No SSH private key or password is configured. Save credentials in Config first."
+            "No SSH key or password is saved. Add one in Settings > SSH sign-in."
         }
         return saved
     }

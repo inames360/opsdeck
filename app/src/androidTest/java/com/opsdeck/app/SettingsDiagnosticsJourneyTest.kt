@@ -4,6 +4,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.opsdeck.app.model.SafeLog
@@ -43,8 +44,9 @@ class SettingsDiagnosticsJourneyTest {
         }
 
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("App Error Log", substring = true).assertIsDisplayed()
-        composeRule.onNodeWithText("JSON").assertIsDisplayed().assertIsEnabled().performClick()
+        composeRule.onNodeWithText("App log").assertIsDisplayed()
         composeRule.onNodeWithText("Copy").assertIsDisplayed().assertIsEnabled()
+        composeRule.onNodeWithContentDescription("More log actions").performClick()
+        composeRule.onNodeWithText("Copy as JSON").assertIsDisplayed().performClick()
     }
 }

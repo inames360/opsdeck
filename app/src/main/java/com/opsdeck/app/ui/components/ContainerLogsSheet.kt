@@ -1,5 +1,7 @@
 package com.opsdeck.app.ui.components
 
+import androidx.compose.material.icons.filled.VerticalAlignBottom
+import androidx.compose.foundation.layout.Row
 import com.opsdeck.app.model.AppContainer
 import com.opsdeck.app.model.SshCommands
 import kotlinx.coroutines.CancellationException
@@ -11,7 +13,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -27,7 +28,6 @@ import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -61,7 +61,7 @@ import com.opsdeck.app.ui.theme.Spacing
 internal enum class LogSeverityFilter(val label: String) {
     ALL("All"),
     ERRORS("Errors"),
-    WARNINGS("Warn+")
+    WARNINGS("Warnings")
 }
 
 /** Pure-JVM helper filtering live log lines by search query and severity level. */
@@ -109,7 +109,7 @@ fun SystemLogsSheet(node: FleetNode, onDismiss: () -> Unit) {
     LiveLogSheet(
         node = node,
         title = "System logs",
-        subtitle = "${node.hostname} · journalctl -f",
+        subtitle = node.hostname,
         command = "sudo -n journalctl -n 150 -f --no-pager 2>&1 || journalctl -n 150 -f --no-pager 2>&1 || " +
             "tail -n 150 -f /var/log/syslog /var/log/messages 2>&1",
         onDismiss = onDismiss
@@ -193,7 +193,33 @@ fun LiveLogSheet(
             subtitle = subtitle,
             icon = Icons.Default.Description,
             iconTint = AppColors.accent,
-            onClose = onDismiss
+            onClose = onDismiss,
+            actions = {
+                IconButton(
+                    enabled = filteredLogs.isNotEmpty(),
+                    onClick = {
+                        val joined = filteredLogs.joinToString("\n")
+                        val bounded = if (joined.length > MAX_CLIPBOARD_CHARS) joined.takeLast(MAX_CLIPBOARD_CHARS) else joined
+                        val redacted = com.opsdeck.app.model.LogRedactor.redact(bounded)
+                        ShareUtils.copyToClipboard(context, redacted, title, showLegacyToast = false)
+                        banner.reportSuccess("Copied ${filteredLogs.size} lines")
+                    }
+                ) { Icon(Icons.Default.ContentCopy, contentDescription = "Copy log") }
+                MoreMenu(label = "More log actions") { close ->
+                    MoreMenuItem(
+                        title = if (autoScrollEnabled) "Stop following new lines" else "Follow new lines",
+                        icon = Icons.Default.VerticalAlignBottom,
+                        onClick = {
+                            close()
+                            autoScrollEnabled = !autoScrollEnabled
+                        }
+                    )
+                    MoreMenuItem("Clear this view", Icons.Default.DeleteSweep, onClick = {
+                        close()
+                        liveLogs.clear()
+                    })
+                }
+            }
         )
         Column(
             modifier = Modifier
@@ -208,7 +234,7 @@ fun LiveLogSheet(
                 onValueChange = { searchQuery = it },
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
-                placeholder = { Text("Filter logs (e.g. error, timeout, 502)…") },
+                placeholder = { Text("Search the log") },
                 leadingIcon = {
                     Icon(imageVector = Icons.Default.Search, contentDescription = null, modifier = Modifier.size(18.dp))
                 },
@@ -221,54 +247,31 @@ fun LiveLogSheet(
                 }
             )
 
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-                verticalArrangement = Arrangement.spacedBy(Spacing.xs),
-                itemVerticalAlignment = Alignment.CenterVertically
-            ) {
-                StatusChip(
-                    text = if (isStreaming) "Live (${filteredLogs.size}/${liveLogs.size})" else "Ended (${filteredLogs.size})",
-                    level = if (isStreaming) StatusLevel.OK else StatusLevel.UNKNOWN
+            SegmentedChoice(
+                options = listOf(LogSeverityFilter.ALL, LogSeverityFilter.WARNINGS, LogSeverityFilter.ERRORS),
+                selected = severityFilter,
+                onSelect = { severityFilter = it },
+                label = { it.label },
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                val count = if (filteredLogs.size == liveLogs.size) (if (liveLogs.size == 1) "1 line" else "${liveLogs.size} lines") else "${filteredLogs.size} of ${liveLogs.size} lines"
+                StatusDot(level = if (isStreaming) StatusLevel.OK else StatusLevel.UNKNOWN, size = 8.dp)
+                Text(
+                    text = "${if (isStreaming) "Live" else if (streamPaused) "Paused" else "Ended"} · $count",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = AppColors.textSecondary,
+                    modifier = Modifier.weight(1f).padding(start = Spacing.sm)
                 )
-                FilterChip(
-                    selected = !streamPaused && isStreaming,
-                    onClick = {
-                        if (isStreaming) {
-                            streamPaused = true
-                        } else {
-                            streamPaused = false
-                            streamGeneration++
-                        }
-                    },
-                    label = { Text(if (isStreaming) "Pause" else "Reconnect") }
-                )
-                FilterChip(
-                    selected = autoScrollEnabled,
-                    onClick = { autoScrollEnabled = !autoScrollEnabled },
-                    label = { Text("Auto-scroll") }
-                )
-                LogSeverityFilter.entries.forEach { level ->
-                    FilterChip(
-                        selected = severityFilter == level,
-                        onClick = { severityFilter = level },
-                        label = { Text(level.label) }
-                    )
-                }
-                TextButton(onClick = { liveLogs.clear() }) {
-                    Icon(imageVector = Icons.Default.DeleteSweep, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Text("Clear", modifier = Modifier.padding(start = 4.dp))
-                }
                 TextButton(onClick = {
-                    val joined = filteredLogs.joinToString("\n")
-                    val bounded = if (joined.length > MAX_CLIPBOARD_CHARS) joined.takeLast(MAX_CLIPBOARD_CHARS) else joined
-                    val redacted = com.opsdeck.app.model.LogRedactor.redact(bounded)
-                    ShareUtils.copyToClipboard(context, redacted, title, showLegacyToast = false)
-                    banner.reportSuccess("Copied ${filteredLogs.size} lines")
-                }, enabled = filteredLogs.isNotEmpty()) {
-                    Icon(imageVector = Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Text("Copy", modifier = Modifier.padding(start = 4.dp))
-                }
+                    if (isStreaming) {
+                        streamPaused = true
+                    } else {
+                        streamPaused = false
+                        streamGeneration++
+                    }
+                }) { Text(if (isStreaming) "Pause" else "Reconnect") }
             }
 
             LazyColumn(
@@ -285,7 +288,7 @@ fun LiveLogSheet(
                         Text(
                             text = when {
                                 liveLogs.isEmpty() && isStreaming -> "Connecting over SSH…"
-                                liveLogs.isNotEmpty() -> "No lines match filter."
+                                liveLogs.isNotEmpty() -> "No line matches."
                                 else -> "No output."
                             },
                             style = AppTextStyles.mono,

@@ -5,6 +5,16 @@ All notable changes to OpsDeck are documented here. Versions follow `MAJOR.MINOR
 stage*100 + N` (stage 0 = pre, 1 = rc, 2 = final). Pre-releases up to 1.0.0-pre.99 used
 `major*1_000_000 + minor*10_000 + patch*100 + N`, which had no room after pre.99.
 
+## 1.0.0-rc.27 (versionCode 10000127) — 2026-12-26 — RELEASE CANDIDATE
+Last part of the redesign: Settings, alerts and the other sheets. Saved settings and configuration files stay as they are. Checked in tests and rendered screens, not on a physical device.
+- Settings: a list that shows what is set, instead of one long page. A row opens its page; Back returns to the list.
+- Settings: SSH sign-in and Cloudflare have their own page and their own Save button.
+- Settings: export and import are two short lists. "Stop this check" stops only the check that is running; before, it also turned the background checks off.
+- Settings: clearing the Google Cloud key asks first. The shortcuts to the DNS sheet and the NOC wall are gone; both are still on their tabs.
+- Alerts: each alert is in plain words with one main action and Snooze. Open node and Mute are in its menu.
+- Logs: filter, state and Pause are always in the same place; Copy is in the title bar.
+- Changing the IP of a node, DNS, node traffic, Tailscale access rules, proxy link and network diagnostics: plain words instead of technical ones.
+
 ## 1.0.0-rc.26 (versionCode 10000126) — 2026-12-26 — RELEASE CANDIDATE
 Second part of the redesign: Services and Tools. Settings and configuration files stay as they are. Checked in tests and rendered screens, not on a physical device.
 - Services: containers and system services are listed per node, nodes with something broken first. States are in plain words ("Stopped 2 hours ago with error 1"). Log, Restart and Stop are in the menu of a container.

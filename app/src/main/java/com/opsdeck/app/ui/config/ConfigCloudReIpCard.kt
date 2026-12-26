@@ -1,8 +1,8 @@
 package com.opsdeck.app.ui.config
 
+import com.opsdeck.app.ui.components.ConfirmActionDialog
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -37,8 +36,6 @@ import com.opsdeck.app.model.OciRegionAccount
 import com.opsdeck.app.ui.components.AppCard
 import com.opsdeck.app.ui.components.FeedbackLevel
 import com.opsdeck.app.ui.components.LocalAppMessenger
-import com.opsdeck.app.ui.components.StatusChip
-import com.opsdeck.app.ui.components.StatusLevel
 import com.opsdeck.app.ui.components.notify
 import com.opsdeck.app.ui.theme.AppColors
 import com.opsdeck.app.ui.theme.AppTextStyles
@@ -91,32 +88,14 @@ fun ConfigCloudReIpCard(reloadKey: Int = 0) {
     var gcpZone by remember(settings) { mutableStateOf(settings.gcpAccount.zone) }
     var gcpInstance by remember(settings) { mutableStateOf(settings.gcpAccount.instanceName) }
 
-    val configuredCount = settings.ociAccounts.keys.count { r ->
-        settings.ociAccountForRegion(r) != null
-    } + if (settings.gcpAccount.isConfigured) 1 else 0
+    var confirmClearGcp by remember { mutableStateOf(false) }
 
     AppCard {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.weight(1f)
-            ) {
-                Icon(Icons.Default.CloudSync, contentDescription = null, tint = AppColors.primary, modifier = Modifier.size(18.dp))
-                Column {
-                    Text("Cloud Auto-Re-IP API Keys", style = MaterialTheme.typography.titleMedium, color = AppColors.textPrimary)
-                    Text("Separate OCI accounts per region + GCP Service Account (encrypted)", style = MaterialTheme.typography.bodySmall, color = AppColors.textSecondary)
-                }
-            }
-            StatusChip(
-                text = "$configuredCount Ready",
-                level = if (configuredCount > 0) StatusLevel.OK else StatusLevel.UNKNOWN
-            )
-        }
+        Text(
+            text = "With a cloud key OpsDeck can give a blocked node a new public IP. Oracle Cloud (OCI) needs one key per region, Google Cloud (GCP) one in total. Keys are stored encrypted on this phone.",
+            style = MaterialTheme.typography.bodySmall,
+            color = AppColors.textSecondary
+        )
 
         Spacer(Modifier.height(10.dp))
 
@@ -204,7 +183,7 @@ fun ConfigCloudReIpCard(reloadKey: Int = 0) {
                         ociFingerprint = parsed.fingerprint
                     }
                 },
-                label = { Text("Quick paste ~/.oci/config snippet (optional)", fontSize = 12.sp) },
+                label = { Text("Paste ~/.oci/config to fill the fields (optional)", fontSize = 12.sp) },
                 placeholder = { Text("user=ocid1.user...\nfingerprint=aa:bb...\ntenancy=ocid1.tenancy...", fontSize = 12.sp) },
                 maxLines = 3,
                 textStyle = AppTextStyles.mono,
@@ -232,7 +211,7 @@ fun ConfigCloudReIpCard(reloadKey: Int = 0) {
             OutlinedTextField(
                 value = ociFingerprint,
                 onValueChange = { ociFingerprint = it },
-                label = { Text("API Key Fingerprint", fontSize = 12.sp) },
+                label = { Text("API key fingerprint", fontSize = 12.sp) },
                 singleLine = true,
                 textStyle = AppTextStyles.mono,
                 modifier = Modifier.fillMaxWidth()
@@ -241,7 +220,7 @@ fun ConfigCloudReIpCard(reloadKey: Int = 0) {
             OutlinedTextField(
                 value = ociCompartment,
                 onValueChange = { ociCompartment = it },
-                label = { Text("Compartment OCID (optional, defaults to Tenancy)", fontSize = 12.sp) },
+                label = { Text("Compartment OCID (optional)", fontSize = 12.sp) },
                 singleLine = true,
                 textStyle = AppTextStyles.mono,
                 modifier = Modifier.fillMaxWidth()
@@ -250,7 +229,7 @@ fun ConfigCloudReIpCard(reloadKey: Int = 0) {
             OutlinedTextField(
                 value = ociPem,
                 onValueChange = { ociPem = it },
-                label = { Text("OCI API Private Key (PEM)", fontSize = 12.sp) },
+                label = { Text("API private key (PEM)", fontSize = 12.sp) },
                 placeholder = { Text("-----BEGIN PRIVATE KEY-----\n...", fontSize = 12.sp) },
                 minLines = 3,
                 maxLines = 5,
@@ -275,7 +254,7 @@ fun ConfigCloudReIpCard(reloadKey: Int = 0) {
                     },
                     modifier = Modifier.weight(1f)
                 ) {
-                    Text(if (builtInAccount != null) "Reset Default" else "Clear", fontSize = 12.sp)
+                    Text(if (builtInAccount != null) "Use built-in" else "Clear", fontSize = 12.sp)
                 }
                 confirmClearRegion?.let { region ->
                     androidx.compose.material3.AlertDialog(
@@ -300,7 +279,7 @@ fun ConfigCloudReIpCard(reloadKey: Int = 0) {
                         if (com.opsdeck.app.model.SecurityPreferences.isSecretWriteBlocked) {
                             messenger.notify(
                                 context,
-                                "Cannot save OCI API key while Android Keystore is unavailable",
+                                "Not saved: the secure storage of this phone is not available",
                                 FeedbackLevel.ERROR
                             )
                             return@Button
@@ -329,7 +308,7 @@ fun ConfigCloudReIpCard(reloadKey: Int = 0) {
             OutlinedTextField(
                 value = gcpJson,
                 onValueChange = { gcpJson = it },
-                label = { Text("GCP Service Account JSON Key", fontSize = 12.sp) },
+                label = { Text("Service account key (JSON)", fontSize = 12.sp) },
                 placeholder = { Text("{\"type\":\"service_account\",\"project_id\":...,\"private_key\":...}", fontSize = 12.sp) },
                 minLines = 4,
                 maxLines = 6,
@@ -350,7 +329,7 @@ fun ConfigCloudReIpCard(reloadKey: Int = 0) {
                 OutlinedTextField(
                     value = gcpInstance,
                     onValueChange = { gcpInstance = it },
-                    label = { Text("Instance Name", fontSize = 12.sp) },
+                    label = { Text("Instance name", fontSize = 12.sp) },
                     placeholder = { Text("instance-name", fontSize = 12.sp) },
                     singleLine = true,
                     textStyle = AppTextStyles.mono,
@@ -361,10 +340,7 @@ fun ConfigCloudReIpCard(reloadKey: Int = 0) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(
                     onClick = {
-                        val next = settings.copy(gcpAccount = GcpCloudAccount())
-                        prefs.saveCloudReIpSettings(next)
-                        settings = next
-                        messenger.notify(context, "Cleared GCP Service Account credentials", FeedbackLevel.INFO)
+                        confirmClearGcp = true
                     },
                     modifier = Modifier.weight(1f)
                 ) {
@@ -375,7 +351,7 @@ fun ConfigCloudReIpCard(reloadKey: Int = 0) {
                         if (com.opsdeck.app.model.SecurityPreferences.isSecretWriteBlocked) {
                             messenger.notify(
                                 context,
-                                "Cannot save GCP Service Account key while Android Keystore is unavailable",
+                                "Not saved: the secure storage of this phone is not available",
                                 FeedbackLevel.ERROR
                             )
                             return@Button
@@ -401,6 +377,21 @@ fun ConfigCloudReIpCard(reloadKey: Int = 0) {
                 }
             }
         }
+    }
+
+    if (confirmClearGcp) {
+        ConfirmActionDialog(
+            title = "Clear the Google Cloud key?",
+            message = "Removes the saved service account, zone and instance name from this phone.",
+            confirmLabel = "Clear",
+            onConfirm = {
+                val next = settings.copy(gcpAccount = GcpCloudAccount())
+                prefs.saveCloudReIpSettings(next)
+                settings = next
+                messenger.notify(context, "Google Cloud key cleared", FeedbackLevel.INFO)
+            },
+            onDismiss = { confirmClearGcp = false }
+        )
     }
 }
 

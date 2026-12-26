@@ -4,7 +4,6 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertTouchHeightIsEqualTo
-import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -15,7 +14,6 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import com.opsdeck.app.ui.components.StatusChip
 import com.opsdeck.app.ui.components.StatusLevel
-import com.opsdeck.app.ui.config.ConfigInteractiveRow
 import com.opsdeck.app.ui.screens.FleetScreen
 import com.opsdeck.app.ui.screens.SecurityLockScreen
 import com.opsdeck.app.ui.terminal.TerminalKeyboardOptions
@@ -74,18 +72,6 @@ class Rc3UiUxAuditTest {
         composeRule.onNode(
             hasClickAction() and SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, StatusLevel.CRITICAL.label)
         ).assertExists()
-    }
-
-    @Test
-    fun emptySecretRowSaysNotSetAndCannotBeCopied() {
-        composeRule.setContent {
-            OpsDeckTheme(themeMode = ThemeMode.DARK) {
-                ConfigInteractiveRow(label = "API token", value = "", isMasked = true, onToggleMask = {}, onCopy = {})
-            }
-        }
-        composeRule.onNodeWithText("Not set").assertExists()
-        composeRule.onNodeWithContentDescription("Copy API token").assertIsNotEnabled()
-        assertTrue(composeRule.onAllNodesWithContentDescription("Show API token").fetchSemanticsNodes().isEmpty())
     }
 
     @Test

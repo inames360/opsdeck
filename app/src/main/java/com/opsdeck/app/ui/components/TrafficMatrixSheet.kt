@@ -110,8 +110,8 @@ fun TrafficMatrixSheet(
 
     AppBottomSheet(onDismiss = onDismiss) {
         SheetHeader(
-            title = "Server traffic",
-            subtitle = "RX / TX totals since boot",
+            title = "Node traffic",
+            subtitle = "Received and sent since each node started",
             icon = Icons.Default.Hub,
             onClose = onDismiss,
             actions = {
@@ -140,14 +140,14 @@ fun TrafficMatrixSheet(
                     if (nodes.isEmpty()) {
                         EmptyState(
                             icon = Icons.Default.Hub,
-                            title = "No servers yet",
-                            message = "Add a server to see its network traffic here."
+                            title = "No nodes yet",
+                            message = "Add a node to see its traffic here."
                         )
                     } else {
                         EmptyState(
                             icon = Icons.Default.Hub,
                             title = "No traffic data",
-                            message = "Refresh to read /proc/net/dev on each server.",
+                            message = "Refresh to read the counters of every node.",
                             actionLabel = "Refresh",
                             onAction = { queryLiveProcNetDev() }
                         )
@@ -185,9 +185,9 @@ private fun TrafficTotalsCard(totalRxGb: Double, totalTxGb: Double, reporting: I
             horizontalArrangement = Arrangement.spacedBy(Spacing.md)
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text(text = "Fleet total", style = MaterialTheme.typography.titleSmall, color = AppColors.textPrimary)
+                Text(text = "All nodes", style = MaterialTheme.typography.titleSmall, color = AppColors.textPrimary)
                 Text(
-                    text = "$reporting of $total ${if (total == 1) "server" else "servers"} reporting",
+                    text = "$reporting of $total ${if (total == 1) "node" else "nodes"} answered",
                     style = MaterialTheme.typography.bodySmall,
                     color = AppColors.textSecondary,
                     maxLines = 1,

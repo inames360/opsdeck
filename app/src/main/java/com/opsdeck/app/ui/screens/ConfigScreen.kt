@@ -1,46 +1,52 @@
 package com.opsdeck.app.ui.screens
 
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.heading
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.activity.compose.BackHandler
+import androidx.compose.runtime.key
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.LinkOff
+import androidx.compose.material.icons.filled.Pin
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.BugReport
+import androidx.compose.material.icons.filled.SwapVert
+import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.CloudSync
+import androidx.compose.material.icons.filled.Hub
+import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.Lock
+import com.opsdeck.app.ui.config.ConfigTailscaleCard
+import com.opsdeck.app.ui.config.ConfigCloudReIpCard
+import com.opsdeck.app.ui.config.NodeListFileGroup
+import com.opsdeck.app.ui.config.ExportImportPage
+import com.opsdeck.app.ui.config.SshSignInPage
+import com.opsdeck.app.ui.config.CloudflarePage
+import com.opsdeck.app.ui.config.BackgroundCheckPage
+import com.opsdeck.app.ui.components.SafeLogWarningsCard
+import com.opsdeck.app.ui.components.SwitchRow
+import com.opsdeck.app.ui.components.SettingsGroup
+import com.opsdeck.app.ui.components.SegmentedChoice
+import com.opsdeck.app.ui.components.NavRow
+import com.opsdeck.app.ui.components.ChoiceRow
 import com.opsdeck.app.model.AppContainer
-import com.opsdeck.app.ui.config.ConfigInteractiveRow
-import com.opsdeck.app.ui.config.ConfigSshCredentialsCard
-import com.opsdeck.app.ui.config.ConfigWorkManagerCard
-import com.opsdeck.app.ui.config.ConnModeOption
-import com.opsdeck.app.ui.config.SettingSwitchRow
 
 import android.Manifest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Dns
-import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Sync
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -50,12 +56,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.opsdeck.app.model.AppVersion
 import com.opsdeck.app.model.SshConnectionManager
@@ -64,9 +67,6 @@ import com.opsdeck.app.ui.components.AppCard
 import com.opsdeck.app.ui.components.ErrorBoundaryBanner
 import com.opsdeck.app.ui.components.FeedbackLevel
 import com.opsdeck.app.ui.components.LocalAppMessenger
-import com.opsdeck.app.ui.components.SectionHeader
-import com.opsdeck.app.ui.components.StatusChip
-import com.opsdeck.app.ui.components.StatusLevel
 import com.opsdeck.app.ui.components.notify
 import com.opsdeck.app.ui.components.rememberErrorBoundary
 import com.opsdeck.app.ui.theme.AppColors
@@ -82,7 +82,36 @@ internal const val CONFIG_SECTION_ALL = "All"
 /** Settings section that holds config import, export and the encrypted backup. */
 internal const val CONFIG_SECTION_BACKUP = "Backup"
 
-@OptIn(ExperimentalMaterial3Api::class)
+/** Pages of Settings. [HOME] lists what is set; every other page opens from it, and Back returns to it. */
+internal enum class SettingsPage(val title: String) {
+    HOME("Settings"),
+    LOCK("App lock"),
+    BACKGROUND("Background checks"),
+    CONNECTION("Connection to nodes"),
+    SSH("SSH sign-in"),
+    CLOUDFLARE("Cloudflare DNS"),
+    CLOUD("Oracle and Google Cloud"),
+    TAILSCALE("Tailscale"),
+    BACKUP("Export and import"),
+    LOG("App log")
+}
+
+private val REFRESH_SECONDS = listOf(0, 300, 900, 1800, 3600)
+private val LOCK_SECONDS = listOf(0, 30, 120, 600)
+private val IDLE_MINUTES = listOf(15, 30, 60, 0)
+
+private fun lockDelayLabel(seconds: Int) = when {
+    seconds <= 0 -> "At once"
+    seconds < 60 -> "$seconds s"
+    else -> "${seconds / 60} min"
+}
+
+private fun connectionLabel(mode: String) = when (mode) {
+    "public" -> "Public IP only"
+    "tailscale" -> "Tailscale only"
+    else -> "Tailscale first, then public IP"
+}
+
 @Composable
 fun ConfigScreen(
     modifier: Modifier = Modifier,
@@ -91,8 +120,6 @@ fun ConfigScreen(
     onChangePinRequested: () -> Unit = {},
     onCopyText: (String, String) -> Unit = { _, _ -> },
     onCredentialsSaved: () -> Unit = {},
-    onOpenDnsRequested: (() -> Unit)? = null,
-    onOpenNocRequested: (() -> Unit)? = null,
     onFleetInventoryChanged: () -> Unit = {},
     themeMode: ThemeMode = ThemeMode.SYSTEM,
     onThemeModeChange: (ThemeMode) -> Unit = {},
@@ -120,27 +147,17 @@ fun ConfigScreen(
         collected
     }
 
-    val periodicSyncEnabled = configState.periodicSyncEnabled
-    val periodicIntervalMin = configState.periodicIntervalMin
-    val wifiOnlySync = configState.wifiOnlySync
-    val bgNotificationsEnabled = configState.bgNotificationsEnabled
-    val sshIdleTimeoutMin = configState.sshIdleTimeoutMin
     val selectedConnMode = configState.selectedConnMode
     val autoLockSeconds = configState.autoLockSeconds
-    val cfTokenInput = configState.cfTokenInput
-    val cfZoneIdInput = configState.cfZoneIdInput
     val backupRestoreVersion = configState.backupRestoreVersion
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         if (!granted) {
-            messenger.notify(context, "Notification permission denied — enable it in Android Settings to receive alerts", FeedbackLevel.WARNING)
+            messenger.notify(context, "Notifications are off for OpsDeck. Turn them on in the Android settings.", FeedbackLevel.WARNING)
         }
     }
-
-    var isTokenMasked by rememberSaveable { mutableStateOf(true) }
-    var isZoneMasked by rememberSaveable { mutableStateOf(true) }
 
     fun handleRoutingModeSwitch(newMode: String, modeTitle: String) {
         configViewModel.switchRoutingMode(
@@ -151,458 +168,319 @@ fun ConfigScreen(
         )
     }
 
-    var selectedSection by rememberSaveable(initialSection) { mutableStateOf(initialSection) }
-    val configSections = remember { listOf(CONFIG_SECTION_ALL, "General", "Security & SSH", "Network & Cloud", CONFIG_SECTION_BACKUP) }
-    val showGeneral = selectedSection == CONFIG_SECTION_ALL || selectedSection == "General"
-    val showSecurity = selectedSection == CONFIG_SECTION_ALL || selectedSection == "Security & SSH"
-    val showNetwork = selectedSection == CONFIG_SECTION_ALL || selectedSection == "Network & Cloud"
-    val showBackup = selectedSection == CONFIG_SECTION_ALL || selectedSection == CONFIG_SECTION_BACKUP
+    var page by rememberSaveable(initialSection) {
+        mutableStateOf(if (initialSection == CONFIG_SECTION_BACKUP) SettingsPage.BACKUP else SettingsPage.HOME)
+    }
+    BackHandler(enabled = page != SettingsPage.HOME) { page = SettingsPage.HOME }
+    // The list of settings keeps its place while a page is open; a page always starts at its top
+    val homeListState = rememberLazyListState()
+    val pageListState = key(page) { rememberLazyListState() }
+
+    val onConfigRestored: () -> Unit = {
+        configViewModel.reloadFromPrefsAfterRestore()
+        ThemeMode.entries.find { it.name.equals(securityPrefs.themeMode, ignoreCase = true) }?.let { onThemeModeChange(it) }
+        onBackupRestored()
+        onCredentialsSaved()
+        // Reload fleet nodes so restored custom hosts show up
+        onFleetInventoryChanged()
+    }
 
     LazyColumn(
+        state = if (page == SettingsPage.HOME) homeListState else pageListState,
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        item(key = "config_quick_jump") {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    // Backup is the last chip: start scrolled to it when Settings opens there
-                    .horizontalScroll(rememberScrollState(initial = if (initialSection == CONFIG_SECTION_BACKUP) Int.MAX_VALUE else 0)),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                configSections.forEach { label ->
-                    androidx.compose.material3.FilterChip(
-                        selected = selectedSection == label,
-                        onClick = { selectedSection = label },
-                        label = { Text(label) }
-                    )
-                }
-            }
-        }
-
-        if (showGeneral) item(key = "appearance") {
-            AppCard {
-                SectionHeader(title = "Appearance & maintenance refresh", subtitle = "Theme, manual/auto refresh, and SSH idle session timeout")
-                Spacer(Modifier.height(12.dp))
-                Text(text = "Theme", style = MaterialTheme.typography.labelLarge, color = AppColors.textSecondary)
-                Spacer(Modifier.height(6.dp))
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    ThemeMode.entries.forEachIndexed { index, mode ->
-                        SegmentedButton(
-                            selected = themeMode == mode,
-                            onClick = { onThemeModeChange(mode) },
-                            shape = SegmentedButtonDefaults.itemShape(index = index, count = ThemeMode.entries.size)
-                        ) {
-                            Text(mode.label)
-                        }
-                    }
-                }
-                Spacer(Modifier.height(16.dp))
-                Text(text = "Auto refresh while the app is open (Default: Off)", style = MaterialTheme.typography.labelLarge, color = AppColors.textSecondary)
-                Spacer(Modifier.height(6.dp))
-                val refreshOptions = listOf(
-                    0 to "Off",
-                    300 to "5m",
-                    900 to "15m",
-                    1800 to "30m",
-                    3600 to "60m"
-                )
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    refreshOptions.forEachIndexed { index, (seconds, label) ->
-                        SegmentedButton(
-                            selected = liveRefreshSeconds == seconds,
-                            onClick = { onLiveRefreshChange(seconds) },
-                            shape = SegmentedButtonDefaults.itemShape(index = index, count = refreshOptions.size)
-                        ) {
-                            Text(label)
-                        }
-                    }
-                }
-                Spacer(Modifier.height(14.dp))
-                Text(text = "SSH session inactivity timeout (Idle Session Monitor)", style = MaterialTheme.typography.labelLarge, color = AppColors.textSecondary)
-                Spacer(Modifier.height(6.dp))
-                val idleTimeoutOptions = listOf(
-                    15 to "15 min",
-                    30 to "30 min",
-                    60 to "60 min",
-                    0 to "Never"
-                )
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    idleTimeoutOptions.forEachIndexed { index, (minutes, label) ->
-                        SegmentedButton(
-                            selected = sshIdleTimeoutMin == minutes,
-                            onClick = {
-                                configViewModel.setSshIdleTimeoutMin(minutes)
-                                securityPrefs.sshIdleTimeoutMinutes = minutes
-                                sshSession.setIdleTimeoutMinutes(minutes)
-                                messenger.notify(
-                                    context,
-                                    if (minutes <= 0) "SSH idle timeout disabled (Never)" else "SSH idle timeout set to $minutes min",
-                                    FeedbackLevel.SUCCESS
-                                )
-                            },
-                            shape = SegmentedButtonDefaults.itemShape(index = index, count = idleTimeoutOptions.size)
-                        ) {
-                            Text(label)
-                        }
-                    }
-                }
-                Spacer(Modifier.height(6.dp))
+        if (page != SettingsPage.HOME) {
+            item(key = "title") {
                 Text(
-                    text = "Maintenance-first mode: cached telemetry is shown immediately with zero SSH traffic on launch. Pooled SSH sessions stay open across maintenance tasks and close after inactivity.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = AppColors.textMuted
+                    text = page.title,
+                    style = MaterialTheme.typography.titleLarge,
+                    color = AppColors.textPrimary,
+                    modifier = Modifier.padding(start = 4.dp).semantics { heading() }
                 )
-                Spacer(Modifier.height(10.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedButton(
-                        onClick = {
-                            scope.launch {
-                                val closed = withContext(Dispatchers.IO) {
-                                    sshSession.disconnectConnectedSessions("settings_manual_disconnect")
-                                }
-                                messenger.notify(
-                                    context,
-                                    if (closed > 0) "Closed $closed open SSH session${if (closed == 1) "" else "s"}" else "No open SSH sessions to close",
-                                    FeedbackLevel.INFO
-                                )
-                            }
-                        },
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(8.dp)
-                    ) {
-                        Text("Close open SSH", color = AppColors.textPrimary, fontSize = 12.sp)
+            }
+        }
+        if (errorBoundary.currentError != null) {
+            item(key = "error_banner") { ErrorBoundaryBanner(controller = errorBoundary) }
+        }
+
+        when (page) {
+            SettingsPage.HOME -> {
+                item(key = "appearance") {
+                    SettingsGroup(title = "Appearance") {
+                        LabeledChoice("Theme") {
+                            SegmentedChoice(ThemeMode.entries, themeMode, onThemeModeChange, { it.label }, Modifier.fillMaxWidth())
+                        }
                     }
-                    OutlinedButton(
-                        onClick = {
-                            onCopyText(SshConnectionManager.SERVER_SIDE_KEEPALIVE_COMMAND, "sshd keepalive command")
-                        },
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(8.dp)
-                    ) {
-                        Text("Copy sshd keepalive", color = AppColors.textPrimary, fontSize = 12.sp)
+                }
+                item(key = "refresh") {
+                    SettingsGroup(title = "Refresh") {
+                        LabeledChoice("While the app is open, every … minutes") {
+                            SegmentedChoice(
+                                REFRESH_SECONDS, liveRefreshSeconds, onLiveRefreshChange,
+                                { if (it == 0) "Off" else "${it / 60}" }, Modifier.fillMaxWidth()
+                            )
+                        }
+                        NavRow(
+                            title = "In the background",
+                            hint = if (configState.periodicSyncEnabled) "Every ${configState.periodicIntervalMin} min" else "Off",
+                            icon = Icons.Default.Sync,
+                            onClick = { page = SettingsPage.BACKGROUND }
+                        )
+                    }
+                }
+                item(key = "security") {
+                    SettingsGroup(title = "Security") {
+                        NavRow(
+                            title = "App lock",
+                            hint = when {
+                                !isLockEnabled -> "Off"
+                                autoLockSeconds <= 0 -> "On · locks at once"
+                                else -> "On · locks after ${lockDelayLabel(autoLockSeconds)}"
+                            },
+                            icon = Icons.Default.Lock,
+                            onClick = { page = SettingsPage.LOCK }
+                        )
+                    }
+                }
+                item(key = "nodes") {
+                    val signIn = remember(backupRestoreVersion, page) {
+                        when {
+                            securityPrefs.sshPrivateKey.isNotBlank() -> "Key saved"
+                            securityPrefs.sshPassword.isNotBlank() -> "Password saved"
+                            else -> null
+                        }
+                    }
+                    SettingsGroup(title = "Nodes") {
+                        NavRow(
+                            title = "SSH sign-in",
+                            hint = signIn ?: "Not set. Nodes cannot be checked without it.",
+                            icon = Icons.Default.Key,
+                            iconTint = if (signIn == null) AppColors.warning else AppColors.primary,
+                            onClick = { page = SettingsPage.SSH }
+                        )
+                        NavRow(
+                            title = "Connection",
+                            hint = connectionLabel(selectedConnMode),
+                            icon = Icons.Default.Hub,
+                            onClick = { page = SettingsPage.CONNECTION }
+                        )
+                    }
+                }
+                item(key = "accounts") {
+                    val cloudCount = remember(backupRestoreVersion, page) {
+                        val cloud = securityPrefs.loadCloudReIpSettings()
+                        cloud.ociAccounts.keys.count { cloud.ociAccountForRegion(it) != null } + if (cloud.gcpAccount.isConfigured) 1 else 0
+                    }
+                    val hasTailscale = remember(backupRestoreVersion, page) { securityPrefs.loadTailscaleApiSettings().isConfigured }
+                    val hasCloudflare = remember(backupRestoreVersion, page) { securityPrefs.cloudflareApiToken.isNotBlank() }
+                    SettingsGroup(title = "Accounts") {
+                        NavRow(
+                            title = "Cloudflare DNS",
+                            hint = if (hasCloudflare) "Token saved" else "Not set. DNS records are only compared.",
+                            icon = Icons.Default.Dns,
+                            onClick = { page = SettingsPage.CLOUDFLARE }
+                        )
+                        NavRow(
+                            title = "Oracle and Google Cloud",
+                            hint = when (cloudCount) {
+                                0 -> "Not set. Needed to change the IP of a node."
+                                1 -> "1 account saved"
+                                else -> "$cloudCount accounts saved"
+                            },
+                            icon = Icons.Default.CloudSync,
+                            onClick = { page = SettingsPage.CLOUD }
+                        )
+                        NavRow(
+                            title = "Tailscale",
+                            hint = if (hasTailscale) "Connected. Access rules can be edited." else "Not set. Needed to edit access rules.",
+                            icon = Icons.Default.Security,
+                            onClick = { page = SettingsPage.TAILSCALE }
+                        )
+                    }
+                }
+                item(key = "data") {
+                    val version = remember(context) { AppVersion.getCurrentVersion(context) }
+                    SettingsGroup(title = "Backup and help") {
+                        NavRow(
+                            title = "Export and import",
+                            hint = "Move your settings, or keep a copy",
+                            icon = Icons.Default.SwapVert,
+                            onClick = { page = SettingsPage.BACKUP }
+                        )
+                        NavRow(
+                            title = "App log",
+                            hint = "Errors of the VPN, SSH and the app",
+                            icon = Icons.Default.BugReport,
+                            onClick = { page = SettingsPage.LOG }
+                        )
+                        NavRow(
+                            title = "OpsDeck $version",
+                            hint = "Tap to copy the version",
+                            icon = Icons.Default.Info,
+                            showChevron = false,
+                            onClick = { onCopyText(version, "App Version") }
+                        )
                     }
                 }
             }
-        }
 
-        item(key = "error_banner") {
-            ErrorBoundaryBanner(controller = errorBoundary)
-        }
+            SettingsPage.BACKGROUND -> item(key = "background") {
+                BackgroundCheckPage(
+                    securityPrefs = securityPrefs,
+                    workUiState = workUiState,
+                    periodicSyncEnabled = configState.periodicSyncEnabled,
+                    onPeriodicSyncEnabledChange = { configViewModel.setPeriodicSyncEnabled(it) },
+                    periodicIntervalMin = configState.periodicIntervalMin,
+                    onPeriodicIntervalMinChange = { configViewModel.setPeriodicIntervalMin(it) },
+                    wifiOnlySync = configState.wifiOnlySync,
+                    onWifiOnlySyncChange = { configViewModel.setWifiOnlySync(it) },
+                    bgNotificationsEnabled = configState.bgNotificationsEnabled,
+                    onBgNotificationsEnabledChange = { configViewModel.setBgNotificationsEnabled(it) },
+                    onRequestNotificationPermission = { notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
+                )
+            }
 
-        // WorkManager Background Fleet Sync & Live Status Card
-        if (showGeneral) item(key = "workmanager_sync") {
-            ConfigWorkManagerCard(
-                securityPrefs = securityPrefs,
-                workUiState = workUiState,
-                periodicSyncEnabled = periodicSyncEnabled,
-                onPeriodicSyncEnabledChange = { configViewModel.setPeriodicSyncEnabled(it) },
-                periodicIntervalMin = periodicIntervalMin,
-                onPeriodicIntervalMinChange = { configViewModel.setPeriodicIntervalMin(it) },
-                wifiOnlySync = wifiOnlySync,
-                onWifiOnlySyncChange = { configViewModel.setWifiOnlySync(it) },
-                bgNotificationsEnabled = bgNotificationsEnabled,
-                onBgNotificationsEnabledChange = { configViewModel.setBgNotificationsEnabled(it) },
-                onRequestNotificationPermission = {
-                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                }
-            )
-        }
-
-        if (showSecurity) item(key = "ssh_credentials") {
-            ConfigSshCredentialsCard(
-                securityPrefs = securityPrefs,
-                cfTokenInput = cfTokenInput,
-                onCfTokenChange = { configViewModel.setCfTokenInput(it) },
-                cfZoneIdInput = cfZoneIdInput,
-                onCfZoneIdChange = { configViewModel.setCfZoneIdInput(it) },
-                isTokenMasked = isTokenMasked,
-                onToggleTokenMask = { isTokenMasked = !isTokenMasked },
-                isZoneMasked = isZoneMasked,
-                onToggleZoneMask = { isZoneMasked = !isZoneMasked },
-                errorBoundary = errorBoundary,
-                onCredentialsSaved = onCredentialsSaved,
-                restoreVersion = backupRestoreVersion
-            )
-        }
-
-        // App Security Lock Card
-        if (showSecurity) item(key = "app_lock") {
-            AppCard(
-                modifier = Modifier.fillMaxWidth(),
-                contentPadding = PaddingValues(0.dp)
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Text(
-                        text = "App security & biometric lock",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = AppColors.textPrimary
-                    )
-                    SettingSwitchRow(
-                        title = "App lock",
-                        subtitle = "Require your PIN or fingerprint to open the app",
+            SettingsPage.LOCK -> item(key = "lock") {
+                AppCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(vertical = 4.dp)) {
+                    SwitchRow(
+                        title = "Lock the app",
+                        subtitle = "Ask for your PIN or fingerprint to open it",
                         checked = isLockEnabled,
-                        onCheckedChange = onToggleLock
+                        onCheckedChange = onToggleLock,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
                     )
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Lock after", style = MaterialTheme.typography.bodySmall, color = AppColors.textSecondary)
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            listOf(0 to "Instant", 30 to "30s", 120 to "2m", 600 to "10m").forEach { (sec, label) ->
-                                FilterChip(
-                                    selected = autoLockSeconds == sec,
-                                    onClick = {
-                                        configViewModel.setAutoLockSeconds(sec)
-                                        securityPrefs.autoLockTimeoutSeconds = sec
-                                    },
-                                    label = { Text(label, fontSize = 12.sp) }
-                                )
-                            }
+                    if (isLockEnabled) {
+                        LabeledChoice("Lock after leaving the app") {
+                            SegmentedChoice(
+                                LOCK_SECONDS, autoLockSeconds,
+                                {
+                                    configViewModel.setAutoLockSeconds(it)
+                                    securityPrefs.autoLockTimeoutSeconds = it
+                                },
+                                { lockDelayLabel(it) }, Modifier.fillMaxWidth()
+                            )
                         }
                     }
-
-                    OutlinedButton(
-                        onClick = onChangePinRequested,
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(8.dp)
-                    ) {
-                        Text("Change PIN", color = AppColors.textPrimary, fontSize = 12.sp)
-                    }
+                    NavRow(title = "Change PIN", icon = Icons.Default.Pin, onClick = onChangePinRequested)
                 }
             }
-        }
 
-        // Connection Routing Mode Card
-        if (showNetwork) item(key = "routing_mode") {
-            AppCard(
-                modifier = Modifier.fillMaxWidth(),
-                contentPadding = PaddingValues(0.dp)
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Text(
-                        text = "Connection routing mode",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = AppColors.textPrimary
-                    )
-                    // One radio group, so TalkBack reads "1 of 3" and each row as a selectable option
-                    Column(modifier = Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        ConnModeOption(
-                            title = "Dual auto (Tailscale + public IP)",
-                            subtitle = "Tries Tailscale first (3000ms), falls back to Public IP",
-                            selected = selectedConnMode == "dual",
-                            onSelect = { handleRoutingModeSwitch("dual", "Dual Auto") }
+            SettingsPage.CONNECTION -> {
+                item(key = "routing") {
+                    SettingsGroup(title = "How to reach your nodes") {
+                        Column(modifier = Modifier.selectableGroup()) {
+                            ChoiceRow(
+                                title = connectionLabel("dual"),
+                                subtitle = "Uses the public IP when Tailscale does not answer within 3 seconds",
+                                selected = selectedConnMode == "dual",
+                                onSelect = { handleRoutingModeSwitch("dual", "automatic") }
+                            )
+                            ChoiceRow(
+                                title = connectionLabel("public"),
+                                subtitle = "Works without Tailscale",
+                                selected = selectedConnMode == "public",
+                                onSelect = { handleRoutingModeSwitch("public", "public IP") }
+                            )
+                            ChoiceRow(
+                                title = connectionLabel("tailscale"),
+                                subtitle = "Nothing goes over the public IP",
+                                selected = selectedConnMode == "tailscale",
+                                onSelect = { handleRoutingModeSwitch("tailscale", "Tailscale") }
+                            )
+                        }
+                    }
+                }
+                item(key = "sessions") {
+                    SettingsGroup(title = "Open SSH sessions") {
+                        LabeledChoice("Close when not used for") {
+                            SegmentedChoice(
+                                IDLE_MINUTES, configState.sshIdleTimeoutMin,
+                                { minutes ->
+                                    configViewModel.setSshIdleTimeoutMin(minutes)
+                                    securityPrefs.sshIdleTimeoutMinutes = minutes
+                                    sshSession.setIdleTimeoutMinutes(minutes)
+                                },
+                                { if (it == 0) "Never" else "$it min" }, Modifier.fillMaxWidth()
+                            )
+                        }
+                        NavRow(
+                            title = "Close all now",
+                            hint = "Changing the connection above does this too",
+                            icon = Icons.Default.LinkOff,
+                            showChevron = false,
+                            onClick = {
+                                scope.launch {
+                                    val closed = withContext(Dispatchers.IO) { sshSession.disconnectConnectedSessions("settings_manual_disconnect") }
+                                    messenger.notify(
+                                        context,
+                                        if (closed > 0) "Closed $closed session${if (closed == 1) "" else "s"}" else "No session is open",
+                                        FeedbackLevel.INFO
+                                    )
+                                }
+                            }
                         )
-                        ConnModeOption(
-                            title = "Public IP direct",
-                            subtitle = "Connects via public IP address directly (No Tailscale required)",
-                            selected = selectedConnMode == "public",
-                            onSelect = { handleRoutingModeSwitch("public", "Public IP Direct") }
-                        )
-                        ConnModeOption(
-                            title = "Tailscale only",
-                            subtitle = "Enforces private 100.x.y.z Tailscale network only",
-                            selected = selectedConnMode == "tailscale",
-                            onSelect = { handleRoutingModeSwitch("tailscale", "Tailscale Only") }
+                        NavRow(
+                            title = "Copy the keep-alive command",
+                            hint = "Run it on a node that drops idle sessions",
+                            icon = Icons.Default.ContentCopy,
+                            showChevron = false,
+                            onClick = { onCopyText(SshConnectionManager.SERVER_SIDE_KEEPALIVE_COMMAND, "sshd keepalive command") }
                         )
                     }
+                }
+                item(key = "node_defaults") {
+                    val defaults = remember { com.opsdeck.app.config.AppCatalog.current.nodes }
                     Text(
-                        text = "Changing the mode applies at once and closes open SSH sessions.",
+                        text = "New nodes start with user ${defaults.defaultSshUser} and port ${defaults.defaultSshPort}.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = AppColors.textMuted
+                        color = AppColors.textMuted,
+                        modifier = Modifier.padding(horizontal = 4.dp)
                     )
                 }
             }
-        }
 
-        // Tools & Consoles Card (Cloudflare DNS & NOC Command Wall)
-        if (showNetwork && (onOpenDnsRequested != null || onOpenNocRequested != null)) {
-            item(key = "tools_consoles") {
-                AppCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    contentPadding = PaddingValues(0.dp)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Text(
-                            text = "Cloudflare DNS & NOC console",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = AppColors.textPrimary
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            if (onOpenDnsRequested != null) {
-                                Button(
-                                    onClick = onOpenDnsRequested,
-                                    modifier = Modifier.weight(1f),
-                                    colors = ButtonDefaults.buttonColors(containerColor = AppColors.accent, contentColor = AppColors.onStatus),
-                                    shape = RoundedCornerShape(8.dp)
-                                ) {
-                                    Icon(imageVector = Icons.Default.Dns, contentDescription = null, modifier = Modifier.size(15.dp))
-                                    Text("DNS Records", fontWeight = FontWeight.Bold, fontSize = 12.sp, modifier = Modifier.padding(start = 4.dp))
-                                }
-                            }
-                            if (onOpenNocRequested != null) {
-                                Button(
-                                    onClick = onOpenNocRequested,
-                                    modifier = Modifier.weight(1f),
-                                    colors = ButtonDefaults.buttonColors(containerColor = AppColors.success, contentColor = AppColors.onStatus),
-                                    shape = RoundedCornerShape(8.dp)
-                                ) {
-                                    Icon(imageVector = Icons.Default.Language, contentDescription = null, modifier = Modifier.size(15.dp))
-                                    Text("NOC Wall", fontWeight = FontWeight.Bold, fontSize = 12.sp, modifier = Modifier.padding(start = 4.dp))
-                                }
-                            }
-                        }
-                    }
-                }
+            SettingsPage.SSH -> item(key = "ssh") {
+                SshSignInPage(
+                    securityPrefs = securityPrefs,
+                    onCfTokenChange = { configViewModel.setCfTokenInput(it) },
+                    onCfZoneIdChange = { configViewModel.setCfZoneIdInput(it) },
+                    errorBoundary = errorBoundary,
+                    onCredentialsSaved = onCredentialsSaved,
+                    restoreVersion = backupRestoreVersion
+                )
             }
-        }
 
-        if (showSecurity) item(key = "credential_defaults") {
-            AppCard(
-                modifier = Modifier.fillMaxWidth(),
-                contentPadding = PaddingValues(0.dp)
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Text(
-                        text = "Credential defaults",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = AppColors.textPrimary
-                    )
-                    ConfigInteractiveRow(
-                        label = "Admin User",
-                        value = com.opsdeck.app.config.AppCatalog.current.nodes.defaultSshUser,
-                        onCopy = { onCopyText(com.opsdeck.app.config.AppCatalog.current.nodes.defaultSshUser, "Admin User") }
-                    )
-                    ConfigInteractiveRow(
-                        label = "SSH Managed Port",
-                        value = com.opsdeck.app.config.AppCatalog.current.nodes.defaultSshPort.toString(),
-                        onCopy = { onCopyText(com.opsdeck.app.config.AppCatalog.current.nodes.defaultSshPort.toString(), "SSH Port") }
-                    )
-                    ConfigInteractiveRow(
-                        label = "Cloudflare Domain",
-                        value = com.opsdeck.app.config.AppCatalog.current.dnsDomain,
-                        onCopy = { onCopyText(com.opsdeck.app.config.AppCatalog.current.dnsDomain, "Domain") }
-                    )
-                    ConfigInteractiveRow(
-                        label = "Cloudflare API Token",
-                        value = if (isTokenMasked) "••••••••••••••••••••••••••••••••" else cfTokenInput,
-                        isMasked = isTokenMasked,
-                        onToggleMask = { isTokenMasked = !isTokenMasked },
-                        isSet = cfTokenInput.isNotBlank(),
-                        onCopy = { onCopyText(cfTokenInput, "Cloudflare API Token") }
-                    )
-                    ConfigInteractiveRow(
-                        label = "Cloudflare Zone ID",
-                        value = if (isZoneMasked) "••••••••••••••••••••••••••••••••" else cfZoneIdInput,
-                        isMasked = isZoneMasked,
-                        onToggleMask = { isZoneMasked = !isZoneMasked },
-                        isSet = cfZoneIdInput.isNotBlank(),
-                        onCopy = { onCopyText(cfZoneIdInput, "Cloudflare Zone ID") }
-                    )
-                }
+            SettingsPage.CLOUDFLARE -> item(key = "cloudflare") {
+                CloudflarePage(
+                    securityPrefs = securityPrefs,
+                    token = configState.cfTokenInput,
+                    onTokenChange = { configViewModel.setCfTokenInput(it) },
+                    zoneId = configState.cfZoneIdInput,
+                    onZoneIdChange = { configViewModel.setCfZoneIdInput(it) },
+                    onSaved = onCredentialsSaved
+                )
             }
-        }
 
-        // About Section & App Version Information Card
-        if (showGeneral) item(key = "about_section") {
-            AppCard(
-                modifier = Modifier.fillMaxWidth(),
-                contentPadding = PaddingValues(0.dp)
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Text(
-                        text = "About",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = AppColors.textPrimary
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column {
-                            Text(
-                                text = "OpsDeck",
-                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-                                color = AppColors.textPrimary
-                            )
-                            Text(
-                                text = "OpsDeck — Fleet Control & NOC Platform",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = AppColors.textSecondary
-                            )
-                        }
-                        StatusChip(
-                            text = AppVersion.getCurrentVersion(context),
-                            level = StatusLevel.OK
-                        )
-                    }
-                    ConfigInteractiveRow(
-                        label = "App Version",
-                        value = AppVersion.getCurrentVersion(context),
-                        onCopy = { onCopyText(AppVersion.getCurrentVersion(context), "App Version") }
-                    )
-                }
+            SettingsPage.CLOUD -> item(key = "cloud") { ConfigCloudReIpCard(reloadKey = backupRestoreVersion) }
+
+            SettingsPage.TAILSCALE -> item(key = "tailscale") { ConfigTailscaleCard(reloadKey = backupRestoreVersion) }
+
+            SettingsPage.BACKUP -> {
+                item(key = "export_import") { ExportImportPage(onImported = onConfigRestored) }
+                item(key = "node_list") { NodeListFileGroup(onFleetChanged = onFleetInventoryChanged) }
             }
+
+            SettingsPage.LOG -> item(key = "log") { SafeLogWarningsCard() }
         }
+    }
+}
 
-        if (showNetwork) item(key = "config_fleet_inventory") {
-            com.opsdeck.app.ui.config.ConfigCloudReIpCard(reloadKey = backupRestoreVersion)
-
-            Spacer(Modifier.height(14.dp))
-
-            com.opsdeck.app.ui.config.ConfigTailscaleCard(reloadKey = backupRestoreVersion)
-
-            Spacer(Modifier.height(14.dp))
-
-            com.opsdeck.app.ui.config.ConfigFleetInventoryCard(
-                onFleetChanged = onFleetInventoryChanged,
-                reloadKey = backupRestoreVersion
-            )
-        }
-
-        if (showBackup) item(key = "config_encrypted_backup") {
-            val onConfigRestored: () -> Unit = {
-                    configViewModel.reloadFromPrefsAfterRestore()
-                    ThemeMode.entries.find { it.name.equals(securityPrefs.themeMode, ignoreCase = true) }?.let { onThemeModeChange(it) }
-                    onBackupRestored()
-                    onCredentialsSaved()
-                    // Reload fleet nodes so restored custom hosts show up
-                    onFleetInventoryChanged()
-                }
-            androidx.compose.foundation.layout.Column {
-                com.opsdeck.app.ui.config.ConfigExportImportCard(onImported = onConfigRestored)
-            }
-        }
-
-        if (showGeneral || showBackup) item(key = "config_app_error_log") {
-            com.opsdeck.app.ui.components.SafeLogWarningsCard()
-        }
+@Composable
+private fun LabeledChoice(label: String, choice: @Composable () -> Unit) {
+    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = AppColors.textPrimary)
+        choice()
     }
 }
