@@ -1,5 +1,6 @@
 package com.opsdeck.app.ui.components
 
+import com.opsdeck.app.model.AlertSeverity
 import com.opsdeck.app.model.FleetHealthMonitor
 import com.opsdeck.app.model.FleetNode
 import com.opsdeck.app.model.MetricSample
@@ -92,6 +93,49 @@ fun FleetNode.pingLevel(): StatusLevel {
         }
     }
     return StatusLevel.forValue(ping.toDouble(), HealthThresholds.PING_WARN, HealthThresholds.PING_CRIT)
+}
+
+/** True when the last latency is a plausible measurement and can be shown. */
+val FleetNode.hasValidPing: Boolean
+    get() = isOnline && networkSpeed.pingMs > 0 &&
+        RealNetworkProbeEngine.validatePingSanity(this, networkSpeed.pingMs.toLong(), networkSpeed.lastMeasuredRoute)
+
+/** Worst first, unknown last. */
+fun healthRank(level: StatusLevel): Int = when (level) {
+    StatusLevel.CRITICAL -> 0
+    StatusLevel.WARNING -> 1
+    StatusLevel.OK -> 2
+    StatusLevel.UNKNOWN -> 3
+}
+
+/** A few plain words for an alert category of [FleetHealthMonitor]. */
+fun problemLabel(category: String): String = when (category) {
+    "Node Disconnected" -> "Offline"
+    "High CPU Usage", "High CPU Load" -> "CPU is busy"
+    "Low Disk Space" -> "Disk almost full"
+    "High Temperature" -> "Too hot"
+    "Low Available Memory" -> "Low on memory"
+    "Cloudflare DNS Misconfiguration" -> "DNS record is wrong"
+    "Kernel Reboot Required" -> "Reboot needed"
+    "Failed Systemd Services" -> "Failed services"
+    "High Swap Memory Usage" -> "Swap almost full"
+    "SSH Brute Force Attempts" -> "Many failed SSH logins"
+    else -> category
+}
+
+/** Problems that colour the node but that [FleetHealthMonitor] raises no alert for. */
+fun FleetNode.problemsWithoutAlert(): List<String> = buildList {
+    if (!isOnline) return@buildList
+    if (memLevel() == StatusLevel.WARNING || memLevel() == StatusLevel.CRITICAL) add("Low on memory")
+    if (sshState() == SshState.TCP_ONLY) add("SSH login failed")
+}
+
+/** What is wrong with this node in plain words; empty when it is healthy or was never checked. */
+fun FleetNode.problemLabels(): List<String> {
+    if (isUnprobed) return emptyList()
+    val alerts = FleetHealthMonitor.generateAlerts(listOf(this)).filter { it.severity != AlertSeverity.INFO }
+    val labels = (alerts.map { problemLabel(it.title) } + problemsWithoutAlert()).distinct()
+    return if (labels.isEmpty() && healthLevel() != StatusLevel.OK) listOf(healthLabel()) else labels
 }
 
 /** Overall node health: offline is critical; otherwise the worst of its resource and service signals. */

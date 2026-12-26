@@ -1,5 +1,7 @@
 package com.opsdeck.app.ui.dashboard
 
+import com.opsdeck.app.ui.vpn.vpnTitleRes
+import androidx.compose.ui.res.stringResource
 import android.Manifest
 import android.app.Activity
 import android.content.pm.PackageManager
@@ -11,12 +13,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -47,7 +46,7 @@ import com.opsdeck.app.vpn.VpnConnectionState
 import com.opsdeck.app.vpn.XrayConfigBuilder
 
 @Composable
-fun HomeFastVpnCard(onOpenVpn: () -> Unit) {
+fun HomeFastVpnCard(onOpenVpn: () -> Unit, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val messenger = LocalAppMessenger.current
     val prefs = remember(context) { com.opsdeck.app.model.AppContainer.get(context).securityPreferences }
@@ -102,14 +101,15 @@ fun HomeFastVpnCard(onOpenVpn: () -> Unit) {
     val isConnecting = runtime.state == VpnConnectionState.CONNECTING
 
     AppCard(
+        modifier = modifier,
         onClick = onOpenVpn,
         onClickLabel = "Open VPN tab",
-        contentPadding = PaddingValues(horizontal = Spacing.md, vertical = Spacing.sm)
+        contentPadding = PaddingValues(horizontal = Spacing.lg, vertical = Spacing.md)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Icon(
                 imageVector = Icons.Default.Shield,
@@ -124,37 +124,28 @@ fun HomeFastVpnCard(onOpenVpn: () -> Unit) {
             )
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = when {
-                        isAdBlockOnlyConnected -> "AdBlock ON · Direct Internet"
-                        isConnected && runtime.health == com.opsdeck.app.vpn.VpnHealth.DEGRADED ->
-                            "VPN ON · No traffic · ${runtime.activeProfileName}"
-                        isConnected -> "VPN ON · ${runtime.activeProfileName}"
-                        isConnecting -> "Connecting… · ${runtime.activeProfileName.ifBlank { savedProfile?.name ?: "VPN" }}"
-                        runtime.state == VpnConnectionState.ERROR -> "VPN Error · ${runtime.activeProfileName.ifBlank { savedProfile?.name ?: "Unreachable" }}"
-                        settingsSnapshot.adBlockOnlyMode -> "Ads only · Ready"
-                        savedProfile != null -> "Fast VPN · ${savedProfile.name}"
-                        else -> "Xray-core VPN"
-                    },
+                    // The same words as on the VPN tab
+                    text = "VPN · " + stringResource(vpnTitleRes(runtime.state, runtime.health, isAdBlockOnlyConnected)),
                     style = MaterialTheme.typography.titleSmall,
                     color = if (runtime.state == VpnConnectionState.ERROR) AppColors.danger else AppColors.textPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                val serverName = runtime.activeProfileName.takeIf { isConnected || isConnecting }?.ifBlank { null } ?: savedProfile?.name
                 Text(
                     text = when {
-                        isAdBlockOnlyConnected ->
-                            "Direct ↓${OpsDeckVpnService.formatRate(runtime.directRxBytesPerSec)} · Local ad filter (no VPN)"
+                        isAdBlockOnlyConnected -> "Ads are blocked, no VPN"
                         isConnected -> buildString {
-                            append("Proxy ↓${OpsDeckVpnService.formatRate(runtime.proxyRxBytesPerSec)} · Direct ↓${OpsDeckVpnService.formatRate(runtime.directRxBytesPerSec)}")
-                            if (runtime.lastDelayMs > 0L) append(" · ${runtime.lastDelayMs}ms")
-                            if (runtime.adBlockEnabled) append(" · AdBlock")
+                            append(serverName ?: "VPN")
+                            if (runtime.lastDelayMs > 0L) append(" · ${runtime.lastDelayMs} ms")
+                            append(" · ↓ ${OpsDeckVpnService.formatRate(runtime.proxyRxBytesPerSec)}")
                         }
-                        isConnecting -> "Establishing encrypted tunnel…"
+                        isConnecting -> serverName ?: "VPN"
                         runtime.state == VpnConnectionState.ERROR && runtime.statusMessage.isNotBlank() -> runtime.statusMessage
                         !isCoreAvailable -> "VPN engine missing from this build (libv2ray.aar)"
+                        settingsSnapshot.adBlockOnlyMode -> "Ready to block ads without a VPN"
                         !isReady -> "Tap Setup to finish the VPN profile"
-                        savedProfile != null || settingsSnapshot.adBlockOnlyMode -> "Tap Connect to start"
-                        else -> "Tap to import a proxy link or pick a fleet server"
+                        else -> serverName ?: "Add a server to start"
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = when {
@@ -162,7 +153,7 @@ fun HomeFastVpnCard(onOpenVpn: () -> Unit) {
                         !isCoreAvailable -> AppColors.warning
                         else -> AppColors.textSecondary
                     },
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
             }
@@ -220,16 +211,14 @@ fun HomeFastVpnCard(onOpenVpn: () -> Unit) {
                     }
                 },
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = if (isConnected) AppColors.danger else AppColors.primary,
-                    contentColor = AppColors.onStatus
+                    containerColor = if (isConnected || isConnecting) AppColors.surfaceVariant else AppColors.primary,
+                    contentColor = if (isConnected || isConnecting) AppColors.textPrimary else AppColors.onStatus
                 ),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)
             ) {
-                Icon(Icons.Default.PowerSettingsNew, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(4.dp))
                 Text(
                     text = when {
-                        isConnected -> "Off"
+                        isConnected -> "Disconnect"
                         isConnecting -> "Cancel"
                         !isCoreAvailable || !isReady -> "Setup"
                         else -> "Connect"

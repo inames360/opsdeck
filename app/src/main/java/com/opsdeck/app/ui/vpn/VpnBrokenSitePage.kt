@@ -1,5 +1,6 @@
 package com.opsdeck.app.ui.vpn
 
+import com.opsdeck.app.ui.components.SettingsGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row

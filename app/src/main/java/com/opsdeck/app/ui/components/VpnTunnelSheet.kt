@@ -1,5 +1,6 @@
 package com.opsdeck.app.ui.components
 
+import com.opsdeck.app.ui.components.SectionTitle
 import androidx.compose.foundation.lazy.rememberLazyListState
 import com.opsdeck.app.R
 import androidx.compose.ui.res.stringResource
@@ -14,7 +15,6 @@ import com.opsdeck.app.ui.vpn.VpnExpertCard
 import com.opsdeck.app.ui.vpn.VpnHomeCard
 import com.opsdeck.app.ui.vpn.VpnPage
 import com.opsdeck.app.ui.vpn.VpnPageHeader
-import com.opsdeck.app.ui.vpn.VpnSectionTitle
 import com.opsdeck.app.ui.vpn.VpnServerActions
 import com.opsdeck.app.ui.vpn.VpnServerPageState
 import com.opsdeck.app.ui.vpn.VpnServerTestsCard
@@ -562,7 +562,7 @@ fun VpnControlPanel(
                         )
                     }
                     item(key = "vpn_more_tests") {
-                        VpnSectionTitle(stringResource(R.string.vpn_tests_title), Modifier.padding(bottom = 4.dp))
+                        SectionTitle(stringResource(R.string.vpn_tests_title), Modifier.padding(bottom = 4.dp))
                         VpnServerTestsCard(
                             settings = settings,
                             onSelectInterval = { interval ->
@@ -576,7 +576,7 @@ fun VpnControlPanel(
                     }
                     item(key = "vpn_latency_history") { VpnLatencyHistoryCard(profiles = settings.profiles) }
                     item(key = "vpn_more_expert") {
-                        VpnSectionTitle(stringResource(R.string.vpn_expert_title), Modifier.padding(bottom = 4.dp))
+                        SectionTitle(stringResource(R.string.vpn_expert_title), Modifier.padding(bottom = 4.dp))
                         VpnExpertCard(settings, onPersistSettings = { vpnViewModel.persistSettings(it) }, onOpenSniTester = { showSniTesterDialog = true })
                     }
                 }

@@ -107,7 +107,7 @@ class EmptyFreshInstallTest {
         LockTestSupport.unlock(composeRule)
 
         // Onboarding points to the import flow instead of showing sample data
-        assertTrue(composeRule.onAllNodesWithText("Import Config").fetchSemanticsNodes().isNotEmpty())
+        assertTrue(composeRule.onAllNodesWithText("Import config").fetchSemanticsNodes().isNotEmpty())
 
         NavTab.entries.forEach { tab ->
             val matchNodes = composeRule.onAllNodesWithText(tab.title)

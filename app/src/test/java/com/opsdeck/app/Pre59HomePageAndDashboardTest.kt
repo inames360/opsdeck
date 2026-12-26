@@ -47,8 +47,8 @@ class Pre59HomePageAndDashboardTest {
             fastVpnSrc.contains("lastToggleAtMonoMs")
         )
         assertTrue(
-            "HomeFastVpnCard must show dedicated Connecting state title",
-            fastVpnSrc.contains("isConnecting -> \"Connecting…")
+            "HomeFastVpnCard must use the status words of the VPN tab",
+            fastVpnSrc.contains("vpnTitleRes(runtime.state")
         )
 
         val dashSrc = File(root, "app/src/main/java/com/opsdeck/app/ui/screens/DashboardScreen.kt").readText()

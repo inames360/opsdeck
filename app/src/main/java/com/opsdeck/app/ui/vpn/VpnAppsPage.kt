@@ -1,5 +1,6 @@
 package com.opsdeck.app.ui.vpn
 
+import com.opsdeck.app.ui.components.SectionTitle
 import android.content.Context
 import android.util.LruCache
 import androidx.compose.foundation.Image
@@ -242,7 +243,7 @@ private fun AppGroups(settings: VpnSettings, installed: Set<String>, isReady: Bo
         settings.perAppMode.appGroups().map { it to PerAppPresets.resolve(it, installed, selfPackage).packages }.filter { (_, apps) -> apps.isNotEmpty() }
     }
     Column {
-        VpnSectionTitle(stringResource(R.string.vpn_apps_groups), Modifier.padding(top = 8.dp))
+        SectionTitle(stringResource(R.string.vpn_apps_groups), Modifier.padding(top = 8.dp))
         FlowRow(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             groups.forEach { (group, apps) ->
                 // Groups without installed apps leave once the app list is loaded
@@ -271,7 +272,7 @@ private fun SavedAppLists(
     onDelete: (CustomPerAppPreset) -> Unit
 ) {
     Column {
-        VpnSectionTitle(stringResource(R.string.vpn_apps_saved), Modifier.padding(top = 8.dp))
+        SectionTitle(stringResource(R.string.vpn_apps_saved), Modifier.padding(top = 8.dp))
         AppCard(contentPadding = PaddingValues(vertical = 4.dp)) {
             settings.customPerAppPresets.forEach { list ->
                 key(list.id) {
@@ -331,7 +332,7 @@ private fun SavedAppListRow(list: CustomPerAppPreset, count: Int, canMerge: Bool
 @Composable
 private fun AppListHeader(state: VpnAppsPageState, chosenCount: Int) {
     Column(Modifier.padding(top = 8.dp, bottom = 8.dp)) {
-        VpnSectionTitle(stringResource(R.string.vpn_apps_chosen, chosenCount)) {
+        SectionTitle(stringResource(R.string.vpn_apps_chosen, chosenCount)) {
             if (chosenCount > 0) {
                 TextButton(onClick = { state.isSavingList = true }) { Text(stringResource(R.string.vpn_apps_save_list)) }
                 TextButton(onClick = { state.isClearing = true }) { Text(stringResource(R.string.vpn_apps_clear)) }

@@ -1,5 +1,12 @@
 package com.opsdeck.app.ui.components
 
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.heading
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -130,7 +137,10 @@ fun NavRow(
     icon: ImageVector? = null,
     iconTint: Color = AppColors.primary,
     showChevron: Boolean = true,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    titleColor: Color = AppColors.textPrimary,
+    leading: (@Composable () -> Unit)? = null,
+    trailing: @Composable () -> Unit = {}
 ) {
     Row(
         modifier = modifier
@@ -141,15 +151,17 @@ fun NavRow(
         horizontalArrangement = Arrangement.spacedBy(14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        if (leading != null) leading()
         if (icon != null) Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(22.dp))
         if (value == null) {
-            TitleAndHint(title, hint, Modifier.weight(1f))
+            TitleAndHint(title, hint, Modifier.weight(1f), titleColor)
         } else {
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                 Text(title, style = MaterialTheme.typography.bodySmall, color = AppColors.textSecondary)
                 Text(value, style = MaterialTheme.typography.titleSmall, color = AppColors.textPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
+        trailing()
         if (showChevron) {
             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = AppColors.textMuted, modifier = Modifier.size(22.dp))
         }
@@ -157,9 +169,38 @@ fun NavRow(
 }
 
 @Composable
-private fun TitleAndHint(title: String, hint: String, modifier: Modifier = Modifier) {
+private fun TitleAndHint(title: String, hint: String, modifier: Modifier = Modifier, titleColor: Color = AppColors.textPrimary) {
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(1.dp)) {
-        Text(title, style = MaterialTheme.typography.titleSmall, color = AppColors.textPrimary)
+        Text(title, style = MaterialTheme.typography.titleSmall, color = titleColor)
         if (hint.isNotEmpty()) Text(hint, style = MaterialTheme.typography.bodySmall, color = AppColors.textSecondary)
+    }
+}
+
+/** Small heading above a card. */
+@Composable
+fun SectionTitle(text: String, modifier: Modifier = Modifier, action: @Composable RowScope.() -> Unit = {}) {
+    Row(modifier = modifier.fillMaxWidth().heightIn(min = 32.dp).padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelLarge,
+            color = AppColors.textSecondary,
+            modifier = Modifier.weight(1f).semantics { heading() }
+        )
+        action()
+    }
+}
+
+/** A titled card of rows; the rows bring their own side padding. */
+@Composable
+fun SettingsGroup(
+    title: String,
+    modifier: Modifier = Modifier,
+    action: @Composable RowScope.() -> Unit = {},
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Column(modifier = modifier) {
+        SectionTitle(title, action = action)
+        Spacer(Modifier.height(4.dp))
+        AppCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(vertical = 4.dp), content = content)
     }
 }

@@ -1,5 +1,6 @@
 package com.opsdeck.app.ui.vpn
 
+import com.opsdeck.app.ui.components.SectionTitle
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -120,7 +121,7 @@ internal fun LazyListScope.vpnServerPageItems(
 
     item(key = "vpn_servers_header") {
         val canTest = state.parsedUrisById.values.any { it != null }
-        VpnSectionTitle(stringResource(R.string.vpn_servers_title, settings.profiles.size), Modifier.padding(top = 8.dp)) {
+        SectionTitle(stringResource(R.string.vpn_servers_title, settings.profiles.size), Modifier.padding(top = 8.dp)) {
             TextButton(onClick = onTestSpeed, enabled = canTest && !state.isTestingSpeed) {
                 if (state.isTestingSpeed) CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                 else Icon(Icons.Default.Speed, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -154,7 +155,7 @@ internal fun LazyListScope.vpnServerPageItems(
 internal fun VpnServerChooserCard(settings: VpnSettings, lastSwitchReason: String, onChange: (VpnSettings) -> Unit) {
     val chooser = VpnServerChooser.of(settings.switchRule)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        VpnSectionTitle(stringResource(R.string.vpn_chooser_title))
+        SectionTitle(stringResource(R.string.vpn_chooser_title))
         AppCard(contentPadding = PaddingValues(0.dp)) {
             Column(Modifier.selectableGroup()) {
                 VpnServerChooser.entries.forEach { option ->
