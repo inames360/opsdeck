@@ -15,8 +15,8 @@ android {
         targetSdk = 35
         // versionCode = major*10_000_000 + minor*100_000 + patch*1_000 + stage*100 + N
         // (stage: 0 = pre, 1 = rc, 2 = final). Replaces the pre.N scheme, which topped out at 1_000_099.
-        versionCode = 10_001_101
-        versionName = "1.0.1-rc.1"
+        versionCode = 10_001_102
+        versionName = "1.0.1-rc.2"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -208,7 +208,7 @@ dependencies {
     implementation("androidx.work:work-runtime-ktx:2.12.0")
 
     // Real SSH, SFTP and JSON parsing (Upgraded to latest JSch for modern ciphers like chacha20-poly1305)
-    implementation("com.github.mwiede:jsch:2.28.9")
+    implementation("com.github.mwiede:jsch:2.28.10")
     implementation("org.bouncycastle:bcprov-jdk18on:1.80")
     implementation("com.google.code.gson:gson:2.15.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
