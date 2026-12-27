@@ -681,7 +681,8 @@ class CoreVpnModuleTest {
         assertNotNull("Expected IP loopback SSRF guard for LAN inbounds in TUN mode", tunIpGuard)
         assertEquals(guardDomains, tunDomainGuard!!.getAsJsonArray("domain").map { it.asString })
         assertEquals(guardIps, tunIpGuard!!.getAsJsonArray("ip").map { it.asString })
-        assertEquals("AsIs", tunLan.getAsJsonObject("routing").get("domainStrategy")?.asString)
+        // A public name can lead to 127.0.0.1, which the guard only sees once the name is resolved
+        assertEquals("IPIfNonMatch", tunLan.getAsJsonObject("routing").get("domainStrategy")?.asString)
 
         val tunBypassLan = JsonParser.parseString(
             XrayConfigBuilder.buildXrayConfigJson(
@@ -714,7 +715,7 @@ class CoreVpnModuleTest {
         assertEquals(listOf("socks-in", "http-in"), proxyRules[1].getAsJsonArray("inboundTag").map { it.asString })
         assertEquals("block", proxyRules[1].get("outboundTag")?.asString)
         assertEquals(guardIps, proxyRules[1].getAsJsonArray("ip").map { it.asString })
-        assertEquals("AsIs", proxyLan.getAsJsonObject("routing").get("domainStrategy")?.asString)
+        assertEquals("IPIfNonMatch", proxyLan.getAsJsonObject("routing").get("domainStrategy")?.asString)
 
         // Block Ad Only with allowLanProxy = true appends LAN inbounds and places SSRF guard before private direct rule
         val adOnlyLan = JsonParser.parseString(

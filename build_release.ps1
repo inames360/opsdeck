@@ -26,12 +26,11 @@ if (-not (Test-Path "keystore.properties")) {
             -dname "CN=OpsDeck"
         if ($LASTEXITCODE -ne 0) { throw "keytool failed. Ensure JDK 17 is on PATH." }
     }
-    @"
-storeFile=release-keystore.jks
-storePassword=$pw
-keyAlias=opsdeck
-keyPassword=$pw
-"@ | Set-Content -Encoding UTF8 keystore.properties
+    # Windows PowerShell writes a BOM with -Encoding UTF8, and Java would read it as part of the first key.
+    # A backslash starts an escape in a properties file.
+    $escaped = $pw.Replace('\', '\\')
+    $lines = @("storeFile=release-keystore.jks", "storePassword=$escaped", "keyAlias=opsdeck", "keyPassword=$escaped")
+    [IO.File]::WriteAllLines((Join-Path $PSScriptRoot "keystore.properties"), $lines, (New-Object Text.UTF8Encoding($false)))
     Write-Host "Created release-keystore.jks and keystore.properties (both ignored by Git)." -ForegroundColor Green
 }
 

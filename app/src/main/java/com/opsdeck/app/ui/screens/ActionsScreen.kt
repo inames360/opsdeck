@@ -317,6 +317,8 @@ fun ActionsScreen(
             return
         }
         val trimmed = cmd.trim()
+        // Spaces at the start matter to the remote side (Python, YAML in a heredoc)
+        val line = cmd.trimEnd('\r', '\n')
         if (trimmed.equals("clear", ignoreCase = true)) {
             termSession.clearScreen()
             commandInput = ""
@@ -324,7 +326,7 @@ fun ActionsScreen(
         }
 
         if (commandHistory.size >= 100) commandHistory.removeAt(0)
-        commandHistory.add(trimmed)
+        commandHistory.add(line)
         historyIndex = commandHistory.size
         commandInput = ""
 
@@ -337,13 +339,13 @@ fun ActionsScreen(
             }
         }
 
-        if ((isConnected || isReconnecting) && actionsViewModel.writeToShell(trimmed, appendCarriageReturn = true, sessionId = termSession.sessionId)) {
+        if ((isConnected || isReconnecting) && actionsViewModel.writeToShell(line, appendCarriageReturn = true, sessionId = termSession.sessionId)) {
             return
         }
 
         // If disconnected when the user sends a command, queue the command and connect the interactive PTY session
         termSession.appendOutput("\n$ $trimmed\n")
-        pendingCmd = trimmed
+        pendingCmd = line
         if (!isConnecting && !isReconnecting) {
             connectPtySession(selectedNode)
         }

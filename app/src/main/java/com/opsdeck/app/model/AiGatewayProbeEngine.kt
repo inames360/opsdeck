@@ -89,6 +89,12 @@ object AiGatewayProbeEngine {
 
     internal val targetDomains: List<String> get() = com.opsdeck.app.config.AppCatalog.current.aiGateway.sslTargetDomains
 
+    private val liteLlmPort: Int
+        get() = com.opsdeck.app.config.AppCatalog.current.aiGateway.liteLlm.port.takeIf { it in 1..65535 } ?: 4000
+
+    private val ollamaPort: Int
+        get() = com.opsdeck.app.config.AppCatalog.current.aiGateway.ollama.port.takeIf { it in 1..65535 } ?: 11434
+
     suspend fun probeAiGatewayHealth(
         nodes: List<FleetNode>,
         context: Context? = null
@@ -167,14 +173,14 @@ object AiGatewayProbeEngine {
             },
             liteLlmLatencyMs = liteLlmLatency,
             // Set up for a node that is gone: that is a failure, not "not set up"
-            liteLlmHost = if (liteLlmHostUsed.isBlank()) gateway.liteLlm.hostname else "$liteLlmHostUsed:4000",
+            liteLlmHost = if (liteLlmHostUsed.isBlank()) gateway.liteLlm.hostname else "$liteLlmHostUsed:$liteLlmPort",
             ollamaStatus = when {
                 !ollamaOk -> HealthStatus.UNAVAILABLE
                 ollamaLatency > 1000 -> HealthStatus.DEGRADED
                 else -> HealthStatus.HEALTHY
             },
             ollamaLatencyMs = ollamaLatency,
-            ollamaHost = if (ollamaHostUsed.isBlank()) gateway.ollama.hostname else "$ollamaHostUsed:11434",
+            ollamaHost = if (ollamaHostUsed.isBlank()) gateway.ollama.hostname else "$ollamaHostUsed:$ollamaPort",
             models = modelStatuses,
             lastCheckTimestamp = System.currentTimeMillis()
         )
@@ -204,7 +210,7 @@ object AiGatewayProbeEngine {
             val startNs = System.nanoTime()
             val sshOut = SshEngine.executeCommand(
                 node = node,
-                command = "curl -fsS --max-time 3 http://127.0.0.1:4000/v1/models 2>/dev/null || curl -fsS --max-time 3 http://localhost:4000/health/liveliness 2>/dev/null",
+                command = "curl -fsS --max-time 3 http://127.0.0.1:$liteLlmPort/v1/models 2>/dev/null || curl -fsS --max-time 3 http://localhost:$liteLlmPort/health/liveliness 2>/dev/null",
                 timeoutMs = 4500L,
                 context = context
             )
@@ -234,7 +240,7 @@ object AiGatewayProbeEngine {
             val startNs = System.nanoTime()
             val sshOut = SshEngine.executeCommand(
                 node = node,
-                command = "curl -sS --max-time 3 http://127.0.0.1:11434/api/tags 2>/dev/null",
+                command = "curl -fsS --max-time 3 http://127.0.0.1:$ollamaPort/api/tags 2>/dev/null",
                 timeoutMs = 4500L,
                 context = context
             )
@@ -282,7 +288,7 @@ object AiGatewayProbeEngine {
             try {
                 val resp = HttpTransport.executeSuspend(
                     method = "GET",
-                    url = "http://$hostIp:4000/v1/models",
+                    url = "http://$hostIp:$liteLlmPort/v1/models",
                     connectTimeoutMs = 2500,
                     readTimeoutMs = 2500
                 )
@@ -291,7 +297,7 @@ object AiGatewayProbeEngine {
                     Triple(true, elapsedMs, parseOpenAiModelIdsJson(resp.body))
                 } else if (resp.code == 401 || resp.code == 403) {
                     // The gateway answered, it just needs an API key: it is up, model list unknown
-                    SafeLog.w("AiGatewayProbe", "LiteLLM auth required (HTTP ${resp.code}) on $hostIp:4000")
+                    SafeLog.w("AiGatewayProbe", "LiteLLM auth required (HTTP ${resp.code}) on $hostIp:$liteLlmPort")
                     Triple(true, elapsedMs, emptyList())
                 } else {
                     Triple(false, elapsedMs, emptyList())
@@ -315,7 +321,7 @@ object AiGatewayProbeEngine {
             try {
                 val resp = HttpTransport.executeSuspend(
                     method = "GET",
-                    url = "http://$hostIp:11434/api/tags",
+                    url = "http://$hostIp:$ollamaPort/api/tags",
                     connectTimeoutMs = 2500,
                     readTimeoutMs = 2500
                 )

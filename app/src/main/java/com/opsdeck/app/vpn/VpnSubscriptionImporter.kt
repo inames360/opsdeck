@@ -154,11 +154,9 @@ fun VpnSettings.withNodeServers(uriByHost: Map<String, String>): VpnSettings {
         val found = VpnSubscriptionImporter.parseSubscriptionPayload(uri).firstOrNull() ?: return@forEach
         val key = VpnSubscriptionImporter.canonicalProfileKey(found.vlessUri)
         val known = servers.find { VpnSubscriptionImporter.canonicalProfileKey(it.vlessUri) == key }
-        servers = when {
-            known == null -> VpnSubscriptionImporter.mergeImported(servers, listOf(found.copy(nodeHostname = host))).profiles
-            known.nodeHostname.isBlank() -> servers.map { if (it.id == known.id) it.copy(nodeHostname = host) else it }
-            else -> servers
-        }
+        // Also for a known server: the node's own link has the current REALITY key
+        servers = VpnSubscriptionImporter.mergeImported(servers, listOf(found.copy(nodeHostname = host))).profiles
+        if (known != null && known.nodeHostname.isBlank()) servers = servers.map { if (it.id == known.id) it.copy(nodeHostname = host) else it }
     }
     return if (servers == profiles) this else copy(profiles = servers, activeProfileId = activeProfileId ?: servers.first().id)
 }

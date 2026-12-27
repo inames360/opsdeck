@@ -232,7 +232,7 @@ class OpsDeckVpnService : VpnService() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         startRequests.onStartCommand(startId)
-        VpnNotificationFactory.cancelVpnStoppedNotification(applicationContext)
+        VpnNotificationFactory.cancelConnectNotifications(applicationContext)
         val wantsVpn = VpnServiceRuntimeSupport.userWantsVpn(applicationContext)
         when (VpnServiceRuntimeSupport.resolveStartAction(intent?.action, intent == null, wantsVpn)) {
             ACTION_STOP -> {
@@ -258,9 +258,8 @@ class OpsDeckVpnService : VpnService() {
                     // Android can refuse a background restart; never crash, show why and let the user reconnect.
                     SafeLog.w(TAG, "Foreground start refused: ${promoted.exceptionOrNull()?.message}")
                     VpnNotificationFactory.postVpnStoppedNotification(applicationContext, "Android stopped it.")
-                    publishState(VpnServiceRuntimeSupport.disconnectedSnapshot("VPN stopped by Android. Tap Connect to resume."))
-                    syncStatusSurfaces()
-                    stopSelfResult(startId)
+                    // Also closes an interface that is still open, or apps would stay offline behind it
+                    tunnelJobs.launch { tunnelMutex.withLock { stopTunnel("VPN stopped by Android. Tap Connect to resume.", startId) } }
                     return START_NOT_STICKY
                 }
                 VpnServiceRuntimeSupport.setUserWantsVpn(applicationContext, true)

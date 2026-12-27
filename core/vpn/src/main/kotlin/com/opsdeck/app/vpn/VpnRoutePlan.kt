@@ -37,7 +37,7 @@ internal class VpnRoutePlan(
     private val hongKongRoute = routes.ruleFor(TrafficKind.HONG_KONG)
 
     /** True when China goes direct, so its names are asked at a Chinese resolver too. */
-    private val bypassCn = "CN" in bypassCountries || chinaRoute?.exit == RouteExit.Direct
+    private val bypassCn = if (chinaRoute != null) chinaRoute.exit == RouteExit.Direct else "CN" in bypassCountries
     private val bypassHk = "HK" in bypassCountries
     private val googleSites = if (hasGeoData) listOf("geosite:google") else emptyList()
     private val aiSites = (if (hasGeoData) listOf(AI_SITES) else emptyList()) + AiCatalog.SITES.map { "domain:$it" }
@@ -232,10 +232,11 @@ internal class VpnRoutePlan(
 
     /**
      * geoip:* rules only match resolved IPs; IPIfNonMatch resolves domains that miss the geosite rules so regional
-     * CDN/edge sites without a geosite entry still go direct.
+     * CDN/edge sites without a geosite entry still go direct. With LAN sharing it also lets the loopback guard see where
+     * a public name leads.
      */
     val domainStrategy: String =
-        if (bypassCountries.isNotEmpty() || hongKongRoute != null || chinaRoute != null || (allowLanProxy && routingMode.bypassesLan)) "IPIfNonMatch" else "AsIs"
+        if (bypassCountries.isNotEmpty() || hongKongRoute != null || chinaRoute != null || allowLanProxy) "IPIfNonMatch" else "AsIs"
 
     private companion object {
         const val DNS_TAG = "dns-internal"

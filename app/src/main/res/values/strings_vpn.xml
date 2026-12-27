@@ -126,7 +126,7 @@
     <string name="adb_error">Error: %1$s</string>
     <string name="adb_add_url">List address</string>
     <string name="adb_add">Add</string>
-    <string name="adb_http_warning">http:// is not encrypted. Use https:// if you can.</string>
+    <string name="adb_http_warning">http:// is not encrypted. The list is downloaded over https:// instead.</string>
     <string name="adb_domains">%1$s domains</string>
     <string name="adb_not_downloaded">Not downloaded yet</string>
     <string name="adb_remove_list">Remove list</string>

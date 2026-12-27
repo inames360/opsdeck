@@ -36,6 +36,12 @@ class VpnToggleActivity : ComponentActivity() {
         if (savedInstanceState != null) return // consent result is delivered to the recreated instance
         SafeLog.init(applicationContext)
         val source = launchSource()
+        val live = OpsDeckVpnService.state.value.state
+        if (source == SOURCE_NOTIFICATION && (live == VpnConnectionState.CONNECTED || live == VpnConnectionState.CONNECTING)) {
+            // These notifications offer to connect; an old one must not turn a running VPN off
+            finish()
+            return
+        }
         val settings = runCatching { AppContainer.get(applicationContext).securityPreferences.loadVpnSettings() }.getOrNull()
         if (settings != null && !TunnelRouter.hasReadyStartTarget(settings)) {
             VpnStatusWidgetProvider.handleToggleInternal(applicationContext, source)
@@ -59,6 +65,7 @@ class VpnToggleActivity : ComponentActivity() {
         private const val TAG = "VpnToggleActivity"
         const val EXTRA_LAUNCH_SOURCE = "launch_source"
         const val SOURCE_WIDGET = "widget"
+        const val SOURCE_NOTIFICATION = "notification"
         const val SOURCE_DIRECT = "direct"
     }
 }

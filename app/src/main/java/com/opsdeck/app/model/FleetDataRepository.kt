@@ -294,6 +294,7 @@ object FleetDataRepository {
             var failedSshLogins = node.resources.failedSshLogins
             var rebootRequired = node.resources.rebootRequired
             var ufwStatus = node.resources.ufwStatus
+            var hasUfwAnswer = false
             val ufwRules = mutableListOf<String>()
             var ociInfo = node.ociCloudInfo
             var cpuPercent = -1.0
@@ -407,6 +408,7 @@ object FleetDataRepository {
                     "UFW" -> {
                         NodeTelemetryParser.parseUfwStatus(line.substringAfter("UFW|", ""))?.let { (st, rules) ->
                             ufwStatus = st
+                            hasUfwAnswer = true
                             ufwRules.addAll(rules)
                         }
                     }
@@ -445,7 +447,7 @@ object FleetDataRepository {
                     netTxBytesPerSec = netTxBps,
                     probedAtMs = System.currentTimeMillis(),
                     ufwStatus = ufwStatus,
-                    ufwRules = if (ufwRules.isNotEmpty()) ufwRules else node.resources.ufwRules
+                    ufwRules = if (hasUfwAnswer) ufwRules else node.resources.ufwRules
                 ),
                 networkSpeed = run {
                     val (isRouteOpen, realPingMs, routeLabel) = RealNetworkProbeEngine.probeBestRoute(node, 2000)
