@@ -37,4 +37,11 @@ class Rc9PublicCiSafetyTest {
                 release.indexOf("Force-update rolling tag and publish GitHub release")
         )
     }
+
+    @Test
+    fun `cleaning up after CI leaves the files of a running release alone`() {
+        val handedOver = Regex("""gh run download .* -n (\S+)""").find(File(projectDir, ".github/workflows/release.yml").readText())!!.groupValues[1]
+        val cleanup = File(projectDir, ".github/workflows/android-ci.yml").readLines().single { it.contains("--jq") && it.contains(".artifacts[]") }
+        assertTrue(cleanup, cleanup.contains(".name != \\\"$handedOver\\\""))
+    }
 }
