@@ -361,7 +361,7 @@
     <string name="vpn_fix_sni">Site name (SNI)</string>
     <string name="vpn_fix_address">Address</string>
     <string name="vpn_fix_events">Recent events (%1$d)</string>
-    <string name="vpn_fix_events_none">Nothing has happened since the app started.</string>
+    <string name="vpn_fix_events_none">Nothing has happened in the last 7 days.</string>
     <string name="vpn_event_connected">Connected</string>
     <string name="vpn_event_disconnected">Disconnected</string>
     <string name="vpn_event_switched">Server changed</string>
@@ -406,4 +406,17 @@
     <string name="vpn_routes_note_android">Before Android 10 only sites are recognised, not apps.</string>
     <string name="vpn_routes_down">No connection to %1$s right now. Trying again by itself.</string>
     <string name="vpn_routes_note_untagged">No country set, so not used here: %1$s. Set the country with Edit in the menu of the server.</string>
+    <string name="vpn_event_check">Tested</string>
+    <string name="vpn_event_app_ended">Ended by Android</string>
+    <string name="vpn_report_row">Events and report</string>
+    <string name="vpn_report_row_hint">What happened to the VPN in the last 7 days</string>
+    <string name="vpn_report_hint">If the VPN stopped, share this report before you reconnect. It holds the events below, the VPN settings and the app log. Server addresses and passwords are left out.</string>
+    <string name="vpn_report_share">Share report</string>
+    <string name="vpn_report_failed">Could not share the report.</string>
+    <string name="vpn_background_blocked_title">The phone blocks background use</string>
+    <string name="vpn_background_blocked_body">The VPN can stop as soon as you leave the app. Allow background use for OpsDeck in the battery settings.</string>
+    <string name="vpn_background_ended_title">Android ended the VPN</string>
+    <string name="vpn_background_ended_body">It happened on %1$s while the VPN was on. Let OpsDeck run without battery limits so it stays on.</string>
+    <string name="vpn_background_ended_body_autostart">It happened on %1$s while the VPN was on. If your phone has a setting for autostart or background use, allow it for OpsDeck.</string>
+    <string name="vpn_background_hide">Hide</string>
 </resources>

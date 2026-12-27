@@ -89,6 +89,7 @@ object SafeLog {
             }
             installUncaughtExceptionHandler()
         }
+        com.opsdeck.app.vpn.VpnEventTimeline.init(context)
     }
 
     private fun installUncaughtExceptionHandler() {
@@ -175,7 +176,7 @@ object SafeLog {
                 sb.appendLine(entry.stackTrace)
             }
         }
-        val vpnEvents = com.opsdeck.app.vpn.VpnEventTimeline.events.value.take(15)
+        val vpnEvents = com.opsdeck.app.vpn.VpnEventTimeline.events.value.take(100)
         if (vpnEvents.isNotEmpty()) {
             sb.appendLine()
             sb.appendLine("=== Recent VPN Lifecycle Events (${vpnEvents.size}) ===")

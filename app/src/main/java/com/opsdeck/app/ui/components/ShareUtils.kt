@@ -18,7 +18,9 @@ import android.os.Looper
 import android.view.PixelCopy
 import androidx.core.content.FileProvider
 import com.opsdeck.app.model.FleetNode
+import com.opsdeck.app.model.SafeLog
 import java.io.File
+import java.io.IOException
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -173,6 +175,33 @@ object ShareUtils {
         } catch (_: ActivityNotFoundException) {
             Toast.makeText(context, "No app available to share", Toast.LENGTH_SHORT).show()
         }
+    }
+
+    /** Shares [text] as a file, because long texts are cut off or refused by some apps. Returns false when nothing can take it. */
+    suspend fun shareTextFile(context: Context, fileName: String, text: String): Boolean = try {
+        val uri = withContext(Dispatchers.IO) {
+            val dir = File(context.cacheDir, SHARED_DIR).apply { mkdirs() }
+            dir.listFiles()?.filter { it.name.startsWith("opsdeck-vpn-report-") }?.forEach { it.delete() }
+            val file = File(dir, fileName).apply { writeText(text, Charsets.UTF_8) }
+            FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+        }
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            putExtra(Intent.EXTRA_SUBJECT, fileName)
+            clipData = ClipData.newRawUri(fileName, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(
+            Intent.createChooser(send, fileName).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        )
+        true
+    } catch (e: IOException) {
+        SafeLog.w("ShareUtils", "shareTextFile", e)
+        false
+    } catch (e: ActivityNotFoundException) {
+        SafeLog.w("ShareUtils", "shareTextFile", e)
+        false
     }
 
     /** Plain-text node status report for incident chats / tickets. Contains no credentials. */

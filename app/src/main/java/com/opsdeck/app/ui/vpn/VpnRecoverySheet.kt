@@ -15,6 +15,7 @@ import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -39,6 +40,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.opsdeck.app.R
 import com.opsdeck.app.ui.components.AppBottomSheet
 import com.opsdeck.app.ui.components.AppCard
+import com.opsdeck.app.ui.components.ShareUtils
 import com.opsdeck.app.ui.components.SheetHeader
 import com.opsdeck.app.ui.components.StatusChip
 import com.opsdeck.app.ui.components.StatusLevel
@@ -46,6 +48,9 @@ import com.opsdeck.app.ui.theme.AppColors
 import com.opsdeck.app.ui.theme.Spacing
 import com.opsdeck.app.vpn.VpnEventKind
 import com.opsdeck.app.vpn.VpnEventTimeline
+import com.opsdeck.app.vpn.BackgroundLimits
+import com.opsdeck.app.vpn.VpnReport
+import com.opsdeck.app.vpn.VpnSettings
 import com.opsdeck.app.vpn.XrayCoreBridge
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -66,7 +71,8 @@ fun VpnRecoverySheet(
     onReconnect: () -> Unit,
     onOpenSniTester: () -> Unit,
     onEditActiveProfile: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    settings: VpnSettings = VpnSettings()
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val resources = LocalResources.current
@@ -75,8 +81,10 @@ fun VpnRecoverySheet(
     var isProbing by remember { mutableStateOf(false) }
     var probeResult by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
     var isSpeedTesting by remember { mutableStateOf(false) }
+    var isSharing by remember { mutableStateOf(false) }
+    var shareFailed by remember { mutableStateOf(false) }
     var speedResult by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
-    val timeFmt = remember { SimpleDateFormat("HH:mm:ss", Locale.US) }
+    val timeFmt = remember { SimpleDateFormat("MM-dd HH:mm:ss", Locale.US) }
 
     AppBottomSheet(onDismiss = onDismiss) {
         SheetHeader(
@@ -269,6 +277,37 @@ fun VpnRecoverySheet(
                 }
             }
 
+            item(key = "report", contentType = "report") {
+                AppCard {
+                    Text(stringResource(R.string.vpn_report_hint), style = MaterialTheme.typography.bodySmall, color = AppColors.textSecondary)
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = {
+                            scope.launch {
+                                isSharing = true
+                                shareFailed = false
+                                try {
+                                    val now = System.currentTimeMillis()
+                                    val text = withContext(Dispatchers.IO) { VpnReport.build(context, settings, BackgroundLimits.read(context), now) }
+                                    shareFailed = !ShareUtils.shareTextFile(context, VpnReport.fileName(now), text)
+                                } finally {
+                                    isSharing = false
+                                }
+                            }
+                        },
+                        enabled = !isSharing,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(stringResource(R.string.vpn_report_share), fontSize = 12.sp)
+                    }
+                    if (shareFailed) {
+                        Text(stringResource(R.string.vpn_report_failed), style = MaterialTheme.typography.bodySmall, color = AppColors.warning)
+                    }
+                }
+            }
+
             if (events.isEmpty()) {
                 item(key = "timeline_empty", contentType = "empty") {
                     AppCard {
@@ -286,8 +325,8 @@ fun VpnRecoverySheet(
                     contentType = { "vpn_event_row" }
                 ) { ev ->
                     val level = when (ev.kind) {
-                        VpnEventKind.CONNECTED -> StatusLevel.OK
-                        VpnEventKind.ERROR -> StatusLevel.CRITICAL
+                        VpnEventKind.CONNECTED, VpnEventKind.CHECK -> StatusLevel.OK
+                        VpnEventKind.ERROR, VpnEventKind.APP_ENDED -> StatusLevel.CRITICAL
                         VpnEventKind.FAILOVER, VpnEventKind.WATCHDOG, VpnEventKind.NETWORK_DROP -> StatusLevel.WARNING
                         VpnEventKind.DISCONNECTED -> StatusLevel.UNKNOWN
                     }
@@ -326,4 +365,6 @@ private fun VpnEventKind.labelRes(): Int = when (this) {
     VpnEventKind.WATCHDOG -> R.string.vpn_event_watchdog
     VpnEventKind.NETWORK_DROP -> R.string.vpn_event_network
     VpnEventKind.ERROR -> R.string.vpn_event_error
+    VpnEventKind.CHECK -> R.string.vpn_event_check
+    VpnEventKind.APP_ENDED -> R.string.vpn_event_app_ended
 }

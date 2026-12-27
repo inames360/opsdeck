@@ -5,6 +5,13 @@ All notable changes to OpsDeck are documented here. Versions follow `MAJOR.MINOR
 stage*100 + N` (stage 0 = pre, 1 = rc, 2 = final). Pre-releases up to 1.0.0-pre.99 used
 `major*1_000_000 + minor*10_000 + patch*100 + N`, which had no room after pre.99.
 
+## 1.0.0-rc.35 (versionCode 10000135) — 2026-12-27 — RELEASE CANDIDATE
+If the VPN stops at night, you can see why in the morning. Saved settings and configuration files stay as they are. Checked in tests, not on a physical device.
+- VPN: the list of events is kept on the phone for 7 days. Before, it was lost when Android ended the app.
+- VPN: the list also says how each test went when you used the phone again or changed the network, when a route lost its connection, when the VPN was turned off, and on Android 11 or later why the app ended.
+- VPN: new button "Share report" under More settings, "Events and report". The file has the events, the VPN settings and the app log, without server addresses and passwords.
+- VPN: the VPN tab says when the phone blocks background use, or when Android ended the app while the VPN was on, and opens the matching phone setting.
+
 ## 1.0.0-rc.34 (versionCode 10000134) — 2026-12-27 — RELEASE CANDIDATE
 The servers of "Different routes" are now checked and repaired like the main one. Saved settings and configuration files stay as they are. Checked in tests and with the same Xray version on a computer, not on a physical device.
 - Different routes: when you use the phone after a pause, change the network or the VPN tests its server, each route is tested through its own server too. Before, a dead connection to the server for AI or Hong Kong left those apps offline while the VPN looked fine.
