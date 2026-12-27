@@ -30,10 +30,10 @@ class VpnPlacesTest {
     private val base = VpnSettings(profiles = listOf(main, server("jp", "JP"), server("hk", "HK")), activeProfileId = "sg")
     private fun VpnSettings.targets() = TrafficKind.entries.map { routeOf(it).target } + if (sendsRestDirect) "DIRECT" else ""
 
-    private fun config(settings: VpnSettings, adBlock: Boolean = true, allowed: List<String> = emptyList(), mode: VpnRoutingMode = settings.defaultRoutingMode): JsonObject =
+    private fun config(settings: VpnSettings, adBlock: Boolean = true, allowed: List<String> = emptyList(), mode: VpnRoutingMode = settings.defaultRoutingMode, geoIp: Boolean = true, lan: Boolean = false): JsonObject =
         JsonParser.parseString(
             XrayConfigBuilder.buildXrayConfigJson(
-                vlessUri = main.vlessUri, routingMode = mode, adBlockEnabled = adBlock, includeGeositeAds = adBlock, hasGeoData = true,
+                vlessUri = main.vlessUri, routingMode = mode, adBlockEnabled = adBlock, includeGeositeAds = adBlock, hasGeoData = true, hasGeoIpData = geoIp, allowLanProxy = lan,
                 localSshProxyUser = "ssh", localHttpProxyUser = "app", localHttpProxyPassword = "pw", customAllowedDomains = allowed,
                 trafficRoutes = settings.trafficRouteRules(main, mapOf("com.openai.chatgpt" to 10101), "self"), restDirect = settings.sendsRestDirect
             )
@@ -209,5 +209,42 @@ class VpnPlacesTest {
         assertEquals(TrafficRoute.DIRECT, own.copy(profiles = own.profiles + server("hk", "HK")).withRoutesForNewServers(own).routeOf(TrafficKind.HONG_KONG).target)
         val off = VpnSettings(activeProfileId = "x")
         assertEquals(null, off.copy(profiles = listOf(server("hk", "HK"))).withRoutesForNewServers(off).trafficRoutes)
+    }
+
+    @Test
+    fun `allowing a site only undoes the ad block and leaves its way out to its address`() {
+        val config = config(base.withPlace(VpnPlace.MAINLAND), allowed = listOf("allowed.example.org", "shop.com.hk"), mode = VpnRoutingMode.BYPASS_LAN_AND_CN)
+        val rules = config.rules()
+        val again = rules.single { it.exit() == "allowed-again" }
+        assertEquals("sites with a known way out keep it", listOf("domain:allowed.example.org"), again.getAsJsonArray("domain").map { it.asString })
+        assertEquals("only once, or it would go round for ever", listOf("tun-in", "socks-in", "http-in"), again.getAsJsonArray("inboundTag").map { it.asString })
+        val loop = config.getAsJsonArray("outbounds").map { it.asJsonObject }.single { it.get("tag").asString == "allowed-again" }
+        assertEquals("allowed-in", loop.getAsJsonObject("settings").get("inboundTag").asString)
+        assertEquals("the server stays the default", "proxy", config.getAsJsonArray("outbounds")[0].asJsonObject.get("tag").asString)
+
+        // What the second pass can meet
+        val second = rules.filter { !it.has("inboundTag") || it.has("inboundTag", "allowed-in") }
+        assertTrue("no filter and no loop", second.none { it.exit() == "allowed-again" || (it.exit() == "block" && !it.has("ruleTag")) })
+        assertEquals("direct", second.first { it.has("ip", "geoip:cn") }.exit())
+        assertTrue(second.none { it.has("domain", "domain:allowed.example.org") })
+        // Everybody else still meets the filters
+        listOf("tun-in", "socks-in", "http-in").forEach { inbound ->
+            assertTrue(inbound, rules.any { it.has("domain", "geosite:category-ads-all") && it.exit() == "block" && it.has("inboundTag", inbound) })
+        }
+    }
+
+    @Test
+    fun `without rules for addresses an allowed site needs no second pass`() {
+        listOf(config(base, allowed = listOf("a.example.org"), mode = VpnRoutingMode.GLOBAL_NO_ROUTING), config(base.withPlace(VpnPlace.MAINLAND), allowed = listOf("a.example.org"), geoIp = false)).forEach { config ->
+            assertTrue(config.rules().none { it.exit() == "allowed-again" })
+            assertTrue(config.getAsJsonArray("outbounds").none { it.asJsonObject.get("protocol").asString == "loopback" })
+        }
+    }
+
+    @Test
+    fun `devices in the LAN keep the rules that protect this phone`() {
+        val config = config(base.withPlace(VpnPlace.ABROAD), allowed = listOf("a.example.org"), lan = true)
+        val allowed = config.rules().filter { it.has("domain", "domain:a.example.org") && !it.has("process") }
+        assertEquals(listOf("allowed-again" to "tun-in", "direct" to "lan-socks-in"), allowed.map { it.exit() to it.getAsJsonArray("inboundTag")[0].asString })
     }
 }

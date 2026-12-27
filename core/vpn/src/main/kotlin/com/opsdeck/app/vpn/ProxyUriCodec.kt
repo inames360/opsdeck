@@ -4,6 +4,7 @@ import com.opsdeck.app.model.CoreLog
 import com.opsdeck.app.model.Base64Compat
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
+import java.net.IDN
 import java.net.URI
 import java.net.URLDecoder
 import java.net.URLEncoder
@@ -25,7 +26,7 @@ object ProxyUriCodec {
             trimmed.startsWith("trojan://", ignoreCase = true) -> parseTrojanInternal(trimmed)
             trimmed.startsWith("ss://", ignoreCase = true) -> parseShadowsocksInternal(trimmed)
             else -> null
-        }
+        }?.let { it.copy(address = asciiHost(it.address), sni = asciiHost(it.sni), hostHeader = asciiHost(it.hostHeader)) }
     }
 
     private fun urlEnc(s: String): String = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
@@ -188,15 +189,33 @@ object ProxyUriCodec {
     private fun decodeBase64Flexible(encoded: String): String =
         Base64Compat.decodeToString(encoded)
 
+    private fun userInfoOf(uri: URI): String =
+        (uri.rawUserInfo ?: uri.rawAuthority?.substringBeforeLast('@', "")).orEmpty().let(::safeUrlDecode).trim()
+
+    /** Java names no host when it contains "_" or letters outside ASCII, both of which DNS can serve. */
+    private fun endpointOf(uri: URI): Pair<String, Int>? {
+        val host = uri.host ?: run {
+            val hostPort = uri.rawAuthority?.substringAfterLast('@').orEmpty()
+            val name = safeUrlDecode(hostPort.substringBefore(':')).trim()
+            if (!HOST_NAME.matches(asciiHost(name))) return null
+            val port = if (':' in hostPort) hostPort.substringAfter(':').toIntOrNull()?.takeIf { it in 1..65535 } ?: return null else 443
+            return name to port
+        }
+        val port = if (uri.port == -1) 443 else uri.port.takeIf { it in 1..65535 } ?: return null
+        return host.trim().removePrefix("[").removeSuffix("]") to port
+    }
+
+    private val HOST_NAME = Regex("(?=.*[A-Za-z0-9])[A-Za-z0-9._-]+")
+
+    /** The form that DNS and TLS use for a name in other letters. */
+    private fun asciiHost(host: String): String =
+        if (host.all { it.code < 128 }) host else runCatching { IDN.toASCII(host, IDN.ALLOW_UNASSIGNED) }
+            .onFailure { CoreLog.d("ProxyUriCodec", "IDN: ${it.javaClass.simpleName}") }.getOrDefault(host)
+
     private fun parseVlessInternal(trimmed: String): ParsedVlessConfig? = try {
         val (uri, parsedRemark) = parseShareUriLenient(trimmed)
-        val uuid = uri.rawUserInfo?.let { safeUrlDecode(it) }?.trim() ?: uri.userInfo?.trim().orEmpty()
-        val address = uri.host?.trim()?.removePrefix("[")?.removeSuffix("]").orEmpty()
-        val port = when {
-            uri.port == -1 -> 443
-            uri.port in 1..65535 -> uri.port
-            else -> return null
-        }
+        val uuid = userInfoOf(uri)
+        val (address, port) = endpointOf(uri) ?: return null
         if (uuid.isEmpty() || address.isEmpty()) null else {
             val params = parseQueryParams(uri.rawQuery)
             val remark = parsedRemark
@@ -295,14 +314,8 @@ object ProxyUriCodec {
 
     private fun parseTrojanInternal(trimmed: String): ParsedVlessConfig? = try {
         val (uri, parsedRemark) = parseShareUriLenient(trimmed)
-        val password = uri.rawUserInfo?.let { safeUrlDecode(it) }?.trim()
-            ?: uri.userInfo?.trim().orEmpty()
-        val address = uri.host?.trim()?.removePrefix("[")?.removeSuffix("]").orEmpty()
-        val port = when {
-            uri.port == -1 -> 443
-            uri.port in 1..65535 -> uri.port
-            else -> return null
-        }
+        val password = userInfoOf(uri)
+        val (address, port) = endpointOf(uri) ?: return null
         if (password.isEmpty() || address.isEmpty()) null else {
             val params = parseQueryParams(uri.rawQuery)
             val remark = parsedRemark

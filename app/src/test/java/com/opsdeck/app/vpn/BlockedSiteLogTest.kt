@@ -30,8 +30,6 @@ class BlockedSiteLogTest {
     @After
     fun tearDown() {
         BlockedSiteLog.resetForTests()
-        CoreLogKeeper.onTunnelStopped()
-        CoreLogKeeper.resetForTests()
     }
 
     @Test
@@ -91,31 +89,6 @@ class BlockedSiteLogTest {
     }
 
     @Test
-    fun `the log output comes back while a long test still runs`() {
-        val events = java.util.Collections.synchronizedList(mutableListOf<String>())
-        CoreLogKeeper.takeBackAfterMs = 20L
-        CoreLogKeeper.starter = { path -> events += "start $path"; { events += "stop" } }
-        CoreLogKeeper.onTunnelStarting()
-        CoreLogKeeper.onTunnelStarted("/pipe")
-        CoreLogKeeper.duringTest {
-            val until = System.nanoTime() + 5_000_000_000L
-            while (events.isEmpty() && System.nanoTime() < until) Thread.sleep(5)
-            assertEquals(listOf("start /pipe"), events.toList())
-        }
-        assertEquals("once more at the end, for a phone that started the test late", listOf("start /pipe", "start /pipe", "stop"), events.toList())
-    }
-
-    @Test
-    fun `the page knows when the core cannot report blocks`() {
-        CoreLogKeeper.starter = { error("no core") }
-        CoreLogKeeper.onTunnelStarting()
-        CoreLogKeeper.onTunnelStarted("/pipe")
-        assertTrue(BlockedSiteLog.canCount.value)
-        CoreLogKeeper.duringTest { }
-        assertEquals(false, BlockedSiteLog.canCount.value)
-    }
-
-    @Test
     fun `lines of the core are read until the end`() {
         BlockedSiteLog.read(
             """
@@ -125,39 +98,6 @@ class BlockedSiteLogTest {
             """.trimIndent().byteInputStream()
         )
         assertEquals(listOf("t.example.org", "x.ads.example.net"), BlockedSiteLog.state.value.sites.map { it.domain })
-    }
-
-    @Test
-    fun `the log output comes back after the last of several server tests`() {
-        val events = mutableListOf<String>()
-        CoreLogKeeper.starter = { path -> events += "start $path"; { events += "stop" } }
-
-        CoreLogKeeper.duringTest { }
-        assertTrue("no tunnel, nothing to bring back", events.isEmpty())
-
-        CoreLogKeeper.onTunnelStarting()
-        CoreLogKeeper.onTunnelStarted("/pipe")
-        assertTrue("the tunnel's own core has the output", events.isEmpty())
-
-        CoreLogKeeper.duringTest { CoreLogKeeper.duringTest { } ; assertTrue(events.isEmpty()) }
-        assertEquals(listOf("start /pipe"), events)
-        runCatching { CoreLogKeeper.duringTest { error("unreachable") } }
-        assertEquals("the new one starts before the old one stops", listOf("start /pipe", "start /pipe", "stop"), events)
-
-        CoreLogKeeper.onTunnelStopped()?.invoke()
-        assertEquals("stop", events.last())
-        assertNull(CoreLogKeeper.onTunnelStopped())
-    }
-
-    @Test
-    fun `a server test that runs while the tunnel starts is noticed`() {
-        val events = mutableListOf<String>()
-        CoreLogKeeper.starter = { path -> events += path; { } }
-        CoreLogKeeper.duringTest {
-            CoreLogKeeper.onTunnelStarting()
-            CoreLogKeeper.onTunnelStarted("/pipe")
-        }
-        assertEquals(listOf("/pipe"), events)
     }
 
     @Test

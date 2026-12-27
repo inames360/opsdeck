@@ -79,7 +79,7 @@ object BlockedSiteLog {
         return sessionPath
     }
 
-    /** The output of the core is lost until the next connection. */
+    /** The output of the core is lost until the next connection. Only without [ServerTestService], or after an error. */
     internal fun onOutputLost() {
         _canCount.value = false
     }

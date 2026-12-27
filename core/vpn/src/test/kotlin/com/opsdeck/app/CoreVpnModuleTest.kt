@@ -50,6 +50,25 @@ class CoreVpnModuleTest {
     }
 
     @Test
+    fun `server names with an underscore or other letters are accepted`() {
+        val id = "11111111-2222-3333-4444-555555555555"
+        listOf("vless" to id, "trojan" to "p%40ss").forEach { (scheme, user) ->
+            val named = checkNotNull(ProxyUriCodec.parseProxyUri("$scheme://$user@my_node.example.net:8443?security=tls&type=ws#A"))
+            assertEquals(listOf("my_node.example.net", 8443, if (scheme == "vless") id else "p@ss"), listOf(named.address, named.port, named.uuid))
+            assertEquals(443, ProxyUriCodec.parseProxyUri("$scheme://$user@my_node.example.net?type=ws")?.port)
+            val chinese = checkNotNull(ProxyUriCodec.parseProxyUri("$scheme://$user@节点.example.net:443?security=tls&sni=节点.example.net"))
+            assertEquals("xn--3hsw69n.example.net".length, chinese.address.length)
+            assertTrue(chinese.address.startsWith("xn--") && chinese.sni == chinese.address)
+            assertEquals("survives saving", chinese.address, ProxyUriCodec.parseProxyUri(ProxyUriCodec.buildProxyUri(chinese))?.address)
+            listOf("my_node.example.net:0", "my_node.example.net:99999", "my_node.example.net:x", "_", "my node").forEach { bad ->
+                assertNull(bad, ProxyUriCodec.parseProxyUri("$scheme://$user@$bad?type=ws"))
+            }
+        }
+        assertNull("no user", ProxyUriCodec.parseProxyUri("vless://my_node.example.net:443?type=ws"))
+        assertEquals("2001:db8::1", ProxyUriCodec.parseProxyUri("vless://$id@[2001:db8::1]:443")?.address)
+    }
+
+    @Test
     fun `xray config json has a proxy outbound for the parsed server`() {
         val json = XrayConfigBuilder.buildXrayConfigJson(uri, routingMode = VpnRoutingMode.BYPASS_LAN_AND_PRIVATE)
         val root = JsonParser.parseString(json).asJsonObject
@@ -403,7 +422,7 @@ class CoreVpnModuleTest {
         val bypass = build(VpnRoutingMode.BYPASS_LAN_CN_HK)
         assertEquals("direct", outboundOf(bypass, "log.example.cn"))
         assertEquals("direct", outboundOf(bypass, "shop.example.hk"))
-        assertEquals("proxy", outboundOf(bypass, "branch.io"))
+        assertEquals("its address decides", "allowed-again", outboundOf(bypass, "branch.io"))
         assertEquals(setOf("domain:shop.example.hk", "domain:branch.io"), allowDns(bypass).toSet())
 
         val global = build(VpnRoutingMode.GLOBAL_NO_ROUTING)

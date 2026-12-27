@@ -50,6 +50,12 @@
                 android:value="Xray-core encrypted VPN tunnel with per-app split tunneling and DNS/routing AdBlock" />
         </service>
 
+        <!-- Server tests start a second Xray core, which would change the DNS and the log of a VPN in the same process -->
+        <service
+            android:name=".vpn.ServerTestService"
+            android:exported="false"
+            android:process=":servertest" />
+
         <!-- Android Quick Settings Tile for 1-tap Xray VPN toggle -->
         <service
             android:name=".vpn.VpnQuickSettingsTileService"

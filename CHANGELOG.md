@@ -5,6 +5,14 @@ All notable changes to OpsDeck are documented here. Versions follow `MAJOR.MINOR
 stage*100 + N` (stage 0 = pre, 1 = rc, 2 = final). Pre-releases up to 1.0.0-pre.99 used
 `major*1_000_000 + minor*10_000 + patch*100 + N`, which had no room after pre.99.
 
+## 1.1.0-rc.4 (versionCode 10100104) — 2026-12-27 — RELEASE CANDIDATE
+Fixes the limits that rc.3 still named. Checked in tests and with the same Xray version, not on a physical device.
+- VPN: server tests run in a process of their own. Before, a test moved the name lookups of direct traffic to the phone's own DNS until the VPN restarted, and sites that need the DNS of the VPN stopped loading. Blocks during a test are counted now too. The process ends 20 seconds after the last test.
+- VPN: a server test that makes the core crash no longer ends the VPN.
+- AdBlock: allowing a site only undoes the ad block. A site that goes direct because its address is in China or Hong Kong went through the VPN server after you allowed it.
+- VPN: server links whose host name has an underscore or letters outside English are accepted.
+- VPN report: the names of your SSH bookmarks are left out too.
+
 ## 1.1.0-rc.3 (versionCode 10100103) — 2026-12-27 — RELEASE CANDIDATE
 The app can now be only a VPN with ad blocking. The tools for servers are one switch away, and nothing of them is deleted. Phones that already have servers in the app keep every tab, and their app lock stays as it is. Older configuration files can be imported. Checked in tests and with the same Xray version, not on a physical device.
 - Settings: "Show server tools" shows or hides Home, Nodes, Services and Tools. Without them the app has three tabs, VPN, AdBlock and Settings, and opens on the VPN page. A new install starts this way. Importing a file with servers from an older version shows the tools.
