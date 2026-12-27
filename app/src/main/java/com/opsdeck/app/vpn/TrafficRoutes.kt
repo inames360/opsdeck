@@ -70,6 +70,10 @@ fun VpnSettings.serversIn(country: String, main: VpnProfile?): List<VpnProfile> 
             )
         )
 
+/** A backup that did not answer last time would be worse than none: after a short outage Xray stays on it for minutes. */
+private fun List<VpnProfile>.withoutDeadBackups(): List<VpnProfile> =
+    filterIndexed { i, server -> i == 0 || server.lastRealDelayMs != VpnServerSwitchEngine.DELAY_UNREACHABLE }
+
 /** The apps of [kind] among [installed]. An app the user added to one kind leaves the others. */
 fun VpnSettings.appsOf(kind: TrafficKind, installed: Set<String>, selfPackage: String): Set<String> {
     if (installed.isEmpty()) return emptySet()
@@ -116,7 +120,7 @@ fun VpnSettings.trafficRouteRules(main: VpnProfile, appIds: Map<String, Int>, se
         val country = route.country
         TrafficRouteRule(
             kind = route.kind,
-            exit = if (country == null) RouteExit.Direct else RouteExit.Country(country, serversIn(country, main).map {
+            exit = if (country == null) RouteExit.Direct else RouteExit.Country(country, serversIn(country, main).withoutDeadBackups().map {
                 RouteServer(it.vlessUri, it.cdnAddressOverride, it.cdnPortOverride, isMain = it.id == main.id)
             }),
             appIds = appsOf(route.kind, appIds.keys, selfPackage).mapNotNull { appIds[it] }.distinct().sorted(),

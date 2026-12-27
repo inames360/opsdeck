@@ -378,11 +378,12 @@ object VpnServiceRuntimeSupport {
         )
     }
 
-    internal fun launchStartVpn(context: Context, profileId: String?, honorSwitchRule: Boolean) {
+    internal fun launchStartVpn(context: Context, profileId: String?, honorSwitchRule: Boolean, unattended: Boolean) {
         val intent = Intent(context, OpsDeckVpnService::class.java).apply {
             action = OpsDeckVpnService.ACTION_START
             if (profileId != null) putExtra(OpsDeckVpnService.EXTRA_PROFILE_ID, profileId)
             putExtra(OpsDeckVpnService.EXTRA_HONOR_SWITCH_RULE, honorSwitchRule)
+            putExtra(OpsDeckVpnService.EXTRA_UNATTENDED, unattended)
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             context.startForegroundService(intent)

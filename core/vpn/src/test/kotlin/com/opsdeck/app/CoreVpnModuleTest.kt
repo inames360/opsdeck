@@ -564,7 +564,7 @@ class CoreVpnModuleTest {
     }
 
     @Test
-    fun `transports that share connections limit how long a dead one is kept`() {
+    fun `a connection that died while the phone slept is given up soon`() {
         fun sockopt(type: String) = JsonParser.parseString(
             XrayConfigBuilder.buildXrayConfigJson(
                 vlessUri = "vless://11111111-2222-3333-4444-555555555555@node.example.net:443?security=tls&sni=node.example.net&type=$type&serviceName=g&path=%2Fp#T",
@@ -574,7 +574,22 @@ class CoreVpnModuleTest {
             .getAsJsonObject("streamSettings").getAsJsonObject("sockopt")
         assertEquals(10_000, sockopt("grpc")?.get("tcpUserTimeout")?.asInt)
         assertEquals(30_000, sockopt("xhttp")?.get("tcpUserTimeout")?.asInt)
-        listOf("tcp", "ws", "httpupgrade").forEach { assertEquals(null, sockopt(it)?.get("tcpUserTimeout")) }
+        listOf("tcp", "ws", "httpupgrade").forEach { assertEquals(20_000, sockopt(it)?.get("tcpUserTimeout")?.asInt) }
+    }
+
+    @Test
+    fun `sites still open when the ad blocking resolvers cannot be reached`() {
+        val uri = "vless://11111111-2222-3333-4444-555555555555@192.0.2.10:443?security=tls&sni=node.example.net&type=tcp#T"
+        val configs = listOf(VpnRoutingMode.GLOBAL_NO_ROUTING, VpnRoutingMode.BYPASS_LAN_AND_CN).map {
+            XrayConfigBuilder.buildXrayConfigJson(vlessUri = uri, routingMode = it, adBlockEnabled = true, hasGeoData = true)
+        } + XrayConfigBuilder.buildAdBlockOnlyConfigJson()
+        configs.forEach { json ->
+            val servers = JsonParser.parseString(json).asJsonObject.getAsJsonObject("dns").getAsJsonArray("servers").toList()
+            assertEquals("another provider comes last", "tcp://1.1.1.1", servers.last().asString)
+            val adResolvers = servers.dropLast(1).map { it.asJsonObject }.filter { it.get("address").asString in XrayConfigBuilder.ADBLOCK_DNS_SERVERS }
+            assertEquals(XrayConfigBuilder.ADBLOCK_DNS_SERVERS, adResolvers.takeLast(2).map { it.get("address").asString })
+            assertTrue("Android waits 5 seconds", adResolvers.sumOf { it.get("timeoutMs").asInt } < 5_000)
+        }
     }
 
     @Test

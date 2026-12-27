@@ -101,6 +101,14 @@ internal object VpnCoreLaunchSupport {
     fun errorSnapshot(labels: SessionLabels, statusMessage: String): VpnRuntimeSnapshot =
         labelled(labels, VpnConnectionState.ERROR, statusMessage)
 
+    /** Android's "Block connections without VPN" also blocks the apps that were taken out of the VPN. */
+    fun lockdownNote(isLockedDown: Boolean, settings: VpnSettings): String =
+        if (isLockedDown && settings.perAppMode != PerAppProxyMode.ALL_APPS) {
+            " · Apps outside the VPN have no internet: \"Block connections without VPN\" is on in Android"
+        } else {
+            ""
+        }
+
     /** ERROR snapshot that names only the profile (bad link, tunnel exception). */
     fun profileErrorSnapshot(profile: VpnProfile, statusMessage: String): VpnRuntimeSnapshot =
         VpnRuntimeSnapshot(

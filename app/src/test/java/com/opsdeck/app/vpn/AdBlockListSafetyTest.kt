@@ -79,7 +79,7 @@ class AdBlockListSafetyTest {
     fun keepPushServicesIsOptInAndExemptsPushHosts() {
         val off = VpnSettings(customBlockedDomains = listOf("jpush.cn"), geositeAdsEnabled = false)
         assertFalse(off.keepPushServices)
-        assertEquals(AdBlockListSafety.EMAIL_LINK_DOMAINS, off.effectiveAllowedDomains)
+        assertEquals(AdBlockListSafety.EMAIL_LINK_DOMAINS + AdBlockListSafety.SMS_CODE_DOMAIN, off.effectiveAllowedDomains)
         assertEquals(AdBlockDomainVerdict.BLOCKED_CUSTOM, AdBlockDomainInspector.inspect(ctx, "s.jpush.cn", off).verdict)
 
         val on = off.copy(keepPushServices = true, customAllowedDomains = listOf("branch.io"))

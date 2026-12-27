@@ -118,7 +118,8 @@ class Pre99VpnAdBlockBatteryTest {
         assertEquals(XrayConfigBuilder.PLAIN_DNS_SERVERS, XrayConfigBuilder.tunDnsServers(true, false))
         assertEquals(XrayConfigBuilder.PLAIN_DNS_SERVERS, XrayConfigBuilder.tunDnsServers(false, true))
         val dnsServers = JsonParser.parseString(XrayConfigBuilder.buildAdBlockOnlyConfigJson(useAdBlockDns = true))
-            .asJsonObject.getAsJsonObject("dns").getAsJsonArray("servers").map { it.asString }
-        assertEquals(XrayConfigBuilder.ADBLOCK_DNS_SERVERS, dnsServers)
+            .asJsonObject.getAsJsonObject("dns").getAsJsonArray("servers")
+            .map { if (it.isJsonObject) it.asJsonObject.get("address").asString else it.asString }
+        assertEquals(XrayConfigBuilder.ADBLOCK_DNS_SERVERS + "tcp://1.1.1.1", dnsServers)
     }
 }

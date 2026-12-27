@@ -50,7 +50,7 @@ internal object XrayAdBlockConfigSupport {
         addProperty("tag", "direct")
         addProperty("protocol", "freedom")
         add("streamSettings", JsonObject().apply {
-            add("sockopt", XrayOutboundBuilder.idleKeepAliveSockopt().apply { addProperty("domainStrategy", "UseIPv4") })
+            add("sockopt", XrayOutboundBuilder.connectionSockopt().apply { addProperty("domainStrategy", "UseIPv4") })
         })
     }
 
@@ -189,6 +189,17 @@ internal object XrayAdBlockConfigSupport {
     }
 
     /**
+     * Sites the user blocks below a site the user allows: the more exact entry wins, so these are blocked before the
+     * allow rules are read. One that itself has an allowed site below it is left out, or that site would stop working.
+     */
+    fun ownBlocksBelowAllowed(customBlockedDomains: List<String>, allowedSet: Set<String>): Set<String> {
+        if (allowedSet.isEmpty()) return emptySet()
+        val allowedParents = parentsOfAllowed(allowedSet)
+        return customBlockedDomains.mapNotNull { sanitizeAdBlockDomain(it) }
+            .filterTo(LinkedHashSet()) { it !in allowedSet && it !in allowedParents && isDomainAllowed(it, allowedSet) }
+    }
+
+    /**
      * Domains answered with `0.0.0.0`. Leaves out allowed domains and any blocked parent of an allowed domain; that
      * parent stays blocked by the routing rule, which runs after the explicit allow rule.
      */
@@ -212,6 +223,7 @@ internal object XrayAdBlockConfigSupport {
                     add(clean)
                 }
             }
+            addAll(ownBlocksBelowAllowed(customBlockedDomains, allowedSet).take(cap))
             take(customBlockedDomains)
             take(baseDomains)
             take(filterListDomains)
@@ -326,6 +338,8 @@ internal object XrayAdBlockConfigSupport {
         })
         // Listed before the ad-blocking resolver: as a fallback it would answer every other name too, unfiltered
         addProperty("skipFallback", true)
+        // The other resolvers must still get their turn before Android gives up
+        addProperty("timeoutMs", 2_000)
     }
 
     fun buildAllowlistRoutingRule(allowedSet: Set<String>, outboundTag: String): JsonObject = JsonObject().apply {

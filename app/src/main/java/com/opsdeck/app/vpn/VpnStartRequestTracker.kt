@@ -47,6 +47,12 @@ internal class VpnStartRequestTracker(
         finish(startId)
     }
 
+    /** A failed start that is tried again soon: the service stays in the foreground meanwhile. */
+    fun waiting(snapshot: VpnRuntimeSnapshot) {
+        publish(snapshot)
+        syncSurfaces()
+    }
+
     /** Tunnel is up: publish it and stay a started foreground service (sticky restart, notification, TUN bind). */
     fun connected(snapshot: VpnRuntimeSnapshot) {
         publish(snapshot)

@@ -36,7 +36,6 @@ internal object AiCatalog {
         // Generative Voice, Video & Music AI
         "io.elevenlabs.coreapp",                          // ElevenLabs
         "com.suno.android",                               // Suno AI
-        "com.luma.ai.dream.machine",                      // Luma Dream Machine
         "com.heygen.app",                                 // HeyGen
         "kling.ai.video.chat",                            // Kling AI
         "ai.hailuo.video",                                // Hailuo AI
@@ -55,7 +54,7 @@ internal object AiCatalog {
         // Pictures and video
         "com.runwayml.prod", "com.adobe.firefly", "ai.leonardo.leonardo", "ai.recraft", "com.spellbrush.nijijourney",
         "com.womboai.wombodream", "com.vyroai.aiart", "io.mewtant.pixaiart", "com.lemon.dreamina", "com.pixverseai.pixverse",
-        "com.vidu.oversea", "com.deidentification.studio", "com.synthesia.synthesia", "io.invideo.ai", "captions.ai.videoeditor",
+        "com.vidu.oversea", "com.deidentification.studio", "io.invideo.ai",
         "com.nocap.captions", "com.bigwinepot.nwdn.international", "com.lensa.app", "com.photoroom.app", "com.gencraftandroid",
         "ai.aiart.aiartgenerator.creart",
         // Voice, notes and writing
@@ -87,8 +86,11 @@ internal object AiCatalog {
         "remini.ai", "replicate.com", "replika.com", "replit.app", "replit.com", "replit.dev", "retellai.com", "roleplai.app",
         "rork.com", "runpod.io", "runwayml.com", "rytr.me", "scispace.com", "solvely.ai", "sourcegraph.com", "speak.com",
         "speechify.com", "stability.ai", "stackblitz.com", "studyx.ai", "suno.ai", "suno.com", "synthesia.io", "t3.chat",
-        "tabnine.com", "talkie-ai.com", "talkpal.ai", "taskade.com", "tavily.com", "together.ai", "turbo.ai", "typingmind.com",
+        "talkie-ai.com", "talkpal.ai", "taskade.com", "tavily.com", "together.ai", "turbo.ai", "typingmind.com",
         "udio.com", "v0.app", "v0.dev", "vapi.ai", "vast.ai", "venice.ai", "vibecodeapp.com", "vidu.com", "viggle.ai", "wandb.ai",
-        "warp.dev", "wisprflow.ai", "wombo.ai", "writesonic.com", "wysa.com", "you.com", "zapia.com", "zed.dev"
+        "warp.dev", "wisprflow.ai", "wombo.ai", "writesonic.com", "wysa.com", "you.com", "zapia.com", "zed.dev",
+        // Newer addresses of the services above, and a few more
+        "runway.com", "cognition.com", "factory.com", "lambda.com", "loora.com", "klingai.com", "kling.ai", "playgroundai.com",
+        "characterai.io", "cue.im", "t3.codes", "pine.im", "mirage.app", "elsanow.io"
     )
 }

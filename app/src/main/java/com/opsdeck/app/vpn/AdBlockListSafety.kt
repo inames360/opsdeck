@@ -25,6 +25,9 @@ internal object AdBlockListSafety {
         "hubspotlinks.com", "mlsend.com", "acemlnb.com"
     )
 
+    /** Sends the login codes of apps that use MobTech's SMS service. anti-AD excepts it, but blocks all of mob.com. */
+    const val SMS_CODE_DOMAIN = "sdkapi.sms.mob.com"
+
     /** A list this much smaller than its last good download is treated as broken, not as a real update. */
     private const val SHRINK_MIN_PREVIOUS_RULES = 1_000
     private const val SHRINK_DIVISOR = 4

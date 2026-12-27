@@ -811,7 +811,6 @@ object AdBlockListManager {
             context,
             statuses.filter { st -> targets.any { it.id == st.listId && it.url.isNotBlank() } }.associate { it.listId to it.success }
         )
-        pruneUnusedCustomCaches(context, customUrls)
         invalidateDomainCache()
         val totalUnique = loadCachedDomains(context, enabledListIds, customUrls).size
         AdBlockUpdateSummary(

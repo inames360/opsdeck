@@ -81,7 +81,7 @@ class XrayConfigBuilderTest {
         )
         val root = JsonParser.parseString(json).asJsonObject
         val dnsServers = root.getAsJsonObject("dns").getAsJsonArray("servers")
-        assertTrue(dnsServers.any { it.isJsonPrimitive && it.asString == "76.76.2.2" })
+        assertTrue(dnsServers.any { it.isJsonObject && it.asJsonObject.get("address").asString == "76.76.2.2" })
 
         val rules = root.getAsJsonObject("routing").getAsJsonArray("rules")
         val blockRule = rules.map { it.asJsonObject }.first { it.get("outboundTag").asString == "block" }

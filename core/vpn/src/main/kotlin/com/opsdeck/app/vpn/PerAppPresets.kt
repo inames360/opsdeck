@@ -76,7 +76,6 @@ object PerAppPresets {
         "ai.mainfunc.",
         "com.replit.",
         "com.poe.",
-        "com.luma.ai.",
         "com.heygen.",
         "com.google.android.apps.labs."
     ).distinct()
