@@ -35,6 +35,9 @@ data class TrafficRouteRule(
 object TrafficRouteTags {
     /** Every outbound that carries routed traffic starts with this. */
     const val PREFIX = "route-"
+
+    /** Login of the local HTTP proxy whose traffic takes the route of [country]; the app checks the route with it. */
+    fun loginFor(country: String): String = "$PREFIX${country.trim().lowercase()}"
 }
 
 /** The outbounds, balancers and server checks that the [rules] need. */
@@ -51,6 +54,15 @@ internal class TrafficRouteSections(val rules: List<TrafficRouteRule>) {
 
     /** Names of the route servers, which have to be resolved outside the tunnel. */
     val serverAddresses: List<String> = countries.values.flatten().mapNotNull { it.config?.address }
+
+    /** Exits with a server of their own; one that uses the main server is checked with the tunnel. */
+    private val checkedExits = rules.map { it.exit }.filterIsInstance<RouteExit.Country>().distinctBy { it.code.trim().lowercase() }
+        .filter { exit -> countries[exit.code.trim().lowercase()].orEmpty().let { it.isNotEmpty() && it[0].config != null } }
+
+    val checkLogins: List<String> = checkedExits.map { TrafficRouteTags.loginFor(it.code) }
+
+    fun checkRules(): List<JsonObject> =
+        checkedExits.map { send(XrayConfigSections.rule("", inboundTag = "http-in", user = TrafficRouteTags.loginFor(it.code)), it) }
 
     fun ruleFor(kind: TrafficKind): TrafficRouteRule? = rules.find { it.kind == kind }
 

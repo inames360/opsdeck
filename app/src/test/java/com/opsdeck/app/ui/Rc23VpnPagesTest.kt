@@ -89,6 +89,14 @@ class Rc23VpnPagesTest {
         fakeVpnSession(VpnRuntimeSnapshot(state = VpnConnectionState.CONNECTED, activeProfileId = id, activeProfileName = name))
 
     @Test
+    fun aRouteWithoutConnectionIsShownOnTheVpnTab() {
+        fakeVpnSession(VpnRuntimeSnapshot(state = VpnConnectionState.CONNECTED, activeProfileId = "p0", activeProfileName = "p0", routesDown = listOf("JP")))
+        showVpn()
+        list().performScrollToNode(hasText("No connection to Japan right now", substring = true))
+        composeRule.onNode(hasText("No connection to Japan right now", substring = true)).assertExists()
+    }
+
+    @Test
     fun everyStoredRuleIsOneChoiceAndOneSwitch() {
         VpnServerSwitchRule.entries.forEach { rule ->
             assertEquals(rule, VpnServerChooser.of(rule).rule(VpnServerChooser.isSwitchOn(rule)))

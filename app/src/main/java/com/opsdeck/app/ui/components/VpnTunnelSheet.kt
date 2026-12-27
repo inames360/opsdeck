@@ -531,6 +531,7 @@ fun VpnControlPanel(
                             server = effectiveActiveProfile,
                             isAdsOnly = isAdBlockOnlyMode,
                             isConnected = isConnected,
+                            routesDown = runtime.routesDown,
                             activeRuleCount = if (isConnected && runtime.adBlockEnabled) runtime.adBlockDomainCount else 0,
                             onOpenTraffic = { showTrafficSheet = true },
                             onOpen = pages::open,
@@ -583,6 +584,7 @@ fun VpnControlPanel(
                     uiState = uiState,
                     adBlockOn = settings.effectiveAdBlock(effectiveActiveProfile),
                     selfPackage = context.packageName,
+                    routesDown = if (isConnected) runtime.routesDown else emptyList(),
                     onChange = { vpnViewModel.persistSettings(it) },
                     onEdit = { kind ->
                         editedRoute = kind

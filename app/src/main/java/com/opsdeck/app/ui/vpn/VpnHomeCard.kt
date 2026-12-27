@@ -40,6 +40,8 @@ internal fun VpnHomeCard(
     server: VpnProfile?,
     isAdsOnly: Boolean,
     isConnected: Boolean,
+    /** Countries of the routes that have no connection now. */
+    routesDown: List<String>,
     /** Blocked domains of the running tunnel, 0 while nothing runs. */
     activeRuleCount: Int,
     onOpenTraffic: () -> Unit,
@@ -62,7 +64,11 @@ internal fun VpnHomeCard(
             )
             NavRow(
                 title = stringResource(R.string.vpn_page_routes),
-                value = if (isAdsOnly) stringResource(R.string.vpn_home_not_used) else routesValue(settings),
+                value = when {
+                    isAdsOnly -> stringResource(R.string.vpn_home_not_used)
+                    isConnected && routesDown.isNotEmpty() -> routesDownText(routesDown)
+                    else -> routesValue(settings)
+                },
                 icon = Icons.AutoMirrored.Filled.CallSplit,
                 onClick = { onOpen(VpnPage.ROUTES) }
             )

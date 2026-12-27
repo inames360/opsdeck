@@ -56,8 +56,6 @@ class Rc33WakeUpTest {
     fun tearDown() {
         XrayCoreBridge.stop()
         XrayCoreBridge.coreStarterOverride = null
-        XrayCoreBridge.coreStarterOverride = { _, _, _ -> Result.success({}) }
-        assertTrue(XrayCoreBridge.start("{}", 0).isSuccess)
         XrayCoreBridge.liveDelayProbeOverride = null
         XrayCoreBridge.outboundStatsOverride = null
         XrayCoreBridge.clearRecentProxyActivity()
