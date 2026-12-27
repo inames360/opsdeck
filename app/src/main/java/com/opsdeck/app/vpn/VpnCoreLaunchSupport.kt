@@ -85,6 +85,7 @@ internal object VpnCoreLaunchSupport {
             cnAllowedDomains = adBlock.cnAllowedDomains,
             aiAllowedDomains = adBlock.aiAllowedDomains,
             trafficRoutes = trafficRoutes,
+            restDirect = settings.sendsRestDirect,
             routeProbeUrl = settings.probeTestUrl.ifBlank { XrayConfigBuilder.DEFAULT_ROUTE_PROBE_URL },
             allowLanProxy = lanPorts.isActive,
             lanSocksPort = if (lanPorts.socksPort > 0) lanPorts.socksPort else 10808,
@@ -128,13 +129,14 @@ internal object VpnCoreLaunchSupport {
         lowPower: Boolean,
         lanHttpPort: Int = 0,
         proxySocksPort: Int = 10808,
-        proxyHttpPort: Int = 10809
+        proxyHttpPort: Int = 10809,
+        restDirect: Boolean = false
     ): String = buildString {
         if (isAdBlockOnly) {
             append("Ads only · Direct internet (no VPN proxy)")
         } else {
             append(if (isProxyOnly) "Proxy Only (:$proxySocksPort/:$proxyHttpPort) · " else "Connected · ")
-            append(routingMode.label)
+            append(if (restDirect) "Chosen routes only" else routingMode.label)
             if (adBlockOn) append(" · AdBlock ON")
             if (lowPower) append(" · Low Power")
         }

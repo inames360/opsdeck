@@ -37,7 +37,7 @@ internal object VpnReport {
             appendLine("Test every: ${settings.autoCheckIntervalMinutes} min (-1 = on disconnect, -2 = never)")
             appendLine("Mode: ${settings.tunnelMode}, ads only: ${settings.adBlockOnlyMode}, MTU: ${settings.tunMtu}")
             appendLine("Routing: ${settings.defaultRoutingMode}, apps: ${settings.perAppMode} (${settings.selectedAppPackages.size})")
-            appendLine("Different routes: ${settings.trafficRoutesEnabled} ${settings.trafficRoutes.orEmpty().map { "${it.kind}=${it.target.ifEmpty { "-" }}" }}")
+            appendLine("Different routes: ${settings.trafficRoutesEnabled} ${settings.trafficRoutes.orEmpty().map { "${it.kind}=${it.target.ifEmpty { "-" }}" }}, rest direct: ${settings.sendsRestDirect}, place: ${settings.activePlace}")
             appendLine("Ad blocking: ${settings.adBlockEnabled}, low power: ${settings.lowPowerBatteryMode}, start on boot: ${settings.autoConnectOnBoot}")
             appendLine()
             val events = VpnEventTimeline.events.value

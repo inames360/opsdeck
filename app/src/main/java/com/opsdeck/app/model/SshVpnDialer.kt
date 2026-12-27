@@ -20,7 +20,14 @@ import java.util.concurrent.ConcurrentHashMap
 internal object SshVpnDialer {
 
     /** Xray's local proxy of one VPN session. */
-    data class VpnRoute(val port: Int, val username: String, val password: String, val sessionId: Long)
+    data class VpnRoute(
+        val port: Int,
+        val username: String,
+        val password: String,
+        val sessionId: Long,
+        /** Other traffic goes direct now, so SSH tries that way first and the server only when it fails. */
+        val prefersDirect: Boolean = false
+    )
 
     /** [input] still holds the first byte of the server's greeting, which was read to check the connection. */
     class Dialed(val socket: Socket, val input: InputStream, val viaVpn: Boolean)
@@ -39,14 +46,16 @@ internal object SshVpnDialer {
 
     private fun connectSocket(socket: Socket, address: InetSocketAddress, timeoutMs: Int) = socket.connect(address, timeoutMs)
 
-    /** Servers that answered only directly, with the VPN session in which that was seen. */
-    private val directIsBetter = ConcurrentHashMap<String, Long>()
+    private data class KnownWay(val sessionId: Long, val isDirect: Boolean)
+
+    /** The way that worked after the usual one failed, for each server and only for the VPN session in which that was seen. */
+    private val betterWays = ConcurrentHashMap<String, KnownWay>()
 
     private fun currentRoute(): VpnRoute? {
         val snapshot = OpsDeckVpnService.state.value
         if (!HttpTransport.isProxyTunnelConnected(snapshot)) return null
         val proxy = OpsDeckVpnService.activeLocalHttpProxy
-        return VpnRoute(proxy.port, proxy.sshUsername, proxy.password, snapshot.sessionId)
+        return VpnRoute(proxy.port, proxy.sshUsername, proxy.password, snapshot.sessionId, proxy.restDirect)
     }
 
     /** Home network, Tailscale and local names are not reachable from the VPN server. */
@@ -62,7 +71,7 @@ internal object SshVpnDialer {
     fun dial(host: String, port: Int, timeoutMs: Int): Dialed {
         val route = routeFor(host) ?: return direct(host, port, timeoutMs)
         val key = keyOf(host, port)
-        val directFirst = directIsBetter[key] == route.sessionId
+        val directFirst = betterWays[key]?.takeIf { it.sessionId == route.sessionId }?.isDirect ?: route.prefersDirect
         val first = if (directFirst) ({ direct(host, port, timeoutMs) }) else ({ throughVpn(route, host, port, timeoutMs) })
         val second = if (directFirst) ({ throughVpn(route, host, port, timeoutMs) }) else ({ direct(host, port, timeoutMs) })
         val firstError = try {
@@ -77,19 +86,21 @@ internal object SshVpnDialer {
             val (vpn, direct) = if (directFirst) e to firstError else firstError to e
             throw ConnectException("${direct.message ?: "no answer"}. Through the VPN: ${vpn.message ?: "no answer"}").apply { initCause(e) }
         }
-        if (dialed.viaVpn) directIsBetter.remove(key) else directIsBetter[key] = route.sessionId
+        betterWays[key] = KnownWay(route.sessionId, isDirect = !dialed.viaVpn)
         return dialed
     }
 
-    /** The connection opened but the login did not get through: do not prefer the direct way for this server any longer. */
+    /** The connection opened but the login did not get through, which is how a firewall stops SSH: use the VPN for this server. */
     fun forgetDirect(host: String, port: Int) {
-        directIsBetter.remove(keyOf(host, port))
+        val route = routeFor(host)
+        if (route?.prefersDirect == true) betterWays[keyOf(host, port)] = KnownWay(route.sessionId, isDirect = false)
+        else betterWays.remove(keyOf(host, port))
     }
 
     internal fun resetForTests() {
         routeProvider = ::currentRoute
         connectDirect = ::connectSocket
-        directIsBetter.clear()
+        betterWays.clear()
     }
 
     private fun keyOf(host: String, port: Int) = "${host.trim().lowercase()}:$port"

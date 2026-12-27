@@ -267,6 +267,8 @@ object XrayConfigBuilder {
         aiAllowedDomains: Set<String> = emptySet(),
         /** Traffic that takes another way out than this server. */
         trafficRoutes: List<TrafficRouteRule> = emptyList(),
+        /** Traffic without a route of its own goes direct instead of to this server. */
+        restDirect: Boolean = false,
         routeProbeUrl: String = DEFAULT_ROUTE_PROBE_URL,
         blockedSitesLogPath: String? = null
     ): String {
@@ -294,7 +296,8 @@ object XrayConfigBuilder {
             sshProxyUser = localSshProxyUser,
             routes = routes,
             aiAllowedDomains = aiAllowedDomains,
-            customBlockedDomains = customBlockedDomains
+            customBlockedDomains = customBlockedDomains,
+            restDirect = restDirect
         )
         val baseDomains = if (includeDefaultDomains) DEFAULT_ADBLOCK_DOMAINS else emptyList()
 
@@ -313,7 +316,7 @@ object XrayConfigBuilder {
 
         val proxyListen = if (allowLanProxy && !enableTunInbound) "0.0.0.0" else "127.0.0.1"
         root.add("inbounds", JsonArray().apply {
-            if (enableTunInbound) add(XrayConfigSections.tunInbound(tunMtu, keepLanAddresses = routingMode.bypassesLan))
+            if (enableTunInbound) add(XrayConfigSections.tunInbound(tunMtu, keepLanAddresses = routingMode.bypassesLan || restDirect))
             if (!enableTunInbound || !lowPowerMode) {
                 add(XrayConfigSections.socksInbound(localSocksProxyPort, proxyListen, localHttpProxyUser, localHttpProxyPassword))
             }

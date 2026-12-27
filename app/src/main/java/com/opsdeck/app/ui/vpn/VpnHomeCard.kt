@@ -25,12 +25,14 @@ import com.opsdeck.app.ui.components.AppCard
 import com.opsdeck.app.ui.components.NavRow
 import com.opsdeck.app.vpn.AdBlockDomainInspector
 import com.opsdeck.app.vpn.PerAppProxyMode
+import com.opsdeck.app.vpn.VpnPlace
 import com.opsdeck.app.vpn.VpnProfile
 import com.opsdeck.app.vpn.VpnServerChooser
 import com.opsdeck.app.vpn.VpnServerSwitchEngine
 import com.opsdeck.app.vpn.VpnSettings
 import com.opsdeck.app.vpn.VpnTunnelMode
 import com.opsdeck.app.vpn.XrayConfigBuilder
+import com.opsdeck.app.vpn.sendsRestDirect
 
 /** The four everyday settings with their current value, and the way to everything else. */
 @Composable
@@ -46,10 +48,14 @@ internal fun VpnHomeCard(
     activeRuleCount: Int,
     onOpenTraffic: () -> Unit,
     onOpen: (VpnPage) -> Unit,
-    onToggleAdBlock: (Boolean) -> Unit
+    onToggleAdBlock: (Boolean) -> Unit,
+    onChoosePlace: (VpnPlace) -> Unit,
+    onKeepPlace: (VpnPlace?) -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         VpnBackgroundNotice()
+        // Ads only sends everything direct, wherever the user is
+        if (!isAdsOnly) VpnPlaceCard(settings, onChoosePlace, onKeepPlace)
         AppCard(contentPadding = PaddingValues(vertical = 4.dp)) {
             NavRow(
                 title = stringResource(R.string.vpn_page_server),
@@ -141,6 +147,7 @@ internal fun automaticChoice(settings: VpnSettings): String? = when (VpnServerCh
 
 @Composable
 private fun trafficValue(settings: VpnSettings, server: VpnProfile?): String {
+    if (settings.sendsRestDirect) return stringResource(R.string.vpn_traffic_routes_only)
     val mode = settings.effectiveRoutingMode(server)
     val extra = if (!mode.bypassesLan) emptyList()
     else XrayConfigBuilder.normalizeGeoIpBypassCountries(settings.bypassGeoIpCountries).filter { it !in mode.builtInGeoIpCountries }

@@ -26,8 +26,12 @@ internal class VpnRoutePlan(
     private val routes: TrafficRouteSections = TrafficRouteSections(emptyList()),
     /** Allowed domains of AI services, needed only while those have a way out of their own. */
     private val aiAllowedDomains: Set<String> = emptySet(),
-    customBlockedDomains: List<String> = emptyList()
+    customBlockedDomains: List<String> = emptyList(),
+    /** Only traffic with a route of its own uses a server; everything else goes direct, DNS included. */
+    private val restDirect: Boolean = false
 ) {
+    /** Where traffic without a route of its own leaves. */
+    private val rest = if (restDirect) "direct" else "proxy"
     private val bypassCountries: List<String> = if (routingMode == VpnRoutingMode.GLOBAL_NO_ROUTING) {
         emptyList()
     } else {
@@ -109,7 +113,21 @@ internal class VpnRoutePlan(
     }
 
     /** Rules in the order Xray tries them. [hasBlockedDomains]: the ad domain list is not empty. */
-    fun routingRules(hasBlockedDomains: Boolean): JsonArray = JsonArray().apply {
+    fun routingRules(hasBlockedDomains: Boolean): JsonArray {
+        val rules = orderedRules(hasBlockedDomains)
+        if (restDirect) keepCoreTestsOnServer(rules)
+        return rules
+    }
+
+    /**
+     * Xray's own test of the server comes from no inbound and takes the default way out, the server. A rule without an
+     * inbound would catch it and send it direct, and a dead server would look fine.
+     */
+    private fun keepCoreTestsOnServer(rules: JsonArray) {
+        rules.map { it.asJsonObject }.filter { !it.has("inboundTag") }.forEach { it.add("inboundTag", XrayConfigSections.strings(APP_INBOUNDS)) }
+    }
+
+    private fun orderedRules(hasBlockedDomains: Boolean): JsonArray = JsonArray().apply {
         if (tunInbound) add(XrayConfigSections.tunDnsRule())
         routes.checkRules().forEach { add(it) }
         if (allowLanProxy) {
@@ -123,23 +141,29 @@ internal class VpnRoutePlan(
             add(XrayConfigSections.adBlockDotFallbackRule(XrayConfigBuilder.tunDnsServers(adBlockOn = false, useAdBlockDns = useAdBlockDns)))
         }
         addResolverRules(this)
-        if (routingMode.bypassesLan) add(XrayConfigSections.lanDirectRule())
+        if (routingMode.bypassesLan || restDirect) add(XrayConfigSections.lanDirectRule())
         if (adBlockEnabled && tunInbound && strictAdBlockDnsGuard) {
             XrayAdBlockConfigSupport.buildStrictDnsGuardRules().forEach { add(it) }
         }
         if (tunInbound) add(XrayConfigSections.blockQuicRule())
-        if (bypassCountries.isNotEmpty() || routes.rules.isNotEmpty()) addSshRules(this)
+        if (bypassCountries.isNotEmpty() || routes.rules.isNotEmpty() || restDirect) addSshRules(this)
+        // The app measures the speed of the server with this site
+        if (restDirect) add(XrayConfigSections.rule("proxy", inboundTag = "http-in", domains = listOf("full:$SPEED_TEST_SITE")))
         addTrafficRouteRules(this)
-        if (bypassCountries.isNotEmpty()) addCountryRules(this)
+        when {
+            // Matches addresses only, so a name is looked up first and the rules for Hong Kong and China addresses see it
+            restDirect -> add(XrayConfigSections.rule(rest, ips = listOf("0.0.0.0/0", "::/0")))
+            bypassCountries.isNotEmpty() -> addCountryRules(this)
+        }
     }
 
     private fun addAdBlockRules(rules: JsonArray, hasBlockedDomains: Boolean) {
         if (ownBlocks.isNotEmpty()) rules.add(XrayAdBlockConfigSupport.buildAllowlistRoutingRule(ownBlocks, outboundTag = "block"))
         val routed = addAllowedRouteRules(rules)
         val directAllowed = this.directAllowed - routed
-        val proxyAllowed = allowedSet - routed - directAllowed
+        val otherAllowed = allowedSet - routed - directAllowed
         if (directAllowed.isNotEmpty()) rules.add(XrayAdBlockConfigSupport.buildAllowlistRoutingRule(directAllowed, outboundTag = "direct"))
-        if (proxyAllowed.isNotEmpty()) rules.add(XrayAdBlockConfigSupport.buildAllowlistRoutingRule(proxyAllowed, outboundTag = "proxy"))
+        if (otherAllowed.isNotEmpty()) rules.add(XrayAdBlockConfigSupport.buildAllowlistRoutingRule(otherAllowed, outboundTag = rest))
         if (hasBlockedDomains) rules.add(XrayConfigSections.blockedDomainsRule())
         // Block DoT to whichever resolvers the TUN hands Android, so Automatic Private DNS cannot skip the sinkhole.
         if (tunInbound) {
@@ -147,14 +171,17 @@ internal class VpnRoutePlan(
         }
     }
 
-    /** GFW anti-poisoning: only the bootstrap resolvers and AliDNS are reached directly, all other DNS uses the proxy. */
+    /**
+     * GFW anti-poisoning: only the bootstrap resolvers and AliDNS are reached directly, all other DNS uses the proxy.
+     * Where most traffic goes direct, so does DNS: asked through a far server, sites would answer with a far address.
+     */
     private fun addResolverRules(rules: JsonArray) {
         if (bypassCn || serverNames.isNotEmpty()) {
             val directIps = if (serverNames.isNotEmpty()) ALIDNS_IPS + BOOTSTRAP_FALLBACK_IP else ALIDNS_IPS
             rules.add(XrayConfigSections.rule("direct", inboundTag = DNS_TAG, ips = directIps))
             rules.add(XrayConfigSections.rule("direct", inboundTag = DNS_TAG, domains = listOf("full:dns.alidns.com")))
         }
-        rules.add(XrayConfigSections.rule("proxy", inboundTag = DNS_TAG))
+        rules.add(XrayConfigSections.rule(rest, inboundTag = DNS_TAG))
     }
 
     /**
@@ -198,7 +225,7 @@ internal class VpnRoutePlan(
         appRules().forEach { (route, appIds) -> add(route, XrayConfigSections.rule("", inboundTag = "tun-in", appIds = appIds)) }
         routes.ruleFor(TrafficKind.AI)?.let { add(it, XrayConfigSections.rule("", domains = aiSites)) }
         // Google and AI answer from Hong Kong addresses too, and must not follow the Hong Kong sites
-        rules.add(XrayConfigSections.rule("proxy", domains = googleSites + aiSites))
+        rules.add(XrayConfigSections.rule(rest, domains = googleSites + aiSites))
         hongKongRoute?.let { route ->
             add(route, XrayConfigSections.rule("", domains = (listOf("hk") + HongKongCatalog.SITES).map { "domain:$it" }))
             if (hasGeoIpData) add(route, XrayConfigSections.rule("", ips = listOf("geoip:hk")))
@@ -236,10 +263,12 @@ internal class VpnRoutePlan(
      * a public name leads.
      */
     val domainStrategy: String =
-        if (bypassCountries.isNotEmpty() || hongKongRoute != null || chinaRoute != null || allowLanProxy) "IPIfNonMatch" else "AsIs"
+        if (bypassCountries.isNotEmpty() || hongKongRoute != null || chinaRoute != null || allowLanProxy || restDirect) "IPIfNonMatch" else "AsIs"
 
     private companion object {
         const val DNS_TAG = "dns-internal"
+        const val SPEED_TEST_SITE = "speed.cloudflare.com"
+        val APP_INBOUNDS = listOf("tun-in", "socks-in", "http-in", "lan-socks-in", "lan-http-in")
 
         /** The resolvers for all names still follow, and together they must answer before Android gives up after 5 s. */
         const val PROXIED_NAME_TIMEOUT_MS = 800

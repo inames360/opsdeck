@@ -96,6 +96,7 @@ import com.opsdeck.app.vpn.VpnTunnelMode
 import com.opsdeck.app.vpn.XrayConfigBuilder
 import com.opsdeck.app.vpn.appsOf
 import com.opsdeck.app.vpn.withPickedServer
+import com.opsdeck.app.vpn.withPlace
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -535,7 +536,12 @@ fun VpnControlPanel(
                             activeRuleCount = if (isConnected && runtime.adBlockEnabled) runtime.adBlockDomainCount else 0,
                             onOpenTraffic = { showTrafficSheet = true },
                             onOpen = pages::open,
-                            onToggleAdBlock = { vpnViewModel.persistSettings(settings.copy(adBlockEnabled = it)) }
+                            onToggleAdBlock = { vpnViewModel.persistSettings(settings.copy(adBlockEnabled = it)) },
+                            onChoosePlace = { place ->
+                                vpnViewModel.persistSettings(settings.withPlace(place))
+                                applyPendingChanges()
+                            },
+                            onKeepPlace = { vpnViewModel.persistSettings(settings.copy(placeKept = it), markDirtyIfConnected = false) }
                         )
                     }
                 }

@@ -44,6 +44,7 @@ import com.opsdeck.app.vpn.VpnTunnelMode
 import com.opsdeck.app.vpn.appsOf
 import com.opsdeck.app.vpn.routeCountries
 import com.opsdeck.app.vpn.routeOf
+import com.opsdeck.app.vpn.sendsRestDirect
 import com.opsdeck.app.vpn.usesTrafficRoutes
 import com.opsdeck.app.vpn.withPerAppMode
 import com.opsdeck.app.vpn.withRoute
@@ -71,6 +72,7 @@ private val TrafficKind.hintRes: Int
 private fun targetName(target: String): String = when (target) {
     "" -> stringResource(R.string.vpn_route_same)
     TrafficRoute.DIRECT -> stringResource(R.string.vpn_route_direct)
+    TrafficRoute.MAIN_SERVER -> stringResource(R.string.vpn_route_main_server)
     // The system name is too long for a chip
     "HK" -> stringResource(R.string.vpn_route_hk)
     else -> countryName(target)
@@ -80,8 +82,10 @@ private fun targetName(target: String): String = when (target) {
 @Composable
 internal fun routesValue(settings: VpnSettings): String {
     if (!settings.usesTrafficRoutes) return stringResource(R.string.vpn_off)
-    return TrafficKind.entries.map { settings.routeOf(it) }.filter { it.target.isNotEmpty() }
-        .map { "${stringResource(it.kind.titleRes)} → ${targetName(it.target)}" }.joinToString(" · ")
+    val own = TrafficKind.entries.map { settings.routeOf(it) }.filter { it.target.isNotEmpty() }
+        .map { "${stringResource(it.kind.titleRes)} → ${targetName(it.target)}" }
+    val rest = if (settings.sendsRestDirect) listOf("${stringResource(R.string.vpn_route_rest)} → ${stringResource(R.string.vpn_route_direct)}") else emptyList()
+    return (own + rest).joinToString(" · ")
 }
 
 @Composable
@@ -121,6 +125,34 @@ internal fun LazyListScope.vpnRoutesPageItems(
             RouteCard(settings, kind, appCount = settings.appsOf(kind, installed, selfPackage).size, onChange = onChange, onEdit = { onEdit(kind) })
         }
     }
+    item(key = "vpn_route_rest") { RestCard(settings.restDirect) { onChange(settings.copy(restDirect = it)) } }
+}
+
+/** Where everything without a route of its own goes. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun RestCard(isDirect: Boolean, onChange: (Boolean) -> Unit) {
+    AppCard {
+        Column(Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.vpn_route_rest), style = MaterialTheme.typography.titleSmall, color = AppColors.textPrimary)
+            Text(
+                text = stringResource(if (isDirect) R.string.vpn_route_rest_direct_hint else R.string.vpn_route_rest_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = AppColors.textSecondary
+            )
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
+                listOf(false, true).forEach { direct ->
+                    key(direct) {
+                        FilterChip(
+                            selected = direct == isDirect,
+                            onClick = { if (direct != isDirect) onChange(direct) },
+                            label = { Text(stringResource(if (direct) R.string.vpn_route_direct else R.string.vpn_route_main_server)) }
+                        )
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -142,13 +174,15 @@ private fun RouteNotes(settings: VpnSettings, onChange: (VpnSettings) -> Unit) {
 private fun RouteCard(settings: VpnSettings, kind: TrafficKind, appCount: Int, onChange: (VpnSettings) -> Unit, onEdit: () -> Unit) {
     val route = settings.routeOf(kind)
     val countries = settings.routeCountries()
+    // While everything else uses the VPN server too, this choice would be the same as "like all other traffic"
+    val mainServer = listOf(TrafficRoute.MAIN_SERVER).filter { settings.restDirect || route.target == it }
     val lostCountry = route.country?.takeIf { it !in countries }
     AppCard(contentPadding = PaddingValues(top = 16.dp, bottom = 4.dp)) {
         Column(Modifier.padding(horizontal = 16.dp)) {
             Text(stringResource(kind.titleRes), style = MaterialTheme.typography.titleSmall, color = AppColors.textPrimary)
             Text(stringResource(kind.hintRes), style = MaterialTheme.typography.bodySmall, color = AppColors.textSecondary)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
-                (listOf("", TrafficRoute.DIRECT) + countries + listOfNotNull(lostCountry)).forEach { target ->
+                (listOf("", TrafficRoute.DIRECT) + mainServer + countries + listOfNotNull(lostCountry)).forEach { target ->
                     key(target) {
                         FilterChip(
                             selected = target == route.target,

@@ -419,4 +419,25 @@
     <string name="vpn_background_ended_body">It happened on %1$s while the VPN was on. Let OpsDeck run without battery limits so it stays on.</string>
     <string name="vpn_background_ended_body_autostart">It happened on %1$s while the VPN was on. If your phone has a setting for autostart or background use, allow it for OpsDeck.</string>
     <string name="vpn_background_hide">Hide</string>
+    <string name="vpn_route_main_server">VPN server in use</string>
+    <string name="vpn_route_rest">Everything else</string>
+    <string name="vpn_route_rest_hint">Uses the VPN server, as set under Traffic.</string>
+    <string name="vpn_route_rest_direct_hint">Goes direct, without a server. Block ads still works.</string>
+    <string name="vpn_traffic_routes_only">Only the chosen routes</string>
+    <string name="vpn_traffic_rest_direct">Everything else goes direct now, so this choice has no effect. Change it under Different routes.</string>
+    <string name="vpn_place_title">Where are you?</string>
+    <string name="vpn_place_mainland">Mainland</string>
+    <string name="vpn_place_hong_kong">Hong Kong</string>
+    <string name="vpn_place_abroad">Abroad</string>
+    <string name="vpn_place_hint">Choose a place to set the routes in one tap. Ads are blocked in every place.</string>
+    <string name="vpn_place_mainland_hint">Chinese sites and apps go direct. Everything else uses a server.</string>
+    <string name="vpn_place_hong_kong_hint">Only AI uses a server. Everything else goes direct.</string>
+    <string name="vpn_place_abroad_hint">Only Hong Kong sites and apps use a server. Everything else goes direct.</string>
+    <string name="vpn_place_no_hk_server">There is no Hong Kong server yet, so Hong Kong goes like everything else.</string>
+    <string name="vpn_place_own">Changed by you: %1$s</string>
+    <string name="vpn_place_offer">Your mobile network is now here: %1$s</string>
+    <string name="vpn_place_offer_roaming">Mobile data of a SIM from outside is usually not behind the firewall. On Wi-Fi, switch.</string>
+    <string name="vpn_place_stay">Stay</string>
+    <string name="vpn_place_switch">Switch to %1$s</string>
+    <string name="vpn_place_abroad_no_hk">There is no Hong Kong server yet, so everything goes direct.</string>
 </resources>
