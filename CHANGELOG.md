@@ -5,6 +5,13 @@ All notable changes to OpsDeck are documented here. Versions follow `MAJOR.MINOR
 stage*100 + N` (stage 0 = pre, 1 = rc, 2 = final). Pre-releases up to 1.0.0-pre.99 used
 `major*1_000_000 + minor*10_000 + patch*100 + N`, which had no room after pre.99.
 
+## 1.0.1-rc.1 (versionCode 10001101) — 2026-12-27 — RELEASE CANDIDATE
+Newer versions of three libraries and of the build tool. The app itself does not change, and saved settings and configuration files stay as they are. Checked in tests and with a local SSH server, not on a physical device.
+- SSH (JSch 2.28.9): the server has to use the kind of host key that was agreed on, and a packet size it announces is limited.
+- Settings and configuration files (Gson 2.15.0): bug fixes in reading and writing JSON.
+- QR codes (ZXing 3.6.0): bug fixes.
+- Build: Android Gradle Plugin 9.5.3.
+
 ## 1.0.0 (versionCode 10000200) — 2026-12-27
 The first final release. Compared with rc.38 it holds only what a last audit of the whole app found. Saved settings and configuration files stay as they are. Checked in tests, with the same Xray version and in a local shell, not on a physical device.
 - App lock: a dialog, such as the one of a configuration import, no longer opens above the lock screen. It appears after the unlock.
