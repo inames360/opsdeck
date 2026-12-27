@@ -63,6 +63,7 @@ internal fun MainLockLifecycleEffect(
             if (!notificationPermissionAsked &&
                 Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                 securityPrefs.periodicSyncEnabled &&
+                com.opsdeck.app.model.AppMode.areServerChecksAllowed(securityPrefs) &&
                 securityPrefs.backgroundNotificationsEnabled &&
                 ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
             ) {

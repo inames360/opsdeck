@@ -426,6 +426,14 @@ class FleetViewModel(
         }
     }
 
+    /** After the server tools were shown or hidden: starts the periodic checks, or ends them and every open session. */
+    fun applyServerToolsChange() {
+        viewModelScope.launch(Dispatchers.IO) {
+            com.opsdeck.app.work.FleetWorkScheduler.applyServerChecks(appContext)
+            if (!container.securityPreferences.showServerTools) sshSession.disconnectConnectedSessions("server_tools_hidden")
+        }
+    }
+
     /** Adds a custom host, or updates one with the same hostname while keeping its last telemetry. */
     fun addOrUpdateCustomHost(newNode: FleetNode) {
         if (isBuiltInNode(newNode.hostname)) {

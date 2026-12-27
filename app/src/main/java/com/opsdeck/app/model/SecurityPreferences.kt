@@ -132,6 +132,11 @@ class SecurityPreferences(context: Context) {
         get() = nonSecretStore.autoLockTimeoutSeconds
         set(value) { nonSecretStore.autoLockTimeoutSeconds = value }
 
+    var showServerTools: Boolean by nonSecretStore::showServerTools
+    var keepServerChecks: Boolean by nonSecretStore::keepServerChecks
+    var lockScope: LockScope by nonSecretStore::lockScope
+    var isVpnSetupDone: Boolean by nonSecretStore::isVpnSetupDone
+
     var routingMode: String
         get() = nonSecretStore.routingMode
         set(value) { nonSecretStore.routingMode = value }

@@ -83,7 +83,7 @@ class MainScreenZeroSshTest {
         assertEquals(0, fakeConnectCalls.get())
 
         // 4. Switch through every bottom navigation tab (Home, Nodes, Services, Terminal, Tools)
-        NavTab.entries.forEach { tab ->
+        NavTab.WITH_SERVER_TOOLS.forEach { tab ->
             val matchNodes = composeRule.onAllNodesWithText(tab.title)
             val count = matchNodes.fetchSemanticsNodes().size
             if (count > 0) {

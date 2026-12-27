@@ -121,8 +121,8 @@ class AdBlockDataTest {
     }
 
     @Test
-    fun `the recorder sees sites on several lists and those the resolver refuses`() {
-        fun seen(line: String) = BlockedSiteRecorder.blockedDomain(line)
+    fun `the block log sees sites on several lists and those the resolver refuses`() {
+        fun seen(line: String) = BlockedSiteLog.blockedDomain(line)
         assertEquals("a.example.net", seen("app/dns: returning 2 IP(s) for domain a.example.net -> [0.0.0.0 0.0.0.0]"))
         assertEquals("b.example.net", seen("app/dns: UDP:192.0.2.1:53 got answer: b.example.net. TypeA -> [0.0.0.0] 12ms"))
         assertNull(seen("app/dns: UDP:192.0.2.1:53 got answer: c.example.net. TypeA -> [192.0.2.7] 12ms"))

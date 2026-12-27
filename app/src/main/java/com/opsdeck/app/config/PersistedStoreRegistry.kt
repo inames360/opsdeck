@@ -56,6 +56,8 @@ object PersistedStoreRegistry {
         s("periodic_sync_wifi_only", ConfigSection.SYNC), s("bg_notifications_enabled", ConfigSection.SYNC),
         x(SECURE, "last_work_sync_ts", RUNTIME), x(SECURE, "last_work_sync_summary", RUNTIME),
         s("theme_mode", ConfigSection.UI), s("live_refresh_seconds", ConfigSection.UI), s("terminal_font_size_sp", ConfigSection.UI),
+        s("show_server_tools", ConfigSection.UI), s("keep_server_checks", ConfigSection.UI), s("lock_scope", ConfigSection.SECURITY),
+        x(SECURE, "vpn_setup_done", "whether the first steps of the VPN page are over on this phone"),
         x(SECURE, "app_version_current", "written by the running app version"),
         // catalog (formerly hardcoded)
         s(AppCatalog.KEY_FLEET, ConfigSection.FLEET_NODES), s(AppCatalog.KEY_DNS_DOMAIN, ConfigSection.FLEET_DNS),
@@ -83,7 +85,9 @@ object PersistedStoreRegistry {
         x("files:adblock_cache", "*", "downloaded AdBlock lists ($RUNTIME)"),
         x("files:geo", "*", "geoip/geosite extracted from the AAR"),
         x("files:geosite.dat", "*", "geosite.dat extracted from the AAR"),
-        x("cache:blocked_sites.log", "*", "blocked-site recording, emptied while it runs and deleted after"),
+        x("opsdeck_blocked_today", "*", "how many ads were blocked today, without any site"),
+        x("cache:blocked_sites.log", "*", "blocked-site recording of versions before 1.1.0-rc.3, only deleted now"),
+        x("no_backup:blocked_sites.pipe", "*", "pipe from the core to the app; it never holds data on disk"),
         x("cache:shared", "*", "temporary share files")
     )
 

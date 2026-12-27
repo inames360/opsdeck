@@ -13,6 +13,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.workDataOf
+import com.opsdeck.app.model.AppMode
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -80,6 +81,10 @@ object FleetWorkScheduler {
         prefs.periodicSyncEnabled = true
         prefs.periodicSyncIntervalMinutes = safeUserIntervalMinutes.toInt()
         prefs.periodicSyncWifiOnly = requireUnmeteredWifi
+        if (!AppMode.areServerChecksAllowed(prefs)) {
+            WorkManager.getInstance(context).cancelUniqueWork(FleetSyncWorker.UNIQUE_PERIODIC_WORK_NAME)
+            return
+        }
 
         val constraints = buildConstraints(
             requireUnmeteredWifi = requireUnmeteredWifi,
@@ -164,6 +169,17 @@ object FleetWorkScheduler {
         wm.cancelUniqueWork(UNIQUE_AI_SSL_WORK_NAME)
     }
 
+    /**
+     * Starts or stops the periodic checks after a setting or [AppMode] changed. Checks that rest because the server
+     * tools are hidden come back with them, so the user's own switch is not touched.
+     */
+    fun applyServerChecks(context: Context) {
+        val prefs = com.opsdeck.app.model.AppContainer.get(context).securityPreferences
+        if (!prefs.periodicSyncEnabled) return cancelPeriodicFleetSync(context)
+        schedulePeriodicFleetSync(context, prefs.periodicSyncIntervalMinutes.toLong(), prefs.periodicSyncWifiOnly)
+        scheduleAiAndSslWork(context, prefs.periodicSyncWifiOnly)
+    }
+
     /** Stops a check that is running or waits for its turn. The periodic checks stay on: they are scheduled again after the cancel. */
     fun stopRunningFleetSync(context: Context) {
         WorkManager.getInstance(context).cancelAllWorkByTag(FleetSyncWorker.TAG_FLEET_SYNC)
@@ -181,6 +197,10 @@ object FleetWorkScheduler {
         requireUnmeteredWifi: Boolean = false,
         replaceIfExists: Boolean = true
     ) {
+        if (!AppMode.areServerChecksAllowed(com.opsdeck.app.model.AppContainer.get(context).securityPreferences)) {
+            WorkManager.getInstance(context).cancelUniqueWork(UNIQUE_AI_SSL_WORK_NAME)
+            return
+        }
         val constraints = Constraints.Builder()
             .setRequiredNetworkType(if (requireUnmeteredWifi) NetworkType.UNMETERED else NetworkType.CONNECTED)
             .setRequiresBatteryNotLow(true)

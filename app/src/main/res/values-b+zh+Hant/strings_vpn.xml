@@ -59,19 +59,11 @@
     <string name="vpn_live_subtitle">螢幕關閉時暫停</string>
     <string name="vpn_boot_title">手機開機時連接</string>
     <string name="vpn_boot_subtitle">使用上次的伺服器和模式</string>
-    <string name="adb_record_title">記錄被封鎖的網站？</string>
-    <string name="adb_record_body">連線會重新啟動一次，結束記錄時再重新啟動一次。之後請打開有問題的 App 或網站。5 分鐘後自動停止。只會列出被封鎖的網域，資料留在這部手機。</string>
-    <string name="adb_record">記錄</string>
     <string name="adb_fix_title">網站或 App 打不開？</string>
     <string name="adb_fix_subtitle">查看封鎖了什麼並允許它</string>
     <string name="adb_test_domain">檢查網站</string>
     <string name="adb_check">檢查</string>
-    <string name="adb_rec_waiting">記錄中… 請打開有問題的 App 或網站</string>
-    <string name="adb_rec_running">記錄中… 最新的在最上面</string>
     <string name="adb_rec_needs_vpn">請先開啟封鎖廣告並連接</string>
-    <string name="adb_rec_last">上次記錄，最新的在最上面</string>
-    <string name="adb_rec_hint">然後打開有問題的網站或 App，再允許它需要的網域</string>
-    <string name="adb_stop">停止</string>
     <string name="adb_allowed">已允許</string>
     <string name="adb_allow">允許</string>
     <string name="adb_show_less">顯示較少</string>
@@ -330,7 +322,6 @@
     <string name="adb_off_title">目前沒有封鎖廣告</string>
     <string name="adb_off_hint">開啟上方的開關，使用 VPN 時就會封鎖廣告。</string>
     <string name="adb_own_lists">你的清單</string>
-    <string name="adb_rec_title">記錄被封鎖的網站</string>
     <string name="adb_test_hint">顯示是否被封鎖，以及被哪個清單封鎖</string>
     <string name="adb_own_sites">你的網站</string>
     <string name="adb_allow_always">一律允許</string>
@@ -450,4 +441,19 @@
     <string name="vpn_place_stay">保持不變</string>
     <string name="vpn_place_switch">切換到%1$s</string>
     <string name="vpn_place_abroad_no_hk">目前沒有香港伺服器，所以全部直接連線。</string>
+    <string name="adb_main_hint">關掉就完全不封鎖</string>
+    <string name="adb_today_title">今天封鎖</string>
+    <string name="adb_today_none">暫時沒有</string>
+    <string name="adb_today_hint">最新的在最上面。網站或 App 需要時可以允許。</string>
+    <string name="adb_today_unavailable">這部手機無法計數，封鎖仍然有效。</string>
+    <string name="vpn_setup_title">三步就能用</string>
+    <string name="vpn_setup_server">加入 VPN 伺服器</string>
+    <string name="vpn_setup_server_hint">用 QR 碼、連結或訂閱</string>
+    <string name="vpn_setup_another">再加一個</string>
+    <string name="vpn_setup_connect_hint">第一次使用時，Android 會要求你允許</string>
+    <string name="vpn_setup_ads_only">沒有伺服器？只封鎖廣告</string>
+    <string name="vpn_setup_skip">略過</string>
+    <string name="vpn_setup_done">完成</string>
+    <string name="vpn_setup_connect">連接</string>
+    <string name="adb_today_rules">規則：%1$s</string>
 </resources>

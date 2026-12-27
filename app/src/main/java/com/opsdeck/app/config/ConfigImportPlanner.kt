@@ -3,6 +3,7 @@ package com.opsdeck.app.config
 import com.google.gson.JsonArray
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
+import com.opsdeck.app.model.LockScope
 import com.opsdeck.app.vpn.VpnSubscriptionImporter
 
 /**
@@ -163,13 +164,19 @@ internal object ConfigImportPlanner {
             val holder = if (section == ConfigSection.VPN) asJsonObject.obj("settings") else asJsonObject
             return holder.get(key)?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isBoolean }?.asBoolean
         }
+        fun JsonElement.text(key: String): String? = asJsonObject.get(key)?.takeIf { it.isJsonPrimitive }?.asString
         fun turnsOff(key: String) = current.flag(key) == true && final.flag(key) == false
         return when (section) {
             ConfigSection.VPN ->
                 if (current.flag("allowLanProxy") != true && final.flag("allowLanProxy") == true) {
                     listOf("Turns on sharing the VPN with the hotspot / LAN")
                 } else emptyList()
-            ConfigSection.SECURITY -> if (turnsOff("lockEnabled")) listOf("Turns off the app lock") else emptyList()
+            ConfigSection.SECURITY -> when {
+                turnsOff("lockEnabled") -> listOf("Turns off the app lock")
+                current.text("lockScope") == LockScope.APP.name && final.text("lockScope") == LockScope.SERVER_TOOLS.name ->
+                    listOf("VPN and ad blocking open without the app lock")
+                else -> emptyList()
+            }
             ConfigSection.SSH_KNOWN_HOSTS ->
                 if (turnsOff("strictHostKeyChecking")) listOf("Turns off strict SSH host key checking") else emptyList()
             else -> emptyList()

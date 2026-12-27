@@ -1,4 +1,4 @@
-# `opsdeck-config` — OpsDeck configuration file format (`1.1.0-rc.2`)
+# `opsdeck-config` — OpsDeck configuration file format (`1.1.0-rc.3`)
 
 OpsDeck exports and imports its whole configuration as one JSON document. The same format is used for an
 optional seed bundled by a private build (the public build bundles none and starts empty). Machine-readable schema:
@@ -16,7 +16,7 @@ optional seed bundled by a private build (the public build bundles none and star
   "format": "opsdeck-config",
   "schemaVersion": 2,
   "minReaderVersion": 1,
-  "appVersion": "1.1.0-rc.2",
+  "appVersion": "1.1.0-rc.3",
   "exportedAt": "2026-12-01T15:04:05Z",
   "sections": { "fleet.nodes": { "version": 1, "data": { "items": [] } } },
   "extensions": {},
@@ -60,9 +60,9 @@ Every section is `{ "version": <int>, "data": <payload> }` and can be imported o
 | `vpn` | 1 | `profiles[]`: `uuid`, `id`, `name`, `nodeHostname`, `routingModeOverride`, `adBlockOverride`, `countryCode`, `cdnAddressOverride`, `cdnPortOverride`, `endpoint`*; `activeProfileId`; `settings{}` (all other VPN settings: routing, AdBlock lists, per-app list, routes (`trafficRoutes`, `restDirect`, `onlyChosenCountries`, `place`, `placeRoutes`), switch rule, tunnel mode, MTU…) | `vpn.profileUris{id: uri}`, `vpn.adBlockListUrls[]` (list addresses with a login or token) |
 | `cloudReIp` | 1 | `ociAccounts[]`: `key`, `region`, `tenancyOcid`, `userOcid`, `fingerprint`, `compartmentOcid`; `gcp{zone, instanceName, accessConfigName, nodeHostnames[], nodeRegions[]}` | `cloudReIp.ociPrivateKeys{key: pem}`, `cloudReIp.gcpServiceAccountJson` |
 | `tailscale` | 1 | `tailnet`, `oauthClientId` | `tailscale{oauthClientSecret, apiKey}` |
-| `security` | 1 | `lockEnabled`, `autoLockTimeoutSeconds` | `security{pinHash, pinSalt, pinLength}` |
+| `security` | 1 | `lockEnabled`, `autoLockTimeoutSeconds`, `lockScope` (`APP`/`SERVER_TOOLS`) | `security{pinHash, pinSalt, pinLength}` |
 | `sync` | 1 | `periodicSyncEnabled`, `intervalMinutes`, `wifiOnly`, `backgroundNotificationsEnabled` | – |
-| `ui` | 1 | `themeMode` (`SYSTEM`/`LIGHT`/`DARK`), `liveRefreshSeconds`, `terminalFontSizeSp` | – |
+| `ui` | 1 | `themeMode` (`SYSTEM`/`LIGHT`/`DARK`), `liveRefreshSeconds`, `terminalFontSizeSp`, `showServerTools`, `keepServerChecks` | – |
 
 \* informational, derived on export, ignored on import.
 

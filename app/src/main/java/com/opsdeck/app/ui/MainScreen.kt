@@ -40,6 +40,9 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
+import com.opsdeck.app.ui.screens.ServerToolsSettings
+import com.opsdeck.app.model.SecurityPreferences
+import com.opsdeck.app.model.LockScope
 import com.opsdeck.app.model.AlertSeverity
 import com.opsdeck.app.model.FleetAlert
 import com.opsdeck.app.model.FleetHealthMonitor
@@ -130,9 +133,17 @@ fun MainScreen(
     var hasUnlockedThisProcess by rememberSaveable(saver = ThisProcessOnlySaver) { mutableStateOf(!isLockEnabled) }
     var lastBackgroundElapsedMs by rememberSaveable { mutableLongStateOf(0L) }
 
-    var currentTabName by rememberSaveable { mutableStateOf(NavTab.DASHBOARD.name) }
-    val currentTab = NavTab.entries.find { it.name == currentTabName } ?: NavTab.DASHBOARD
+    var showServerTools by remember { mutableStateOf(securityPrefs.showServerTools) }
+    var keepServerChecks by remember { mutableStateOf(securityPrefs.keepServerChecks) }
+    var lockScope by remember { mutableStateOf(securityPrefs.lockScope) }
+    val tabs = if (showServerTools) NavTab.WITH_SERVER_TOOLS else NavTab.VPN_ONLY
+    val isOnlyToolsLock = isLockEnabled && lockScope == LockScope.SERVER_TOOLS
+    // Where the app opens and Back ends. Not a tab behind the lock when the VPN is open to everybody
+    val homeTab = if (showServerTools && !isOnlyToolsLock) NavTab.DASHBOARD else NavTab.VPN
+    var currentTabName by rememberSaveable { mutableStateOf(homeTab.name) }
+    val currentTab = tabs.find { it.name == currentTabName && it != NavTab.SETTINGS } ?: homeTab
     var showSettings by rememberSaveable { mutableStateOf(false) }
+    var isSettingsPageOpen by remember { mutableStateOf(false) }
     var settingsSection by rememberSaveable { mutableStateOf(CONFIG_SECTION_ALL) }
     var isTerminalFullScreen by rememberSaveable { mutableStateOf(false) }
     var toolsSegmentName by rememberSaveable { mutableStateOf(ToolsSegment.MAINTENANCE.name) }
@@ -347,7 +358,7 @@ fun MainScreen(
         scope = scope,
         securityPrefs = securityPrefs,
         phoneStatus = phoneStatus,
-        liveRefreshSeconds = liveRefreshSeconds,
+        liveRefreshSeconds = if (showServerTools) liveRefreshSeconds else 0,
         isWorkRunning = workUiState.isRunning,
         isLockEnabled = isLockEnabled,
         isAppUnlocked = isAppUnlocked,
@@ -404,7 +415,9 @@ fun MainScreen(
         systemLogsNode != null ||
         rebootCandidate != null
 
-    val isLocked = isLockEnabled && !isAppUnlocked
+    val needsUnlock = isLockEnabled && !isAppUnlocked
+    val isOpenToAll = isOnlyToolsLock && !showSettings && (currentTab == NavTab.VPN || currentTab == NavTab.ADBLOCK)
+    val isLocked = needsUnlock && !isOpenToAll
 
     MainScreenSecurityWindowEffect(context = context, isLockEnabled = isLockEnabled, isLocked = isLocked)
 
@@ -416,14 +429,17 @@ fun MainScreen(
         toolsSegmentName == ToolsSegment.TERMINAL.name
 
     // Dismiss child modal sheets/dialogs first, then unmaximize terminal, then pop Settings or return to Dashboard
-    BackHandler(enabled = showSettings && !anyModalOpen && !isLocked) { showSettings = false }
-    BackHandler(enabled = !showSettings && !anyModalOpen && !terminalFullScreenActive && currentTab != NavTab.DASHBOARD && !isLocked) {
+    BackHandler(enabled = showSettings && !anyModalOpen && !isLocked) {
+        showSettings = false
+        if (!showServerTools) currentTabName = NavTab.VPN.name
+    }
+    BackHandler(enabled = !showSettings && !anyModalOpen && !terminalFullScreenActive && currentTab != homeTab && !isLocked) {
         sshTargetHost = null
         fleetRegionFilter = null
-        currentTabName = NavTab.DASHBOARD.name
+        currentTabName = homeTab.name
     }
 
-    if (isLocked && !hasUnlockedThisProcess) {
+    if (isLocked && !hasUnlockedThisProcess && lockScope == LockScope.APP) {
         SecurityLockScreen(
             expectedPinLength = remember(pinVersion) { securityPrefs.pinLength },
             onVerifyPin = { candidate -> securityPrefs.verifyPin(candidate) },
@@ -440,7 +456,21 @@ fun MainScreen(
     val onlineCount = remember(nodeList) { nodeList.count { it.isOnline } }
     val imeVisible = WindowInsets.isImeVisible
     // Wide windows (landscape phones, tablets) get a side rail instead of the bottom bar; it stays put while typing
-    val railVisible = useNavigationRail() && !showSettings
+    // Settings are a tab of their own without the server tools, but an open page of them has only its way back
+    val barTab = if (showSettings) NavTab.SETTINGS else currentTab
+    val barAllowed = !showSettings || (!showServerTools && !isSettingsPageOpen)
+    val railVisible = useNavigationRail() && barAllowed
+    fun selectTab(tab: NavTab) {
+        if (tab != NavTab.TOOLS) sshTargetHost = null
+        fleetRegionFilter = null
+        if (tab == NavTab.SETTINGS) {
+            settingsSection = CONFIG_SECTION_ALL
+            showSettings = true
+        } else {
+            showSettings = false
+            currentTabName = tab.name
+        }
+    }
     val hasCriticalAlerts = remember(activeAlerts, incidents) {
         activeAlerts.any { it.severity == AlertSeverity.CRITICAL } ||
             incidents.any { it.severity.equals("CRITICAL", ignoreCase = true) }
@@ -456,6 +486,8 @@ fun MainScreen(
                     context = context,
                     terminalFullScreenActive = terminalFullScreenActive,
                     showSettings = showSettings,
+                    showServerTools = showServerTools,
+                    isSettingsRoot = !showServerTools && !isSettingsPageOpen,
                     currentTab = currentTab,
                     onlineCount = onlineCount,
                     totalNodes = nodeList.size,
@@ -476,16 +508,8 @@ fun MainScreen(
             },
             bottomBar = {
                 // Hidden while typing so the keyboard doesn't squeeze the terminal between two bars
-                if (!railVisible && !showSettings && !imeVisible && !terminalFullScreenActive) {
-                    AppBottomBar(
-                        currentTab = currentTab,
-                        hasCriticalAlerts = hasCriticalAlerts,
-                        onTabSelected = {
-                            if (it != NavTab.TOOLS) sshTargetHost = null
-                            fleetRegionFilter = null
-                            currentTabName = it.name
-                        }
-                    )
+                if (!railVisible && barAllowed && !imeVisible && !terminalFullScreenActive) {
+                    AppBottomBar(currentTab = barTab, hasCriticalAlerts = hasCriticalAlerts, tabs = tabs, onTabSelected = ::selectTab)
                 }
             },
             snackbarHost = { AppSnackbarHost(snackbarHostState) },
@@ -498,15 +522,7 @@ fun MainScreen(
                     .consumeWindowInsets(paddingValues)
             ) {
                 if (railVisible && !terminalFullScreenActive) {
-                    AppNavigationRail(
-                        currentTab = currentTab,
-                        hasCriticalAlerts = hasCriticalAlerts,
-                        onTabSelected = {
-                            if (it != NavTab.TOOLS) sshTargetHost = null
-                            fleetRegionFilter = null
-                            currentTabName = it.name
-                        }
-                    )
+                    AppNavigationRail(currentTab = barTab, hasCriticalAlerts = hasCriticalAlerts, tabs = tabs, onTabSelected = ::selectTab)
                 }
                 Column(
                     modifier = Modifier
@@ -524,7 +540,9 @@ fun MainScreen(
                     // Hoisted above the Settings branch so per-tab saved state isn't disposed when Settings opens
                     val tabStateHolder = rememberSaveableStateHolder()
                     Box(modifier = Modifier.weight(1f)) {
-                        if (showSettings) {
+                        if (isLocked && !hasUnlockedThisProcess) {
+                            // Behind the lock there is nothing to load before the first unlock
+                        } else if (showSettings) {
                             MainScreenSettingsContent(
                                 context = context,
                                 scope = scope,
@@ -549,6 +567,9 @@ fun MainScreen(
                                         lastBackgroundElapsedMs = 0L
                                     }
                                     isLockEnabled = securityPrefs.isLockEnabled
+                                    lockScope = securityPrefs.lockScope
+                                    showServerTools = securityPrefs.showServerTools
+                                    keepServerChecks = securityPrefs.keepServerChecks
                                     liveRefreshSeconds = securityPrefs.liveRefreshSeconds
                                     routingMode = com.opsdeck.app.model.AppContainer.get(context).sshSession.routingMode
                                 },
@@ -558,6 +579,30 @@ fun MainScreen(
                                     liveRefreshSeconds = it
                                     securityPrefs.liveRefreshSeconds = it
                                 },
+                                serverTools = ServerToolsSettings(
+                                    isShown = showServerTools,
+                                    onShow = { show ->
+                                        securityPrefs.showServerTools = show
+                                        showServerTools = show
+                                        fleetViewModel.applyServerToolsChange()
+                                        // Servers are worth a lock. Only offered: closing the dialog leaves it off
+                                        if (show && !isLockEnabled && securityPrefs.pinState != SecurityPreferences.PinState.CUSTOM_PIN) {
+                                            pinSetupReason = PinSetupReason.ENABLE_LOCK
+                                        }
+                                    },
+                                    keepChecks = keepServerChecks,
+                                    onKeepChecks = {
+                                        securityPrefs.keepServerChecks = it
+                                        keepServerChecks = it
+                                        fleetViewModel.applyServerToolsChange()
+                                    },
+                                    lockScope = lockScope,
+                                    onLockScope = {
+                                        securityPrefs.lockScope = it
+                                        lockScope = it
+                                    }
+                                ),
+                                onInnerPageChange = { isSettingsPageOpen = it },
                                 initialSection = settingsSection
                             )
                         } else {
@@ -565,6 +610,8 @@ fun MainScreen(
                                 currentTab = currentTab,
                                 tabStateHolder = tabStateHolder,
                                 nodeList = nodeList,
+                                vpnNodes = if (showServerTools && !needsUnlock) nodeList else emptyList(),
+                                onOpenAdBlockTab = if (showServerTools) null else ({ currentTabName = NavTab.ADBLOCK.name }),
                                 activeAlerts = activeAlerts,
                                 aiGatewayStatus = aiGatewayStatus,
                                 sslCerts = sslCerts,
@@ -636,7 +683,7 @@ fun MainScreen(
             }
 
             MainModalSheetsHost(
-                isLocked = isLocked,
+                isLocked = needsUnlock,
                 scope = scope,
                 securityPrefs = securityPrefs,
                 nodeList = nodeList,
@@ -715,7 +762,7 @@ fun MainScreen(
         }
     }
     val setupReason = pinSetupReason
-    if (setupReason != null && !isLocked) {
+    if (setupReason != null && !needsUnlock) {
         AppLockPinSetupDialog(
             securityPrefs = securityPrefs,
             reason = setupReason,
@@ -734,6 +781,10 @@ fun MainScreen(
     }
     if (isLocked) {
         MainScreenLockDialogOverlay(
+            onBackToVpn = if (isOnlyToolsLock) ({
+                showSettings = false
+                currentTabName = NavTab.VPN.name
+            }) else null,
             expectedPinLength = remember(pinVersion) { securityPrefs.pinLength },
             onVerifyPin = { candidate -> securityPrefs.verifyPin(candidate) },
             onUnlockSuccess = {

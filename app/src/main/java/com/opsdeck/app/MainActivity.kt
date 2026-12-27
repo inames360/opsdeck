@@ -36,7 +36,9 @@ class MainActivity : FragmentActivity() {
         enableEdgeToEdge()
         val container = com.opsdeck.app.model.AppContainer.get(applicationContext)
         // First launch of a fresh install: import the flavor's bundled seed-config.json before any screen reads data
+        val isFresh = com.opsdeck.app.config.BuiltInSeed.isFreshInstall(applicationContext)
         com.opsdeck.app.config.BuiltInSeed.ensureApplied(applicationContext)
+        com.opsdeck.app.model.AppMode.setUp(applicationContext, isFresh)
         val prefs = container.securityPreferences
         setContent {
             var themeMode by remember { mutableStateOf(ThemeMode.fromStored(prefs.themeMode)) }

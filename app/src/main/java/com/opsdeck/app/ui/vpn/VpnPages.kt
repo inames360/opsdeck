@@ -23,6 +23,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -38,7 +39,7 @@ import com.opsdeck.app.R
 import com.opsdeck.app.ui.components.AppCard
 import com.opsdeck.app.ui.theme.AppColors
 
-/** Pages of the VPN tab. [HOME] is the hub; every other page opens from it and has a back arrow. */
+/** Pages of the VPN. A tab starts at [HOME] or [ADBLOCK]; every other page opens from there and has a back arrow. */
 internal enum class VpnPage(@param:StringRes val titleRes: Int) {
     HOME(R.string.vpn_connect),
     SERVER(R.string.vpn_page_server),
@@ -51,15 +52,15 @@ internal enum class VpnPage(@param:StringRes val titleRes: Int) {
     MORE(R.string.vpn_page_more)
 }
 
-/** Back stack of the VPN tab; it survives rotation and a switch to another tab. */
+/** Back stack of a tab that starts at [root]; it survives rotation and a switch to another tab. */
 @Stable
-internal class VpnPageStack(opened: List<VpnPage> = emptyList()) {
+internal class VpnPageStack(opened: List<VpnPage> = emptyList(), val root: VpnPage = VpnPage.HOME) {
     private var opened by mutableStateOf(opened)
-    val current: VpnPage get() = opened.lastOrNull() ?: VpnPage.HOME
+    val current: VpnPage get() = opened.lastOrNull() ?: root
 
     /** Opening a page that is already below goes back to it, so Back never shows the same page twice. */
     fun open(page: VpnPage) {
-        opened = opened.takeWhile { it != page } + page
+        opened = if (page == root) emptyList() else opened.takeWhile { it != page } + page
     }
 
     fun back() {
@@ -67,15 +68,16 @@ internal class VpnPageStack(opened: List<VpnPage> = emptyList()) {
     }
 
     companion object {
-        val Saver: Saver<VpnPageStack, String> = Saver(
+        fun saver(root: VpnPage): Saver<VpnPageStack, String> = Saver(
             save = { stack -> stack.opened.joinToString(",") { it.name } },
-            restore = { saved -> VpnPageStack(saved.split(',').mapNotNull { name -> VpnPage.entries.find { it.name == name } }) }
+            restore = { saved -> VpnPageStack(saved.split(',').mapNotNull { name -> VpnPage.entries.find { it.name == name } }, root) }
         )
     }
 }
 
 @Composable
-internal fun rememberVpnPageStack(): VpnPageStack = rememberSaveable(saver = VpnPageStack.Saver) { VpnPageStack() }
+internal fun rememberVpnPageStack(root: VpnPage): VpnPageStack =
+    rememberSaveable(saver = remember(root) { VpnPageStack.saver(root) }) { VpnPageStack(root = root) }
 
 @Composable
 internal fun VpnPageHeader(title: String, onBack: () -> Unit, actions: @Composable RowScope.() -> Unit = {}) {

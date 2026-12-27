@@ -59,19 +59,11 @@
     <string name="vpn_live_subtitle">Pauses while the screen is off</string>
     <string name="vpn_boot_title">Connect when the phone starts</string>
     <string name="vpn_boot_subtitle">Uses the last server and mode</string>
-    <string name="adb_record_title">Record blocked sites?</string>
-    <string name="adb_record_body">The connection restarts now and again when recording ends. Then open the app or site that fails. Recording stops after 5 minutes. Only blocked domains are listed, and they stay on this phone.</string>
-    <string name="adb_record">Record</string>
     <string name="adb_fix_title">Site or app not working?</string>
     <string name="adb_fix_subtitle">See what was blocked and allow it</string>
     <string name="adb_test_domain">Check a site</string>
     <string name="adb_check">Check</string>
-    <string name="adb_rec_waiting">Recording… open the app or site that fails</string>
-    <string name="adb_rec_running">Recording… newest first</string>
     <string name="adb_rec_needs_vpn">Connect with Block ads on first</string>
-    <string name="adb_rec_last">Last recording, newest first</string>
-    <string name="adb_rec_hint">Then open the site or app that fails, and allow what it needs</string>
-    <string name="adb_stop">Stop</string>
     <string name="adb_allowed">Allowed</string>
     <string name="adb_allow">Allow</string>
     <string name="adb_show_less">Show less</string>
@@ -330,7 +322,6 @@
     <string name="adb_off_title">Ads are not blocked</string>
     <string name="adb_off_hint">Turn on the switch at the top to block them with the VPN.</string>
     <string name="adb_own_lists">Your lists</string>
-    <string name="adb_rec_title">Record what is blocked</string>
     <string name="adb_test_hint">Shows if it is blocked, and by which list</string>
     <string name="adb_own_sites">Your sites</string>
     <string name="adb_allow_always">Always allow</string>
@@ -450,4 +441,19 @@
     <string name="vpn_place_stay">Stay</string>
     <string name="vpn_place_switch">Switch to %1$s</string>
     <string name="vpn_place_abroad_no_hk">There is no Hong Kong server yet, so everything goes direct.</string>
+    <string name="adb_main_hint">Turn off to browse without any blocking</string>
+    <string name="adb_today_title">Blocked today</string>
+    <string name="adb_today_none">Nothing yet</string>
+    <string name="adb_today_hint">Latest first. Allow one if a site or app needs it.</string>
+    <string name="adb_today_unavailable">This phone cannot count them. Blocking works all the same.</string>
+    <string name="vpn_setup_title">Ready in 3 steps</string>
+    <string name="vpn_setup_server">Add a VPN server</string>
+    <string name="vpn_setup_server_hint">By QR code, link or subscription</string>
+    <string name="vpn_setup_another">Add another</string>
+    <string name="vpn_setup_connect_hint">Android asks for permission the first time</string>
+    <string name="vpn_setup_ads_only">No server? Only block ads</string>
+    <string name="vpn_setup_skip">Skip</string>
+    <string name="vpn_setup_done">Done</string>
+    <string name="vpn_setup_connect">Connect</string>
+    <string name="adb_today_rules">Rules: %1$s</string>
 </resources>

@@ -10,7 +10,6 @@ import com.opsdeck.app.ui.components.AppMessenger
 import com.opsdeck.app.ui.components.FeedbackLevel
 import com.opsdeck.app.ui.components.notify
 import com.opsdeck.app.vpn.AdBlockListManager
-import com.opsdeck.app.vpn.BlockedSiteRecorder
 import com.opsdeck.app.vpn.PerAppProxyMode
 import com.opsdeck.app.vpn.withPerAppMode
 import com.opsdeck.app.vpn.VpnSettings
@@ -82,12 +81,6 @@ internal class VpnAdBlockActions(
     fun useAllApps() {
         change(settings.withPerAppMode(PerAppProxyMode.ALL_APPS))
         messenger.notify(context, context.getString(R.string.adb_msg_all_apps), FeedbackLevel.INFO)
-    }
-
-    fun setRecording(on: Boolean) {
-        // The restart also applies saved rules
-        vpnViewModel.clearPendingConfigChanges()
-        if (on) BlockedSiteRecorder.start(context) else BlockedSiteRecorder.stop(context)
     }
 
     /** A running tunnel keeps its old rules until it restarts, so offer that right in the message. */

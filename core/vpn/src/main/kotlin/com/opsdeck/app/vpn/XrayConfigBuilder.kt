@@ -405,6 +405,13 @@ object XrayConfigBuilder {
     private fun buildStreamSettings(cfg: ParsedVlessConfig): JsonObject =
         XrayOutboundBuilder.buildStreamSettings(cfg)
 
+    /** A core that does nothing but own the log output. */
+    fun buildLogOnlyConfigJson(logPath: String): String = compactGson.toJson(JsonObject().apply {
+        add("log", XrayAdBlockConfigSupport.buildLogSettings(lowPowerMode = false, recordPath = logPath))
+        add("inbounds", JsonArray())
+        add("outbounds", JsonArray())
+    })
+
     fun validateProfileConfig(cfg: ParsedVlessConfig): String? =
         XrayOutboundBuilder.validateProfileConfig(cfg)
 

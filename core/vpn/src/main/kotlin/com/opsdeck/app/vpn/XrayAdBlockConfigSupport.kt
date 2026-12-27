@@ -70,10 +70,12 @@ internal object XrayAdBlockConfigSupport {
         })
     }
 
-    /** Core log. With [recordPath], info lines (which name blocked domains) go to that file until the next restart. */
+    /** Core log. With [recordPath], info lines (which name blocked domains) go there. */
     fun buildLogSettings(lowPowerMode: Boolean, recordPath: String?): JsonObject = JsonObject().apply {
         addProperty("loglevel", if (recordPath != null) "info" else if (lowPowerMode) "error" else "warning")
         if (recordPath != null) addProperty("error", recordPath)
+        // Otherwise the core prints every connection with its destination to the system log
+        addProperty("access", "none")
     }
 
     /**

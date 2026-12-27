@@ -109,7 +109,7 @@ class EmptyFreshInstallTest {
         // Onboarding points to the import flow instead of showing sample data
         assertTrue(composeRule.onAllNodesWithText("Import config").fetchSemanticsNodes().isNotEmpty())
 
-        NavTab.entries.forEach { tab ->
+        NavTab.WITH_SERVER_TOOLS.forEach { tab ->
             val matchNodes = composeRule.onAllNodesWithText(tab.title)
             val count = matchNodes.fetchSemanticsNodes().size
             if (count > 0) matchNodes[count - 1].performClick()

@@ -6,9 +6,10 @@ import android.os.ParcelFileDescriptor
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import androidx.test.platform.app.InstrumentationRegistry
 import com.opsdeck.app.model.AppContainer
-import com.opsdeck.app.vpn.BlockedSiteRecorder
+import com.opsdeck.app.vpn.BlockedSiteLog
 import com.opsdeck.app.vpn.OpsDeckVpnService
 import com.opsdeck.app.vpn.VpnConnectionState
+import com.opsdeck.app.vpn.XrayCoreBridge
 import org.junit.After
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -19,7 +20,7 @@ import org.junit.Test
 
 /**
  * Starts the real Xray core and tunnel in Block Ad Only mode, which needs no VPN server, and checks from another
- * app (the shell) that a blocked domain is answered with 0.0.0.0 and shows up in the blocked-site recording.
+ * app (the shell) that a blocked domain is answered with 0.0.0.0 and counted.
  */
 class AdBlockTunnelJourneyTest {
 
@@ -42,7 +43,6 @@ class AdBlockTunnelJourneyTest {
 
     @After
     fun tearDown() {
-        BlockedSiteRecorder.stop(context)
         OpsDeckVpnService.stopVpn(context)
         AppContainer.get(context).securityPreferences.updateVpnSettings {
             it.copy(adBlockOnlyMode = false, allowLanProxy = false, customBlockedDomains = emptyList())
@@ -50,7 +50,7 @@ class AdBlockTunnelJourneyTest {
     }
 
     @Test
-    fun tunnelBlocksADomainRecordsItAndStops() {
+    fun tunnelBlocksADomainCountsItAndStops() {
         OpsDeckVpnService.startVpn(context, OpsDeckVpnService.PROFILE_ID_ADBLOCK_ONLY, honorSwitchRule = false)
         waitFor("tunnel connected") { state() == VpnConnectionState.CONNECTED }
 
@@ -62,13 +62,21 @@ class AdBlockTunnelJourneyTest {
         // This name does not exist either, so only the block above can explain an answer
         assertFalse(shell("ping -c 1 -W 1 not-blocked.opsdeck-test.example.com").contains(SINKHOLED))
 
-        BlockedSiteRecorder.start(context)
-        waitFor("blocked domain recorded", { BlockedSiteRecorder.state.value.toString() }) {
+        waitFor("block counted", { BlockedSiteLog.state.value.toString() }) {
             shell("ping -c 1 -W 1 $blocked")
-            BlockedSiteRecorder.state.value.sites.any { it.domain == blocked }
+            BlockedSiteLog.state.value.sites.any { it.domain == blocked }
         }
-        BlockedSiteRecorder.stop(context)
-        waitFor("tunnel back after recording") { state() == VpnConnectionState.CONNECTED }
+        assertTrue(BlockedSiteLog.state.value.count > 0)
+
+        // A server test starts a second core in this process, which takes the log output away from the tunnel
+        XrayCoreBridge.measureOutboundRealDelay(
+            """{"log":{"loglevel":"error"},"inbounds":[],"outbounds":[{"protocol":"freedom"}]}""", "http://127.0.0.1:1/"
+        )
+        val before = BlockedSiteLog.state.value.count
+        waitFor("blocks still counted after a server test", { BlockedSiteLog.state.value.toString() }) {
+            shell("ping -c 1 -W 1 again.$blocked")
+            BlockedSiteLog.state.value.count > before
+        }
 
         OpsDeckVpnService.stopVpn(context)
         waitFor("tunnel stopped") { state() == VpnConnectionState.DISCONNECTED }

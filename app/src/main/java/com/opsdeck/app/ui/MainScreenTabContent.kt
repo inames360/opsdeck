@@ -31,19 +31,25 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Dns
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Widgets
+import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.Dns
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Widgets
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.opsdeck.app.model.SecurityPreferences
 import com.opsdeck.app.ui.screens.ConfigScreen
+import com.opsdeck.app.ui.screens.ServerToolsSettings
+import com.opsdeck.app.ui.vpn.VpnPage
 import com.opsdeck.app.ui.theme.ThemeMode
 import com.opsdeck.app.work.FleetWorkUiState
 import kotlinx.coroutines.Dispatchers
@@ -58,6 +64,10 @@ internal fun MainScreenTabContent(
     currentTab: NavTab,
     tabStateHolder: SaveableStateHolder,
     nodeList: List<FleetNode>,
+    /** Nodes the VPN tab may show: none while the server tools are hidden or locked. */
+    vpnNodes: List<FleetNode>,
+    /** Set when AdBlock has its own tab. */
+    onOpenAdBlockTab: (() -> Unit)?,
     activeAlerts: List<FleetAlert>,
     aiGatewayStatus: AiGatewayStatus,
     sslCerts: List<SslCertificateInfo>,
@@ -167,9 +177,12 @@ internal fun MainScreenTabContent(
                     actionScope = scope
                 )
                 NavTab.VPN -> VpnScreen(
-                    nodes = nodeList,
-                    onOpenProxyDialogForNode = onOpenVpnProxyFetch
+                    nodes = vpnNodes,
+                    onOpenProxyDialogForNode = onOpenVpnProxyFetch,
+                    onOpenAdBlock = onOpenAdBlockTab
                 )
+                NavTab.ADBLOCK -> VpnScreen(nodes = vpnNodes, rootPage = VpnPage.ADBLOCK)
+                NavTab.SETTINGS -> Unit
                 NavTab.TOOLS -> ToolsScreen(
                     segment = ToolsSegment.entries.find { it.name == toolsSegmentName } ?: ToolsSegment.MAINTENANCE,
                     onSegmentChange = onToolsSegmentChange,
@@ -218,7 +231,16 @@ enum class NavTab(val title: String, val icon: ImageVector, val selectedIcon: Im
     NODES("Nodes", Icons.Outlined.Dns, Icons.Filled.Dns),
     SERVICES("Services", Icons.Outlined.Widgets, Icons.Filled.Widgets),
     VPN("VPN", Icons.Outlined.Shield, Icons.Filled.Shield),
-    TOOLS("Tools", Icons.Outlined.Build, Icons.Filled.Build)
+    TOOLS("Tools", Icons.Outlined.Build, Icons.Filled.Build),
+    ADBLOCK("AdBlock", Icons.Outlined.Block, Icons.Filled.Block),
+
+    /** Only in the bar: opening it shows the settings above the tab that was open. */
+    SETTINGS("Settings", Icons.Outlined.Settings, Icons.Filled.Settings);
+
+    companion object {
+        val WITH_SERVER_TOOLS = listOf(DASHBOARD, NODES, SERVICES, VPN, TOOLS)
+        val VPN_ONLY = listOf(VPN, ADBLOCK, SETTINGS)
+    }
 }
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {
@@ -245,6 +267,8 @@ internal fun MainScreenSettingsContent(
     onFleetInventoryReloaded: (List<FleetNode>) -> Unit,
     onThemeModeChange: (ThemeMode) -> Unit,
     onLiveRefreshChange: (Int) -> Unit,
+    serverTools: ServerToolsSettings,
+    onInnerPageChange: (Boolean) -> Unit,
     initialSection: String
 ) {
     ConfigScreen(
@@ -265,6 +289,8 @@ internal fun MainScreenSettingsContent(
         onThemeModeChange = onThemeModeChange,
         liveRefreshSeconds = liveRefreshSeconds,
         onLiveRefreshChange = onLiveRefreshChange,
+        serverTools = serverTools,
+        onInnerPageChange = onInnerPageChange,
         sharedWorkUiState = workUiState
     )
 }

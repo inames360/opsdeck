@@ -86,7 +86,7 @@ internal fun PlaceCardContent(
 }
 
 @Composable
-private fun placeHint(settings: VpnSettings, place: VpnPlace?): String {
+internal fun placeHint(settings: VpnSettings, place: VpnPlace?): String {
     if (place == null) return stringResource(R.string.vpn_place_hint)
     if (!settings.hasUsualRoutes(place)) return stringResource(R.string.vpn_place_own, routesValue(settings))
     val lacksHongKong = settings.routeOf(TrafficKind.HONG_KONG).target.isEmpty()

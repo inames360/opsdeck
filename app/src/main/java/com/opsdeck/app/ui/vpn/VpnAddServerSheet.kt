@@ -58,6 +58,7 @@ internal fun VpnAddServerSheet(
     builtInServerCount: Int,
     onScanQr: () -> Unit,
     onPickQrImage: () -> Unit,
+    hasNodes: Boolean = true,
     onSyncNodes: () -> Unit,
     onEnterByHand: () -> Unit,
     onRestoreBuiltIn: () -> Unit,
@@ -80,7 +81,7 @@ internal fun VpnAddServerSheet(
             if (openField == VpnAddField.SUBSCRIPTION) {
                 AddField(subscriptionInput, onSubscriptionInputChange, stringResource(R.string.vpn_add_sub_field), "https://example.com/sub", stringResource(R.string.vpn_cfg_import), isImportingSubscription, notice?.takeIf { it.field == VpnAddField.SUBSCRIPTION }, onImportSubscription)
             }
-            NavRow(
+            if (hasNodes) NavRow(
                 title = stringResource(R.string.vpn_add_nodes),
                 onClick = onSyncNodes,
                 hint = stringResource(if (isSyncingNodes) R.string.vpn_cfg_syncing else R.string.vpn_add_nodes_hint),

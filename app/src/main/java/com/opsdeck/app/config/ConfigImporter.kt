@@ -280,6 +280,13 @@ object ConfigImporter {
             SafeLog.w("ConfigImport", "import rolled back", t)
             throw ImportFailedException("Import failed and was rolled back: ${t.message ?: t.javaClass.simpleName}", t)
         }
+        val saysWhatToShow = ConfigSection.UI in selected &&
+            (plan.sectionData[ConfigSection.UI] as? JsonObject)?.has("showServerTools") == true
+        if (ConfigSection.FLEET_NODES in selected && !saysWhatToShow) {
+            val app = AppContainer.get(appCtx)
+            // Imported servers must not stay invisible
+            if (app.fleetRepository.loadSavedNodes(appCtx).isNotEmpty()) app.securityPreferences.showServerTools = true
+        }
         postApply(appCtx, selected, lowPowerBefore)
         val needsReconnect = ConfigSection.VPN in selected &&
             AppContainer.get(appCtx).securityPreferences.loadVpnSettings() != vpnBefore &&
@@ -371,18 +378,9 @@ object ConfigImporter {
         // Low-power mode stretches the periodic fleet sync (15 -> 60 min): re-apply it when the import changed it
         val lowPowerChanged = lowPowerBefore != null &&
             runCatching { prefs.loadVpnSettings().lowPowerBatteryMode }.getOrNull()?.let { it != lowPowerBefore } == true
-        if (ConfigSection.SYNC in sections) {
+        if (sections.any { it == ConfigSection.SYNC || it == ConfigSection.UI || it == ConfigSection.FLEET_NODES }) {
             runCatching {
-                if (prefs.periodicSyncEnabled) {
-                    com.opsdeck.app.work.FleetWorkScheduler.schedulePeriodicFleetSync(
-                        context = context,
-                        intervalMinutes = prefs.periodicSyncIntervalMinutes.toLong(),
-                        requireUnmeteredWifi = prefs.periodicSyncWifiOnly
-                    )
-                    com.opsdeck.app.work.FleetWorkScheduler.scheduleAiAndSslWork(context, prefs.periodicSyncWifiOnly)
-                } else {
-                    com.opsdeck.app.work.FleetWorkScheduler.cancelPeriodicFleetSync(context)
-                }
+                com.opsdeck.app.work.FleetWorkScheduler.applyServerChecks(context)
             }.onFailure { SafeLog.w("ConfigImport", "reschedule", it) }
         } else if (lowPowerChanged && prefs.periodicSyncEnabled) {
             runCatching {

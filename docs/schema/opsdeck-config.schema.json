@@ -1045,6 +1045,13 @@
               "type": "integer",
               "minimum": 0,
               "maximum": 3600
+            },
+            "lockScope": {
+              "type": "string",
+              "enum": [
+                "APP",
+                "SERVER_TOOLS"
+              ]
             }
           },
           "additionalProperties": true
@@ -1115,6 +1122,12 @@
               "type": "integer",
               "minimum": 9,
               "maximum": 18
+            },
+            "showServerTools": {
+              "type": "boolean"
+            },
+            "keepServerChecks": {
+              "type": "boolean"
             }
           },
           "additionalProperties": true
