@@ -181,13 +181,14 @@ object SshEngine {
             }
         }
         if (!shouldApply) return
-        // Validate credentials and tear down old network sessions outside credentialLock to avoid holding monitors across I/O.
+        // Validate and tear down outside credentialLock to avoid holding monitors across I/O. The new identity comes first:
+        // a login that starts during the teardown would otherwise still use the old one and stay in the pool.
         updated.createClient()
-        closeAllShells("credentials_changed")
-        SshConnectionManager.disconnectAll("credentials_changed")
         synchronized(credentialLock) {
             credentials = updated
         }
+        closeAllShells("credentials_changed")
+        SshConnectionManager.disconnectAll("credentials_changed")
     }
 
     internal fun recordTrustedHostKey(line: String) {

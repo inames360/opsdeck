@@ -520,6 +520,7 @@ fun SftpExplorerSheet(
             itemName = targetItem.name,
             remotePath = targetItem.path,
             hostname = node.hostname,
+            isDirectory = targetItem.isDirectory,
             onConfirmDelete = {
                 itemToDelete = null
                 sftpViewModel.deleteItem(

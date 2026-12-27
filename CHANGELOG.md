@@ -5,6 +5,23 @@ All notable changes to OpsDeck are documented here. Versions follow `MAJOR.MINOR
 stage*100 + N` (stage 0 = pre, 1 = rc, 2 = final). Pre-releases up to 1.0.0-pre.99 used
 `major*1_000_000 + minor*10_000 + patch*100 + N`, which had no room after pre.99.
 
+## 1.0.0-rc.38 (versionCode 10000138) — 2026-12-27 — RELEASE CANDIDATE
+The small findings of the audit of the whole app; all findings are now done. Saved settings and configuration files stay as they are. Checked in tests, not on a physical device.
+- VPN: a new server key is taken over when servers are read from a node, also for a server that was saved before.
+- VPN: an old "VPN consent required" notification goes away when the VPN starts, and a tap on it no longer turns the VPN off.
+- VPN: if Android refuses to start the VPN, an interface that is still open is closed. Before, apps could stay offline behind it.
+- VPN: when Chinese sites leave through another country, their names are asked there too, not at a resolver in China.
+- LAN sharing: other devices cannot reach local services through a public name in any routing mode.
+- AdBlock: a list with an http:// link is downloaded over https://. Before, it was accepted but never downloaded.
+- SSH: changing the login while a connection starts no longer keeps a connection with the old login.
+- Terminal: spaces at the start of a line are sent.
+- Snippets get 60 seconds instead of 3, and renewing certificates gets 3 minutes instead of 8 seconds.
+- Files: before a folder is deleted, the app says that everything in it goes too.
+- Google Cloud: a reserved static IP is not changed, because Google would keep and bill it.
+- AI gateway: the ports from the configuration are used, and an error page of Ollama no longer counts as online.
+- Firewall: `ufw limit` rules are shown, and deleted rules go away.
+- Release: the build has no write access to the repository, the Gradle download is checked, and the old APK stays available until the new one is there.
+
 ## 1.0.0-rc.37 (versionCode 10000137) — 2026-12-27 — RELEASE CANDIDATE
 The medium findings of the audit of the whole app. Saved settings and configuration files stay as they are. Checked in tests, with the same Xray version and with a local SSH server on a computer, not on a physical device or with a real Cloudflare account.
 - VPN: links with XHTTP `extra` or ECH keep these settings. Before, they were dropped, and such a server could not connect.

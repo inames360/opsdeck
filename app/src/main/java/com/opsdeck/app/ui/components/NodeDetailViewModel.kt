@@ -57,6 +57,10 @@ class NodeDetailViewModel(
         }
     }
 
+    /** Certbot asks its servers about every certificate. Stopping it halfway looks like a failure and can leave a lock. */
+    internal fun maintenanceTimeoutMs(command: String): Long =
+        if (command == com.opsdeck.app.model.SshCommandCatalog.RENEW_CERTS) 180_000L else 8_000L
+
     fun executeMaintenanceAction(
         node: FleetNode,
         label: String,
@@ -73,7 +77,7 @@ class NodeDetailViewModel(
             _uiState.update { it.copy(activeMaintenanceTask = label) }
             onClearBanner()
             try {
-                val cmdResult = container.sshTransportGateway.execute(node, command, 8_000L, appContext)
+                val cmdResult = container.sshTransportGateway.execute(node, command, maintenanceTimeoutMs(command), appContext)
                 val res = cmdResult.toLegacyString()
                 if (!cmdResult.isSuccess || res.startsWith("ERROR:")) {
                     onMessage("$label failed on ${node.hostname}: ${res.removePrefix("ERROR: ")}")

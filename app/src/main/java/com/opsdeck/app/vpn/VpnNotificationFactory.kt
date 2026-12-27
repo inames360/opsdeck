@@ -112,10 +112,13 @@ internal object VpnNotificationFactory {
     fun postVpnStoppedNotification(context: Context, reason: String) =
         postToggleNotification(context, STOPPED_NOTIFICATION_ID, "VPN is off", "Tap to connect again. $reason")
 
-    /** Its tap turns the VPN on or off, so it must be gone once the VPN is started or stopped another way. */
-    fun cancelVpnStoppedNotification(context: Context) {
+    /** Both offer to connect, so they must be gone once the VPN is started or stopped another way. */
+    fun cancelConnectNotifications(context: Context) {
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
-        runCatching { nm.cancel(STOPPED_NOTIFICATION_ID) }
+        runCatching {
+            nm.cancel(STOPPED_NOTIFICATION_ID)
+            nm.cancel(CONSENT_NOTIFICATION_ID)
+        }
     }
 
     /** Posts a dismissible notification whose tap launches [VpnToggleActivity], which also asks for VPN consent. */
@@ -124,7 +127,7 @@ internal object VpnNotificationFactory {
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
         val consentIntent = Intent(context, VpnToggleActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            putExtra(VpnToggleActivity.EXTRA_LAUNCH_SOURCE, "notification")
+            putExtra(VpnToggleActivity.EXTRA_LAUNCH_SOURCE, VpnToggleActivity.SOURCE_NOTIFICATION)
         }
         val pi = PendingIntent.getActivity(
             context,

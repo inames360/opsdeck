@@ -867,7 +867,8 @@ object AdBlockListManager {
         require(isValidRemoteListUrl(cleanUrl)) { "Filter list URL must start with http:// or https://" }
         val resp = HttpTransport.executeSuspend(
             method = "GET",
-            url = cleanUrl,
+            // Android blocks unencrypted downloads of this app, and most servers offer the same list encrypted
+            url = if (cleanUrl.startsWith("http://", ignoreCase = true)) "https://" + cleanUrl.substring("http://".length) else cleanUrl,
             headers = mapOf("User-Agent" to "OpsDeck-AdBlock/1.0"),
             connectTimeoutMs = 12_000,
             readTimeoutMs = 20_000,

@@ -129,12 +129,17 @@ internal fun SftpDeleteDialog(
     itemName: String,
     remotePath: String,
     hostname: String,
+    isDirectory: Boolean,
     onConfirmDelete: () -> Unit,
     onDismiss: () -> Unit
 ) {
     ConfirmActionDialog(
         title = "Delete $itemName?",
-        message = "Permanently delete $remotePath on $hostname?",
+        message = if (isDirectory) {
+            "Permanently delete the folder $remotePath and everything in it on $hostname? Files of other users are deleted too if this login can use sudo."
+        } else {
+            "Permanently delete $remotePath on $hostname?"
+        },
         confirmLabel = "Delete",
         icon = Icons.Default.Delete,
         destructive = true,

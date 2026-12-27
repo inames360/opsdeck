@@ -142,6 +142,9 @@ object SshSnippetStore {
             .any { it in lower }
     }
 
+    /** Package updates and log searches take longer than the few seconds a status query gets. */
+    internal const val SNIPPET_TIMEOUT_MS = 60_000L
+
     /** Executes [snippet] concurrently across [nodes] over the shared SSH connection pool. */
     suspend fun runOnNodes(
         context: Context,
@@ -153,6 +156,7 @@ object SshSnippetStore {
                 val res = SshEngine.executeCommandTyped(
                     node = node,
                     command = snippet.command,
+                    timeoutMs = SNIPPET_TIMEOUT_MS,
                     context = context
                 )
                 val body = buildString {

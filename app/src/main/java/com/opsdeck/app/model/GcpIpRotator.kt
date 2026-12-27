@@ -118,6 +118,12 @@ object GcpIpRotator {
                 .ifBlank { account.accessConfigName.trim().ifBlank { "External NAT" } }
             val networkTier = existingAc?.safeString("networkTier").orEmpty().ifBlank { unfinished?.extra.orEmpty() }.ifBlank { "STANDARD" }
 
+            if (existingAc != null && isReserved(sa.projectId, zone, expectedIp, accessToken)) {
+                return@withContext Result.failure(
+                    IllegalStateException("$expectedIp is a reserved static IP. Google Cloud would keep and bill it after the change. Nothing was changed. Release it in Google Cloud, or change it to ephemeral first.")
+                )
+            }
+
             // 2. Delete existing External NAT access config (if present). requestId makes a re-send a no-op.
             if (existingAc != null) {
                 pending?.remember(PendingIpRotation(expectedIp, PENDING_PROVIDER, zone, instanceName, networkTier))
@@ -326,6 +332,23 @@ object GcpIpRotator {
     /** natIP of nic0's first accessConfig: the address, "" when none, or null when the GET failed. */
     private fun instanceUrl(projectId: String, zone: String, instanceName: String): String =
         "https://compute.googleapis.com/compute/v1/projects/${urlEnc(projectId)}/zones/${urlEnc(zone)}/instances/${urlEnc(instanceName)}"
+
+    /** False also when the account may not list addresses: that must not stop a change that worked before. */
+    private suspend fun isReserved(projectId: String, zone: String, ip: String, accessToken: String): Boolean = try {
+        val region = zone.substringBeforeLast('-')
+        val (code, body) = gcpRequest(
+            "GET",
+            "https://compute.googleapis.com/compute/v1/projects/${urlEnc(projectId)}/regions/${urlEnc(region)}/addresses?filter=${urlEnc("address=$ip")}",
+            accessToken, null
+        )
+        code in 200..299 && JsonParser.parseString(body).asJsonObject.getAsJsonArray("items")
+            ?.any { it.asJsonObject.safeString("address") == ip } == true
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        SafeLog.w(TAG, "isReserved", e)
+        false
+    }
 
     private fun natIpOf(instance: JsonObject?): String =
         instance?.getAsJsonArray("networkInterfaces")?.firstOrNull()?.takeIf { it.isJsonObject }?.asJsonObject

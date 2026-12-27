@@ -130,7 +130,7 @@ class Rc33UnattendedStartTest {
         VpnNotificationFactory.postVpnStoppedNotification(app, "Android stopped it.")
         val nm = shadowOf(app.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager)
         assertNotNull(nm.getNotification(VpnNotificationFactory.STOPPED_NOTIFICATION_ID))
-        VpnNotificationFactory.cancelVpnStoppedNotification(app)
+        VpnNotificationFactory.cancelConnectNotifications(app)
         assertNull(nm.getNotification(VpnNotificationFactory.STOPPED_NOTIFICATION_ID))
     }
 
