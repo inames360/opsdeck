@@ -86,6 +86,8 @@ internal fun MainScreenTopBar(
     terminalFullScreenActive: Boolean,
     showSettings: Boolean,
     showServerTools: Boolean,
+    /** Nothing about the servers is shown, also on the pages that are open to everybody. */
+    isLocked: Boolean,
     /** Settings opened from the tab bar have nothing to go back to. */
     isSettingsRoot: Boolean,
     currentTab: NavTab,
@@ -116,7 +118,7 @@ internal fun MainScreenTopBar(
             context = context,
             tab = currentTab,
             alertCount = incidentCount,
-            onOpenAlerts = onOpenAlerts.takeIf { showServerTools },
+            onOpenAlerts = onOpenAlerts.takeIf { showServerTools && !isLocked },
             onOpenSettings = onOpenSettings.takeIf { showServerTools }
         )
     } else {
@@ -124,11 +126,11 @@ internal fun MainScreenTopBar(
             title = currentTab.title,
             version = if (currentTab == NavTab.DASHBOARD) AppVersion.getCurrentVersion(context) else null,
             subtitle = buildString {
-                append("$onlineCount/$totalNodes online")
-                if (incidentCount > 0) append(" · $incidentCount alert${if (incidentCount == 1) "" else "s"}")
+                append(if (isLocked) "Locked" else "$onlineCount/$totalNodes online")
+                if (incidentCount > 0 && !isLocked) append(" · $incidentCount alert${if (incidentCount == 1) "" else "s"}")
             },
             isRefreshing = isRefreshing,
-            alertCount = incidentCount,
+            alertCount = if (isLocked) 0 else incidentCount,
             onRefresh = onRefresh,
             onOpenAlerts = onOpenAlerts,
             onOpenSettings = onOpenSettings

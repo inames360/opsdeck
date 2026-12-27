@@ -62,6 +62,8 @@ import kotlinx.coroutines.withContext
 @Composable
 internal fun MainScreenTabContent(
     currentTab: NavTab,
+    /** The lock covers the server tabs and they were not open before, so there is nothing to draw. */
+    hidesServerTabs: Boolean,
     tabStateHolder: SaveableStateHolder,
     nodeList: List<FleetNode>,
     /** Nodes the VPN tab may show: none while the server tools are hidden or locked. */
@@ -122,7 +124,7 @@ internal fun MainScreenTabContent(
         label = "TabTransition",
         modifier = Modifier.fillMaxSize()
     ) { tab ->
-        tabStateHolder.SaveableStateProvider(tab.name) {
+        if (!hidesServerTabs || tab == NavTab.VPN || tab == NavTab.ADBLOCK) tabStateHolder.SaveableStateProvider(tab.name) {
             when (tab) {
                 NavTab.DASHBOARD -> DashboardScreen(
                     state = DashboardState(

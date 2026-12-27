@@ -456,4 +456,5 @@
     <string name="vpn_setup_done">Done</string>
     <string name="vpn_setup_connect">Connect</string>
     <string name="adb_today_rules">Rules: %1$s</string>
+    <string name="adb_today_only_new">Sites blocked from now on are listed here.</string>
 </resources>

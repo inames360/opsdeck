@@ -187,6 +187,8 @@ object XrayCoreBridge {
                 return Result.failure(IllegalStateException("Xray-core start superseded or timed out"))
             }
             CoreLogKeeper.onTunnelStarted(BlockedSiteLog.sessionPath)
+            // A stop in between has already told the keeper, which then knew no tunnel
+            if (startGeneration.get() != gen || stopping.get()) CoreLogKeeper.onTunnelStopped()?.invoke()
             Result.success(Unit)
         } catch (t: Throwable) {
             SafeLog.e(TAG, "Failed to start Xray-core loop", t)

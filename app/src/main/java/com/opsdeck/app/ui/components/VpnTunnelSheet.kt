@@ -421,7 +421,7 @@ internal fun VpnControlPanel(
         settings.profiles.associate { it.id to XrayConfigBuilder.parseVlessUri(it.vlessUri) }
     }
 
-    val setup = rememberVpnSetup(isTunnelActive)
+    val setup = rememberVpnSetup(connectionState)
 
     var confirmLeaveVpn by rememberSaveable { mutableStateOf(false) }
     if (confirmLeaveVpn) {
@@ -515,7 +515,7 @@ internal fun VpnControlPanel(
             verticalArrangement = Arrangement.spacedBy(if (page == VpnPage.SERVER || page == VpnPage.APPS || page == VpnPage.ROUTE_EDIT) 1.dp else Spacing.md)
         ) {
             when (page) {
-                VpnPage.HOME -> if (!setup.isDone && !isTunnelActive) {
+                VpnPage.HOME -> if (setup.isShown(connectionState)) {
                     item(key = "vpn_setup") {
                         VpnSetupCard(
                             settings = settings,

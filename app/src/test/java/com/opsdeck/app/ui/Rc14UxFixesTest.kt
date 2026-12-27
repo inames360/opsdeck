@@ -122,6 +122,21 @@ class Rc14UxFixesTest {
     }
 
     @Test
+    fun aCountWithoutSitesSaysWhyAndYesterdaysSitesAreGone() {
+        val today = BlockedSiteLog.localDay(System.currentTimeMillis())
+        var blocked by androidx.compose.runtime.mutableStateOf(BlockedSites(today, 120))
+        composeRule.setContent {
+            OpsDeckTheme(themeMode = ThemeMode.DARK) { BlockedSitesContent(blocked, VpnSettings(), isBlocking = true, canCount = true, onAllow = {}) }
+        }
+        composeRule.onNodeWithText("Nothing yet").assertDoesNotExist()
+        composeRule.onNodeWithText("Sites blocked from now on are listed here.").assertExists()
+        blocked = BlockedSites(today - 1, 9, listOf(BlockedSite("old.example.net", 1L, 9)))
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Nothing yet").assertExists()
+        composeRule.onNodeWithText("old.example.net ×9").assertDoesNotExist()
+    }
+
+    @Test
     fun lanSharingWarnsBeforeItOpens() {
         val saved = mutableListOf<VpnSettings>()
         composeRule.setContent {

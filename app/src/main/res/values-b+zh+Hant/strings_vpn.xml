@@ -456,4 +456,5 @@
     <string name="vpn_setup_done">完成</string>
     <string name="vpn_setup_connect">連接</string>
     <string name="adb_today_rules">規則：%1$s</string>
+    <string name="adb_today_only_new">之後封鎖的網站會列在這裡。</string>
 </resources>

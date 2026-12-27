@@ -175,6 +175,8 @@ object FleetWorkScheduler {
      */
     fun applyServerChecks(context: Context) {
         val prefs = com.opsdeck.app.model.AppContainer.get(context).securityPreferences
+        // Also a check that the user asked for and that still waits for a network
+        if (!AppMode.areServerChecksAllowed(prefs)) WorkManager.getInstance(context).cancelUniqueWork(FleetSyncWorker.UNIQUE_ONETIME_WORK_NAME)
         if (!prefs.periodicSyncEnabled) return cancelPeriodicFleetSync(context)
         schedulePeriodicFleetSync(context, prefs.periodicSyncIntervalMinutes.toLong(), prefs.periodicSyncWifiOnly)
         scheduleAiAndSslWork(context, prefs.periodicSyncWifiOnly)

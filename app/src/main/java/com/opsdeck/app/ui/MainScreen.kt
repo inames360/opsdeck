@@ -21,6 +21,7 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -305,6 +306,10 @@ fun MainScreen(
     fun triggerSslCertProbe() = fleetViewModel.probeSslCertificates()
 
     fun launchTerminalForNode(node: FleetNode) {
+        if (!showServerTools) {
+            messenger.show("Turn on Settings > Show server tools to open the terminal", FeedbackLevel.WARNING)
+            return
+        }
         selectedNodeHost = null
         sshTargetHost = node.hostname
         showSettings = false
@@ -401,7 +406,9 @@ fun MainScreen(
         )
     }
 
-    val anyModalOpen = selectedNode != null ||
+    val needsUnlock = isLockEnabled && !isAppUnlocked
+    // Behind the lock no sheet or dialog is on the screen, also where the VPN page is open to everybody
+    val anyModalOpen = !needsUnlock && (selectedNode != null ||
         showHealthAlertsSheet ||
         showDiagnosticsSheet ||
         showDnsSheet ||
@@ -413,11 +420,21 @@ fun MainScreen(
         pendingNodeAction != null ||
         sftpNode != null ||
         systemLogsNode != null ||
-        rebootCandidate != null
+        rebootCandidate != null)
 
-    val needsUnlock = isLockEnabled && !isAppUnlocked
-    val isOpenToAll = isOnlyToolsLock && !showSettings && (currentTab == NavTab.VPN || currentTab == NavTab.ADBLOCK)
+    val alertsRequested by com.opsdeck.app.MainActivity.alertsRequested.collectAsStateWithLifecycle()
+    LaunchedEffect(alertsRequested, needsUnlock) {
+        if (!alertsRequested || needsUnlock) return@LaunchedEffect
+        showHealthAlertsSheet = true
+        com.opsdeck.app.MainActivity.alertsRequested.value = false
+    }
+    val isOpenToAll = isOnlyToolsLock && !alertsRequested && !showSettings && (currentTab == NavTab.VPN || currentTab == NavTab.ADBLOCK)
     val isLocked = needsUnlock && !isOpenToAll
+    // Under the lock screen a page stays as it was left. One that is opened while locked is not drawn at all, and neither
+    // is one that fades out on the way back to the VPN
+    var staysUnderLock by remember { mutableStateOf(false) }
+    val hidesLockedPages = needsUnlock && (isOpenToAll || !staysUnderLock)
+    SideEffect { if (!needsUnlock) staysUnderLock = true else if (isOpenToAll) staysUnderLock = false }
 
     MainScreenSecurityWindowEffect(context = context, isLockEnabled = isLockEnabled, isLocked = isLocked)
 
@@ -471,7 +488,7 @@ fun MainScreen(
             currentTabName = tab.name
         }
     }
-    val hasCriticalAlerts = remember(activeAlerts, incidents) {
+    val hasCriticalAlerts = !needsUnlock && remember(activeAlerts, incidents) {
         activeAlerts.any { it.severity == AlertSeverity.CRITICAL } ||
             incidents.any { it.severity.equals("CRITICAL", ignoreCase = true) }
     }
@@ -487,6 +504,7 @@ fun MainScreen(
                     terminalFullScreenActive = terminalFullScreenActive,
                     showSettings = showSettings,
                     showServerTools = showServerTools,
+                    isLocked = needsUnlock,
                     isSettingsRoot = !showServerTools && !isSettingsPageOpen,
                     currentTab = currentTab,
                     onlineCount = onlineCount,
@@ -531,7 +549,7 @@ fun MainScreen(
                         // Keeps focused inputs (terminal command line, SSH key fields) above the keyboard
                         .imePadding()
                 ) {
-                    ErrorBoundaryBanner(
+                    if (showServerTools && !needsUnlock) ErrorBoundaryBanner(
                         controller = errorBoundary,
                         onRetry = { triggerLiveFleetProbe() },
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
@@ -540,10 +558,8 @@ fun MainScreen(
                     // Hoisted above the Settings branch so per-tab saved state isn't disposed when Settings opens
                     val tabStateHolder = rememberSaveableStateHolder()
                     Box(modifier = Modifier.weight(1f)) {
-                        if (isLocked && !hasUnlockedThisProcess) {
-                            // Behind the lock there is nothing to load before the first unlock
-                        } else if (showSettings) {
-                            MainScreenSettingsContent(
+                        if (showSettings) {
+                            if (!hidesLockedPages) MainScreenSettingsContent(
                                 context = context,
                                 scope = scope,
                                 securityPrefs = securityPrefs,
@@ -608,6 +624,7 @@ fun MainScreen(
                         } else {
                             MainScreenTabContent(
                                 currentTab = currentTab,
+                                hidesServerTabs = hidesLockedPages,
                                 tabStateHolder = tabStateHolder,
                                 nodeList = nodeList,
                                 vpnNodes = if (showServerTools && !needsUnlock) nodeList else emptyList(),
@@ -783,6 +800,7 @@ fun MainScreen(
         MainScreenLockDialogOverlay(
             onBackToVpn = if (isOnlyToolsLock) ({
                 showSettings = false
+                com.opsdeck.app.MainActivity.alertsRequested.value = false
                 currentTabName = NavTab.VPN.name
             }) else null,
             expectedPinLength = remember(pinVersion) { securityPrefs.pinLength },

@@ -39,6 +39,7 @@ import com.opsdeck.app.ui.components.SegmentedChoice
 import com.opsdeck.app.ui.components.softTint
 import com.opsdeck.app.ui.theme.AppColors
 import com.opsdeck.app.ui.theme.Spacing
+import com.opsdeck.app.vpn.VpnConnectionState
 import com.opsdeck.app.vpn.VpnPlace
 import com.opsdeck.app.vpn.VpnSettings
 import com.opsdeck.app.vpn.activePlace
@@ -53,7 +54,8 @@ internal fun VpnSetupCard(
     onBlockAdsOnly: () -> Unit,
     onSkip: () -> Unit
 ) {
-    val server = settings.profiles.firstOrNull { it.vlessUri.isNotBlank() }
+    // The one that Connect starts
+    val server = settings.activeProfile?.takeIf { it.vlessUri.isNotBlank() } ?: settings.profiles.firstOrNull { it.vlessUri.isNotBlank() }
     val place = settings.activePlace
     AppCard {
         Column(verticalArrangement = Arrangement.spacedBy(Spacing.lg)) {
@@ -106,6 +108,9 @@ private fun Step(number: Int, title: String, hint: String, isDone: Boolean, acti
 /** Whether the first steps are over on this phone. */
 @Stable
 internal class VpnSetupState(private val prefs: SecurityPreferences) {
+    /** The usual page shows how a connection starts and why one failed. */
+    fun isShown(state: VpnConnectionState): Boolean = !isDone && state == VpnConnectionState.DISCONNECTED
+
     var isDone by mutableStateOf(prefs.isVpnSetupDone)
         private set
 
@@ -118,9 +123,9 @@ internal class VpnSetupState(private val prefs: SecurityPreferences) {
 
 /** A connection ends the first steps, however it was started, also from the tile or the AdBlock page. */
 @Composable
-internal fun rememberVpnSetup(isTunnelActive: Boolean): VpnSetupState {
+internal fun rememberVpnSetup(state: VpnConnectionState): VpnSetupState {
     val context = LocalContext.current
     val setup = remember(context) { VpnSetupState(AppContainer.get(context).securityPreferences) }
-    LaunchedEffect(isTunnelActive) { if (isTunnelActive) setup.finish() }
+    LaunchedEffect(state) { if (state == VpnConnectionState.CONNECTED) setup.finish() }
     return setup
 }

@@ -12,8 +12,11 @@ The app can now be only a VPN with ad blocking. The tools for servers are one sw
 - AdBlock: the page shows how many times something was blocked today and the latest blocked sites, and allows one with a tap. This replaces the recording, which restarted the VPN twice. Site names stay in memory, only the number of the day is saved.
 - New install: three steps on the VPN page, add a server, choose where you are, connect. Without a server, ad blocking alone starts from there.
 - App lock: it can cover only the server tools and the settings, so the VPN opens without a PIN. A new install has no lock until you set a PIN, and offers one when the server tools are shown for the first time.
-- VPN: the core no longer writes the address of every connection to the system log of the phone.
-- Configuration files hold the three new settings.
+- App lock: while only the server tools are locked, the VPN page shows nothing about the servers, and a tap on an alert notification asks for the PIN first.
+- VPN: the core no longer writes the address of every connection to the system log of the phone, also not during a server test.
+- VPN: a place chosen before the first server was added gets its routes when the servers arrive. Routes that work, and those you changed, stay.
+- VPN report: the names of your own servers are left out.
+- Configuration files hold the three new settings. A file that turns the app lock on without a PIN leaves it off on a phone that had none, and the preview says when a file hides the server tools.
 
 ## 1.1.0-rc.2 (versionCode 10100102) — 2026-12-27 — RELEASE CANDIDATE
 Different routes now have backups, and the app learns which servers are steady. Configuration files of 1.0 and 1.1.0-rc.1 can be imported. Checked in tests and with the same Xray version, where servers were stopped and started again, not on a physical device.

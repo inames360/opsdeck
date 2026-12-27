@@ -44,6 +44,9 @@ class FleetSyncWorker(
         // One fleet sync at a time: a periodic run that overlaps a manual "Sync now" is skipped (the manual one is
         // already doing the work); a manual run waits for a running periodic one. Avoids interleaved cache writes
         // and duplicate critical-alert notifications.
+        if (!com.opsdeck.app.model.AppMode.areServerChecksAllowed(com.opsdeck.app.model.AppContainer.get(applicationContext).securityPreferences)) {
+            return Result.success(workDataOf(KEY_ERROR_MESSAGE to "Skipped: the server tools are hidden", KEY_TIMESTAMP_MS to System.currentTimeMillis()))
+        }
         val isManual = tags.contains(TAG_ONETIME_SYNC)
         if (!isManual && !runLock.tryLock()) {
             return Result.success(workDataOf(KEY_ERROR_MESSAGE to "Skipped: another fleet sync is running", KEY_TIMESTAMP_MS to System.currentTimeMillis()))
@@ -352,7 +355,7 @@ class FleetSyncWorker(
             val openIntent = android.app.PendingIntent.getActivity(
                 applicationContext,
                 NOTIFICATION_ID_CRITICAL,
-                android.content.Intent(applicationContext, com.opsdeck.app.MainActivity::class.java)
+                com.opsdeck.app.MainActivity.alertsIntent(applicationContext)
                     .addFlags(android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP or android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP),
                 android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
             )

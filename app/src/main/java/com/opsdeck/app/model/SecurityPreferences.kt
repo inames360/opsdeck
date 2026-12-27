@@ -1,5 +1,6 @@
 package com.opsdeck.app.model
 
+import com.opsdeck.app.vpn.withRoutesForNewServers
 import android.content.Context
 import android.content.SharedPreferences
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -239,6 +240,10 @@ class SecurityPreferences(context: Context) {
 
     /** The stored logins exist but the Keystore does not answer right now: they are not "none", so nothing may replace them. */
     fun areHostSshOverridesUnreadable(): Boolean = isUnreadable("host_ssh_overrides_json")
+
+    /** Some saved secret exists but cannot be read at the moment. */
+    fun areSecretsUnreadable(): Boolean =
+        isSecretWriteBlocked || (prefs as? KeystoreEncryptedPrefs)?.let { store -> store.all.keys.any { store.isUnreadableNow(it) } } == true
 
     private fun isUnreadable(key: String): Boolean = prefs.contains(key) && (prefs as? KeystoreEncryptedPrefs)?.isUnreadableNow(key) == true
 
@@ -555,7 +560,8 @@ class SecurityPreferences(context: Context) {
     fun updateVpnSettings(
         transform: (com.opsdeck.app.vpn.VpnSettings) -> com.opsdeck.app.vpn.VpnSettings
     ): com.opsdeck.app.vpn.VpnSettings {
-        val updated = transform(loadVpnSettings())
+        val current = loadVpnSettings()
+        val updated = transform(current).withRoutesForNewServers(current)
         saveVpnSettings(updated)
         return updated
     }

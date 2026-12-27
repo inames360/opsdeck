@@ -27,6 +27,8 @@ import com.opsdeck.app.model.AppMode
 import com.opsdeck.app.model.LockScope
 import com.opsdeck.app.model.SecurityPreferences
 import com.opsdeck.app.ui.theme.OpsDeckTheme
+import com.opsdeck.app.ui.vpn.VpnSetupState
+import com.opsdeck.app.vpn.VpnConnectionState
 import com.opsdeck.app.vpn.VpnProfile
 import com.opsdeck.app.vpn.VpnSettings
 import com.opsdeck.app.work.FleetSyncWorker
@@ -65,6 +67,7 @@ class VpnOnlyModeTest {
     }
 
     private fun wipe() {
+        com.opsdeck.app.MainActivity.alertsRequested.value = false
         AppContainer.resetForTests()
         AppCatalog.resetForTests()
         BuiltInSeed.resetForTests()
@@ -152,6 +155,27 @@ class VpnOnlyModeTest {
         assertTrue("decided only once", prefs.showServerTools)
     }
 
+    @Test
+    fun `tools without saved nodes are tools too`() {
+        prefs.savedAppVersion = "1.0.0"
+        assertFalse(AppMode.managesServers(ctx, prefs))
+        prefs.adHocSshBookmarksJson = """[{"host":"192.0.2.9","user":"root","port":22}]"""
+        assertTrue(AppMode.managesServers(ctx, prefs))
+        prefs.adHocSshBookmarksJson = "[]"
+        assertFalse(AppMode.managesServers(ctx, prefs))
+        import(""""aiGateway":{"version":1,"data":{"liteLlm":{"hostname":"ai-1","port":4000}}}""")
+        assertTrue(AppMode.managesServers(ctx, prefs))
+        assertTrue(prefs.showServerTools)
+    }
+
+    @Test
+    fun `a seed with a PIN keeps its lock`() {
+        assertTrue(prefs.setNewPin("2468"))
+        AppMode.setUp(ctx, isFresh = true)
+        assertTrue(prefs.isLockEnabled)
+        assertEquals(LockScope.APP, prefs.lockScope)
+    }
+
     // ---------- background ----------
 
     @Test
@@ -176,6 +200,20 @@ class VpnOnlyModeTest {
         FleetWorkScheduler.applyServerChecks(ctx)
         assertEquals(1, periodicChecks())
         assertEquals(60, prefs.periodicSyncIntervalMinutes)
+    }
+
+    @Test
+    fun `a check that still waits is dropped with the tools, and none runs`() {
+        prefs.showServerTools = true
+        FleetWorkScheduler.triggerImmediateFleetSync(ctx)
+        fun waiting() = WorkManager.getInstance(ctx).getWorkInfosForUniqueWork(FleetSyncWorker.UNIQUE_ONETIME_WORK_NAME).get().count { !it.state.isFinished }
+        assertEquals(1, waiting())
+        prefs.showServerTools = false
+        FleetWorkScheduler.applyServerChecks(ctx)
+        assertEquals(0, waiting())
+        val worker = androidx.work.testing.TestListenableWorkerBuilder<FleetSyncWorker>(ctx).build()
+        val result = kotlinx.coroutines.runBlocking { worker.doWork() }
+        assertEquals("Skipped: the server tools are hidden", result.outputData.getString(FleetSyncWorker.KEY_ERROR_MESSAGE))
     }
 
     // ---------- screens ----------
@@ -230,6 +268,57 @@ class VpnOnlyModeTest {
     }
 
     @Test
+    fun `no server is on the screen behind the lock, also after it was open before`() {
+        import(oneNode)
+        LockTestSupport.useCustomPin(composeRule)
+        prefs.isLockEnabled = true
+        prefs.lockScope = LockScope.SERVER_TOOLS
+        prefs.autoLockTimeoutSeconds = 0
+        prefs.showServerTools = true
+        show()
+        val bell = { composeRule.onAllNodes(androidx.compose.ui.test.hasContentDescription("Alerts", substring = true)).fetchSemanticsNodes().size }
+        val nodeCards = { composeRule.onAllNodesWithText("edge-1", substring = true, useUnmergedTree = true).fetchSemanticsNodes().size }
+        assertEquals("alerts are about servers", 0, bell())
+        tap(NavTab.NODES)
+        LockTestSupport.unlock(composeRule)
+        settle()
+        assertTrue(nodeCards() > 0)
+        tap(NavTab.VPN)
+        assertEquals(1, bell())
+
+        composeRule.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED)
+        composeRule.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+        settle()
+        assertEquals("the VPN stays open", 0, texts("OpsDeck is locked"))
+        assertEquals(0, bell())
+        tap(NavTab.NODES)
+        assertEquals(1, texts("OpsDeck is locked"))
+        composeRule.onNodeWithText("Back to VPN").performClick()
+        // Every frame while the page of before fades out
+        repeat(30) {
+            composeRule.mainClock.advanceTimeByFrame()
+            composeRule.waitForIdle()
+            assertEquals("frame $it", 0, nodeCards())
+        }
+    }
+
+    @Test
+    fun `a notification about a server asks for the PIN and then opens the alerts`() {
+        import(oneNode)
+        LockTestSupport.useCustomPin(composeRule)
+        prefs.isLockEnabled = true
+        prefs.lockScope = LockScope.SERVER_TOOLS
+        prefs.showServerTools = true
+        com.opsdeck.app.MainActivity.alertsRequested.value = true
+        show()
+        assertEquals(1, texts("OpsDeck is locked"))
+        composeRule.onNodeWithText("Back to VPN").performClick()
+        settle()
+        assertEquals("the way back works here too", 0, texts("OpsDeck is locked"))
+        assertFalse(com.opsdeck.app.MainActivity.alertsRequested.value)
+    }
+
+    @Test
     fun `the lock of the whole app has no way around`() {
         LockTestSupport.useCustomPin(composeRule)
         prefs.isLockEnabled = true
@@ -251,7 +340,52 @@ class VpnOnlyModeTest {
         assertTrue(prefs.isVpnSetupDone)
     }
 
+    @Test
+    fun `the first steps make room for a connection and its error, and end with one that works`() {
+        val state = VpnSetupState(prefs.apply { isVpnSetupDone = false })
+        assertTrue(state.isShown(VpnConnectionState.DISCONNECTED))
+        listOf(VpnConnectionState.CONNECTING, VpnConnectionState.ERROR, VpnConnectionState.CONNECTED).forEach { assertFalse("$it", state.isShown(it)) }
+        assertFalse("a failed connection is not the end", prefs.isVpnSetupDone)
+        state.finish()
+        assertFalse(state.isShown(VpnConnectionState.DISCONNECTED))
+        assertTrue(prefs.isVpnSetupDone)
+    }
+
     // ---------- export and import ----------
+
+    private val oldLock = """"security":{"version":1,"data":{"lockEnabled":true,"autoLockTimeoutSeconds":60}}"""
+
+    @Test
+    fun `an old file cannot lock a new phone with a PIN nobody chose`() {
+        AppMode.setUp(ctx, isFresh = true)
+        import(oldLock)
+        assertFalse(prefs.isLockEnabled)
+        // Where the lock already was on, nothing changes
+        prefs.isLockEnabled = true
+        import(oldLock)
+        assertTrue(prefs.isLockEnabled)
+    }
+
+    @Test
+    fun `the lock of an old file covers the whole app as before`() {
+        AppMode.setUp(ctx, isFresh = true)
+        assertTrue(prefs.setNewPin("2468"))
+        prefs.isLockEnabled = false
+        prefs.lockScope = LockScope.SERVER_TOOLS
+        import(oldLock)
+        assertTrue(prefs.isLockEnabled)
+        assertEquals(LockScope.APP, prefs.lockScope)
+    }
+
+    @Test
+    fun `the preview warns when a file hides the tools`() {
+        prefs.showServerTools = true
+        val plan = ConfigImporter.prepare(
+            """{"format":"opsdeck-config","schemaVersion":2,"sections":{"ui":{"version":1,"data":{"showServerTools":false}}}}""", password = null
+        )
+        val preview = ConfigImporter.preview(ctx, plan, plan.availableSections.associateWith { ImportMode.MERGE })
+        assertTrue(preview.toString().contains("Hides the server tools and stops the checks and alerts of your servers"))
+    }
 
     @Test
     fun `the mode moves with the settings file`() {

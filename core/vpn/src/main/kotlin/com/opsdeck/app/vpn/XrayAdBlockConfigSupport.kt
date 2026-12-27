@@ -243,6 +243,7 @@ internal object XrayAdBlockConfigSupport {
             add("inboundTag", JsonArray().apply { add("tun-in") })
             addProperty("port", "853")
             addProperty("outboundTag", "block")
+            addProperty("ruleTag", XrayConfigSections.REFUSED)
         },
         JsonObject().apply {
             addProperty("type", "field")
@@ -252,6 +253,7 @@ internal object XrayAdBlockConfigSupport {
                 STRICT_DOH_BYPASS_DOMAINS.forEach { add("domain:$it") }
             })
             addProperty("outboundTag", "block")
+            addProperty("ruleTag", XrayConfigSections.REFUSED)
         },
         JsonObject().apply {
             addProperty("type", "field")
@@ -261,6 +263,7 @@ internal object XrayAdBlockConfigSupport {
                 STRICT_DOH_BYPASS_IPS.forEach { add(it) }
             })
             addProperty("outboundTag", "block")
+            addProperty("ruleTag", XrayConfigSections.REFUSED)
         },
         JsonObject().apply {
             addProperty("type", "field")
@@ -270,6 +273,7 @@ internal object XrayAdBlockConfigSupport {
                 STRICT_HTTPDNS_BYPASS_DOMAINS.forEach { add("domain:$it") }
             })
             addProperty("outboundTag", "block")
+            addProperty("ruleTag", XrayConfigSections.REFUSED)
         }
     )
 

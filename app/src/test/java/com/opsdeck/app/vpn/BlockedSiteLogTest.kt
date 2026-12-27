@@ -75,6 +75,47 @@ class BlockedSiteLogTest {
     }
 
     @Test
+    fun `the same number on another day is saved too`() {
+        BlockedSiteLog.load(ctx)
+        BlockedSiteLog.add("a.example.net", noon)
+        BlockedSiteLog.save()
+        BlockedSiteLog.add("a.example.net", noon + 86_400_000L)
+        BlockedSiteLog.save()
+        assertEquals(BlockedSiteLog.localDay(noon + 86_400_000L), store.getLong("day", 0L))
+    }
+
+    @Test
+    fun `traffic that is refused for another reason is not an ad`() {
+        assertNull(BlockedSiteLog.blockedDomain("2026/12/27 10:00:01 [Info] app/dispatcher: Hit route rule: [refused-3] so taking detour [block] for [tcp:chatgpt.com:443]"))
+        assertEquals("ads.example.net", BlockedSiteLog.blockedDomain("2026/12/27 10:00:01 [Info] app/dispatcher: taking detour [block] for [tcp:ads.example.net:443]"))
+    }
+
+    @Test
+    fun `the log output comes back while a long test still runs`() {
+        val events = java.util.Collections.synchronizedList(mutableListOf<String>())
+        CoreLogKeeper.takeBackAfterMs = 20L
+        CoreLogKeeper.starter = { path -> events += "start $path"; { events += "stop" } }
+        CoreLogKeeper.onTunnelStarting()
+        CoreLogKeeper.onTunnelStarted("/pipe")
+        CoreLogKeeper.duringTest {
+            val until = System.nanoTime() + 5_000_000_000L
+            while (events.isEmpty() && System.nanoTime() < until) Thread.sleep(5)
+            assertEquals(listOf("start /pipe"), events.toList())
+        }
+        assertEquals("once more at the end, for a phone that started the test late", listOf("start /pipe", "start /pipe", "stop"), events.toList())
+    }
+
+    @Test
+    fun `the page knows when the core cannot report blocks`() {
+        CoreLogKeeper.starter = { error("no core") }
+        CoreLogKeeper.onTunnelStarting()
+        CoreLogKeeper.onTunnelStarted("/pipe")
+        assertTrue(BlockedSiteLog.canCount.value)
+        CoreLogKeeper.duringTest { }
+        assertEquals(false, BlockedSiteLog.canCount.value)
+    }
+
+    @Test
     fun `lines of the core are read until the end`() {
         BlockedSiteLog.read(
             """

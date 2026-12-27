@@ -177,6 +177,10 @@ internal object ConfigImportPlanner {
                     listOf("VPN and ad blocking open without the app lock")
                 else -> emptyList()
             }
+            ConfigSection.UI ->
+                if (!turnsOff("showServerTools")) emptyList()
+                else if (final.flag("keepServerChecks") == true) listOf("Hides the server tools")
+                else listOf("Hides the server tools and stops the checks and alerts of your servers")
             ConfigSection.SSH_KNOWN_HOSTS ->
                 if (turnsOff("strictHostKeyChecking")) listOf("Turns off strict SSH host key checking") else emptyList()
             else -> emptyList()

@@ -33,6 +33,13 @@ internal object XrayConfigSections {
         addProperty("outboundTag", outboundTag)
     }
 
+    /** Marks rules that refuse traffic for another reason than ads. The core names them in its log. */
+    const val REFUSED = "refused"
+
+    /** The core accepts every rule tag only once. */
+    fun numberRefusals(rules: JsonArray) = rules.map { it.asJsonObject }.filter { it.has("ruleTag") }
+        .forEachIndexed { i, rule -> rule.addProperty("ruleTag", "$REFUSED-$i") }
+
     fun blockedDomainsRule(): JsonObject = JsonObject().apply {
         addProperty("type", "field")
         addProperty("domain", ADBLOCK_DOMAINS_SENTINEL)

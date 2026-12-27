@@ -50,16 +50,21 @@ internal object VpnReport {
             appendLine("== App log, oldest first ==")
             SafeLog.recentEntries(MAX_LOG_LINES).forEach { appendLine(it.formattedLine()) }
         }
-        return hideAddresses(body, settings)
+        val hosts = com.opsdeck.app.model.AppContainer.get(context).fleetRepository.loadSavedNodes(context).map { it.hostname }
+        return hideAddresses(body, settings, hosts)
     }
 
     /** The general masks only know usual host names, so the addresses of the saved servers are removed by name as well. */
-    internal fun hideAddresses(text: String, settings: VpnSettings): String {
+    internal fun hideAddresses(text: String, settings: VpnSettings, hostNames: List<String> = emptyList()): String {
         val own = settings.profiles.flatMap { profile ->
             val parsed = XrayConfigBuilder.parseProxyUri(profile.vlessUri)
             listOfNotNull(parsed?.address, parsed?.sni, parsed?.hostHeader, profile.cdnAddressOverride, profile.nodeHostname)
         }.map { it.trim().trim('[', ']') }.filter { it.length > 3 }.distinct().sortedByDescending { it.length }
-        val withoutOwn = own.fold(text) { out, address -> out.replace(address, "[server]", ignoreCase = true) }
+        val withoutAddresses = own.fold(text) { out, address -> out.replace(address, "[server]", ignoreCase = true) }
+        // The app log also has lines about the user's own servers. Their names can be common words, so only whole words count
+        val withoutOwn = hostNames.filter { it.isNotBlank() }.sortedByDescending { it.length }.fold(withoutAddresses) { out, name ->
+            out.replace(Regex("(?i)(?<![\\w-])" + Regex.escape(name.trim()) + "(?![\\w-])"), "[host]")
+        }
         return LogRedactor.redactForLog(IPV6.replace(withoutOwn) { if (it.value.contains("::") || it.value.count { c -> c == ':' } >= 5) "[ipv6]" else it.value })
     }
 }

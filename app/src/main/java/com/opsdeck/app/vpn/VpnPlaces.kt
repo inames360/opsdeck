@@ -82,6 +82,23 @@ fun VpnSettings.withPlace(next: VpnPlace): VpnSettings {
     )
 }
 
+/**
+ * Gives a kind of traffic its usual way out when the first server for it arrives after the place was chosen. A way out
+ * that works, and every choice of the user, stays as it is.
+ */
+fun VpnSettings.withRoutesForNewServers(before: VpnSettings): VpnSettings {
+    val here = activePlace ?: return this
+    if (before.activePlace != here || routeCountries() == before.routeCountries()) return this
+    val usualBefore = before.usualRoutes(here)
+    val usualNow = usualRoutes(here)
+    return TrafficKind.entries.fold(this) { settings, kind ->
+        val target = routeOf(kind).target
+        val hadNoServer = target.isEmpty() || target == TrafficRoute.MAIN_SERVER
+        if (hadNoServer && target == usualBefore.targetOf(kind)) settings.withRoute(settings.routeOf(kind).copy(target = usualNow.targetOf(kind)))
+        else settings
+    }
+}
+
 /** The place to offer, or null: nothing known, already there, or the user wants to stay with the present one. */
 fun VpnSettings.placeToOffer(found: VpnPlace?): VpnPlace? {
     val current = activePlace ?: return null

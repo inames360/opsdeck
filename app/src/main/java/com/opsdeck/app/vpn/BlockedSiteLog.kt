@@ -33,7 +33,7 @@ data class BlockedSites(val day: Long = 0L, val count: Int = 0, val sites: List<
  */
 object BlockedSiteLog {
     private const val MAX_SITES = 50
-    private const val SAVE_EVERY_MS = 60_000L
+    private const val SAVE_AFTER_MS = 60_000L
 
     /** An app asks for the IPv4 and IPv6 address of a domain together, and that is one block. */
     private const val SAME_REQUEST_MS = 1_000L
@@ -52,9 +52,14 @@ object BlockedSiteLog {
 
     private var store: SharedPreferences? = null
     private var savedCount = 0
-    private var savedAtMs = 0L
+    private var savedDay = 0L
+    private var isSavePlanned = false
 
-    /** Kept open for good: the core can then always open its end, and never gets an error for writing. */
+    /** False when the core does not report blocks although it should. Blocking itself goes on. */
+    private val _canCount = MutableStateFlow(true)
+    val canCount: StateFlow<Boolean> = _canCount.asStateFlow()
+
+    /** Kept open as long as it is read: the core can then always open its end, and never gets an error for writing. */
     private var pipe: FileDescriptor? = null
 
     /** Where the running core logs to, or null when it does not report blocks. */
@@ -70,7 +75,13 @@ object BlockedSiteLog {
         load(context)
         save()
         sessionPath = if (blocksAds) openPipe(File(context.noBackupFilesDir, "blocked_sites.pipe")) else null
+        _canCount.value = !blocksAds || sessionPath != null
         return sessionPath
+    }
+
+    /** The output of the core is lost until the next connection. */
+    internal fun onOutputLost() {
+        _canCount.value = false
     }
 
     /** Reads the count of the day, so it is there before the first block. */
@@ -80,19 +91,33 @@ object BlockedSiteLog {
         val prefs = context.applicationContext.getSharedPreferences("opsdeck_blocked_today", Context.MODE_PRIVATE)
         store = prefs
         savedCount = prefs.getInt("count", 0)
-        if (_state.value.day == 0L) _state.value = BlockedSites(day = prefs.getLong("day", 0L), count = savedCount)
+        savedDay = prefs.getLong("day", 0L)
+        if (_state.value.day == 0L) _state.value = BlockedSites(day = savedDay, count = savedCount)
     }
 
     @Synchronized
-    fun save(nowMs: Long = System.currentTimeMillis()) {
+    fun save() {
         val current = _state.value
-        if (current.count == savedCount) return
+        if (current.count == savedCount && current.day == savedDay) return
         store?.edit {
             putLong("day", current.day)
             putInt("count", current.count)
         }
         savedCount = current.count
-        savedAtMs = nowMs
+        savedDay = current.day
+    }
+
+    /** One write a minute at most, and none is left out when the blocks stop. The wait does not wake the phone. */
+    private fun planSave() {
+        if (isSavePlanned || store == null) return
+        isSavePlanned = true
+        thread(isDaemon = true, name = "blocked-sites-save") {
+            Thread.sleep(SAVE_AFTER_MS)
+            synchronized(this) {
+                isSavePlanned = false
+                save()
+            }
+        }
     }
 
     private fun openPipe(file: File): String? = runCatching {
@@ -105,7 +130,12 @@ object BlockedSiteLog {
             // Read and write, so opening does not wait for the core and the end of a session is not the end of the file
             val opened = Os.open(file.path, OsConstants.O_RDWR, 0)
             pipe = opened
-            thread(isDaemon = true, name = "blocked-sites") { read(FileInputStream(opened)) }
+            thread(isDaemon = true, name = "blocked-sites") {
+                read(FileInputStream(opened))
+                // Only after an error. The next connection starts again
+                synchronized(this) { if (pipe === opened) pipe = null }
+                onOutputLost()
+            }
         }
         file.path
     }.onFailure { SafeLog.w("BlockedSites", "Blocks cannot be counted: ${it.message}") }.getOrNull()
@@ -124,7 +154,7 @@ object BlockedSiteLog {
         if (known != null && nowMs - known.lastSeenMs in 0 until SAME_REQUEST_MS) return
         val site = BlockedSite(domain, nowMs, (known?.count ?: 0) + 1)
         _state.value = current.copy(count = current.count + 1, sites = (listOf(site) + (current.sites - setOfNotNull(known))).take(MAX_SITES))
-        if (nowMs - savedAtMs >= SAVE_EVERY_MS) save(nowMs)
+        planSave()
     }
 
     internal fun localDay(nowMs: Long): Long = (nowMs + TimeZone.getDefault().getOffset(nowMs)) / 86_400_000L
@@ -133,6 +163,8 @@ object BlockedSiteLog {
     internal fun blockedDomain(line: String): String? {
         // Most lines are about sites that are not blocked, so they must cost next to nothing
         val match = when {
+            // A route without a server, or a DNS service that would skip the lists: refused, but not an ad
+            line.contains("rule: [refused-") -> null
             line.contains("[0.0.0.0") -> DNS_BLOCK.find(line) ?: RESOLVER_BLOCK.find(line)
             line.contains("detour [block]") -> ROUTE_BLOCK.find(line)
             else -> null
@@ -147,7 +179,8 @@ object BlockedSiteLog {
     internal fun resetForTests() {
         store = null
         savedCount = 0
-        savedAtMs = 0L
+        savedDay = 0L
+        _canCount.value = true
         _state.value = BlockedSites()
     }
 }

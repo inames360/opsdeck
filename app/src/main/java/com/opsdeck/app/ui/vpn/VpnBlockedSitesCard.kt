@@ -40,12 +40,16 @@ internal fun VpnBlockedSitesCard(settings: VpnSettings, isBlocking: Boolean, onA
     LaunchedEffect(context) { withContext(Dispatchers.IO) { BlockedSiteLog.load(context) } }
     // Collected here, so a block redraws this card and not the page
     val blocked by BlockedSiteLog.state.collectAsStateWithLifecycle()
-    BlockedSitesContent(blocked, settings, isBlocking, canCount = BlockedSiteLog.sessionPath != null, onAllow = onAllow)
+    val canCount by BlockedSiteLog.canCount.collectAsStateWithLifecycle()
+    BlockedSitesContent(blocked, settings, isBlocking, canCount, onAllow)
 }
 
 @Composable
 internal fun BlockedSitesContent(blocked: BlockedSites, settings: VpnSettings, isBlocking: Boolean, canCount: Boolean, onAllow: (String) -> Unit) {
     var showAll by remember { mutableStateOf(false) }
+    val today = BlockedSiteLog.localDay(System.currentTimeMillis())
+    val count = blocked.countOn(today)
+    val sites = if (blocked.day == today) blocked.sites else emptyList()
     AppCard {
         Column {
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -56,7 +60,7 @@ internal fun BlockedSitesContent(blocked: BlockedSites, settings: VpnSettings, i
                     modifier = Modifier.weight(1f)
                 )
                 Text(
-                    text = "%,d".format(blocked.countOn(BlockedSiteLog.localDay(System.currentTimeMillis()))),
+                    text = "%,d".format(count),
                     style = MaterialTheme.typography.headlineMedium,
                     color = if (isBlocking) AppColors.success else AppColors.textMuted
                 )
@@ -65,14 +69,15 @@ internal fun BlockedSitesContent(blocked: BlockedSites, settings: VpnSettings, i
                 text = when {
                     !isBlocking -> stringResource(R.string.adb_rec_needs_vpn)
                     !canCount -> stringResource(R.string.adb_today_unavailable)
-                    blocked.sites.isEmpty() -> stringResource(R.string.adb_today_none)
+                    count == 0 -> stringResource(R.string.adb_today_none)
+                    sites.isEmpty() -> stringResource(R.string.adb_today_only_new)
                     else -> stringResource(R.string.adb_today_hint)
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = if (isBlocking) AppColors.textSecondary else AppColors.warning
             )
         }
-        val shown = if (showAll) blocked.sites else blocked.sites.take(VISIBLE_SITES)
+        val shown = if (showAll) sites else sites.take(VISIBLE_SITES)
         shown.forEach { site ->
             key(site.domain) {
                 Row(modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -91,9 +96,9 @@ internal fun BlockedSitesContent(blocked: BlockedSites, settings: VpnSettings, i
                 }
             }
         }
-        if (blocked.sites.size > VISIBLE_SITES) {
+        if (sites.size > VISIBLE_SITES) {
             TextButton(onClick = { showAll = !showAll }) {
-                Text(if (showAll) stringResource(R.string.adb_show_less) else stringResource(R.string.adb_show_all, blocked.sites.size))
+                Text(if (showAll) stringResource(R.string.adb_show_less) else stringResource(R.string.adb_show_all, sites.size))
             }
         }
         Text(

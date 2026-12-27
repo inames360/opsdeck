@@ -1,5 +1,8 @@
 package com.opsdeck.app
 
+import android.content.Context
+import android.content.Intent
+import kotlinx.coroutines.flow.MutableStateFlow
 import android.graphics.Color
 import android.content.pm.ApplicationInfo
 import android.os.Bundle
@@ -40,6 +43,7 @@ class MainActivity : FragmentActivity() {
         com.opsdeck.app.config.BuiltInSeed.ensureApplied(applicationContext)
         com.opsdeck.app.model.AppMode.setUp(applicationContext, isFresh)
         val prefs = container.securityPreferences
+        readAlertsRequest(intent)
         setContent {
             var themeMode by remember { mutableStateOf(ThemeMode.fromStored(prefs.themeMode)) }
             val darkTheme = when (themeMode) {
@@ -67,13 +71,32 @@ class MainActivity : FragmentActivity() {
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        readAlertsRequest(intent)
+    }
+
+    /** From the notification about a server. Read once, so turning the phone does not open the alerts again. */
+    private fun readAlertsRequest(from: Intent?) {
+        if (from?.getBooleanExtra(EXTRA_OPEN_ALERTS, false) != true) return
+        from.removeExtra(EXTRA_OPEN_ALERTS)
+        alertsRequested.value = true
+    }
+
     override fun onResume() {
         super.onResume()
         SshEngine.onAppForegrounded()
     }
 
-    private companion object {
-        val LIGHT_NAV_SCRIM = Color.argb(0xE6, 0xFF, 0xFF, 0xFF)
-        val DARK_NAV_SCRIM = Color.argb(0x80, 0x1B, 0x1B, 0x1B)
+    companion object {
+        private const val EXTRA_OPEN_ALERTS = "open_alerts"
+
+        /** Opens the app with the alerts about the servers, after the PIN if they are locked. */
+        fun alertsIntent(context: Context): Intent = Intent(context, MainActivity::class.java).putExtra(EXTRA_OPEN_ALERTS, true)
+
+        /** The screen sets it back once the alerts are open. */
+        internal val alertsRequested = MutableStateFlow(false)
+        private val LIGHT_NAV_SCRIM = Color.argb(0xE6, 0xFF, 0xFF, 0xFF)
+        private val DARK_NAV_SCRIM = Color.argb(0x80, 0x1B, 0x1B, 0x1B)
     }
 }

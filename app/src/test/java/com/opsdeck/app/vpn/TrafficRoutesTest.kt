@@ -133,6 +133,11 @@ class TrafficRoutesTest {
         assertEquals(listOf("jp-fast 0", "jp-slow 0", "jp-dead 0") to false, waysOf(strict, TrafficKind.AI))
         assertEquals(listOf("hk 0") to false, waysOf(strict.copy(restDirect = true), TrafficKind.HONG_KONG))
         assertEquals("block", config(strict.withRoute(TrafficRoute(TrafficKind.AI, "US"))).exitOf("domain", "geosite:category-ai-!cn"))
+        val refused = config(strict.withRoute(TrafficRoute(TrafficKind.AI, "US"))).rules().filter { it.exit() == "block" }
+        val tags = refused.mapNotNull { it.get("ruleTag")?.asString }
+        assertTrue("the core tells them from ads", tags.isNotEmpty() && tags.all { it.startsWith("refused-") })
+        assertEquals("the core refuses a tag that comes twice", tags.distinct(), tags)
+        assertFalse("ads have none", refused.first { it.has("domain", "geosite:category-ads-all") }.has("ruleTag"))
         assertFalse("old files allow the backups", FleetDataRepository.gson.fromJson("{}", VpnSettings::class.java).onlyChosenCountries)
     }
 

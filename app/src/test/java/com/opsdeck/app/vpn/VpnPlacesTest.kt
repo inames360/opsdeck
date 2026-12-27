@@ -184,4 +184,30 @@ class VpnPlacesTest {
         assertEquals(listOf(PlaceRoutes(VpnPlace.ABROAD)), cleanPlaceRoutes(read.placeRoutes))
         assertTrue("placeKept" in SectionMappers.VPN_RUNTIME_SETTINGS_FIELDS)
     }
+
+    @Test
+    fun `a place chosen before the first server gets its routes when servers arrive`() {
+        val empty = VpnSettings()
+        fun arrive(place: VpnPlace, vararg servers: VpnProfile): VpnSettings {
+            val chosen = empty.withPlace(place)
+            return chosen.copy(profiles = servers.toList(), activeProfileId = servers.first().id).withRoutesForNewServers(chosen)
+        }
+        val hk = server("hk", "HK")
+        assertEquals(listOf("DIRECT", "HK", "DIRECT", "DIRECT"), arrive(VpnPlace.ABROAD, hk).targets())
+        assertEquals(listOf("JP", "DIRECT", "DIRECT", "DIRECT"), arrive(VpnPlace.HONG_KONG, hk, server("jp", "JP")).targets())
+        val mainland = arrive(VpnPlace.MAINLAND, hk, server("jp", "JP"))
+        assertEquals(listOf("JP", "HK", "DIRECT", ""), mainland.targets())
+        assertTrue("not a change of the user", mainland.hasUsualRoutes(VpnPlace.MAINLAND))
+    }
+
+    @Test
+    fun `new servers never move traffic that already has a way out or that the user sent elsewhere`() {
+        val us = VpnSettings(profiles = listOf(server("us", "US")), activeProfileId = "us").withPlace(VpnPlace.MAINLAND)
+        assertEquals("US", us.routeOf(TrafficKind.AI).target)
+        assertEquals("an account must not change its country by itself", "US", us.copy(profiles = us.profiles + server("jp", "JP")).withRoutesForNewServers(us).routeOf(TrafficKind.AI).target)
+        val own = us.withRoute(TrafficRoute(TrafficKind.HONG_KONG, TrafficRoute.DIRECT))
+        assertEquals(TrafficRoute.DIRECT, own.copy(profiles = own.profiles + server("hk", "HK")).withRoutesForNewServers(own).routeOf(TrafficKind.HONG_KONG).target)
+        val off = VpnSettings(activeProfileId = "x")
+        assertEquals(null, off.copy(profiles = listOf(server("hk", "HK"))).withRoutesForNewServers(off).trafficRoutes)
+    }
 }
