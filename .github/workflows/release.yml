@@ -1,4 +1,4 @@
-name: Release (rolling OpsDeck-pre)
+name: Release
 
 on:
   push:
@@ -127,14 +127,15 @@ jobs:
 
       - name: Checksums
         run: |
-          cd dist && sha256sum *.apk *.zip > SHA256SUMS.txt && cat SHA256SUMS.txt
+          cp THIRD_PARTY_NOTICES.md dist/
+          cd dist && sha256sum *.apk *.zip *.md > SHA256SUMS.txt && cat SHA256SUMS.txt
           echo "${VERSION_NAME}" > VERSION
 
       - name: Release notes from CHANGELOG
         run: |
           awk -v ver="${VERSION_NAME}" 'index($0, "## " ver " ")==1 {p=1; print; next} /^## / && p {exit} p' CHANGELOG.md > dist/RELEASE_NOTES.md
           if [ ! -s dist/RELEASE_NOTES.md ]; then
-            printf '## OpsDeck %s\n\nRolling pre-release build.\n' "${VERSION_NAME}" > dist/RELEASE_NOTES.md
+            printf '## OpsDeck %s\n\nSee CHANGELOG.md.\n' "${VERSION_NAME}" > dist/RELEASE_NOTES.md
           fi
 
       # Public repo safety: the public release never carries a private-flavor APK.
@@ -197,10 +198,29 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          files=(dist/*.apk dist/*.zip dist/THIRD_PARTY_NOTICES.md dist/SHA256SUMS.txt)
+
+          # A version without a suffix (1.0.0) is final: its own tag, published once and never changed afterwards
+          if [[ "${VERSION_NAME}" != *-* ]]; then
+            final_tag="v${VERSION_NAME}"
+            if gh release view "${final_tag}" >/dev/null 2>&1; then
+              echo "::notice::${final_tag} is already published. Raise versionName to publish again."
+              exit 0
+            fi
+            tagged=$(git ls-remote origin "refs/tags/${final_tag}^{}" | cut -f1)
+            if [ -z "${tagged}" ]; then
+              git tag -a "${final_tag}" -m "OpsDeck ${final_tag}"
+              git push origin "refs/tags/${final_tag}"
+            elif [ "${tagged}" != "${GITHUB_SHA}" ]; then
+              echo "::error::${final_tag} already marks another commit"; exit 1
+            fi
+            gh release create "${final_tag}" "${files[@]}" --title "OpsDeck ${final_tag}" --notes-file dist/RELEASE_NOTES.md --latest --verify-tag
+            exit 0
+          fi
+
           git tag -fa "${RELEASE_TAG}" -m "${RELEASE_TITLE} (v${VERSION_NAME})"
           git push -f origin "refs/tags/${RELEASE_TAG}"
 
-          files=(dist/*.apk dist/*.zip dist/SHA256SUMS.txt)
           title="OpsDeck v${VERSION_NAME} (pre-release)"
           if gh release view "${RELEASE_TAG}" >/dev/null 2>&1; then
             # The old files go only after the new ones are there, so there is always something to download
@@ -213,8 +233,8 @@ jobs:
             gh release create "${RELEASE_TAG}" "${files[@]}" --title "${title}" --notes-file dist/RELEASE_NOTES.md --prerelease --verify-tag
           fi
 
-          # Prune any older non-OpsDeck-pre releases and tags
-          gh release list --limit 100 --json tagName --jq '.[].tagName' | while read -r old_tag; do
+          # Prune older pre-releases and their tags; final releases stay
+          gh release list --limit 100 --json tagName,isPrerelease --jq '.[] | select(.isPrerelease) | .tagName' | while read -r old_tag; do
             if [ -n "$old_tag" ] && [ "$old_tag" != "${RELEASE_TAG}" ]; then
               gh release delete "$old_tag" -y >/dev/null 2>&1 || true
               git push origin --delete "$old_tag" >/dev/null 2>&1 || true

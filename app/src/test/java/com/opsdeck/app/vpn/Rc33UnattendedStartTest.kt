@@ -47,7 +47,7 @@ class Rc33UnattendedStartTest {
 
     private fun TestScope.failing(unattended: Boolean, canRetry: Boolean = true, failures: Int = Int.MAX_VALUE): () -> Int {
         var starts = 0
-        val retry = VpnStartRetry(tracker, { wantsVpn }, { stopped += it }, launch = { block -> launch { block() } })
+        val retry = VpnStartRetry(tracker, { wantsVpn }, { stopped += it }, launch = { _, block -> launch { block() } })
         tracker.onStartCommand(1)
         suspend fun start(attempt: VpnStartAttempt) {
             starts++

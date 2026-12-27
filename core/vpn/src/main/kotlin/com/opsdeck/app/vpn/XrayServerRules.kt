@@ -1,5 +1,7 @@
 package com.opsdeck.app.vpn
 
+import com.google.gson.JsonElement
+import com.google.gson.JsonObject
 import com.opsdeck.app.model.Base64Compat
 
 /**
@@ -32,15 +34,28 @@ internal object XrayServerRules {
         }
         if (cfg.network.trim().lowercase() in setOf("xhttp", "splithttp") && cfg.xhttpExtraJson.isNotBlank()) {
             val extra = XrayOutboundBuilder.xhttpExtra(cfg)
-            if (extra == null || listOf("xmux", "headers", "downloadSettings").any { extra.has(it) && !extra.get(it).isJsonObject }) {
-                return "The XHTTP settings (extra) of the link are damaged"
-            }
+            if (extra == null || !isAcceptedExtra(extra)) return "The XHTTP settings (extra) of the link are damaged or not supported by Xray"
         }
         val isPlain = security == "none" && (proto == "trojan" || (proto == "vless" && encryption == "none"))
         if (isPlain && !isPrivateAddress(cfg.address)) {
             return "Xray no longer connects without TLS or REALITY to a server on the internet. Turn on TLS on the server and in this profile"
         }
         return null
+    }
+
+    private fun isAcceptedExtra(extra: JsonObject): Boolean {
+        fun section(parent: JsonObject?, key: String): JsonElement? = parent?.get(key)?.takeUnless { it.isJsonNull }
+        val sections = listOf("xmux", "headers", "downloadSettings").associateWith { section(extra, it) }
+        if (sections.values.any { it != null && !it.isJsonObject }) return false
+        // Xray takes the host from its own field only
+        if (sections["headers"]?.asJsonObject?.keySet().orEmpty().any { it.equals("host", ignoreCase = true) }) return false
+        val downloadTls = section(sections["downloadSettings"]?.asJsonObject, "tlsSettings")?.takeIf { it.isJsonObject }?.asJsonObject
+        if (section(downloadTls, "allowInsecure")?.let { it.toString() != "false" } == true) return false
+        val padding = section(extra, "xPaddingBytes") ?: return true
+        if (!padding.isJsonPrimitive) return false
+        if (padding.asString.isEmpty()) return true
+        val bounds = padding.asString.split('-', limit = 2).map { it.toIntOrNull() ?: return false }
+        return bounds.all { it > 0 } || bounds.all { it == 0 }
     }
 
     private fun realityReason(cfg: ParsedVlessConfig): String? {

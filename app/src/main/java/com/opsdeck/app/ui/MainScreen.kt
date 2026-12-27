@@ -447,7 +447,7 @@ fun MainScreen(
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-    CompositionLocalProvider(LocalAppMessenger provides messenger) {
+    CompositionLocalProvider(LocalAppMessenger provides messenger, com.opsdeck.app.ui.components.LocalAppLocked provides isLocked) {
         Scaffold(
             modifier = if (isLocked) Modifier.clearAndSetSemantics {} else Modifier,
             contentWindowInsets = if (terminalFullScreenActive) androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0) else androidx.compose.material3.ScaffoldDefaults.contentWindowInsets,

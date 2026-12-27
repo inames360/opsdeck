@@ -178,7 +178,7 @@ object XrayConfigBuilder {
         }))
 
         root.add("inbounds", JsonArray().apply {
-            add(XrayConfigSections.tunInbound(tunMtu))
+            add(XrayConfigSections.tunInbound(tunMtu, keepLanAddresses = true))
             if (allowLanProxy) XrayAdBlockConfigSupport.buildLanProxyInbounds(lanSocksPort, lanHttpPort).forEach { add(it) }
         })
 

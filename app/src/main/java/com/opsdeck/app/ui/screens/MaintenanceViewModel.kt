@@ -72,6 +72,9 @@ class MaintenanceViewModel(
         }
     }
 
+    internal fun timeoutMs(command: String): Long =
+        if (command == com.opsdeck.app.model.SshCommandCatalog.RENEW_CERTS) 180_000L else 45_000L
+
     fun runSnippet(
         displayHost: String,
         targets: List<FleetNode>,
@@ -144,7 +147,7 @@ class MaintenanceViewModel(
                 )
             }
             try {
-                val res = container.sshTransportGateway.execute(node, command, 45_000L, appContext)
+                val res = container.sshTransportGateway.execute(node, command, timeoutMs(command), appContext)
                 val out = res.toLegacyString()
                 val isOk = res.isSuccess && !out.startsWith("ERROR:")
                 val finalOutput = if (isOk) {

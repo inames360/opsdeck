@@ -62,6 +62,20 @@ class Rc37FilesAndCloudTest {
     }
 
     @Test
+    fun `a save that cannot work leaves the target alone`() {
+        val target = folder.newFile("target").apply { writeText("old") }
+        val gone = shell(SftpClient.stagedCopyCommand("${folder.root}/gone", target.path))
+        assertEquals(SftpClient.StagedCopy.FAILED, SftpClient.stagedCopyOutcome(gone))
+        assertEquals("old", target.readText())
+        val directory = folder.newFolder("directory")
+        // A sudo that works would put the file into the folder
+        val temp = folder.newFile("stage2").apply { writeText("new") }
+        val command = SftpClient.stagedCopyCommand(temp.path, directory.path).replace("sudo -n ", "")
+        assertEquals(SftpClient.StagedCopy.FAILED, SftpClient.stagedCopyOutcome(shell(command)))
+        assertEquals(0, directory.list()?.size)
+    }
+
+    @Test
     fun `an account for file transfer only is recognised`() {
         fun outcome(exit: Int, out: String, error: String? = null) = SftpClient.stagedCopyOutcome(SshCommandResult(exit, out, "", error))
         assertEquals(SftpClient.StagedCopy.NO_SHELL, outcome(0, ""))
