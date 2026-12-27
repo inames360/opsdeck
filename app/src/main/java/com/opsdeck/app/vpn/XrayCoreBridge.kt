@@ -353,20 +353,28 @@ object XrayCoreBridge {
     @Volatile
     internal var serverTests: ServerTestClient? = null
 
-    /** Only for a phone that does not start the test process, and for tests. */
+    /** The error of a test that needs the test process while that does not start. Says nothing about the server. */
+    internal const val NO_TEST_PROCESS = "no process for server tests"
+
+    /** Only without a VPN on a phone that does not start the test process, and for tests. */
     @Volatile
     internal var ownProcessTest: (String, String) -> Long = Libv2ray::measureOutboundDelay
 
-    /** A phone without the second process still needs its tests: they find the next server when one fails. */
+    /**
+     * Never starts a second core beside the running VPN: that would take its DNS and its log output until it restarts.
+     * Throws [ServerTestClient.Unavailable] then, and also when the test may be what ended the test process.
+     */
     internal fun testServer(configJson: String, testUrl: String): Long {
         try {
             serverTests?.let { return it.measure(configJson, testUrl) }
         } catch (e: ServerTestClient.Unavailable) {
-            SafeLog.w(TAG, "Server test runs beside the VPN, which then uses the phone's DNS for direct traffic until it restarts: ${e.message}")
+            if (e.afterCrash || isRunning()) throw e
+            SafeLog.d(TAG, "server test in this process: ${e.message}")
         }
         try {
             return ownProcessTest(configJson, testUrl)
         } finally {
+            // The VPN was started meanwhile
             if (isRunning()) BlockedSiteLog.onOutputLost()
         }
     }
@@ -405,6 +413,7 @@ object XrayCoreBridge {
             -1L to "timed out after ${PROBE_HARD_TIMEOUT_SEC}s"
         } catch (t: Throwable) {
             val rootCause = (t as? java.util.concurrent.ExecutionException)?.cause ?: t
+            if (rootCause is ServerTestClient.Unavailable) return -1L to NO_TEST_PROCESS
             val reason = rootCause.message?.trim().orEmpty().ifEmpty { rootCause.javaClass.simpleName }
             val isRoutineUnreachable = reason.contains("closed pipe", ignoreCase = true) ||
                 reason.contains("EOF", ignoreCase = true) ||

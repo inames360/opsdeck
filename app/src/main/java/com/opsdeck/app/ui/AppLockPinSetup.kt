@@ -36,6 +36,10 @@ internal object AppLockSetupFlow {
 
     fun afterUnlock(prefs: SecurityPreferences): PinSetupReason? = pinSetupAfterUnlock(prefs.pinState)
 
+    /** Servers are worth a lock. Only offered: closing the dialog leaves it off. */
+    fun onServerToolsShown(prefs: SecurityPreferences): PinSetupReason? =
+        if (prefs.isLockEnabled || prefs.pinState == SecurityPreferences.PinState.CUSTOM_PIN) null else PinSetupReason.ENABLE_LOCK
+
     /** The dialog saved a new PIN. Turns the lock on for [PinSetupReason.ENABLE_LOCK]; returns the new lock state. */
     fun onPinSet(prefs: SecurityPreferences, reason: PinSetupReason): Boolean {
         if (reason == PinSetupReason.ENABLE_LOCK && prefs.pinState == SecurityPreferences.PinState.CUSTOM_PIN) {

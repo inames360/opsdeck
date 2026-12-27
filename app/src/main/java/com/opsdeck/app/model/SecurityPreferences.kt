@@ -243,7 +243,8 @@ class SecurityPreferences(context: Context) {
 
     /** Some saved secret exists but cannot be read at the moment. */
     fun areSecretsUnreadable(): Boolean =
-        isSecretWriteBlocked || (prefs as? KeystoreEncryptedPrefs)?.let { store -> store.all.keys.any { store.isUnreadableNow(it) } } == true
+        // Reading everything finds out what cannot be read; the result has only the rest
+        isSecretWriteBlocked || (prefs as? KeystoreEncryptedPrefs)?.apply { all }?.unreadableKeys().orEmpty().isNotEmpty()
 
     private fun isUnreadable(key: String): Boolean = prefs.contains(key) && (prefs as? KeystoreEncryptedPrefs)?.isUnreadableNow(key) == true
 

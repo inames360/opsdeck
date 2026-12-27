@@ -114,6 +114,8 @@ object VpnServerSwitchEngine {
     ): Map<String, Long> = withContext(Dispatchers.IO) {
         val synced = profiles.filter { isSyncedProfile(it) }
         if (synced.isEmpty()) return@withContext emptyMap()
+        // Outside the time limit of a single test
+        XrayCoreBridge.serverTests?.prepare()
         lastProbeError = ""
         val firstFailureRef = java.util.concurrent.atomic.AtomicReference("")
         val semaphore = Semaphore(MAX_CONCURRENT_PROBES)
@@ -179,6 +181,7 @@ object VpnServerSwitchEngine {
             return DELAY_UNREACHABLE
         }
         // An HTTP/3 server listens on UDP only
+        val connectStartNs = System.nanoTime()
         val tcpReachable = usesOnlyHttp3 || try {
             java.net.Socket().use { sock ->
                 sock.connect(java.net.InetSocketAddress(endpoint.first, endpoint.second), 2_500)
@@ -189,6 +192,7 @@ object VpnServerSwitchEngine {
             false
         }
         if (!tcpReachable) return DELAY_UNREACHABLE
+        val connectMs = ((System.nanoTime() - connectStartNs) / 1_000_000L).coerceAtLeast(1L)
 
         val probeConfig = XrayConfigBuilder.buildProbeConfigJson(profile.vlessUri, resolvedAddressOverride = endpoint.first, cdnAddressOverride = profile.cdnAddressOverride, cdnPortOverride = profile.cdnPortOverride) ?: run {
             lastProbeError = "Invalid proxy URI for ${profile.name}"
@@ -196,6 +200,13 @@ object VpnServerSwitchEngine {
         }
         val (ms, err) = XrayCoreBridge.measureOutboundRealDelayDetailed(probeConfig, primaryUrl)
         if (ms > 0L) return ms
+        if (err == XrayCoreBridge.NO_TEST_PROCESS) {
+            // Better than no failover at all: a server that accepts connections is worth a try, and the check after
+            // connecting finds out whether it carries traffic
+            if (!usesOnlyHttp3) return connectMs
+            lastProbeError = err
+            return DELAY_UNREACHABLE
+        }
         val primaryTimedOut = err?.let {
             it.contains("timed out", ignoreCase = true) ||
                 it.contains("i/o timeout", ignoreCase = true) ||

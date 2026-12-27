@@ -12,6 +12,7 @@ import com.opsdeck.app.vpn.OpsDeckVpnService
 import com.opsdeck.app.vpn.VpnConnectionState
 import com.opsdeck.app.vpn.XrayCoreBridge
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -75,7 +76,7 @@ class AdBlockTunnelJourneyTest {
         // A server test starts a second core. In this process it would take the DNS and the log output from the tunnel
         assertTrue("server answered through the test process", testLocalServer() > 0L)
         assertTrue("in a process of its own", processes().any { it.endsWith(":servertest") })
-        assertTrue(BlockedSiteLog.canCount.value)
+        assertEquals(BlockedSiteLog.Counting.ON, BlockedSiteLog.counting.value)
         val before = BlockedSiteLog.state.value.count
         waitFor("blocks still counted after a server test", { BlockedSiteLog.state.value.toString() }) {
             shell("ping -c 1 -W 1 again.$blocked")

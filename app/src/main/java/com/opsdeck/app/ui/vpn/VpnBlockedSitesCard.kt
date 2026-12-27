@@ -40,12 +40,12 @@ internal fun VpnBlockedSitesCard(settings: VpnSettings, isBlocking: Boolean, onA
     LaunchedEffect(context) { withContext(Dispatchers.IO) { BlockedSiteLog.load(context) } }
     // Collected here, so a block redraws this card and not the page
     val blocked by BlockedSiteLog.state.collectAsStateWithLifecycle()
-    val canCount by BlockedSiteLog.canCount.collectAsStateWithLifecycle()
-    BlockedSitesContent(blocked, settings, isBlocking, canCount, onAllow)
+    val counting by BlockedSiteLog.counting.collectAsStateWithLifecycle()
+    BlockedSitesContent(blocked, settings, isBlocking, counting, onAllow)
 }
 
 @Composable
-internal fun BlockedSitesContent(blocked: BlockedSites, settings: VpnSettings, isBlocking: Boolean, canCount: Boolean, onAllow: (String) -> Unit) {
+internal fun BlockedSitesContent(blocked: BlockedSites, settings: VpnSettings, isBlocking: Boolean, counting: BlockedSiteLog.Counting, onAllow: (String) -> Unit) {
     var showAll by remember { mutableStateOf(false) }
     val today = BlockedSiteLog.localDay(System.currentTimeMillis())
     val count = blocked.countOn(today)
@@ -68,7 +68,8 @@ internal fun BlockedSitesContent(blocked: BlockedSites, settings: VpnSettings, i
             Text(
                 text = when {
                     !isBlocking -> stringResource(R.string.adb_rec_needs_vpn)
-                    !canCount -> stringResource(R.string.adb_today_unavailable)
+                    counting == BlockedSiteLog.Counting.UNTIL_RECONNECT -> stringResource(R.string.adb_today_until_reconnect)
+                    counting == BlockedSiteLog.Counting.NOT_ON_THIS_PHONE -> stringResource(R.string.adb_today_unavailable)
                     count == 0 -> stringResource(R.string.adb_today_none)
                     sites.isEmpty() -> stringResource(R.string.adb_today_only_new)
                     else -> stringResource(R.string.adb_today_hint)

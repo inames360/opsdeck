@@ -43,7 +43,8 @@ class MainActivity : FragmentActivity() {
         com.opsdeck.app.config.BuiltInSeed.ensureApplied(applicationContext)
         com.opsdeck.app.model.AppMode.setUp(applicationContext, isFresh)
         val prefs = container.securityPreferences
-        readAlertsRequest(intent)
+        // Android starts a closed app again with the old intent. That is not another tap on the notification
+        if (savedInstanceState == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) readRequestedPage(intent)
         setContent {
             var themeMode by remember { mutableStateOf(ThemeMode.fromStored(prefs.themeMode)) }
             val darkTheme = when (themeMode) {
@@ -73,15 +74,18 @@ class MainActivity : FragmentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        readAlertsRequest(intent)
+        readRequestedPage(intent)
     }
 
-    /** From the notification about a server. Read once, so turning the phone does not open the alerts again. */
-    private fun readAlertsRequest(from: Intent?) {
-        if (from?.getBooleanExtra(EXTRA_OPEN_ALERTS, false) != true) return
-        from.removeExtra(EXTRA_OPEN_ALERTS)
-        alertsRequested.value = true
+    /** From a notification about the servers. Read once, so turning the phone does not open the page again. */
+    private fun readRequestedPage(from: Intent) {
+        val name = from.getStringExtra(EXTRA_OPEN_PAGE) ?: return
+        from.removeExtra(EXTRA_OPEN_PAGE)
+        requestedPage.value = ServerPage.entries.find { it.name == name }
     }
+
+    /** What a notification about the servers opens. */
+    enum class ServerPage { ALERTS, SERVICES }
 
     override fun onResume() {
         super.onResume()
@@ -89,13 +93,13 @@ class MainActivity : FragmentActivity() {
     }
 
     companion object {
-        private const val EXTRA_OPEN_ALERTS = "open_alerts"
+        private const val EXTRA_OPEN_PAGE = "open_page"
 
-        /** Opens the app with the alerts about the servers, after the PIN if they are locked. */
-        fun alertsIntent(context: Context): Intent = Intent(context, MainActivity::class.java).putExtra(EXTRA_OPEN_ALERTS, true)
+        /** Opens the app with [page], after the PIN if the servers are locked. */
+        fun pageIntent(context: Context, page: ServerPage): Intent = Intent(context, MainActivity::class.java).putExtra(EXTRA_OPEN_PAGE, page.name)
 
-        /** The screen sets it back once the alerts are open. */
-        internal val alertsRequested = MutableStateFlow(false)
+        /** The screen sets it back once the page is open. */
+        internal val requestedPage = MutableStateFlow<ServerPage?>(null)
         private val LIGHT_NAV_SCRIM = Color.argb(0xE6, 0xFF, 0xFF, 0xFF)
         private val DARK_NAV_SCRIM = Color.argb(0x80, 0x1B, 0x1B, 0x1B)
     }

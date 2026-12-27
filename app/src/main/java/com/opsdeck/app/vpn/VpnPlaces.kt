@@ -91,9 +91,11 @@ fun VpnSettings.withRoutesForNewServers(before: VpnSettings): VpnSettings {
     if (before.activePlace != here || routeCountries() == before.routeCountries()) return this
     val usualBefore = before.usualRoutes(here)
     val usualNow = usualRoutes(here)
+    // A server that does not say its country may already carry this traffic, and an account must not change its country
+    val mainMayWork = before.profiles.any { VpnServerSwitchEngine.isSyncedProfile(it) && VpnServerSwitchEngine.inferCountryCode(it) == VpnServerSwitchEngine.COUNTRY_UNKNOWN }
     return TrafficKind.entries.fold(this) { settings, kind ->
         val target = routeOf(kind).target
-        val hadNoServer = target.isEmpty() || target == TrafficRoute.MAIN_SERVER
+        val hadNoServer = target.isEmpty() || (target == TrafficRoute.MAIN_SERVER && !mainMayWork)
         if (hadNoServer && target == usualBefore.targetOf(kind)) settings.withRoute(settings.routeOf(kind).copy(target = usualNow.targetOf(kind)))
         else settings
     }

@@ -8,11 +8,13 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.work.WorkManager
 import androidx.work.testing.WorkManagerTestInitHelper
+import com.opsdeck.app.MainActivity
 import com.opsdeck.app.config.AppCatalog
 import com.opsdeck.app.config.BuiltInSeed
 import com.opsdeck.app.config.ConfigImporter
@@ -36,6 +38,7 @@ import com.opsdeck.app.work.FleetWorkScheduler
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -67,7 +70,7 @@ class VpnOnlyModeTest {
     }
 
     private fun wipe() {
-        com.opsdeck.app.MainActivity.alertsRequested.value = false
+        MainActivity.requestedPage.value = null
         AppContainer.resetForTests()
         AppCatalog.resetForTests()
         BuiltInSeed.resetForTests()
@@ -303,19 +306,166 @@ class VpnOnlyModeTest {
     }
 
     @Test
-    fun `a notification about a server asks for the PIN and then opens the alerts`() {
+    fun `a notification about a server asks for the PIN, and the way back drops it`() {
         import(oneNode)
         LockTestSupport.useCustomPin(composeRule)
         prefs.isLockEnabled = true
         prefs.lockScope = LockScope.SERVER_TOOLS
         prefs.showServerTools = true
-        com.opsdeck.app.MainActivity.alertsRequested.value = true
+        MainActivity.requestedPage.value = MainActivity.ServerPage.ALERTS
         show()
         assertEquals(1, texts("OpsDeck is locked"))
         composeRule.onNodeWithText("Back to VPN").performClick()
         settle()
         assertEquals("the way back works here too", 0, texts("OpsDeck is locked"))
-        assertFalse(com.opsdeck.app.MainActivity.alertsRequested.value)
+        assertNull(MainActivity.requestedPage.value)
+        assertEquals(0, texts("Alerts"))
+    }
+
+    private fun lockedToolsWithRequest(page: MainActivity.ServerPage) {
+        import(oneNode)
+        LockTestSupport.useCustomPin(composeRule)
+        prefs.isLockEnabled = true
+        prefs.lockScope = LockScope.SERVER_TOOLS
+        prefs.showServerTools = true
+        MainActivity.requestedPage.value = page
+        show()
+        assertEquals(1, texts("OpsDeck is locked"))
+        LockTestSupport.unlock(composeRule)
+        settle()
+        assertNull(MainActivity.requestedPage.value)
+    }
+
+    @Test
+    fun `after the PIN a notification about a server opens the alerts`() {
+        lockedToolsWithRequest(MainActivity.ServerPage.ALERTS)
+        assertEquals(1, texts("Alerts"))
+    }
+
+    @Test
+    fun `after the PIN the notification about the AI gateway opens the services`() {
+        lockedToolsWithRequest(MainActivity.ServerPage.SERVICES)
+        composeRule.onNodeWithTag("tab_SERVICES").assertIsSelected()
+        assertEquals("the alerts say nothing about it", 0, texts("Alerts"))
+    }
+
+    @Test
+    fun `a notification counts once, and not again when Android restores the app`() {
+        fun open(page: MainActivity.ServerPage, flags: Int = 0, state: android.os.Bundle? = null): MainActivity.ServerPage? {
+            MainActivity.requestedPage.value = null
+            val intent = MainActivity.pageIntent(ctx, page).addFlags(flags)
+            val controller = org.robolectric.Robolectric.buildActivity(MainActivity::class.java, intent).create(state)
+            return MainActivity.requestedPage.value.also {
+                MainActivity.requestedPage.value = null
+                controller.destroy()
+            }
+        }
+        assertEquals(MainActivity.ServerPage.ALERTS, open(MainActivity.ServerPage.ALERTS))
+        assertEquals(MainActivity.ServerPage.SERVICES, open(MainActivity.ServerPage.SERVICES))
+        assertNull(open(MainActivity.ServerPage.ALERTS, state = android.os.Bundle()))
+        assertNull(open(MainActivity.ServerPage.ALERTS, flags = android.content.Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY))
+    }
+
+    @Test
+    fun `a message that names a server waits behind the lock`() {
+        import(oneNode)
+        LockTestSupport.useCustomPin(composeRule)
+        prefs.isLockEnabled = true
+        prefs.lockScope = LockScope.SERVER_TOOLS
+        prefs.showServerTools = true
+        show()
+        val fleet = androidx.lifecycle.ViewModelProvider(composeRule.activity)[FleetViewModel::class.java]
+        @Suppress("UNCHECKED_CAST")
+        val events = FleetViewModel::class.java.getDeclaredField("_events").apply { isAccessible = true }.get(fleet) as kotlinx.coroutines.channels.Channel<FleetEvent>
+        assertTrue(events.trySend(FleetEvent.Feedback("Speed test finished for edge-1", com.opsdeck.app.ui.components.FeedbackLevel.SUCCESS)).isSuccess)
+        settle()
+        assertEquals(0, texts("edge-1", substring = true))
+        tap(NavTab.NODES)
+        LockTestSupport.unlock(composeRule)
+        settle()
+        assertEquals(1, texts("Speed test finished for edge-1"))
+    }
+
+    @Test
+    fun `servers on the screen are worth a lock, also when a file brought them`() {
+        prefs.isLockEnabled = false
+        assertEquals(PinSetupReason.ENABLE_LOCK, AppLockSetupFlow.onServerToolsShown(prefs))
+        prefs.isLockEnabled = true
+        assertNull(AppLockSetupFlow.onServerToolsShown(prefs))
+        prefs.isLockEnabled = false
+        assertTrue(prefs.setNewPin("2468"))
+        assertNull("the user has a PIN and left the lock off", AppLockSetupFlow.onServerToolsShown(prefs))
+    }
+
+    @Test
+    fun `the switch does not say that checks end when they go on`() {
+        prefs.showServerTools = true
+        prefs.isLockEnabled = false
+        prefs.periodicSyncEnabled = true
+        prefs.keepServerChecks = true
+        show()
+        composeRule.onNodeWithContentDescription("Settings").performClick()
+        settle()
+        assertEquals(1, texts("Show server tools"))
+        assertEquals(0, texts("nothing is checked", substring = true))
+    }
+
+    // ---------- secrets that cannot be read ----------
+
+    /** Storage of an installation with an SSH key, which the phone does not decrypt while [isBusy]. */
+    private fun withKeystore(isBusy: () -> Boolean, block: (SecurityPreferences) -> Unit) {
+        val good = com.opsdeck.app.model.SoftwareAesGcmBackend(javax.crypto.KeyGenerator.getInstance("AES").apply { init(256) }.generateKey())
+        val backend = object : com.opsdeck.app.model.PrefsCipherBackend {
+            override fun encrypt(plaintext: String) = good.encrypt(plaintext)
+            override fun decrypt(stored: String): String? = if (isBusy()) throw java.security.UnrecoverableKeyException("busy") else good.decrypt(stored)
+        }
+        val backing = ctx.getSharedPreferences("vpn_only_keystore", Context.MODE_PRIVATE)
+        com.opsdeck.app.model.KeystoreEncryptedPrefs(backing, backend).edit().putString("ssh_private_key", "key").commit()
+        val field = SecurityPreferences::class.java.getDeclaredField("prefs").apply { isAccessible = true }
+        val before = field.get(prefs)
+        field.set(prefs, com.opsdeck.app.model.KeystoreEncryptedPrefs(backing, backend))
+        try {
+            block(prefs)
+        } finally {
+            field.set(prefs, before)
+            backing.edit().clear().commit()
+        }
+    }
+
+    @Test
+    fun `nothing is decided while a saved login cannot be read`() {
+        var isBusy = true
+        withKeystore({ isBusy }) { prefs ->
+            assertTrue(prefs.areSecretsUnreadable())
+            AppMode.setUp(ctx, isFresh = false)
+            assertTrue("the tabs stay", prefs.showServerTools)
+            assertFalse(prefs.nonSecretStore.contains("show_server_tools"))
+            isBusy = false
+            assertFalse(prefs.areSecretsUnreadable())
+            AppMode.setUp(ctx, isFresh = false)
+            assertTrue("the key means servers", prefs.showServerTools)
+            assertTrue(prefs.nonSecretStore.contains("show_server_tools"))
+        }
+    }
+
+    @Test
+    fun `a new phone without a working Keystore starts without a lock, one with saved secrets keeps it`() {
+        fun set(value: Boolean) = SecurityPreferences::class.java.getDeclaredField("isSecretWriteBlocked").apply { isAccessible = true }.setBoolean(null, value)
+        val secure = ctx.getSharedPreferences(PersistedStoreRegistry.SECURE, Context.MODE_PRIVATE)
+        try {
+            set(true)
+            secure.edit().putString("ssh_private_key", "sealed").commit()
+            AppMode.setUp(ctx, isFresh = true)
+            assertTrue("an old installation looks new then", prefs.isLockEnabled)
+            assertFalse(prefs.nonSecretStore.contains("show_server_tools"))
+            secure.edit().clear().commit()
+            AppMode.setUp(ctx, isFresh = true)
+            assertFalse(prefs.isLockEnabled)
+            assertFalse(prefs.showServerTools)
+        } finally {
+            set(false)
+            secure.edit().clear().commit()
+        }
     }
 
     @Test

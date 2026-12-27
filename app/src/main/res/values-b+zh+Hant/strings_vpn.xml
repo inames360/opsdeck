@@ -445,6 +445,7 @@
     <string name="adb_today_title">今天封鎖</string>
     <string name="adb_today_none">暫時沒有</string>
     <string name="adb_today_hint">最新的在最上面。網站或 App 需要時可以允許。</string>
+    <string name="adb_today_until_reconnect">重新連線後才會繼續計數，封鎖仍然有效。</string>
     <string name="adb_today_unavailable">這部手機無法計數，封鎖仍然有效。</string>
     <string name="vpn_setup_title">三步就能用</string>
     <string name="vpn_setup_server">加入 VPN 伺服器</string>

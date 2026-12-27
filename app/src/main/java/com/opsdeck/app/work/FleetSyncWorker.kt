@@ -352,11 +352,12 @@ class FleetSyncWorker(
                 return false
             }
 
+            val openAlerts = com.opsdeck.app.MainActivity.pageIntent(applicationContext, com.opsdeck.app.MainActivity.ServerPage.ALERTS)
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP or android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP)
             val openIntent = android.app.PendingIntent.getActivity(
                 applicationContext,
                 NOTIFICATION_ID_CRITICAL,
-                com.opsdeck.app.MainActivity.alertsIntent(applicationContext)
-                    .addFlags(android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP or android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP),
+                openAlerts,
                 android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
             )
 

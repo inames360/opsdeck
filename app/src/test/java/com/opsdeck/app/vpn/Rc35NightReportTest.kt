@@ -164,4 +164,13 @@ class Rc35NightReportTest {
         val text = VpnReport.hideAddresses("SSH edge-1 closed, edge-10 stays, hk ok, HKT mobile", VpnSettings(), listOf("edge-1", "HK", ""))
         assertEquals("SSH [host] closed, edge-10 stays, [host] ok, HKT mobile", text)
     }
+
+    @Test
+    fun `the report hides a server host in other letters, which is also the name of a server without one`() {
+        val link = "vless://11111111-2222-3333-4444-555555555555@节点.example.net:443?security=tls&type=ws"
+        val name = checkNotNull(XrayConfigBuilder.parseProxyUri(link)).remark
+        val text = VpnReport.hideAddresses("$name failed: dial ${java.net.IDN.toASCII("节点")}.example.net", VpnSettings(profiles = listOf(VpnProfile(id = "a", name = name, vlessUri = link))))
+        assertFalse(text, text.contains("节点"))
+        assertFalse(text, text.contains("xn--"))
+    }
 }

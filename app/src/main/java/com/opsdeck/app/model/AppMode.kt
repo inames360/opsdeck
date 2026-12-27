@@ -2,6 +2,7 @@ package com.opsdeck.app.model
 
 import android.content.Context
 import com.opsdeck.app.config.AppCatalog
+import com.opsdeck.app.config.PersistedStoreRegistry
 
 /** What the app lock covers. */
 enum class LockScope { APP, SERVER_TOOLS }
@@ -18,7 +19,7 @@ object AppMode {
         val prefs = AppContainer.get(context).securityPreferences
         if (prefs.nonSecretStore.contains(NonSecretSettingsStore.KEY_SHOW_SERVER_TOOLS)) return
         // The phone does not hand out the saved logins right now. Everything stays as it was, and the next start decides
-        if (prefs.areSecretsUnreadable()) return
+        if (prefs.areSecretsUnreadable() && !(isFresh && hasNoSecrets(context))) return
         val managesServers = managesServers(context, prefs)
         if (isFresh && !managesServers && prefs.pinState == SecurityPreferences.PinState.DEFAULT_PIN) {
             // Nothing to protect yet, and a lock with the default PIN protects nothing. Showing the tools offers a PIN.
@@ -29,6 +30,10 @@ object AppMode {
         prefs.isVpnSetupDone = vpn.adBlockOnlyMode || vpn.profiles.any { it.vlessUri.isNotBlank() }
         prefs.showServerTools = managesServers
     }
+
+    /** Read past the encryption, which may not work on this phone at all. Without it an old installation looks like a new one. */
+    private fun hasNoSecrets(context: Context): Boolean =
+        context.getSharedPreferences(PersistedStoreRegistry.SECURE, Context.MODE_PRIVATE).all.isEmpty()
 
     /** Something for servers is set up here, so the tools must not stay out of sight. */
     fun managesServers(context: Context, prefs: SecurityPreferences): Boolean =
