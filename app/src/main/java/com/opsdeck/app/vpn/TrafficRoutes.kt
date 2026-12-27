@@ -16,7 +16,7 @@ import java.net.InetSocketAddress
 @Immutable
 data class TrafficRoute(
     @SerializedName("kind") val kind: TrafficKind,
-    /** Empty = like all other traffic, [DIRECT], or the country code of the servers to use. */
+    /** Empty = like all other traffic, [DIRECT], [MAIN_SERVER], or the country code of the servers to use. */
     @SerializedName("target") val target: String = "",
     /** The user's changes to the apps found automatically, so an AI app installed later still joins. */
     @SerializedName("addedApps") val addedApps: List<String> = emptyList(),
@@ -24,10 +24,19 @@ data class TrafficRoute(
     @SerializedName("sites") val sites: List<String> = emptyList()
 ) {
     val isDirect: Boolean get() = target == DIRECT
-    val country: String? get() = target.takeIf { it.isNotEmpty() && it != DIRECT }
+    val country: String? get() = target.takeIf { it.isNotEmpty() && it != DIRECT && it != MAIN_SERVER }
 
     companion object {
         const val DIRECT = "DIRECT"
+
+        /** The VPN server in use, for when all other traffic goes direct. */
+        const val MAIN_SERVER = "VPN"
+
+        /** Anything but a known target counts as "like all other traffic". */
+        internal fun cleanTarget(raw: String?): String {
+            val target = raw?.trim()?.uppercase().orEmpty()
+            return if (target == DIRECT || (target.length in 2..3 && target.all { it in 'A'..'Z' })) target else ""
+        }
     }
 }
 
@@ -56,7 +65,7 @@ fun VpnSettings.withTrafficRoutes(on: Boolean): VpnSettings {
 }
 
 /** Countries the AI services accept, nearest to China and Hong Kong first. */
-private val AI_COUNTRIES = listOf("JP", "SG", "TW", "KR", "US", "GB", "DE")
+internal val AI_COUNTRIES = listOf("JP", "SG", "TW", "KR", "US", "GB", "DE")
 
 /** The usable servers of [country], best first: the one in use, then by the last measured delay, unreachable ones last. */
 fun VpnSettings.serversIn(country: String, main: VpnProfile?): List<VpnProfile> =
@@ -111,7 +120,11 @@ fun VpnSettings.withRoutedSite(kind: TrafficKind, site: String): VpnSettings =
     }
 
 /** True when the VPN sends some traffic another way than the rest. */
-val VpnSettings.usesTrafficRoutes: Boolean get() = trafficRoutesEnabled && trafficRoutes.orEmpty().any { it.target.isNotEmpty() }
+val VpnSettings.usesTrafficRoutes: Boolean
+    get() = trafficRoutesEnabled && (restDirect || trafficRoutes.orEmpty().any { it.target.isNotEmpty() })
+
+/** True when only traffic with a route of its own uses a server. */
+val VpnSettings.sendsRestDirect: Boolean get() = trafficRoutesEnabled && restDirect
 
 /** What Xray needs for the routes in use. [appIds] is the Android app ID of every installed package. */
 fun VpnSettings.trafficRouteRules(main: VpnProfile, appIds: Map<String, Int>, selfPackage: String): List<TrafficRouteRule> {
@@ -120,9 +133,13 @@ fun VpnSettings.trafficRouteRules(main: VpnProfile, appIds: Map<String, Int>, se
         val country = route.country
         TrafficRouteRule(
             kind = route.kind,
-            exit = if (country == null) RouteExit.Direct else RouteExit.Country(country, serversIn(country, main).withoutDeadBackups().map {
-                RouteServer(it.vlessUri, it.cdnAddressOverride, it.cdnPortOverride, isMain = it.id == main.id)
-            }),
+            exit = when {
+                route.target == TrafficRoute.MAIN_SERVER -> RouteExit.MainServer
+                country == null -> RouteExit.Direct
+                else -> RouteExit.Country(country, serversIn(country, main).withoutDeadBackups().map {
+                    RouteServer(it.vlessUri, it.cdnAddressOverride, it.cdnPortOverride, isMain = it.id == main.id)
+                })
+            },
             appIds = appsOf(route.kind, appIds.keys, selfPackage).mapNotNull { appIds[it] }.distinct().sorted(),
             sites = route.sites
         )

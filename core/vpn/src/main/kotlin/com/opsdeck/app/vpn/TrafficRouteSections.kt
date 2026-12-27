@@ -17,6 +17,9 @@ data class RouteServer(
 sealed interface RouteExit {
     data object Direct : RouteExit
 
+    /** The VPN server in use, for traffic that needs it while everything else goes direct. */
+    data object MainServer : RouteExit
+
     /**
      * Only the servers of one country, best first; the second one stands in while the first cannot be reached.
      * With no usable server the traffic is refused, so it never leaves from another country.
@@ -71,6 +74,7 @@ internal class TrafficRouteSections(val rules: List<TrafficRouteRule>) {
         remove("outboundTag")
         when (exit) {
             RouteExit.Direct -> addProperty("outboundTag", "direct")
+            RouteExit.MainServer -> addProperty("outboundTag", "proxy")
             is RouteExit.Country -> {
                 val code = exit.code.trim().lowercase()
                 if (code in withBackup) addProperty("balancerTag", "${TrafficRouteTags.PREFIX}$code")

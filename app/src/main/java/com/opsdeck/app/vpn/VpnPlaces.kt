@@ -1,0 +1,116 @@
+package com.opsdeck.app.vpn
+
+import android.content.Context
+import android.telephony.TelephonyManager
+import androidx.compose.runtime.Immutable
+import com.google.gson.annotations.SerializedName
+
+/** Where the user is. Each place needs other routes, see [withPlace]. */
+enum class VpnPlace {
+    /** Behind the firewall: only China is reached directly. */
+    MAINLAND,
+
+    /** Only AI needs a server, because it refuses Hong Kong. */
+    HONG_KONG,
+
+    /** Only Hong Kong needs a server. */
+    ABROAD
+}
+
+/** The routes the user changed for a place they are not in now. */
+@Immutable
+data class PlaceRoutes(
+    @SerializedName("place") val place: VpnPlace,
+    /** [TrafficRoute.target] of each kind. */
+    @SerializedName("ai") val ai: String = "",
+    @SerializedName("hongKong") val hongKong: String = "",
+    @SerializedName("china") val china: String = "",
+    @SerializedName("restDirect") val restDirect: Boolean = false
+) {
+    fun targetOf(kind: TrafficKind): String = when (kind) {
+        TrafficKind.AI -> ai
+        TrafficKind.HONG_KONG -> hongKong
+        TrafficKind.CHINA -> china
+    }
+}
+
+/** The place whose routes are in use; null when none was chosen or the routes are off. */
+val VpnSettings.activePlace: VpnPlace? get() = place.takeIf { trafficRoutesEnabled }
+
+/** The usual routes of [place], as far as there are servers for them. */
+internal fun VpnSettings.usualRoutes(place: VpnPlace): PlaceRoutes {
+    val countries = routeCountries()
+    val ai = AI_COUNTRIES.firstOrNull { it in countries }
+    val hongKong = if ("HK" in countries) "HK" else ""
+    return when (place) {
+        VpnPlace.MAINLAND -> PlaceRoutes(place, ai.orEmpty(), hongKong, TrafficRoute.DIRECT)
+        VpnPlace.HONG_KONG -> PlaceRoutes(
+            place = place,
+            ai = ai ?: countries.firstOrNull { it != "HK" && it != "CN" } ?: TrafficRoute.MAIN_SERVER,
+            hongKong = TrafficRoute.DIRECT,
+            china = TrafficRoute.DIRECT,
+            restDirect = true
+        )
+        VpnPlace.ABROAD -> PlaceRoutes(place, TrafficRoute.DIRECT, hongKong, TrafficRoute.DIRECT, restDirect = true)
+    }
+}
+
+private fun VpnSettings.currentRoutes(place: VpnPlace): PlaceRoutes = PlaceRoutes(
+    place, routeOf(TrafficKind.AI).target, routeOf(TrafficKind.HONG_KONG).target, routeOf(TrafficKind.CHINA).target, restDirect
+)
+
+/** False when the user changed the routes of [place], which is in use. */
+fun VpnSettings.hasUsualRoutes(place: VpnPlace): Boolean = currentRoutes(place) == usualRoutes(place)
+
+/**
+ * Switches to the routes of [next] and keeps the ones of the place before, if the user changed them. The user's own apps
+ * and sites belong to a kind of traffic, so they stay the same everywhere. Ads are blocked in every place.
+ */
+fun VpnSettings.withPlace(next: VpnPlace): VpnSettings {
+    // Routes set up before there were places are the ones for the mainland
+    val before = place ?: VpnPlace.MAINLAND.takeIf { trafficRoutes != null }
+    val kept = placeRoutes.orEmpty().filter { it.place != before }.toMutableList()
+    if (before != null) currentRoutes(before).takeIf { it != usualRoutes(before) }?.let { kept += it }
+    val routes = if (before == next) currentRoutes(next) else kept.find { it.place == next } ?: usualRoutes(next)
+    return TrafficKind.entries.fold(this) { settings, kind -> settings.withRoute(settings.routeOf(kind).copy(target = routes.targetOf(kind))) }.copy(
+        place = next,
+        placeRoutes = kept,
+        placeKept = null,
+        restDirect = routes.restDirect,
+        trafficRoutesEnabled = true,
+        adBlockEnabled = true
+    )
+}
+
+/** The place to offer, or null: nothing known, already there, or the user wants to stay with the present one. */
+fun VpnSettings.placeToOffer(found: VpnPlace?): VpnPlace? {
+    val current = activePlace ?: return null
+    return found?.takeIf { it != current && it != placeKept }
+}
+
+@Suppress("USELESS_ELVIS", "SENSELESS_COMPARISON", "UNNECESSARY_SAFE_CALL")
+internal fun cleanPlaceRoutes(routes: List<PlaceRoutes?>?): List<PlaceRoutes>? =
+    routes?.mapNotNull { saved ->
+        if (saved == null || saved.place == null) null
+        else saved.copy(
+            ai = TrafficRoute.cleanTarget(saved.ai), hongKong = TrafficRoute.cleanTarget(saved.hongKong), china = TrafficRoute.cleanTarget(saved.china)
+        )
+    }?.distinctBy { it.place }
+
+/** Reads the country of the mobile network. That needs no permission and no location; Wi-Fi alone tells nothing. */
+object PlaceFinder {
+    data class Found(val place: VpnPlace, /** A foreign SIM: its mobile data usually leaves from its home country. */ val isRoaming: Boolean)
+
+    fun find(context: Context): Found? {
+        val phone = context.getSystemService(TelephonyManager::class.java) ?: return null
+        val place = placeOf(phone.networkCountryIso.orEmpty()) ?: return null
+        return Found(place, phone.isNetworkRoaming)
+    }
+
+    internal fun placeOf(countryIso: String): VpnPlace? = when (countryIso.trim().lowercase()) {
+        "" -> null
+        "cn" -> VpnPlace.MAINLAND
+        "hk" -> VpnPlace.HONG_KONG
+        else -> VpnPlace.ABROAD
+    }
+}

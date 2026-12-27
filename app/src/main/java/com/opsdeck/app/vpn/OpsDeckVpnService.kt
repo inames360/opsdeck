@@ -376,7 +376,7 @@ class OpsDeckVpnService : VpnService() {
             stopCoreKeepTun()
             val endpoints = VpnServiceRuntimeSupport.allocateSessionProxyEndpoints(settings.allowLanProxy, isAdBlockOnly, isProxyOnly)
             val lanPorts = endpoints.lanPorts
-            val localProxy = endpoints.localHttp
+            val localProxy = endpoints.localHttp.copy(restDirect = !isAdBlockOnly && settings.sendsRestDirect)
             activeLocalHttpProxy = localProxy
 
             val resolvedAb = abInputs ?: VpnServiceRuntimeSupport.AdBlockRuntimeInputs(emptyList(), false, false, 0)
@@ -462,7 +462,7 @@ class OpsDeckVpnService : VpnService() {
                     labels = labels.copy(lanSocksPort = lanPorts.socksPort, lanHttpPort = lanPorts.httpPort),
                     statusMessage = VpnCoreLaunchSupport.connectedStatusMessage(
                         isAdBlockOnly, isProxyOnly, routingMode, adBlockOn, settings.lowPowerBatteryMode,
-                        lanPorts.httpPort, endpoints.localSocksPort, localProxy.port
+                        lanPorts.httpPort, endpoints.localSocksPort, localProxy.port, localProxy.restDirect
                     ) + VpnCoreLaunchSupport.lockdownNote(isLockedDown, settings),
                     nowMs = System.currentTimeMillis(),
                     initialMeasuredDelay = initialMeasuredDelay,
@@ -724,7 +724,9 @@ class OpsDeckVpnService : VpnService() {
         val username: String = "",
         val password: String = "",
         /** Second login of the same proxy, so routing can tell SSH from the app's other requests. */
-        val sshUsername: String = ""
+        val sshUsername: String = "",
+        /** Only traffic with a route of its own uses a server now. */
+        val restDirect: Boolean = false
     )
 
     companion object {

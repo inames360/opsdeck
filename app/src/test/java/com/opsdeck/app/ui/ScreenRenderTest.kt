@@ -57,6 +57,7 @@ import com.opsdeck.app.vpn.VpnConnectionState
 import com.opsdeck.app.vpn.OpsDeckVpnService
 import com.opsdeck.app.vpn.VpnProfile
 import com.opsdeck.app.vpn.VpnSettings
+import com.opsdeck.app.vpn.withPlace
 import java.io.File
 import java.net.InetSocketAddress
 import java.net.Socket
@@ -424,6 +425,8 @@ class ScreenRenderTest {
         rule: com.opsdeck.app.vpn.VpnServerSwitchRule = com.opsdeck.app.vpn.VpnServerSwitchRule.MANUAL_FAILOVER,
         apps: com.opsdeck.app.vpn.PerAppProxyMode = com.opsdeck.app.vpn.PerAppProxyMode.ALL_APPS,
         routes: List<com.opsdeck.app.vpn.TrafficRoute>? = null,
+        place: com.opsdeck.app.vpn.VpnPlace? = null,
+        network: String = "",
         interact: () -> Unit = {}
     ) {
         OpsDeckVpnService.resetStateForTests()
@@ -435,6 +438,7 @@ class ScreenRenderTest {
             "com.tencent.mm" to "WeChat", "com.eg.android.AlipayGphone" to "Alipay", "com.example.notes" to "Field notes"
         )
         androidx.work.testing.WorkManagerTestInitHelper.initializeTestWorkManager(context)
+        org.robolectric.Shadows.shadowOf(context.getSystemService(android.telephony.TelephonyManager::class.java)).setNetworkCountryIso(network)
         val now = System.currentTimeMillis()
         val profiles = listOf(
             Triple("Tokyo WS", "JP", 48L), Triple("Singapore gRPC backup", "SG", 212L), Triple("Frankfurt", "DE", -2L), Triple("Home relay", "", 0L)
@@ -453,7 +457,7 @@ class ScreenRenderTest {
                     com.opsdeck.app.vpn.CustomPerAppPreset("c1", "Work phone", com.opsdeck.app.vpn.PerAppProxyMode.ONLY_SELECTED, listOf("com.android.chrome", "com.google.android.gm"))
                 ),
                 customBlockedDomains = listOf("ads.example.com"), customAllowedDomains = listOf("shop.example.com")
-            )
+            ).let { if (place == null) it else it.withPlace(place) }
         )
         render(name, mode, interact = {
             page?.let { clickText(composeRule.activity.getString(it)) }
@@ -472,6 +476,11 @@ class ScreenRenderTest {
 
     @Test fun vpnDark() = renderVpn("vpn_home", ThemeMode.DARK)
     @Test fun vpnLight() = renderVpn("vpn_home", ThemeMode.LIGHT)
+    @Test fun vpnPlaceHongKong() = renderVpn("vpn_place_hk", ThemeMode.DARK, place = com.opsdeck.app.vpn.VpnPlace.HONG_KONG)
+    @Test @Config(qualifiers = "b+zh+Hant-w400dp-h860dp-xhdpi")
+    fun vpnPlaceOfferChinese() = renderVpn("vpn_place_offer_zh", ThemeMode.DARK, place = com.opsdeck.app.vpn.VpnPlace.ABROAD, network = "cn")
+    @Test @Config(qualifiers = "w400dp-h2000dp-xhdpi")
+    fun vpnRoutesHongKong() = renderVpn("vpn_routes_hk", ThemeMode.LIGHT, R.string.vpn_page_routes, place = com.opsdeck.app.vpn.VpnPlace.HONG_KONG)
     private val threeRoutes = listOf(
         com.opsdeck.app.vpn.TrafficRoute(com.opsdeck.app.vpn.TrafficKind.AI, "JP", sites = listOf("ai.example.com")),
         com.opsdeck.app.vpn.TrafficRoute(com.opsdeck.app.vpn.TrafficKind.HONG_KONG, "HK", addedApps = listOf("com.example.notes")),

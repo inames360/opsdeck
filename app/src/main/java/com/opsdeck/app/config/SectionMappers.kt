@@ -26,7 +26,7 @@ object SectionMappers {
     private val nullSafeGson = com.opsdeck.app.model.JsonCodecs.nullSafe
 
     /** VpnSettings fields that are runtime state, never part of the config. */
-    val VPN_RUNTIME_SETTINGS_FIELDS = setOf("adBlockLastUpdatedMs")
+    val VPN_RUNTIME_SETTINGS_FIELDS = setOf("adBlockLastUpdatedMs", "placeKept")
     private val VPN_SECTION_EXCLUDED = setOf("profiles", "activeProfileId") + VPN_RUNTIME_SETTINGS_FIELDS
 
     // ---------- fleet ----------
@@ -252,7 +252,8 @@ object SectionMappers {
             customAdBlockListUrls = (
                 decoded.customAdBlockListUrls + secret?.adBlockListUrls.orEmpty() + existing.customAdBlockListUrls.filter(::hasCredentials)
                 ).distinct(),
-            adBlockLastUpdatedMs = existing.adBlockLastUpdatedMs
+            adBlockLastUpdatedMs = existing.adBlockLastUpdatedMs,
+            placeKept = existing.placeKept
         )
         return VpnImportResult(result, skipped, skippedNames)
     }

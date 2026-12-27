@@ -453,10 +453,8 @@ class SecurityPreferences(context: Context) {
     private fun cleanTrafficRoutes(routes: List<com.opsdeck.app.vpn.TrafficRoute?>?): List<com.opsdeck.app.vpn.TrafficRoute>? =
         routes?.mapNotNull { route ->
             if (route == null || route.kind == null) return@mapNotNull null
-            val target = route.target?.trim()?.uppercase().orEmpty()
-            val isKnown = target == com.opsdeck.app.vpn.TrafficRoute.DIRECT || (target.length in 2..3 && target.all { it in 'A'..'Z' })
             route.copy(
-                target = if (isKnown) target else "",
+                target = com.opsdeck.app.vpn.TrafficRoute.cleanTarget(route.target),
                 addedApps = cleanStrings(route.addedApps),
                 removedApps = cleanStrings(route.removedApps),
                 sites = cleanStrings(route.sites).mapNotNull { com.opsdeck.app.vpn.AdBlockListManager.normalizeCustomDomain(it) }.distinct()
@@ -535,6 +533,7 @@ class SecurityPreferences(context: Context) {
             chooserSwitchesOff = base.chooserSwitchesOff?.let(::cleanStrings),
             customPerAppPresets = safeCustomPresets,
             trafficRoutes = cleanTrafficRoutes(base.trafficRoutes),
+            placeRoutes = com.opsdeck.app.vpn.cleanPlaceRoutes(base.placeRoutes),
             switchRule = base.switchRule ?: com.opsdeck.app.vpn.VpnServerSwitchRule.MANUAL_FAILOVER,
             preferredCountryCode = base.preferredCountryCode ?: "",
             autoCheckIntervalMinutes = com.opsdeck.app.vpn.VpnAutoCheckInterval.fromMinutes(base.autoCheckIntervalMinutes).minutes,

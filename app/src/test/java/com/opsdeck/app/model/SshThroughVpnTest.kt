@@ -72,8 +72,8 @@ class SshThroughVpnTest {
         useVpn(sessionId = 1)
     }
 
-    private fun useVpn(sessionId: Long) {
-        val route = SshVpnDialer.VpnRoute(proxy.localPort, "sbx-ssh", "secret", sessionId)
+    private fun useVpn(sessionId: Long, prefersDirect: Boolean = false) {
+        val route = SshVpnDialer.VpnRoute(proxy.localPort, "sbx-ssh", "secret", sessionId, prefersDirect)
         SshVpnDialer.routeProvider = { route }
     }
 
@@ -150,6 +150,24 @@ class SshThroughVpnTest {
         assertThrows(Exception::class.java) { login() }
         SshVpnDialer.dial(host, 22, 3_000).socket.close()
         assertEquals(2, requests.size)
+    }
+
+    @Test
+    fun `where other traffic goes direct SSH does too and uses the VPN only when that fails`() {
+        directWorks = true
+        useVpn(sessionId = 3, prefersDirect = true)
+        assertFalse(SshVpnDialer.dial(host, 22, 3_000).also { it.socket.close() }.viaVpn)
+        assertTrue(requests.isEmpty())
+
+        // A firewall lets the connection open and stops the login
+        SshVpnDialer.forgetDirect(host, 22)
+        assertTrue(SshVpnDialer.dial(host, 22, 3_000).also { it.socket.close() }.viaVpn)
+
+        useVpn(sessionId = 4, prefersDirect = true)
+        directWorks = false
+        val before = directDials.size
+        repeat(2) { assertTrue(SshVpnDialer.dial(host, 22, 3_000).also { it.socket.close() }.viaVpn) }
+        assertEquals("the way that worked is remembered", before + 1, directDials.size)
     }
 
     @Test

@@ -27,6 +27,7 @@ import com.opsdeck.app.vpn.VpnProfile
 import com.opsdeck.app.vpn.VpnRoutingMode
 import com.opsdeck.app.vpn.VpnSettings
 import com.opsdeck.app.vpn.XrayConfigBuilder
+import com.opsdeck.app.vpn.sendsRestDirect
 
 /** Which traffic uses the VPN. A choice is saved at once; a running tunnel takes it over with the button. */
 @OptIn(ExperimentalLayoutApi::class)
@@ -43,6 +44,14 @@ internal fun VpnTrafficSheet(
     AppBottomSheet(onDismiss = onDismiss) {
         SheetHeader(title = stringResource(R.string.vpn_traffic_title), onClose = onDismiss)
         Column(modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+            if (settings.sendsRestDirect) {
+                Text(
+                    text = stringResource(R.string.vpn_traffic_rest_direct),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = AppColors.warning,
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp)
+                )
+            }
             val ownMode = overridingServer?.routingModeOverride
             if (ownMode != null) {
                 Text(

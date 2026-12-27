@@ -419,4 +419,25 @@
     <string name="vpn_background_ended_body">VPN 開啟期間，App 在 %1$s 被系統關閉。請把 OpsDeck 設為不受電池限制，讓 VPN 保持連線。</string>
     <string name="vpn_background_ended_body_autostart">VPN 開啟期間，App 在 %1$s 被系統關閉。如果手機有「自動啟動」或「背景執行」的設定，請允許 OpsDeck。</string>
     <string name="vpn_background_hide">隱藏</string>
+    <string name="vpn_route_main_server">使用中的 VPN 伺服器</string>
+    <string name="vpn_route_rest">其他流量</string>
+    <string name="vpn_route_rest_hint">經過 VPN 伺服器，依照「經過 VPN 的流量」的設定。</string>
+    <string name="vpn_route_rest_direct_hint">直接連線，不經過伺服器，仍然會封鎖廣告。</string>
+    <string name="vpn_traffic_routes_only">只限已分流的部分</string>
+    <string name="vpn_traffic_rest_direct">其他流量目前直接連線，所以這裡的選擇不會生效。請到「分流」頁更改。</string>
+    <string name="vpn_place_title">我在哪裡</string>
+    <string name="vpn_place_mainland">內地</string>
+    <string name="vpn_place_hong_kong">香港</string>
+    <string name="vpn_place_abroad">國外</string>
+    <string name="vpn_place_hint">選擇地點就會設定好線路，每個地點都會封鎖廣告。</string>
+    <string name="vpn_place_mainland_hint">中國網站和 App 直接連線，其他都經過伺服器。</string>
+    <string name="vpn_place_hong_kong_hint">只有 AI 經過伺服器，其他都直接連線。</string>
+    <string name="vpn_place_abroad_hint">只有香港網站和 App 經過伺服器，其他都直接連線。</string>
+    <string name="vpn_place_no_hk_server">目前沒有香港伺服器，所以香港網站和 App 跟其他流量一樣。</string>
+    <string name="vpn_place_own">你更改過：%1$s</string>
+    <string name="vpn_place_offer">手機網絡現在位於：%1$s</string>
+    <string name="vpn_place_offer_roaming">外地 SIM 卡的流動數據通常不受防火牆限制。如果使用 Wi-Fi，請切換。</string>
+    <string name="vpn_place_stay">保持不變</string>
+    <string name="vpn_place_switch">切換到%1$s</string>
+    <string name="vpn_place_abroad_no_hk">目前沒有香港伺服器，所以全部直接連線。</string>
 </resources>

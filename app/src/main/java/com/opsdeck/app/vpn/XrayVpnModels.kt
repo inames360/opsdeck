@@ -152,6 +152,14 @@ data class VpnSettings(
     @SerializedName("trafficRoutesEnabled") val trafficRoutesEnabled: Boolean = false,
     /** Null = never set up, so turning it on suggests the usual ones. */
     @SerializedName("trafficRoutes") val trafficRoutes: List<TrafficRoute>? = null,
+    /** With the routes on: all other traffic goes direct, and only the kinds above use a server. */
+    @SerializedName("restDirect") val restDirect: Boolean = false,
+    /** Where the user is; null = never chosen. */
+    @SerializedName("place") val place: VpnPlace? = null,
+    /** The user's changed routes of the other places. */
+    @SerializedName("placeRoutes") val placeRoutes: List<PlaceRoutes>? = null,
+    /** The user was offered this place and stays with [place]. */
+    @SerializedName("placeKept") val placeKept: VpnPlace? = null,
     /** Shorter idle-connection timeouts, fewer server tests and traffic samples, and host sync at most every 60 minutes. */
     @SerializedName("lowPowerBatteryMode") val lowPowerBatteryMode: Boolean = true,
     /** Live top-bar notification showing real-time Proxy vs Non-Proxy (Direct) speeds (pauses when screen is off). */

@@ -5,6 +5,15 @@ All notable changes to OpsDeck are documented here. Versions follow `MAJOR.MINOR
 stage*100 + N` (stage 0 = pre, 1 = rc, 2 = final). Pre-releases up to 1.0.0-pre.99 used
 `major*1_000_000 + minor*10_000 + patch*100 + N`, which had no room after pre.99.
 
+## 1.1.0-rc.1 (versionCode 10100101) — 2026-12-27 — RELEASE CANDIDATE
+The VPN page asks where you are and sets the routes for that place. Until you choose a place, nothing changes. Configuration files of 1.0 can be imported. Checked in tests and with the same Xray version, not on a physical device.
+- VPN: "Where are you?" on the VPN page. Mainland: China direct, AI and Hong Kong through their own servers, everything else through the VPN server. Hong Kong: only AI through a server, everything else direct. Abroad: only Hong Kong through a server, everything else direct. Ads are blocked in all three.
+- VPN: one tap is enough. A running VPN connects again with the new routes at once. Routes you change are kept for each place. Routes from before this version become the ones for the mainland.
+- VPN: after a trip the VPN page offers the new place, read from the country of the mobile network. It needs no permission and never switches by itself. On Wi-Fi without a mobile network it says nothing.
+- Different routes: "Everything else" can go direct. Site names are then looked up directly too, so sites answer with a server near you. While it is on, a kind of traffic can also be sent to the VPN server in use.
+- SSH: while everything else goes direct, SSH does too, and uses the VPN server when the direct way fails.
+- Configuration files hold the place, its routes and "Everything else".
+
 ## 1.0.1-rc.2 (versionCode 10001102) — 2026-12-27 — RELEASE CANDIDATE
 Only the SSH library changes, to JSch 2.28.10. Saved settings and configuration files stay as they are. Checked in tests and with a local SSH server, not on a physical device.
 - SSH: when much output arrived faster than the app read it, a part could be missing without an error. The versions before had this too, also 1.0.0.

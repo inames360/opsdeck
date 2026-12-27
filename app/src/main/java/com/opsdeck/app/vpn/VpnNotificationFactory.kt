@@ -42,7 +42,8 @@ internal object VpnNotificationFactory {
         }
     }
 
-    fun shortRoutingLabel(routingMode: VpnRoutingMode): String = routingMode.shortLabel
+    fun shortRoutingLabel(routingMode: VpnRoutingMode): String =
+        if (OpsDeckVpnService.activeLocalHttpProxy.restDirect) "Chosen routes" else routingMode.shortLabel
 
     fun buildForegroundNotification(
         context: Context,
