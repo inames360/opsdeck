@@ -98,7 +98,7 @@ class Pre78VpnFailoverAndTimelineTest {
 
     @Test
     fun eventTimelineEnforcesCapAssignsUniqueSeqAndRedactsSecrets() {
-        repeat(45) { idx ->
+        repeat(VpnEventTimeline.MAX_EVENTS + 15) { idx ->
             VpnEventTimeline.record(
                 kind = VpnEventKind.WATCHDOG,
                 profileName = "Node-$idx",

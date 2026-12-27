@@ -209,6 +209,7 @@ internal fun VpnTunnelOverlayDialogs(
             VpnRecoverySheet(
                 activeProfileName = recoveryRuntime.activeProfileName.ifBlank { recoveryProfile?.name.orEmpty() },
                 probeTestUrl = settings.probeTestUrl.ifBlank { VpnServerSwitchEngine.DEFAULT_PROBE_URL },
+                settings = settings,
                 onReconnect = { onRequestConnect(recoveryProfile?.id, false) },
                 onOpenSniTester = onOpenSniTester,
                 onEditActiveProfile = onEditActiveProfile,

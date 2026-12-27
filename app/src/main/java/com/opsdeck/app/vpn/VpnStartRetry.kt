@@ -31,6 +31,7 @@ internal class VpnStartRetry(
         val isLatest = startId == requests.latestStartId && currentCoroutineContext().isActive
         if (attempt.unattended && canRetry && isLatest && waitMs != null) {
             SafeLog.w(TAG, "Start failed, next try in ${waitMs / 1_000} s: ${snapshot.statusMessage}")
+            VpnEventTimeline.record(VpnEventKind.WATCHDOG, snapshot.activeProfileName, "Could not connect, next try in ${waitMs / 1_000} s: ${snapshot.statusMessage}")
             requests.waiting(snapshot.copy(state = VpnConnectionState.CONNECTING, statusMessage = "Trying again soon. ${snapshot.statusMessage}"))
             launch {
                 delay(waitMs)

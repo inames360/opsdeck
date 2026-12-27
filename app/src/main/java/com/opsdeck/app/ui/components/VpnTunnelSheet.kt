@@ -621,6 +621,15 @@ fun VpnControlPanel(
                             }
                         )
                     }
+                    item(key = "vpn_more_events") {
+                        AppCard(contentPadding = PaddingValues(0.dp)) {
+                            NavRow(
+                                title = stringResource(R.string.vpn_report_row),
+                                hint = stringResource(R.string.vpn_report_row_hint),
+                                onClick = { showRecoverySheet = true }
+                            )
+                        }
+                    }
                     item(key = "vpn_latency_history") { VpnLatencyHistoryCard(profiles = settings.profiles) }
                     item(key = "vpn_more_expert") {
                         SectionTitle(stringResource(R.string.vpn_expert_title), Modifier.padding(bottom = 4.dp))

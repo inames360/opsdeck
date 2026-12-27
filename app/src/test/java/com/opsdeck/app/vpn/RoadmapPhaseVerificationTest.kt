@@ -31,7 +31,7 @@ class RoadmapPhaseVerificationTest {
     @Test
     fun `VpnEventTimeline caps at MAX_EVENTS and returns newest first`() {
         VpnEventTimeline.clear()
-        for (i in 1..40) {
+        for (i in 1..VpnEventTimeline.MAX_EVENTS + 10) {
             VpnEventTimeline.record(
                 kind = VpnEventKind.CONNECTED,
                 profileName = "node-$i",
@@ -41,7 +41,7 @@ class RoadmapPhaseVerificationTest {
         }
         val list = VpnEventTimeline.events.value
         assertEquals(VpnEventTimeline.MAX_EVENTS, list.size)
-        assertEquals("node-40", list.first().profileName)
+        assertEquals("node-${VpnEventTimeline.MAX_EVENTS + 10}", list.first().profileName)
         assertEquals("node-11", list.last().profileName)
         VpnEventTimeline.clear()
     }

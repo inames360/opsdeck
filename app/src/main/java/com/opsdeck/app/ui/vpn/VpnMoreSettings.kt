@@ -1,12 +1,6 @@
 package com.opsdeck.app.ui.vpn
 
-import android.content.Context
-import android.content.Intent
-import android.net.Uri
-import android.os.PowerManager
-import android.provider.Settings
 import androidx.compose.ui.platform.LocalContext
-import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.opsdeck.app.ui.components.SwitchRow
 import com.opsdeck.app.ui.components.SegmentedChoice
 import com.opsdeck.app.R
@@ -222,13 +216,8 @@ internal fun VpnExpertCard(settings: VpnSettings, onPersistSettings: (VpnSetting
 @Composable
 private fun BatteryLimitRow() {
     val context = LocalContext.current
-    var isRestricted by remember { mutableStateOf(false) }
-    LifecycleResumeEffect(context) {
-        val power = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
-        isRestricted = power?.isIgnoringBatteryOptimizations(context.packageName) == false
-        onPauseOrDispose { }
-    }
-    if (!isRestricted) return
+    val limits = rememberBackgroundLimits()
+    if (!limits.isBatteryLimited && !limits.isBackgroundBlocked) return
     Spacer(Modifier.height(8.dp))
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -241,17 +230,7 @@ private fun BatteryLimitRow() {
             color = AppColors.textSecondary,
             modifier = Modifier.weight(1f)
         )
-        OutlinedButton(
-            onClick = {
-                // Some phones have no such page
-                runCatching { context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
-                    .recoverCatching {
-                        context.startActivity(
-                            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
-                        )
-                    }
-            }
-        ) {
+        OutlinedButton(onClick = { limits.openSettings(context) }) {
             Text(stringResource(R.string.vpn_battery_limit_open))
         }
     }

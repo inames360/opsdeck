@@ -63,9 +63,18 @@ internal class VpnAutoSwitchCoordinator(
         else VpnRouteChecker(clock, isScreenOn, isUnderlyingNetworkAvailable, read, saveDelays, testServers, testRoute)
     }
 
+    private var shownRoutesDown: List<String> = emptyList()
+
     private suspend fun checkRoutes(activeProfileId: String, sessionId: Long, requests: Channel<Boolean>) = routeChecker.run(
         activeProfileId, requests,
-        showDown = { down -> updateSessionState(sessionId) { if (it.routesDown == down) it else it.copy(routesDown = down) } },
+        showDown = { down ->
+            if (down != shownRoutesDown) VpnEventTimeline.record(
+                kind = if (down.isEmpty()) VpnEventKind.CHECK else VpnEventKind.WATCHDOG,
+                detail = if (down.isEmpty()) "All routes work again" else "No connection on the route to ${down.joinToString(", ")}"
+            )
+            shownRoutesDown = down
+            updateSessionState(sessionId) { if (it.routesDown == down) it else it.copy(routesDown = down) }
+        },
         restart = { server, country, delayMs ->
             VpnEventTimeline.record(
                 kind = VpnEventKind.WATCHDOG,
@@ -140,6 +149,7 @@ internal class VpnAutoSwitchCoordinator(
             val routeRequests = Channel<Boolean>(Channel.CONFLATED)
             val routeChecks = launch { checkRoutes(activeProfileId, sessionId, routeRequests) }
             var failedRounds = 0
+            var hadNoTraffic = false
             // When the last check found no traffic; 0 = nothing to retry. Retries do not wait for the user's interval.
             var retryFromMs = 0L
             fun scheduleRetry() {
@@ -171,6 +181,7 @@ internal class VpnAutoSwitchCoordinator(
                 // Pending forced check / network change / expired deferred failover or retry: skip the interval wait
                 val nowWait = clock()
                 var isWakeCheck = false
+                var pausedMs = 0L
                 val eventDueAtMs = minOf(if (deferredFailoverDueAtMs > 0L) deferredFailoverDueAtMs else Long.MAX_VALUE, retryDueAtMs())
                 val snapSettings = readSettings()
                 if (!forceCheckRequested.get() && !isNetworkDropDetected() && nowWait < eventDueAtMs && snapSettings.wish() == checkedWish) {
@@ -204,7 +215,8 @@ internal class VpnAutoSwitchCoordinator(
                     }
                     // Nothing reports a server that stopped or a tunnel that broke while the phone slept, so look once
                     // when it is used again, whatever the interval is
-                    isWakeCheck = wasWoken && (pm?.isInteractive ?: true) && clock() - lastLiveCheckAtMs >= WAKE_CHECK_AFTER_MS
+                    pausedMs = clock() - lastLiveCheckAtMs
+                    isWakeCheck = wasWoken && (pm?.isInteractive ?: true) && pausedMs >= WAKE_CHECK_AFTER_MS
                 }
                 val networkChanged = isNetworkDropDetected()
                 if (networkChanged) {
@@ -294,7 +306,23 @@ internal class VpnAutoSwitchCoordinator(
                     continue
                 }
 
-                suspend fun measureLiveResilient(): Long {
+                fun noteResult(ms: Long) {
+                    if (!isActive || !isLiveSession(sessionId)) return
+                    val why = when {
+                        networkChanged -> "Network changed: "
+                        isWakeCheck -> "Phone used again after ${pausedMs / 60_000L} min: "
+                        else -> ""
+                    }
+                    // The regular tests are only worth a line when the result changes
+                    if (why.isNotEmpty() || (ms > 0L) == hadNoTraffic) VpnEventTimeline.record(
+                        kind = if (ms > 0L) VpnEventKind.CHECK else VpnEventKind.WATCHDOG,
+                        profileName = settings.profiles.find { it.id == activeProfileId }?.name.orEmpty(),
+                        detail = why + if (ms > 0L) "the connection works ($ms ms)" else "no traffic"
+                    )
+                    hadNoTraffic = ms <= 0L
+                }
+
+                suspend fun testLive(): Long {
                     lastLiveCheckAtMs = clock()
                     val ms = VpnServiceRuntimeSupport.probeLiveTunnelDelay(
                         primaryUrl = testUrl,
@@ -308,6 +336,8 @@ internal class VpnAutoSwitchCoordinator(
                     }
                     return -1L
                 }
+
+                suspend fun measureLiveResilient(): Long = testLive().also(::noteResult)
 
                 trackProbeEnter()
                 try {
@@ -445,6 +475,7 @@ internal class VpnAutoSwitchCoordinator(
                     if (measured.values.none { it > 0L }) {
                         // Every server failed at once: almost certainly our own connectivity, not the fleet. Keep cached
                         // latencies (and the current server) and back off before retrying.
+                        if (failedRounds == 0) VpnEventTimeline.record(VpnEventKind.WATCHDOG, detail = "No server answers, trying again by itself")
                         applySessionHealth(sessionId) {
                             it.copy(
                                 lastAutoCheckMs = checkedAt,

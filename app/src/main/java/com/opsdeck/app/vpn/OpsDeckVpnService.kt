@@ -783,7 +783,7 @@ class OpsDeckVpnService : VpnService() {
         val state: StateFlow<VpnRuntimeSnapshot> = _state.asStateFlow()
 
         private fun updateState(snapshot: VpnRuntimeSnapshot) {
-            _state.value = snapshot
+            _state.value = snapshot.also { VpnEventTimeline.onState(it) }
         }
 
         internal fun resetStateForTests() = updateState(VpnServiceRuntimeSupport.disconnectedSnapshot("Disconnected"))

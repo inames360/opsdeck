@@ -157,4 +157,18 @@ class Rc33WakeUpTest {
         XrayCoreBridge.queryOutboundTrafficStats()
         assertTrue(XrayCoreBridge.hasRecentProxyDownlink())
     }
+
+    @Test
+    fun `the timeline says how the test after the night went`() = runTest {
+        VpnEventTimeline.clear()
+        coordinator(VpnServerSwitchRule.MANUAL_STRICT, VpnAutoCheckInterval.NEVER).launchAutoSwitchLoop("a", 1L, XrayCoreBridge.currentGeneration())
+        runCurrent()
+        sleepAndTurnScreenOn(night)
+        assertEquals("Phone used again after 480 min: the connection works (40 ms)", VpnEventTimeline.events.value.single().detail)
+        liveMs = -1L
+        sleepAndTurnScreenOn(night)
+        val details = VpnEventTimeline.events.value.map { it.detail }
+        assertTrue("$details", details.any { it.endsWith("min: no traffic") } && details.any { it.contains("connecting again") })
+        VpnEventTimeline.clear()
+    }
 }

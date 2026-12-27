@@ -49,6 +49,7 @@ internal fun VpnHomeCard(
     onToggleAdBlock: (Boolean) -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        VpnBackgroundNotice()
         AppCard(contentPadding = PaddingValues(vertical = 4.dp)) {
             NavRow(
                 title = stringResource(R.string.vpn_page_server),
