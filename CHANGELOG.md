@@ -5,6 +5,10 @@ All notable changes to OpsDeck are documented here. Versions follow `MAJOR.MINOR
 stage*100 + N` (stage 0 = pre, 1 = rc, 2 = final). Pre-releases up to 1.0.0-pre.99 used
 `major*1_000_000 + minor*10_000 + patch*100 + N`, which had no room after pre.99.
 
+## 1.0.1-rc.2 (versionCode 10001102) — 2026-12-27 — RELEASE CANDIDATE
+Only the SSH library changes, to JSch 2.28.10. Saved settings and configuration files stay as they are. Checked in tests and with a local SSH server, not on a physical device.
+- SSH: when much output arrived faster than the app read it, a part could be missing without an error. The versions before had this too, also 1.0.0.
+
 ## 1.0.1-rc.1 (versionCode 10001101) — 2026-12-27 — RELEASE CANDIDATE
 Newer versions of three libraries and of the build tool. The app itself does not change, and saved settings and configuration files stay as they are. Checked in tests and with a local SSH server, not on a physical device.
 - SSH (JSch 2.28.9): the server has to use the kind of host key that was agreed on, and a packet size it announces is limited.

@@ -24,7 +24,7 @@ available at the URL above. Xray-core's MPL-2.0 source is available from XTLS.
 | Jetpack Compose (BOM), Material 3, material-icons-extended | 2025.12.00 | Apache-2.0 |
 | AndroidX Activity, Fragment, Biometric, Lifecycle, WorkManager, Core | see build file | Apache-2.0 |
 | Kotlin standard library, kotlinx-coroutines | 2.2.x / 1.9.0 | Apache-2.0 |
-| JSch (mwiede fork) | 2.28.9 | BSD-3-Clause (JSch) |
+| JSch (mwiede fork) | 2.28.10 | BSD-3-Clause (JSch) |
 | Bouncy Castle `bcprov-jdk18on` | 1.80 | Bouncy Castle License (MIT-style) |
 | Gson | 2.15.0 | Apache-2.0 |
 | OkHttp / Okio | 4.12.0 | Apache-2.0 |
