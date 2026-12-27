@@ -130,7 +130,11 @@ internal object XrayConfigSections {
         add("destOverride", strings(listOf("http", "tls", "quic")))
     }
 
-    fun tunInbound(mtu: Int): JsonObject = JsonObject().apply {
+    /**
+     * [keepLanAddresses]: a LAN device keeps the address the app asked for. Xray would replace it by the name in the
+     * request, no longer see that it is in the LAN, and send it to the VPN server.
+     */
+    fun tunInbound(mtu: Int, keepLanAddresses: Boolean = false): JsonObject = JsonObject().apply {
         addProperty("tag", "tun-in")
         addProperty("port", 0)
         addProperty("protocol", "tun")
@@ -139,7 +143,10 @@ internal object XrayConfigSections {
             addProperty("mtu", mtu.coerceIn(1280, 1500))
             addProperty("userLevel", 8)
         })
-        add("sniffing", sniffing().apply { addProperty("routeOnly", false) })
+        add("sniffing", sniffing().apply {
+            addProperty("routeOnly", false)
+            if (keepLanAddresses) add("ipsExcluded", strings(XrayAdBlockConfigSupport.PRIVATE_AND_TAILSCALE_CIDRS))
+        })
     }
 
     fun socksInbound(port: Int, listen: String, user: String, password: String): JsonObject =

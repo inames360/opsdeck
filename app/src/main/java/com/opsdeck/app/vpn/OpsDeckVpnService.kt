@@ -90,6 +90,9 @@ class OpsDeckVpnService : VpnService() {
                         switchReason = "Xray core watchdog auto-recovery"
                     )
                 }
+            },
+            onWatchdogGiveUp = { sessionId ->
+                tunnelJobs.launchAutomaticRestart(sessionId) { tunnelMutex.withLock { startRetry.giveUp("The VPN engine kept stopping.", _state.value) } }
             }
         )
     }

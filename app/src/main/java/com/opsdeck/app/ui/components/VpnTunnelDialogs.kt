@@ -58,7 +58,7 @@ internal fun VpnTunnelOverlayDialogs(
     showRecoverySheet: Boolean,
     showSniTesterDialog: Boolean,
     onOpenProxyDialogForNode: ((FleetNode) -> Unit)?,
-    onRequestConnect: (profileId: String?, honorSwitchRule: Boolean) -> Unit,
+    onReconnect: (profileId: String?) -> Unit,
     onDismissEditor: () -> Unit,
     onDismissDelete: () -> Unit,
     onDismissQr: () -> Unit,
@@ -97,7 +97,7 @@ internal fun VpnTunnelOverlayDialogs(
                     markDirtyIfConnected = isEditingActive && !shouldAutoReconnect
                 )
                 if (shouldAutoReconnect) {
-                    onRequestConnect(saved.id, false)
+                    onReconnect(saved.id)
                     val cfLabel = saved.cfOverrideBadgeLabel()
                     val msg = if (cfLabel != null) {
                         resources.getString(R.string.vpn_updated_reconnecting_via, saved.name, cfLabel)
@@ -210,7 +210,7 @@ internal fun VpnTunnelOverlayDialogs(
                 activeProfileName = recoveryRuntime.activeProfileName.ifBlank { recoveryProfile?.name.orEmpty() },
                 probeTestUrl = settings.probeTestUrl.ifBlank { VpnServerSwitchEngine.DEFAULT_PROBE_URL },
                 settings = settings,
-                onReconnect = { onRequestConnect(recoveryProfile?.id, false) },
+                onReconnect = { onReconnect(recoveryProfile?.id) },
                 onOpenSniTester = onOpenSniTester,
                 onEditActiveProfile = onEditActiveProfile,
                 onDismiss = onDismissRecovery

@@ -38,17 +38,16 @@ class AdBlockRefreshWorker(
         val missingIds = AdBlockListManager.missingRemoteListIds(applicationContext, enabledIds, customUrls, nowMs)
         val attempts = AdBlockListAttempts.read(applicationContext)
         val brandNewMissing = missingIds.any { AdBlockListAttempts.isNeverAttempted(attempts[it]) }
-        val cacheFormatOutdated = !onlyMissing &&
-            AdBlockListManager.hasOutdatedCacheFormat(
-                context = applicationContext,
-                enabledListIds = enabledIds,
-                customUrls = customUrls,
-                geositeAdsEnabled = settings.effectiveGeositeAdsEnabled
-            )
-        if (onlyMissing && missingIds.isEmpty() && runAttemptCount == 0) {
+        val outdatedIds = AdBlockListManager.outdatedRemoteListIds(
+            context = applicationContext,
+            enabledListIds = enabledIds,
+            customUrls = customUrls,
+            geositeAdsEnabled = settings.effectiveGeositeAdsEnabled
+        )
+        if (onlyMissing && missingIds.isEmpty() && outdatedIds.isEmpty() && runAttemptCount == 0) {
             return Result.success()
         }
-        val bypassGates = cacheFormatOutdated || brandNewMissing
+        val bypassGates = outdatedIds.isNotEmpty() || brandNewMissing
         val pm = applicationContext.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
         if (!bypassGates && pm?.isPowerSaveMode == true) {
             return Result.success()
@@ -68,13 +67,13 @@ class AdBlockRefreshWorker(
             return Result.success()
         }
 
-        // A retry downloads only the lists that failed; the missing-list run only the missing ones
+        // A retry downloads only the lists that failed; the missing-list run only the missing and outdated ones
         val failedIds = if (runAttemptCount > 0) {
             AdBlockListManager.failedRemoteListIds(applicationContext, enabledIds, customUrls).toSet()
         } else emptySet()
         val onlyListIds: Set<String>? = when {
             failedIds.isNotEmpty() -> failedIds
-            onlyMissing -> missingIds.toSet()
+            onlyMissing -> (missingIds + outdatedIds).toSet()
             else -> null
         }
         if (onlyListIds != null && onlyListIds.isEmpty()) return Result.success()
@@ -91,22 +90,23 @@ class AdBlockRefreshWorker(
                 AdBlockListManager.BUILTIN_LISTS.find { it.id == r.listId }?.url?.isNotBlank() != false
             }
             val succeeded = remoteResults.count { it.success }
+            // A run for some lists marks all as fresh only once every enabled list is cached. Fetching a newly chosen
+            // list does not make the older ones fresh: one millisecond tells the page that something changed.
+            val olderListsMs = settings.adBlockLastUpdatedMs
+            val stamp = when {
+                onlyMissing && olderListsMs > 0L -> olderListsMs + 1
+                onlyListIds == null || AdBlockListManager.uncachedRemoteListIds(applicationContext, enabledIds, customUrls).isEmpty() -> summary.updatedAtMs
+                olderListsMs > 0L -> olderListsMs + 1
+                else -> null
+            }
             if (succeeded in 1 until remoteResults.size && runAttemptCount < 3) {
                 // Some lists failed: retry soon with backoff rather than marking everything fresh for 48h+.
                 SafeLog.w(TAG, "AdBlock auto-refresh partial ($succeeded/${remoteResults.size}); retrying")
                 // The new lists count now: one host that is always unreachable must not hold back the others
-                if (onlyListIds == null) markFreshAndApply(prefs, summary.updatedAtMs, pm)
+                if (stamp != null) markFreshAndApply(prefs, stamp, pm)
                 Result.retry()
             } else if (succeeded > 0) {
-                // A partial run (retry / missing lists) marks the lists fresh only once every enabled list is cached
-                if (onlyListIds == null ||
-                    AdBlockListManager.uncachedRemoteListIds(applicationContext, enabledIds, customUrls).isEmpty()
-                ) {
-                    // Fetching a newly chosen list does not make the older ones fresh. One millisecond tells the page
-                    // that something changed.
-                    val olderListsMs = settings.adBlockLastUpdatedMs.takeIf { onlyMissing && it > 0L }
-                    markFreshAndApply(prefs, olderListsMs?.plus(1) ?: summary.updatedAtMs, pm)
-                }
+                if (stamp != null) markFreshAndApply(prefs, stamp, pm)
                 SafeLog.i(
                     TAG,
                     "Auto-refreshed $succeeded/${remoteResults.size} AdBlock list(s) (${summary.totalUniqueDomains} unique domains)"
@@ -153,7 +153,7 @@ class AdBlockRefreshWorker(
         private const val TAG = "AdBlockRefreshWorker"
         const val UNIQUE_WORK_NAME = "OpsDeckAdBlockRefreshWork"
         const val TAG_ADBLOCK_REFRESH = "adblock_refresh_work"
-        /** One-time run that only fetches lists without a cache (never all lists). */
+        /** One-time run that only fetches lists without a cache or with an old one (never all lists). */
         const val KEY_ONLY_MISSING = "only_missing_lists"
 
         internal fun shouldAutoApplyReload(

@@ -57,6 +57,8 @@ object ProxyUriCodec {
                     addProperty("fp", cfg.fingerprint.trim())
                     if (cfg.alpn.isNotBlank()) addProperty("alpn", cfg.alpn.trim())
                     if ((netParam == "xhttp" || netParam == "splithttp") && cfg.xhttpMode.isNotBlank()) addProperty("mode", cfg.xhttpMode.trim())
+                    if ((netParam == "xhttp" || netParam == "splithttp") && cfg.xhttpExtraJson.isNotBlank()) addProperty("extra", cfg.xhttpExtraJson.trim())
+                    if (cfg.security.equals("tls", ignoreCase = true) && cfg.echConfigList.isNotBlank()) addProperty("ech", cfg.echConfigList.trim())
                     if (netParam == "grpc" && cfg.grpcMode.equals("multi", ignoreCase = true)) addProperty("mode", "multi")
                     if (netParam == "grpc" && cfg.authority.isNotBlank()) addProperty("authority", cfg.authority.trim())
                     if (cfg.allowInsecure) addProperty("allowInsecure", true)
@@ -94,6 +96,8 @@ object ProxyUriCodec {
                     if (cfg.mldsa65Verify.isNotBlank()) q.add("pqv=${urlEnc(cfg.mldsa65Verify.trim())}")
                 }
                 if ((netParam == "xhttp" || netParam == "splithttp") && cfg.xhttpMode.isNotBlank()) q.add("mode=${urlEnc(cfg.xhttpMode.trim())}")
+                if ((netParam == "xhttp" || netParam == "splithttp") && cfg.xhttpExtraJson.isNotBlank()) q.add("extra=${urlEnc(cfg.xhttpExtraJson.trim())}")
+                if (sec == "tls" && cfg.echConfigList.isNotBlank()) q.add("ech=${urlEnc(cfg.echConfigList.trim())}")
                 if (netParam == "grpc" && cfg.grpcMode.equals("multi", ignoreCase = true)) q.add("mode=multi")
                 if (netParam == "grpc" && cfg.authority.isNotBlank()) q.add("authority=${urlEnc(cfg.authority.trim())}")
                 if (cfg.allowInsecure) q.add("allowInsecure=1")
@@ -130,6 +134,8 @@ object ProxyUriCodec {
                     if (cfg.mldsa65Verify.isNotBlank()) q.add("pqv=${urlEnc(cfg.mldsa65Verify.trim())}")
                 }
                 if ((netParam == "xhttp" || netParam == "splithttp") && cfg.xhttpMode.isNotBlank()) q.add("mode=${urlEnc(cfg.xhttpMode.trim())}")
+                if ((netParam == "xhttp" || netParam == "splithttp") && cfg.xhttpExtraJson.isNotBlank()) q.add("extra=${urlEnc(cfg.xhttpExtraJson.trim())}")
+                if (sec == "tls" && cfg.echConfigList.isNotBlank()) q.add("ech=${urlEnc(cfg.echConfigList.trim())}")
                 if (netParam == "grpc" && cfg.grpcMode.equals("multi", ignoreCase = true)) q.add("mode=multi")
                 if (netParam == "grpc" && cfg.authority.isNotBlank()) q.add("authority=${urlEnc(cfg.authority.trim())}")
                 if (cfg.allowInsecure) q.add("allowInsecure=1")
@@ -223,7 +229,9 @@ object ProxyUriCodec {
                 authority = params["authority"].orEmpty(),
                 allowInsecure = params["allowinsecure"].orEmpty().let { it == "1" || it.equals("true", ignoreCase = true) },
                 pinnedCertSha256 = params["pcs"].orEmpty(),
-                verifyCertName = params["vcn"].orEmpty()
+                verifyCertName = params["vcn"].orEmpty(),
+                xhttpExtraJson = if (normalizedNet == "xhttp" || normalizedNet == "splithttp") params["extra"].orEmpty().trim() else "",
+                echConfigList = params["ech"].orEmpty().trim()
             )
         }
     } catch (e: Exception) {
@@ -273,7 +281,11 @@ object ProxyUriCodec {
                 allowInsecure = obj.get("allowInsecure")?.takeIf { it.isJsonPrimitive }?.asString
                     ?.let { it == "1" || it.equals("true", ignoreCase = true) } ?: false,
                 pinnedCertSha256 = str("pcs"),
-                verifyCertName = str("vcn")
+                verifyCertName = str("vcn"),
+                xhttpExtraJson = if (normalizedNet == "xhttp" || normalizedNet == "splithttp") {
+                    obj.get("extra")?.takeIf { it.isJsonObject }?.toString() ?: str("extra")
+                } else "",
+                echConfigList = str("ech")
             )
         }
     } catch (e: Exception) {
@@ -322,7 +334,9 @@ object ProxyUriCodec {
                 authority = params["authority"].orEmpty(),
                 allowInsecure = params["allowinsecure"].orEmpty().let { it == "1" || it.equals("true", ignoreCase = true) },
                 pinnedCertSha256 = params["pcs"].orEmpty(),
-                verifyCertName = params["vcn"].orEmpty()
+                verifyCertName = params["vcn"].orEmpty(),
+                xhttpExtraJson = if (normalizedNet == "xhttp" || normalizedNet == "splithttp") params["extra"].orEmpty().trim() else "",
+                echConfigList = params["ech"].orEmpty().trim()
             )
         }
     } catch (e: Exception) {

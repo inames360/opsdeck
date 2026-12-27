@@ -172,12 +172,14 @@ object VpnServerSwitchEngine {
             }
             // Fall through to a fresh-socket probe so a stale pooled connection on the live core does not falsely mark this server offline.
         }
+        val usesOnlyHttp3 = XrayConfigBuilder.parseProxyUri(profile.vlessUri)?.let(XrayOutboundBuilder::usesOnlyHttp3) == true
         // Fast TCP pre-check (2.5s) so intermittently powered-off servers fail fast instead of blocking 16s
         val endpoint = XrayConfigBuilder.resolveProbeEndpoint(profile.vlessUri, profile.cdnAddressOverride, profile.cdnPortOverride) ?: run {
             lastProbeError = "Invalid proxy URI for ${profile.name}"
             return DELAY_UNREACHABLE
         }
-        val tcpReachable = try {
+        // An HTTP/3 server listens on UDP only
+        val tcpReachable = usesOnlyHttp3 || try {
             java.net.Socket().use { sock ->
                 sock.connect(java.net.InetSocketAddress(endpoint.first, endpoint.second), 2_500)
                 true
@@ -397,7 +399,15 @@ object VpnServerSwitchEngine {
                     }
                 } else {
                     val bestGlobal = fastestOf(allowed)
-                    if (bestGlobal != null) {
+                    val margin = liveSwitchJitterMarginMs(currentDelay)
+                    if (bestGlobal != null && liveTunnelActive && current != null && isCurrentAllowed && currentDelay > 0L && bestGlobal.first.id != current.id && (currentDelay - bestGlobal.second) < margin) {
+                        SwitchDecision(
+                            targetProfile = current,
+                            shouldSwitch = false,
+                            reason = "$targetCountry unavailable: staying on ${current.name} ($currentDelay ms, within ${margin} ms anti-flap margin)",
+                            measuredDelaysMs = measuredDelaysMs
+                        )
+                    } else if (bestGlobal != null) {
                         val switched = current?.id != bestGlobal.first.id
                         SwitchDecision(
                             targetProfile = bestGlobal.first,

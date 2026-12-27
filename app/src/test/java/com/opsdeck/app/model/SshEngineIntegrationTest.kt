@@ -772,6 +772,9 @@ class SshEngineIntegrationTest {
                             error.flush()
                             callback.onExit(1)
                         } else {
+                            // A real shell runs the echo of the command
+                            output.write("od_copy_done\n".toByteArray())
+                            output.flush()
                             callback.onExit(0)
                         }
                     }

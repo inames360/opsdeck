@@ -26,7 +26,9 @@ internal class VpnTrafficMonitor(
     private val hasScreenStateReceiver: () -> Boolean,
     private val isLiveSession: (Long) -> Boolean,
     private val updateSessionState: (Long, (VpnRuntimeSnapshot) -> VpnRuntimeSnapshot) -> Boolean,
-    private val onWatchdogRecover: (profileId: String) -> Unit
+    private val onWatchdogRecover: (profileId: String) -> Unit,
+    /** The core stops again and again: the VPN must not look connected any longer. */
+    private val onWatchdogGiveUp: (sessionId: Long) -> Unit = {}
 ) {
     private val appContext: Context = context.applicationContext ?: context
 
@@ -39,6 +41,28 @@ internal class VpnTrafficMonitor(
     fun resetWatchdogCounters() {
         coreWatchdogRecoveries = 0
         lastCoreWatchdogRecoveryMs = 0L
+    }
+
+    /** Returns true when this session ends here, because it is started again or given up. */
+    private fun handleCoreDown(sessionId: Long, startedMonoMs: Long, profileId: String, profileName: String, how: String): Boolean {
+        val nowMs = monotonicNowMs()
+        coreWatchdogRecoveries = countedRecoveries(coreWatchdogRecoveries, sessionMs = nowMs - startedMonoMs)
+        val detail = when (coreDownStep(coreWatchdogRecoveries, isCooldownElapsed(lastCoreWatchdogRecoveryMs, nowMs, 60_000L))) {
+            CoreDownStep.WAIT -> return false
+            CoreDownStep.GIVE_UP -> {
+                onWatchdogGiveUp(sessionId)
+                "Core stopped$how again after $MAX_CORE_RECOVERIES recoveries. The VPN is off"
+            }
+            CoreDownStep.RECOVER -> {
+                coreWatchdogRecoveries++
+                lastCoreWatchdogRecoveryMs = nowMs
+                onWatchdogRecover(profileId)
+                "Core stopped$how — auto-recovering ($coreWatchdogRecoveries/$MAX_CORE_RECOVERIES)"
+            }
+        }
+        com.opsdeck.app.model.SafeLog.w(TAG, "$detail ($profileName)")
+        VpnEventTimeline.record(kind = VpnEventKind.WATCHDOG, profileName = profileName, detail = detail)
+        return true
     }
 
     fun start(
@@ -87,23 +111,7 @@ internal class VpnTrafficMonitor(
                 }
                 if (!isActive || !isLiveSession(sessionId)) break
                 if (sawCoreRunning && !XrayCoreBridge.isRunning()) {
-                    consecutiveCoreDownTicks++
-                    val nowWatchdog = monotonicNowMs()
-                    if (coreWatchdogRecoveries < 3 && isCooldownElapsed(lastCoreWatchdogRecoveryMs, nowWatchdog, 60_000L)) {
-                        coreWatchdogRecoveries++
-                        lastCoreWatchdogRecoveryMs = nowWatchdog
-                        com.opsdeck.app.model.SafeLog.w(
-                            TAG,
-                            "Xray core stopped while screen was off — auto-recovering ($profileName, attempt $coreWatchdogRecoveries/3)"
-                        )
-                        VpnEventTimeline.record(
-                            kind = VpnEventKind.WATCHDOG,
-                            profileName = profileName,
-                            detail = "Core stopped while screen was off — auto-recovering ($coreWatchdogRecoveries/3)"
-                        )
-                        onWatchdogRecover(profileId)
-                        break
-                    }
+                    if (handleCoreDown(sessionId, sessionStartedMonoMs, profileId, profileName, " while screen was off")) break
                 }
                 consecutiveIdleTicks = 0
                 // Drain Xray's reset-on-read counters into the totals (not the rate) before the next sample
@@ -135,31 +143,10 @@ internal class VpnTrafficMonitor(
             // Dead Xray-core watchdog (zero extra wakeups): auto-recover if core stopped unexpectedly
             if (!XrayCoreBridge.isRunning()) {
                 consecutiveCoreDownTicks++
-                val nowWatchdog = monotonicNowMs()
-                if (consecutiveCoreDownTicks >= 2 &&
-                    coreWatchdogRecoveries < 3 &&
-                    isCooldownElapsed(lastCoreWatchdogRecoveryMs, nowWatchdog, 60_000L)
-                ) {
-                    coreWatchdogRecoveries++
-                    lastCoreWatchdogRecoveryMs = nowWatchdog
-                    com.opsdeck.app.model.SafeLog.w(
-                        TAG,
-                        "Xray core stopped unexpectedly — auto-recovering ($profileName, attempt $coreWatchdogRecoveries/3)"
-                    )
-                    VpnEventTimeline.record(
-                        kind = VpnEventKind.WATCHDOG,
-                        profileName = profileName,
-                        detail = "Core stopped unexpectedly — auto-recovering ($coreWatchdogRecoveries/3)"
-                    )
-                    onWatchdogRecover(profileId)
-                    break
-                }
+                if (consecutiveCoreDownTicks >= 2 && handleCoreDown(sessionId, sessionStartedMonoMs, profileId, profileName, " unexpectedly")) break
             } else {
                 sawCoreRunning = true
                 consecutiveCoreDownTicks = 0
-                if (coreWatchdogRecoveries > 0 && (monotonicNowMs() - sessionStartedMonoMs) >= 300_000L) {
-                    coreWatchdogRecoveries = 0
-                }
             }
 
             val xrayStats = XrayCoreBridge.queryOutboundTrafficStats()
@@ -234,6 +221,20 @@ internal class VpnTrafficMonitor(
 
     companion object {
         private const val TAG = "OpsDeckVpnService"
+        private const val MAX_CORE_RECOVERIES = 3
+
+        private const val STABLE_SESSION_MS = 300_000L
+
+        /** Only stops soon after each other count: a few in one night, each after hours, are repaired every time. */
+        internal fun countedRecoveries(recoveries: Int, sessionMs: Long): Int = if (sessionMs >= STABLE_SESSION_MS) 0 else recoveries
+
+        internal enum class CoreDownStep { WAIT, RECOVER, GIVE_UP }
+
+        internal fun coreDownStep(recoveries: Int, isCooldownOver: Boolean): CoreDownStep = when {
+            recoveries >= MAX_CORE_RECOVERIES -> CoreDownStep.GIVE_UP
+            isCooldownOver -> CoreDownStep.RECOVER
+            else -> CoreDownStep.WAIT
+        }
 
         internal fun monotonicNowMs(): Long = System.nanoTime() / 1_000_000L
 

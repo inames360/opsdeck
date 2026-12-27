@@ -44,6 +44,9 @@ import com.opsdeck.app.ui.theme.Spacing
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
+/** A change to a running stack that waits for the user to confirm it. */
+private class ComposeAction(val stack: ComposeStackInfo, val label: String, val command: String, val effect: String)
+
 /**
  * Interactive Docker Compose stack controller mounted inside [NodeDetailSheet].
  * Discovers Compose projects via `docker compose ls` and provides 1-tap Pull & Up,
@@ -62,6 +65,7 @@ fun DockerComposeCard(
     var hasScanned by remember(node.hostname) { mutableStateOf(false) }
     var isScanning by remember(node.hostname) { mutableStateOf(false) }
     var busyStackName by remember(node.hostname) { mutableStateOf<String?>(null) }
+    var pendingAction by remember(node.hostname) { mutableStateOf<ComposeAction?>(null) }
     var logStack by remember(node.hostname) { mutableStateOf<ComposeStackInfo?>(null) }
 
     fun scanStacks() {
@@ -201,7 +205,7 @@ fun DockerComposeCard(
                     ) {
                         OutlinedButton(
                             onClick = {
-                                runStackAction(stack, "Pull & Up", DockerComposeCommandBuilder.buildPullAndUpCommand(stack))
+                                pendingAction = ComposeAction(stack, "Pull & Up", DockerComposeCommandBuilder.buildPullAndUpCommand(stack), "Downloads newer images and starts the containers again with them.")
                             },
                             enabled = busyStackName == null,
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
@@ -213,7 +217,7 @@ fun DockerComposeCard(
                         }
                         OutlinedButton(
                             onClick = {
-                                runStackAction(stack, "Restart", DockerComposeCommandBuilder.buildRestartCommand(stack))
+                                pendingAction = ComposeAction(stack, "Restart", DockerComposeCommandBuilder.buildRestartCommand(stack), "Restarts all its containers.")
                             },
                             enabled = busyStackName == null,
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
@@ -236,6 +240,19 @@ fun DockerComposeCard(
                 }
             }
         }
+    }
+
+    pendingAction?.let { action ->
+        ConfirmActionDialog(
+            title = "${action.label} ${action.stack.name}?",
+            message = "${action.effect} Its services on ${node.hostname} are not available meanwhile.",
+            confirmLabel = action.label,
+            onConfirm = {
+                pendingAction = null
+                runStackAction(action.stack, action.label, action.command)
+            },
+            onDismiss = { pendingAction = null }
+        )
     }
 
     logStack?.let { activeStack ->

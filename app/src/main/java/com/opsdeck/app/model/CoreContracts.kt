@@ -17,6 +17,9 @@ import kotlinx.coroutines.flow.StateFlow
 interface SftpGateway {
     suspend fun listFiles(node: FleetNode, remotePath: String, context: Context): List<SftpDirectoryEntry>
     suspend fun readFile(node: FleetNode, remotePath: String, context: Context): String
+    /** True when [directory] already has an entry called [name]. */
+    suspend fun hasEntry(node: FleetNode, directory: String, name: String, context: Context): Boolean =
+        listFiles(node, directory, context).any { it.filename == name }
     suspend fun writeFile(node: FleetNode, remotePath: String, content: String, context: Context): SftpResult
     suspend fun downloadFile(node: FleetNode, remotePath: String, destFile: File, context: Context): Long
     suspend fun uploadBytes(node: FleetNode, remotePath: String, bytes: ByteArray, context: Context): SftpResult
