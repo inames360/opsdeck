@@ -488,6 +488,19 @@ class ScreenRenderTest {
     )
 
     @Test fun vpnHomeRoutes() = renderVpn("vpn_home_routes", ThemeMode.DARK, routes = threeRoutes)
+    private val oneServerDown = VpnRuntimeSnapshot(
+        state = VpnConnectionState.CONNECTED, health = VpnHealth.OK, activeProfileId = "p1", activeProfileName = "Singapore gRPC backup",
+        standIns = listOf(
+            com.opsdeck.app.vpn.RouteStandIn(com.opsdeck.app.vpn.TrafficKind.AI, "JP", "SG"),
+            com.opsdeck.app.vpn.RouteStandIn(com.opsdeck.app.vpn.TrafficKind.HONG_KONG, "HK", com.opsdeck.app.vpn.TrafficRoute.MAIN_SERVER)
+        )
+    )
+    @Test @Config(qualifiers = "b+zh+Hant-w400dp-h1300dp-xhdpi") fun vpnHomeStandInChinese() =
+        renderVpn("vpn_home_stand_in_zh", ThemeMode.DARK, session = oneServerDown, routes = threeRoutes)
+    @Test @Config(qualifiers = "b+zh+Hant-w400dp-h1300dp-xhdpi") fun vpnRoutesStandInChinese() =
+        renderVpn("vpn_routes_stand_in_zh", ThemeMode.DARK, R.string.vpn_page_routes, session = oneServerDown, routes = threeRoutes)
+    @Test @Config(qualifiers = TALL) fun vpnRoutesStandIn() =
+        renderVpn("vpn_routes_stand_in", ThemeMode.LIGHT, R.string.vpn_page_routes, session = oneServerDown, routes = threeRoutes)
     @Test @Config(qualifiers = TALL) fun vpnRoutes() = renderVpn("vpn_routes", ThemeMode.DARK, R.string.vpn_page_routes, routes = threeRoutes)
     @Test @Config(qualifiers = "b+zh+Hant-w400dp-h1300dp-xhdpi") fun vpnRoutesChinese() =
         renderVpn("vpn_routes_zh", ThemeMode.LIGHT, R.string.vpn_page_routes, apps = com.opsdeck.app.vpn.PerAppProxyMode.BYPASS_SELECTED, routes = threeRoutes)

@@ -139,17 +139,17 @@ class Rc33UnattendedStartTest {
         VpnProfile(id = id, name = "JP $id", vlessUri = uri.replace("192.0.2.10", "192.0.2.${10 + id.length}"), countryCode = "JP", lastRealDelayMs = delayMs)
 
     @Test
-    fun `a backup that did not answer is left out`() {
+    fun `a backup that did not answer comes last`() {
         val main = VpnProfile(id = "main", name = "HK", vlessUri = uri, countryCode = "HK")
-        fun backups(delayMs: Long): Int {
+        fun order(delayMs: Long): List<String> {
             val settings = VpnSettings(
                 profiles = listOf(main, server("a", 50), server("bb", delayMs)),
                 trafficRoutesEnabled = true, trafficRoutes = listOf(TrafficRoute(TrafficKind.AI, "JP"))
             )
-            return (settings.trafficRouteRules(main, emptyMap(), "x").single().exit as RouteExit.Country).servers.size
+            return (settings.trafficRouteRules(main, emptyMap(), "x").single().exit as RouteExit.Servers).servers.map { it.tag }
         }
-        assertEquals(2, backups(80))
-        assertEquals(1, backups(VpnServerSwitchEngine.DELAY_UNREACHABLE))
+        assertEquals(listOf("bb", "a").map(TrafficRouteTags::serverTag), order(20))
+        assertEquals(listOf("a", "bb").map(TrafficRouteTags::serverTag), order(VpnServerSwitchEngine.DELAY_UNREACHABLE))
     }
 
     private fun config(adBlock: Boolean, china: Boolean): JsonObject = JsonParser.parseString(
@@ -157,7 +157,7 @@ class Rc33UnattendedStartTest {
             vlessUri = uri, adBlockEnabled = adBlock, useAdBlockDns = adBlock, hasGeoData = true,
             trafficRoutes = if (china) {
                 listOf(
-                    TrafficRouteRule(TrafficKind.HONG_KONG, RouteExit.Country("HK", listOf(RouteServer(uri, isMain = true)))),
+                    TrafficRouteRule(TrafficKind.HONG_KONG, RouteExit.Servers(listOf(RouteServer(uri, isMain = true)))),
                     TrafficRouteRule(TrafficKind.CHINA, RouteExit.Direct, sites = listOf("corp.example.com"))
                 )
             } else {

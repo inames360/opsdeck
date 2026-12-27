@@ -118,6 +118,7 @@ object VpnLatencyHistoryStore {
         val appCtx = context.applicationContext ?: context
         val validBatch = measuredDelaysMs.filter { (id, d) -> id.isNotBlank() && (d > 0L || d == VpnServerSwitchEngine.DELAY_UNREACHABLE) }
         if (validBatch.isEmpty()) return
+        ServerMemory.learn(appCtx, validBatch, timestampMs)
 
         synchronized(lock) {
             val next = _history.value.toMutableMap()

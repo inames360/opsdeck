@@ -75,6 +75,7 @@ import com.opsdeck.app.ui.vpn.VpnServerTestsCard
 import com.opsdeck.app.ui.vpn.VpnTrafficSheet
 import com.opsdeck.app.ui.vpn.VpnViewModel
 import com.opsdeck.app.ui.vpn.rememberVpnPageStack
+import com.opsdeck.app.ui.vpn.routeTroubleText
 import com.opsdeck.app.ui.vpn.runLatencyTest
 import com.opsdeck.app.ui.vpn.titleRes
 import com.opsdeck.app.ui.vpn.vpnAdBlockPageItems
@@ -503,6 +504,7 @@ fun VpnControlPanel(
 
         // Each page keeps its own scroll position
         val listStates = VpnPage.entries.associateWith { rememberLazyListState() }
+        val routeTrouble = if (isConnected) routeTroubleText(runtime) else null
         LazyColumn(
             state = listStates.getValue(page),
             modifier = Modifier.fillMaxWidth().weight(1f),
@@ -533,6 +535,7 @@ fun VpnControlPanel(
                             isAdsOnly = isAdBlockOnlyMode,
                             isConnected = isConnected,
                             routesDown = runtime.routesDown,
+                            standIns = runtime.standIns,
                             activeRuleCount = if (isConnected && runtime.adBlockEnabled) runtime.adBlockDomainCount else 0,
                             onOpenTraffic = { showTrafficSheet = true },
                             onOpen = pages::open,
@@ -590,7 +593,7 @@ fun VpnControlPanel(
                     uiState = uiState,
                     adBlockOn = settings.effectiveAdBlock(effectiveActiveProfile),
                     selfPackage = context.packageName,
-                    routesDown = if (isConnected) runtime.routesDown else emptyList(),
+                    trouble = routeTrouble,
                     onChange = { vpnViewModel.persistSettings(it) },
                     onEdit = { kind ->
                         editedRoute = kind

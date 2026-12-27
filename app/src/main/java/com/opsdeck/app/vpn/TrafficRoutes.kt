@@ -40,6 +40,14 @@ data class TrafficRoute(
     }
 }
 
+/** Name for the event list, which is English only. */
+internal val TrafficKind.label: String
+    get() = when (this) {
+        TrafficKind.AI -> "AI"
+        TrafficKind.HONG_KONG -> "Hong Kong sites"
+        TrafficKind.CHINA -> "Chinese sites"
+    }
+
 fun VpnSettings.routeOf(kind: TrafficKind): TrafficRoute = trafficRoutes.orEmpty().find { it.kind == kind } ?: TrafficRoute(kind)
 
 fun VpnSettings.withRoute(route: TrafficRoute): VpnSettings =
@@ -67,21 +75,62 @@ fun VpnSettings.withTrafficRoutes(on: Boolean): VpnSettings {
 /** Countries the AI services accept, nearest to China and Hong Kong first. */
 internal val AI_COUNTRIES = listOf("JP", "SG", "TW", "KR", "US", "GB", "DE")
 
-/** The usable servers of [country], best first: the one in use, then by the last measured delay, unreachable ones last. */
-fun VpnSettings.serversIn(country: String, main: VpnProfile?): List<VpnProfile> =
-    profiles.filter { VpnServerSwitchEngine.inferCountryCode(it) == country && VpnServerSwitchEngine.isSyncedProfile(it) }
-        .sortedWith(
-            compareBy(
-                { it.id != main?.id },
-                { it.lastRealDelayMs == VpnServerSwitchEngine.DELAY_UNREACHABLE },
-                { it.lastRealDelayMs <= 0L },
-                { it.lastRealDelayMs }
-            )
-        )
+/** Regions the AI services refuse, so a server there never stands in for AI. */
+private val NO_AI_COUNTRIES = setOf("HK", "CN", "MO", VpnServerSwitchEngine.COUNTRY_UNKNOWN)
 
-/** A backup that did not answer last time would be worse than none: after a short outage Xray stays on it for minutes. */
-private fun List<VpnProfile>.withoutDeadBackups(): List<VpnProfile> =
-    filterIndexed { i, server -> i == 0 || server.lastRealDelayMs != VpnServerSwitchEngine.DELAY_UNREACHABLE }
+/** Best first: the one in use, then the quickest steady one in [experience], ones that did not answer last time at the end. */
+private fun List<VpnProfile>.bestFirst(main: VpnProfile?, experience: ServerExperience): List<VpnProfile> = sortedWith(
+    compareBy(
+        { it.id != main?.id || experience.penaltyMs(it.id) > 0L },
+        { it.lastRealDelayMs == VpnServerSwitchEngine.DELAY_UNREACHABLE },
+        { it.lastRealDelayMs <= 0L },
+        { (experience.typicalMs(it.id) ?: it.lastRealDelayMs) + experience.penaltyMs(it.id) }
+    )
+)
+
+/** A server that can carry a kind of traffic. [rank] 0 is the chosen country; higher ones only stand in for it. */
+data class RouteOption(val server: VpnProfile, val rank: Int, val isMain: Boolean) {
+    /** Its outbound in the running core. */
+    val tag: String get() = if (isMain) TrafficRouteTags.MAIN else TrafficRouteTags.serverTag(server.id)
+}
+
+/** Every way out for one kind of traffic, in the order to try them. [mayGoDirect]: goes direct when no server works. */
+data class RouteWays(val kind: TrafficKind, val country: String, val options: List<RouteOption>, val mayGoDirect: Boolean) {
+    /** False when there is nothing to change to. */
+    val hasChoice: Boolean get() = options.size > 1 || (options.isNotEmpty() && mayGoDirect)
+
+    /** The order for a new tunnel: it starts on a server that answered last time, even if that only stands in. */
+    val startOrder: List<RouteOption> get() = options.sortedBy { it.server.lastRealDelayMs == VpnServerSwitchEngine.DELAY_UNREACHABLE }
+}
+
+private const val MAX_CHOSEN_SERVERS = 3
+private const val MAX_ROUTE_SERVERS = 6
+
+/**
+ * The ways out for [kind], or null when it has no country. AI moves on to other countries that the AI services accept
+ * and is never sent direct. Sites of Hong Kong and China use what all other traffic uses: the VPN server, or no server.
+ */
+fun VpnSettings.routeWays(kind: TrafficKind, main: VpnProfile, experience: ServerExperience = ServerExperience()): RouteWays? {
+    val country = routeOf(kind).country ?: return null
+    val usable = profiles.filter { VpnServerSwitchEngine.isSyncedProfile(it) }.bestFirst(main, experience)
+    fun countryOf(server: VpnProfile) = VpnServerSwitchEngine.inferCountryCode(server)
+    fun rankOf(server: VpnProfile): Int? = when {
+        countryOf(server) == country -> 0
+        onlyChosenCountries -> null
+        kind != TrafficKind.AI -> 1.takeIf { server.id == main.id && !restDirect }
+        countryOf(server) in AI_COUNTRIES -> 1
+        countryOf(server) !in NO_AI_COUNTRIES -> 2
+        else -> null
+    }
+    val ranked = usable.mapNotNull { server -> rankOf(server)?.let { RouteOption(server, it, isMain = server.id == main.id) } }
+    val (chosen, standIns) = ranked.partition { it.rank == 0 }
+    return RouteWays(
+        kind = kind,
+        country = country,
+        options = (chosen.take(MAX_CHOSEN_SERVERS) + standIns.sortedBy { it.rank }).take(MAX_ROUTE_SERVERS),
+        mayGoDirect = kind != TrafficKind.AI && restDirect && !onlyChosenCountries
+    )
+}
 
 /** The apps of [kind] among [installed]. An app the user added to one kind leaves the others. */
 fun VpnSettings.appsOf(kind: TrafficKind, installed: Set<String>, selfPackage: String): Set<String> {
@@ -126,19 +175,32 @@ val VpnSettings.usesTrafficRoutes: Boolean
 /** True when only traffic with a route of its own uses a server. */
 val VpnSettings.sendsRestDirect: Boolean get() = trafficRoutesEnabled && restDirect
 
+/**
+ * True when some traffic depends on the VPN server in use. Otherwise it can be down without anyone noticing, and
+ * switching to another one would only interrupt the traffic that goes direct.
+ */
+val VpnSettings.usesMainServer: Boolean
+    get() = !sendsRestDirect || trafficRoutes.orEmpty().any { it.target == TrafficRoute.MAIN_SERVER }
+
 /** What Xray needs for the routes in use. [appIds] is the Android app ID of every installed package. */
-fun VpnSettings.trafficRouteRules(main: VpnProfile, appIds: Map<String, Int>, selfPackage: String): List<TrafficRouteRule> {
+fun VpnSettings.trafficRouteRules(
+    main: VpnProfile,
+    appIds: Map<String, Int>,
+    selfPackage: String,
+    experience: ServerExperience = ServerExperience()
+): List<TrafficRouteRule> {
     if (!usesTrafficRoutes) return emptyList()
     return TrafficKind.entries.map { routeOf(it) }.filter { it.target.isNotEmpty() }.map { route ->
-        val country = route.country
+        val ways = routeWays(route.kind, main, experience)
         TrafficRouteRule(
             kind = route.kind,
             exit = when {
                 route.target == TrafficRoute.MAIN_SERVER -> RouteExit.MainServer
-                country == null -> RouteExit.Direct
-                else -> RouteExit.Country(country, serversIn(country, main).withoutDeadBackups().map {
-                    RouteServer(it.vlessUri, it.cdnAddressOverride, it.cdnPortOverride, isMain = it.id == main.id)
-                })
+                ways == null -> RouteExit.Direct
+                else -> RouteExit.Servers(
+                    servers = ways.startOrder.map { RouteServer(it.server.vlessUri, it.server.cdnAddressOverride, it.server.cdnPortOverride, it.isMain, it.tag) },
+                    mayGoDirect = ways.mayGoDirect
+                )
             },
             appIds = appsOf(route.kind, appIds.keys, selfPackage).mapNotNull { appIds[it] }.distinct().sorted(),
             sites = route.sites
@@ -149,7 +211,7 @@ fun VpnSettings.trafficRouteRules(main: VpnProfile, appIds: Map<String, Int>, se
 /** Without a TUN Android cannot tell which app a connection belongs to, so [hasTun] off leaves the apps out. */
 fun VpnSettings.trafficRouteRules(context: Context, main: VpnProfile, hasTun: Boolean): List<TrafficRouteRule> {
     val appIds = if (hasTun && usesTrafficRoutes) ConnectionApps.installedAppIds(context) else emptyMap()
-    return trafficRouteRules(main, appIds, context.packageName)
+    return trafficRouteRules(main, appIds, context.packageName, ServerMemory.experience(context))
 }
 
 /** Tells Xray which app opened a connection, so apps can take different ways out while all of them stay in the VPN. */

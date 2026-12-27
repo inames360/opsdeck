@@ -107,9 +107,9 @@ internal class VpnRoutePlan(
     }
 
     private fun proxiedNamesInChinaList(): List<String> = buildList {
-        routes.rules.filter { it.exit is RouteExit.Country }.forEach { route -> route.sites.forEach { add("domain:$it") } }
+        routes.rules.filter { it.exit is RouteExit.Servers }.forEach { route -> route.sites.forEach { add("domain:$it") } }
         addAll(googleSites)
-        if (hongKongRoute?.exit is RouteExit.Country) HongKongCatalog.SITES.forEach { add("domain:$it") }
+        if (hongKongRoute?.exit is RouteExit.Servers) HongKongCatalog.SITES.forEach { add("domain:$it") }
     }
 
     /** Rules in the order Xray tries them. [hasBlockedDomains]: the ad domain list is not empty. */
@@ -192,11 +192,11 @@ internal class VpnRoutePlan(
         if (routes.rules.isEmpty() || allowedSet.isEmpty()) return emptySet()
         val allowed = allowedSet.map { "domain:$it" }
         appRules().forEach { (route, appIds) ->
-            rules.add(routes.send(XrayConfigSections.rule("", inboundTag = "tun-in", domains = allowed, appIds = appIds), route.exit))
+            rules.add(routes.send(XrayConfigSections.rule("", inboundTag = "tun-in", domains = allowed, appIds = appIds), route))
         }
         val byRoute = allowedSet.groupBy { domain -> allowedRouteOf(domain) }
         byRoute.forEach { (route, domains) ->
-            if (route != null) rules.add(routes.send(XrayConfigSections.rule("", domains = domains.map { "domain:$it" }), route.exit))
+            if (route != null) rules.add(routes.send(XrayConfigSections.rule("", domains = domains.map { "domain:$it" }), route))
         }
         return byRoute.filterKeys { it != null }.values.flatten().toSet()
     }
@@ -218,7 +218,7 @@ internal class VpnRoutePlan(
     /** The user's own sites first, then the chosen apps, then what is known about each kind of site. */
     private fun addTrafficRouteRules(rules: JsonArray) {
         if (routes.rules.isEmpty()) return
-        fun add(route: TrafficRouteRule, rule: JsonObject) = rules.add(routes.send(rule, route.exit))
+        fun add(route: TrafficRouteRule, rule: JsonObject) = rules.add(routes.send(rule, route))
         routes.rules.filter { it.sites.isNotEmpty() }.forEach { route ->
             add(route, XrayConfigSections.rule("", domains = route.sites.map { "domain:$it" }))
         }

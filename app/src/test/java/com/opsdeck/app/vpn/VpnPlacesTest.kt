@@ -96,8 +96,8 @@ class VpnPlacesTest {
     fun `in Hong Kong only AI uses a server and everything else goes direct`() {
         val config = config(base.withPlace(VpnPlace.HONG_KONG), allowed = listOf("allowed.example.org"))
         val rules = config.rules()
-        assertEquals("route-jp-1", config.exitOf("domain", "geosite:category-ai-!cn"))
-        assertEquals("route-jp-1", config.exitOf("process", "10101"))
+        assertEquals("route-ai", config.exitOf("domain", "geosite:category-ai-!cn"))
+        assertEquals("route-ai", config.exitOf("process", "10101"))
         listOf("geosite:google" to "direct", "domain:hk" to "direct", "geosite:cn" to "direct")
             .forEach { (name, exit) -> assertEquals(name, exit, config.exitOf("domain", name)) }
         // The AI app keeps its way out on an allowed site, all others go direct
@@ -129,8 +129,8 @@ class VpnPlacesTest {
     @Test
     fun `abroad only Hong Kong uses a server, and Google does not follow Hong Kong addresses`() {
         val config = config(base.withPlace(VpnPlace.ABROAD), adBlock = false)
-        assertEquals("route-hk-1", config.exitOf("domain", "domain:hk"))
-        assertEquals("route-hk-1", config.exitOf("ip", "geoip:hk"))
+        assertEquals("route-hk", config.exitOf("domain", "domain:hk"))
+        assertEquals("route-hk", config.exitOf("ip", "geoip:hk"))
         val rules = config.rules()
         assertEquals("direct", config.exitOf("domain", "geosite:category-ai-!cn"))
         assertTrue(rules.indexOfFirst { it.has("domain", "geosite:google") && it.exit() == "direct" } < rules.indexOfFirst { it.has("ip", "geoip:hk") })

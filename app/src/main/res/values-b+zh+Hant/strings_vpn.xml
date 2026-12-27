@@ -405,6 +405,16 @@
     <string name="vpn_routes_use_all_apps">使用所有 App</string>
     <string name="vpn_routes_note_android">Android 10 以下只能辨認網站，不能辨認 App。</string>
     <string name="vpn_routes_down">%1$s 目前無法連線，會自動重試。</string>
+    <string name="vpn_route_stand_in">%1$s伺服器目前無法連線，%2$s 暫時改走%3$s。</string>
+    <string name="vpn_route_stand_in_direct">%1$s伺服器目前無法連線，%2$s 暫時直接連線。</string>
+    <string name="vpn_route_for_now">%1$s（暫時）</string>
+    <string name="vpn_route_hk_traffic">香港網站和 App</string>
+    <string name="vpn_route_cn_traffic">中國網站和 App</string>
+    <string name="vpn_route_only_chosen">只使用所選地區</string>
+    <string name="vpn_route_only_chosen_on_hint">所選地區沒有可用的伺服器時，這些流量會被封鎖。</string>
+    <string name="vpn_route_only_chosen_off_hint">所選地區無法連線時，AI 會改走其他地區，香港和中國會改走 VPN 伺服器，恢復後自動切回。</string>
+    <string name="vpn_route_only_chosen_off_direct_hint">所選地區無法連線時，AI 會改走其他地區，香港和中國會直接連線，恢復後自動切回。</string>
+    <string name="vpn_route_no_server_stand_in">沒有%1$s的伺服器。加入之前，這些流量會使用後備線路。</string>
     <string name="vpn_routes_note_untagged">以下伺服器未設定國家，因此不能用於分流：%1$s。請在伺服器選單點編輯來設定國家。</string>
     <string name="vpn_event_check">已測試</string>
     <string name="vpn_event_app_ended">被系統關閉</string>

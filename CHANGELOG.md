@@ -5,6 +5,16 @@ All notable changes to OpsDeck are documented here. Versions follow `MAJOR.MINOR
 stage*100 + N` (stage 0 = pre, 1 = rc, 2 = final). Pre-releases up to 1.0.0-pre.99 used
 `major*1_000_000 + minor*10_000 + patch*100 + N`, which had no room after pre.99.
 
+## 1.1.0-rc.2 (versionCode 10100102) — 2026-12-27 — RELEASE CANDIDATE
+Different routes now have backups, and the app learns which servers are steady. Configuration files of 1.0 and 1.1.0-rc.1 can be imported. Checked in tests and with the same Xray version, where servers were stopped and started again, not on a physical device.
+- Different routes: when no server in the chosen country answers, AI uses a server in another country that the AI services accept. It is never sent direct or through Hong Kong, Macau or China. Without the Hong Kong server, Hong Kong sites and apps use the VPN server, or go direct where everything else goes direct.
+- Different routes: a change of server no longer restarts the VPN, so other apps keep their connections. The first choice comes back after it worked in three checks in a row.
+- Different routes: with backups to change to, the routes are tested every 2 minutes while the screen is on and every 15 minutes while it is off. A failure of the main server starts a test at once.
+- Different routes: "Only use the chosen countries" keeps the behaviour of before. This traffic is then blocked when no server there works. It is off at first.
+- VPN page: it says which country does not answer and what is used for now.
+- VPN: where only the routes use servers, as in Hong Kong and abroad, a failure of the VPN server in use no longer restarts the VPN.
+- Automatic switching: the app remembers on the phone how often each server failed and how fast it was, separately for Wi-Fi and mobile data and for four parts of the day. A server that often fails loses against a steady one that is a little slower. Old results fade within days.
+
 ## 1.1.0-rc.1 (versionCode 10100101) — 2026-12-27 — RELEASE CANDIDATE
 The VPN page asks where you are and sets the routes for that place. Until you choose a place, nothing changes. Configuration files of 1.0 can be imported. Checked in tests and with the same Xray version, not on a physical device.
 - VPN: "Where are you?" on the VPN page. Mainland: China direct, AI and Hong Kong through their own servers, everything else through the VPN server. Hong Kong: only AI through a server, everything else direct. Abroad: only Hong Kong through a server, everything else direct. Ads are blocked in all three.

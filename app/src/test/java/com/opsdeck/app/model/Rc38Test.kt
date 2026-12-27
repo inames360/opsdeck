@@ -73,7 +73,7 @@ class Rc38Test {
             trafficRoutes = listOf(TrafficRouteRule(TrafficKind.CHINA, exit))
         )
         assertTrue("dns.alidns.com/dns-query" in config(RouteExit.Direct))
-        assertFalse("dns.alidns.com/dns-query" in config(RouteExit.Country("JP", listOf(RouteServer(reality("K"))))))
+        assertFalse("dns.alidns.com/dns-query" in config(RouteExit.Servers(listOf(RouteServer(reality("K"))))))
     }
 
     @Test

@@ -14,6 +14,7 @@ import com.opsdeck.app.vpn.AdBlockListManager
 import com.opsdeck.app.vpn.DEFAULT_FLEET_VPN_PROFILES
 import com.opsdeck.app.vpn.GeositeAdsReader
 import com.opsdeck.app.vpn.OpsDeckVpnService
+import com.opsdeck.app.vpn.ServerMemory
 import com.opsdeck.app.vpn.VlessSshFetcher
 import com.opsdeck.app.vpn.VpnConnectionState
 import com.opsdeck.app.vpn.VpnProfile
@@ -559,6 +560,7 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
                 // Decided and saved in one step on the settings as they are now: the test can take a minute, and a server
                 // or rule the user picked meanwhile must win.
                 val (saved, decision) = withContext(Dispatchers.IO) {
+                    val experience = ServerMemory.experience(appContext, now)
                     var made: VpnServerSwitchEngine.SwitchDecision? = null
                     val stored = prefs.updateVpnSettings { cur ->
                         val withDelays = cur.copy(
@@ -570,7 +572,8 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
                             settings = withDelays,
                             currentProfileId = runningId ?: cur.activeProfileId,
                             measuredDelaysMs = measured,
-                            liveTunnelActive = isConnected && !runningAdBlockOnly
+                            liveTunnelActive = isConnected && !runningAdBlockOnly,
+                            experience = experience
                         )
                         made = d
                         val target = d.targetProfile

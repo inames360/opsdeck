@@ -25,6 +25,7 @@ import com.opsdeck.app.ui.components.AppCard
 import com.opsdeck.app.ui.components.NavRow
 import com.opsdeck.app.vpn.AdBlockDomainInspector
 import com.opsdeck.app.vpn.PerAppProxyMode
+import com.opsdeck.app.vpn.RouteStandIn
 import com.opsdeck.app.vpn.VpnPlace
 import com.opsdeck.app.vpn.VpnProfile
 import com.opsdeck.app.vpn.VpnServerChooser
@@ -44,6 +45,7 @@ internal fun VpnHomeCard(
     isConnected: Boolean,
     /** Countries of the routes that have no connection now. */
     routesDown: List<String>,
+    standIns: List<RouteStandIn>,
     /** Blocked domains of the running tunnel, 0 while nothing runs. */
     activeRuleCount: Int,
     onOpenTraffic: () -> Unit,
@@ -74,7 +76,7 @@ internal fun VpnHomeCard(
                 value = when {
                     isAdsOnly -> stringResource(R.string.vpn_home_not_used)
                     isConnected && routesDown.isNotEmpty() -> routesDownText(routesDown)
-                    else -> routesValue(settings)
+                    else -> routesValue(settings, if (isConnected) standIns else emptyList())
                 },
                 icon = Icons.AutoMirrored.Filled.CallSplit,
                 onClick = { onOpen(VpnPage.ROUTES) }

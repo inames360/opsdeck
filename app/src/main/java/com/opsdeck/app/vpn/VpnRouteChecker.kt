@@ -6,7 +6,10 @@ import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.URI
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.channels.ReceiveChannel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -18,9 +21,20 @@ enum class RouteAnswer {
     NOT_IN_TUNNEL
 }
 
+/** What the checks of the routes found. */
+internal data class RouteStatus(
+    /** Chosen countries that no server reaches, with nothing that stands in. */
+    val down: List<String> = emptyList(),
+    val standIns: List<RouteStandIn> = emptyList()
+)
+
+/** Traffic of [kind] now leaves through [to], or direct when that is null. */
+internal data class RouteMove(val kind: TrafficKind, val country: String, val to: RouteOption?)
+
 /**
- * Checks the servers of the "Different routes". The check of the tunnel only sees the main server, so a dead
- * connection to the server for AI, for example, would leave those apps offline while everything says "Protected".
+ * Checks the servers of the "Different routes" and moves a kind of traffic to the next way out when its server fails.
+ * The check of the tunnel only sees the main server, so a dead connection to the server for AI, for example, would leave
+ * those apps offline while everything says "Protected". A move happens inside the running core and cuts nothing else.
  */
 internal class VpnRouteChecker(
     private val clock: () -> Long,
@@ -29,69 +43,182 @@ internal class VpnRouteChecker(
     private val readSettings: () -> VpnSettings,
     private val saveDelays: (Map<String, Long>) -> Unit,
     private val testServers: suspend (List<VpnProfile>) -> Map<String, Long>,
-    private val testRoute: suspend (country: String) -> RouteAnswer = ::testRouteThroughCore
+    /** Opens a page through one outbound of the running core. */
+    private val testOutbound: suspend (tag: String) -> RouteAnswer = ::testThroughCore,
+    private val useOutbound: suspend (balancerTag: String, tag: String) -> Boolean = XrayRouteControl::use,
+    /** The server failed while another way worked. */
+    private val learnLost: (serverId: String) -> Unit = {},
+    private val experience: () -> ServerExperience = { ServerExperience() }
 ) {
     private class Restarts(var count: Int = 0, var lastAtMs: Long = 0L)
 
     /** Outlives a session, because a restart starts a new one. */
-    private val restarts = HashMap<String, Restarts>()
+    private val restarts = HashMap<TrafficKind, Restarts>()
 
     /**
-     * Runs until the session ends or [restart] was asked for. A request says that the main server works; true means
-     * that the phone was woken up or changed its network.
+     * The way a kind of traffic takes; [serverId] null is direct. It is always set explicitly, because the order of the
+     * servers changes with their results. It outlives a session, so a new one does not start on a server that failed.
+     */
+    private class Choice(val country: String, val serverId: String?) {
+        /** The running core was told. */
+        var isApplied = false
+
+        /** Checks in a row in which a better way worked. */
+        var goodRounds = 0
+    }
+
+    private val choices = HashMap<TrafficKind, Choice>()
+
+    private enum class Outcome { FINE, STANDING_IN, RECOVERING, DOWN, RESTARTING }
+
+    /**
+     * Runs until the session ends or [restart] was asked for. A request says that the main server was just tested; true
+     * means that the phone was woken up or changed its network.
      */
     suspend fun run(
         activeProfileId: String,
         requests: ReceiveChannel<Boolean>,
-        showDown: (List<String>) -> Unit,
+        show: (RouteStatus) -> Unit,
+        onMoved: (RouteMove) -> Unit,
         restart: (server: VpnProfile, country: String, delayMs: Long) -> Unit
     ) {
+        choices.values.forEach {
+            it.isApplied = false
+            // The connections were cut anyway, so one good test is enough to go back
+            it.goodRounds = ROUNDS_TO_RETURN - 1
+        }
+        waysOf(activeProfileId).forEach { applyChoice(it) }
         delay(FIRST_CHECK_MS)
         var isNewSituation = false
         var failedRounds = 0
         while (true) {
-            val settings = readSettings()
-            val main = settings.profiles.find { it.id == activeProfileId }
-            val down = mutableListOf<String>()
-            if (main != null && isNetworkAvailable()) {
-                for (country in settings.checkedCountries(main)) {
-                    if (testTwice(country) != RouteAnswer.NONE) {
-                        restarts.remove(country)
-                        continue
-                    }
-                    // An outage of the phone itself says nothing about the server
-                    if (!isNetworkAvailable()) break
-                    val measured = testServers(settings.serversIn(country, main))
-                    if (measured.isNotEmpty()) saveDelays(measured)
-                    val best = measured.filterValues { it > 0L }.minByOrNull { it.value }
-                    val server = settings.profiles.find { it.id == best?.key }
-                    if (best != null && server != null && mayRestart(country, isNewSituation)) {
-                        restart(server, country, best.value)
-                        return
-                    }
-                    down += country
-                }
+            val ways = waysOf(activeProfileId)
+            val outcomes = LinkedHashMap<RouteWays, Outcome>()
+            for (each in ways) {
+                // An outage of the phone itself says nothing about the servers
+                if (!isNetworkAvailable()) break
+                outcomes[each] = check(each, isNewSituation, onMoved, restart)
+                if (outcomes[each] == Outcome.RESTARTING) return
             }
-            showDown(down)
-            failedRounds = if (down.isEmpty()) 0 else failedRounds + 1
-            isNewSituation = if (down.isEmpty()) {
-                requests.receive()
-            } else {
-                withTimeoutOrNull(VpnHealthPolicy.degradedRetryDelayMs(failedRounds, isScreenOn())) { requests.receive() } ?: false
+            show(statusOf(outcomes))
+            val isDown = Outcome.DOWN in outcomes.values
+            failedRounds = if (isDown) failedRounds + 1 else 0
+            val waitMs = when {
+                isDown -> VpnHealthPolicy.degradedRetryDelayMs(failedRounds, isScreenOn())
+                Outcome.RECOVERING in outcomes.values -> RECOVERING_CHECK_MS
+                // Nothing to change to, so the checks that others ask for are enough
+                ways.none { it.hasChoice } -> null
+                isScreenOn() -> SCREEN_ON_CHECK_MS
+                else -> SCREEN_OFF_CHECK_MS
             }
+            isNewSituation = if (waitMs == null) requests.receive() else withTimeoutOrNull(waitMs) { requests.receive() } ?: false
         }
     }
 
-    private suspend fun testTwice(country: String): RouteAnswer {
-        val first = testRoute(country)
+    private fun waysOf(activeProfileId: String): List<RouteWays> {
+        val settings = readSettings()
+        val main = settings.profiles.find { it.id == activeProfileId } ?: return emptyList()
+        return settings.checkedWays(main, experience())
+    }
+
+    private fun statusOf(outcomes: Map<RouteWays, Outcome>) = RouteStatus(
+        down = outcomes.filterValues { it == Outcome.DOWN }.keys.map { it.country }.distinct(),
+        standIns = outcomes.filterValues { it == Outcome.STANDING_IN || it == Outcome.RECOVERING }.keys.map { ways ->
+            RouteStandIn(ways.kind, ways.country, via = currentOf(ways).viaName(ways.kind))
+        }
+    )
+
+    private suspend fun check(
+        ways: RouteWays,
+        isNewSituation: Boolean,
+        onMoved: (RouteMove) -> Unit,
+        restart: (server: VpnProfile, country: String, delayMs: Long) -> Unit
+    ): Outcome {
+        applyChoice(ways)
+        val current = currentOf(ways)
+        when (testTwice(tagOf(current))) {
+            RouteAnswer.NOT_IN_TUNNEL -> return Outcome.FINE
+            RouteAnswer.OK -> {
+                restarts.remove(ways.kind)
+                return if (current != null && current.rank == 0) Outcome.FINE else tryToReturn(ways, current, onMoved)
+            }
+            RouteAnswer.NONE -> if (!isNetworkAvailable()) return Outcome.FINE
+        }
+        // The first way in the order that works. Direct comes last and shows that the phone itself is online.
+        val others = ways.options.filter { it != current }
+        val working = firstWorking(others)
+        if (working != null) {
+            if (current != null) learnLost(current.server.id)
+            if (move(ways, working, onMoved)) return if (working.rank == 0) Outcome.FINE else Outcome.STANDING_IN
+        }
+        // Nothing gets through this core. A server that answers a fresh connection is worth a new start.
+        val measured = testServers(ways.options.map { it.server })
+        if (measured.isNotEmpty()) saveDelays(measured)
+        val answering = ways.options.find { (measured[it.server.id] ?: 0L) > 0L }
+        if (answering != null && mayRestart(ways.kind, isNewSituation)) {
+            choices[ways.kind] = Choice(ways.country, answering.server.id)
+            restart(answering.server, ways.country, measured.getValue(answering.server.id))
+            return Outcome.RESTARTING
+        }
+        if (ways.mayGoDirect && current != null && testOutbound(TrafficRouteTags.DIRECT) == RouteAnswer.OK) {
+            learnLost(current.server.id)
+            if (move(ways, null, onMoved)) return Outcome.STANDING_IN
+        }
+        return Outcome.DOWN
+    }
+
+    /** Goes back to a better way once it worked in several checks in a row, so a shaky server does not pull it to and fro. */
+    private suspend fun tryToReturn(ways: RouteWays, current: RouteOption?, onMoved: (RouteMove) -> Unit): Outcome {
+        val state = choices.getValue(ways.kind)
+        val better = firstWorking(ways.options.filter { current == null || it.rank < current.rank })
+        state.goodRounds = if (better == null) 0 else state.goodRounds + 1
+        if (better == null) return Outcome.STANDING_IN
+        if (state.goodRounds < ROUNDS_TO_RETURN || !move(ways, better, onMoved)) return Outcome.RECOVERING
+        return if (better.rank == 0) Outcome.FINE else Outcome.STANDING_IN
+    }
+
+    private suspend fun firstWorking(options: List<RouteOption>): RouteOption? = coroutineScope {
+        val answers = options.map { async { testOutbound(it.tag) } }.awaitAll()
+        options.filterIndexed { i, _ -> answers[i] == RouteAnswer.OK }.firstOrNull()
+    }
+
+    private suspend fun move(ways: RouteWays, to: RouteOption?, onMoved: (RouteMove) -> Unit): Boolean {
+        if (!useOutbound(TrafficRouteTags.balancerTag(ways.kind), tagOf(to))) return false
+        choices[ways.kind] = Choice(ways.country, to?.server?.id).apply { isApplied = true }
+        onMoved(RouteMove(ways.kind, ways.country, to))
+        return true
+    }
+
+    /** Makes sure that the core uses the current choice; one that the settings no longer allow gives way to the usual start. */
+    private suspend fun applyChoice(ways: RouteWays) {
+        val old = choices[ways.kind]
+        val isAllowed = old != null && old.country == ways.country &&
+            if (old.serverId == null) ways.mayGoDirect else ways.options.any { it.server.id == old.serverId }
+        val choice = if (old != null && isAllowed) old else Choice(ways.country, ways.startOrder.first().server.id).also {
+            it.goodRounds = ROUNDS_TO_RETURN - 1
+            choices[ways.kind] = it
+        }
+        if (!choice.isApplied) {
+            choice.isApplied = !ways.hasChoice || useOutbound(TrafficRouteTags.balancerTag(ways.kind), tagOf(currentOf(ways)))
+        }
+    }
+
+    /** The server that carries the traffic now, null when it goes direct. */
+    private fun currentOf(ways: RouteWays): RouteOption? =
+        choices.getValue(ways.kind).serverId?.let { id -> ways.options.first { it.server.id == id } }
+
+    private fun tagOf(option: RouteOption?): String = option?.tag ?: TrafficRouteTags.DIRECT
+
+    private suspend fun testTwice(tag: String): RouteAnswer {
+        val first = testOutbound(tag)
         if (first != RouteAnswer.NONE) return first
         delay(SECOND_TEST_MS)
-        return testRoute(country)
+        return testOutbound(tag)
     }
 
     /** A restart interrupts every app, so it is not repeated when it did not help. */
-    private fun mayRestart(country: String, isNewSituation: Boolean): Boolean {
-        val past = restarts.getOrPut(country) { Restarts() }
+    private fun mayRestart(kind: TrafficKind, isNewSituation: Boolean): Boolean {
+        val past = restarts.getOrPut(kind) { Restarts() }
         val sinceMs = clock() - past.lastAtMs
         val allowed = when {
             past.count == 0 -> true
@@ -110,22 +237,34 @@ internal class VpnRouteChecker(
         private const val TAG = "VpnRouteChecker"
         private const val FIRST_CHECK_MS = 8_000L
         private const val SECOND_TEST_MS = 2_000L
+        private const val SCREEN_ON_CHECK_MS = 2 * 60_000L
+        private const val SCREEN_OFF_CHECK_MS = 15 * 60_000L
+        private const val RECOVERING_CHECK_MS = 60_000L
+        private const val ROUNDS_TO_RETURN = 3
         private const val MAX_RESTARTS = 2
         private const val EXTRA_RESTART_MS = 30 * 60_000L
         private const val TIMEOUT_MS = 6_000
         private val TEST_URLS = listOf("http://cp.cloudflare.com/generate_204", "http://www.gstatic.com/generate_204")
 
-        /** Countries of the routes in use; the one of the main server is already checked with the tunnel. */
-        internal fun VpnSettings.checkedCountries(main: VpnProfile): List<String> =
-            if (!usesTrafficRoutes) emptyList()
-            else trafficRoutes.orEmpty().mapNotNull { it.country }.distinct().filter { serversIn(it, main).let { all -> all.isNotEmpty() && all[0].id != main.id } }
+        /** How a status names this way out of [kind]. */
+        internal fun RouteOption?.viaName(kind: TrafficKind): String = when {
+            this == null -> TrafficRoute.DIRECT
+            isMain && kind != TrafficKind.AI -> TrafficRoute.MAIN_SERVER
+            else -> VpnServerSwitchEngine.inferCountryCode(server)
+        }
 
-        /** Opens a page through the running core, on the login that takes the route of [country]. */
-        private suspend fun testRouteThroughCore(country: String): RouteAnswer = withContext(Dispatchers.IO) {
+        /** The routes to check. One that has only the main server is already checked with the tunnel. */
+        internal fun VpnSettings.checkedWays(main: VpnProfile, experience: ServerExperience = ServerExperience()): List<RouteWays> =
+            if (!usesTrafficRoutes) emptyList()
+            else TrafficKind.entries.mapNotNull { routeWays(it, main, experience) }
+                .filter { it.options.isNotEmpty() && (it.hasChoice || !it.options[0].isMain || !usesMainServer) }
+
+        /** Opens a page through the running core, on the login that takes the outbound [tag]. */
+        private suspend fun testThroughCore(tag: String): RouteAnswer = withContext(Dispatchers.IO) {
             val proxy = OpsDeckVpnService.activeLocalHttpProxy
             if (proxy.username.isEmpty()) return@withContext RouteAnswer.NOT_IN_TUNNEL
             TEST_URLS.forEach { url ->
-                val answer = testOnce(proxy, TrafficRouteTags.loginFor(country), url)
+                val answer = testOnce(proxy, TrafficRouteTags.loginFor(tag), url)
                 if (answer != RouteAnswer.NONE) return@withContext answer
             }
             RouteAnswer.NONE
