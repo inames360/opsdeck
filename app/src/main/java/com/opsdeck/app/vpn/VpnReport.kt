@@ -5,6 +5,7 @@ import android.os.Build
 import com.opsdeck.app.model.AppVersion
 import com.opsdeck.app.model.LogRedactor
 import com.opsdeck.app.model.SafeLog
+import com.opsdeck.app.model.SshAdHocBookmarkStore
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -50,7 +51,9 @@ internal object VpnReport {
             appendLine("== App log, oldest first ==")
             SafeLog.recentEntries(MAX_LOG_LINES).forEach { appendLine(it.formattedLine()) }
         }
-        val hosts = com.opsdeck.app.model.AppContainer.get(context).fleetRepository.loadSavedNodes(context).map { it.hostname }
+        val app = com.opsdeck.app.model.AppContainer.get(context)
+        val hosts = app.fleetRepository.loadSavedNodes(context).map { it.hostname } +
+            SshAdHocBookmarkStore.decode(app.securityPreferences.adHocSshBookmarksJson).map { it.host }
         return hideAddresses(body, settings, hosts)
     }
 

@@ -170,7 +170,7 @@ class TrafficRoutesTest {
         assertEquals("route-ai", exit("openai.com"))
         assertEquals("route-hk", exit("shop.com.hk"))
         assertEquals("direct", exit("qq.com"))
-        assertEquals("proxy", exit("example.org"))
+        assertEquals("its address decides", "allowed-again", exit("example.org"))
         // An app keeps its route on every allowed site
         assertEquals("route-ai", config.rules().first { it.has("domain", "domain:example.org") && it.has("process", "10101") }.exit())
     }

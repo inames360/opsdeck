@@ -21,7 +21,7 @@ internal data class AppExit(
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
             return try {
                 val manager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
-                manager?.getHistoricalProcessExitReasons(null, 0, 5)
+                manager?.getHistoricalProcessExitReasons(null, 0, 0)
                     ?.filter { it.processName == context.packageName }
                     ?.maxByOrNull { it.timestamp }
                     ?.let { of(it.timestamp, it.reason, it.description.orEmpty()) }

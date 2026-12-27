@@ -157,6 +157,10 @@ class Rc35NightReportTest {
 
     @Test
     fun `the report hides the names of the user's own servers, but not words that only contain them`() {
+        com.opsdeck.app.model.AppContainer.get(ctx).securityPreferences.adHocSshBookmarksJson = """[{"user":"root","host":"backup-box","port":22}]"""
+        com.opsdeck.app.model.SafeLog.w("SSH", "backup-box did not answer")
+        val report = VpnReport.build(ctx, VpnSettings(), BackgroundLimits())
+        assertEquals(false, report.contains("backup-box"))
         val text = VpnReport.hideAddresses("SSH edge-1 closed, edge-10 stays, hk ok, HKT mobile", VpnSettings(), listOf("edge-1", "HK", ""))
         assertEquals("SSH [host] closed, edge-10 stays, [host] ok, HKT mobile", text)
     }

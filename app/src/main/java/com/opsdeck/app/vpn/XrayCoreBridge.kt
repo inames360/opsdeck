@@ -169,7 +169,6 @@ object XrayCoreBridge {
             val controller = Libv2ray.newCoreController(handler)
                 ?: return Result.failure(IllegalStateException("Libv2ray.newCoreController returned null"))
             if (appFinder != null) controller.registerProcessFinder(appFinder)
-            CoreLogKeeper.onTunnelStarting()
             controller.startLoop(configJson, tunFd)
             if (startGeneration.get() != gen || stopping.get()) {
                 stopControllerSafely(controller)
@@ -186,9 +185,6 @@ object XrayCoreBridge {
                 }
                 return Result.failure(IllegalStateException("Xray-core start superseded or timed out"))
             }
-            CoreLogKeeper.onTunnelStarted(BlockedSiteLog.sessionPath)
-            // A stop in between has already told the keeper, which then knew no tunnel
-            if (startGeneration.get() != gen || stopping.get()) CoreLogKeeper.onTunnelStopped()?.invoke()
             Result.success(Unit)
         } catch (t: Throwable) {
             SafeLog.e(TAG, "Failed to start Xray-core loop", t)
@@ -278,7 +274,6 @@ object XrayCoreBridge {
         lastGenerationChangeMs.set(System.currentTimeMillis())
         lastGenerationChangeMonoMs.set(monotonicNowMs())
         BlockedSiteLog.save()
-        CoreLogKeeper.onTunnelStopped()?.let { stopKeeper -> startScope.launch { stopKeeper() } }
         val customStop = activeStopHandleRef.getAndSet(null)
         if (customStop != null) {
             runCatching { customStop() }
@@ -354,9 +349,31 @@ object XrayCoreBridge {
         }
     }
 
+    /** Set once at app start. */
+    @Volatile
+    internal var serverTests: ServerTestClient? = null
+
+    /** Only for a phone that does not start the test process, and for tests. */
+    @Volatile
+    internal var ownProcessTest: (String, String) -> Long = Libv2ray::measureOutboundDelay
+
+    /** A phone without the second process still needs its tests: they find the next server when one fails. */
+    internal fun testServer(configJson: String, testUrl: String): Long {
+        try {
+            serverTests?.let { return it.measure(configJson, testUrl) }
+        } catch (e: ServerTestClient.Unavailable) {
+            SafeLog.w(TAG, "Server test runs beside the VPN, which then uses the phone's DNS for direct traffic until it restarts: ${e.message}")
+        }
+        try {
+            return ownProcessTest(configJson, testUrl)
+        } finally {
+            if (isRunning()) BlockedSiteLog.onOutputLost()
+        }
+    }
+
     /**
      * Measures real end-to-end proxy delay for any candidate server config WITHOUT disturbing
-     * the active `tun0` VPN tunnel. Spins up a lightweight headless Xray outbound via
+     * the active `tun0` VPN tunnel. Spins up a lightweight headless Xray outbound in another process via
      * `Libv2ray.measureOutboundDelay`, completes the proxy handshake (VLESS/VMess/Trojan/SS + TLS/REALITY),
      * and performs a real HTTP GET to [testUrl] (e.g. `https://cp.cloudflare.com/generate_204`).
      *
@@ -378,7 +395,7 @@ object XrayCoreBridge {
         var future: java.util.concurrent.Future<Pair<Long, String?>>? = null
         return try {
             future = probeExecutor.submit<Pair<Long, String?>> {
-                val ms = CoreLogKeeper.duringTest { Libv2ray.measureOutboundDelay(probeConfigJson, testUrl) }
+                val ms = testServer(probeConfigJson, testUrl)
                 if (ms > 0L) ms to null else -1L to "returned ${ms}ms"
             }
             future.get(PROBE_HARD_TIMEOUT_SEC, TimeUnit.SECONDS)

@@ -335,6 +335,7 @@ object XrayConfigBuilder {
             add(XrayAdBlockConfigSupport.buildBlockOutbound())
             if (enableTunInbound) add(XrayConfigSections.dnsOutbound())
             routes.addOutbounds(this)
+            plan.addOutbounds(this)
         })
 
         val blockedDomains = if (!adBlockEnabled) null else XrayAdBlockConfigSupport.serializeBlockedDomainsArrayJson(
@@ -395,7 +396,6 @@ object XrayConfigBuilder {
             parsed
         }
         val root = JsonObject()
-        // Its log settings count for the whole process, so also for the connections of a running tunnel
         root.add("log", XrayAdBlockConfigSupport.buildLogSettings(lowPowerMode = true, recordPath = null))
         root.add("inbounds", JsonArray())
         root.add("outbounds", JsonArray().apply {
@@ -406,13 +406,6 @@ object XrayConfigBuilder {
 
     private fun buildStreamSettings(cfg: ParsedVlessConfig): JsonObject =
         XrayOutboundBuilder.buildStreamSettings(cfg)
-
-    /** A core that does nothing but own the log output. */
-    fun buildLogOnlyConfigJson(logPath: String): String = compactGson.toJson(JsonObject().apply {
-        add("log", XrayAdBlockConfigSupport.buildLogSettings(lowPowerMode = false, recordPath = logPath))
-        add("inbounds", JsonArray())
-        add("outbounds", JsonArray())
-    })
 
     fun validateProfileConfig(cfg: ParsedVlessConfig): String? =
         XrayOutboundBuilder.validateProfileConfig(cfg)

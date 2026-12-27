@@ -1,5 +1,6 @@
 package com.opsdeck.app
 
+import android.app.ActivityManager
 import android.content.Context
 import android.net.VpnService
 import android.os.ParcelFileDescriptor
@@ -17,6 +18,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import java.net.InetAddress
+import java.net.ServerSocket
+import kotlin.concurrent.thread
 
 /**
  * Starts the real Xray core and tunnel in Block Ad Only mode, which needs no VPN server, and checks from another
@@ -68,10 +72,10 @@ class AdBlockTunnelJourneyTest {
         }
         assertTrue(BlockedSiteLog.state.value.count > 0)
 
-        // A server test starts a second core in this process, which takes the log output away from the tunnel
-        XrayCoreBridge.measureOutboundRealDelay(
-            """{"log":{"loglevel":"error"},"inbounds":[],"outbounds":[{"protocol":"freedom"}]}""", "http://127.0.0.1:1/"
-        )
+        // A server test starts a second core. In this process it would take the DNS and the log output from the tunnel
+        assertTrue("server answered through the test process", testLocalServer() > 0L)
+        assertTrue("in a process of its own", processes().any { it.endsWith(":servertest") })
+        assertTrue(BlockedSiteLog.canCount.value)
         val before = BlockedSiteLog.state.value.count
         waitFor("blocks still counted after a server test", { BlockedSiteLog.state.value.toString() }) {
             shell("ping -c 1 -W 1 again.$blocked")
@@ -81,6 +85,28 @@ class AdBlockTunnelJourneyTest {
         OpsDeckVpnService.stopVpn(context)
         waitFor("tunnel stopped") { state() == VpnConnectionState.DISCONNECTED }
     }
+
+    /** The whole way with the real core: another process, a core with one outbound, and a request through it. */
+    private fun testLocalServer(): Long = ServerSocket(0, 5, InetAddress.getByName("127.0.0.1")).use { server ->
+        thread(isDaemon = true) {
+            runCatching {
+                while (true) server.accept().use {
+                    it.getInputStream().read(ByteArray(2_048))
+                    Thread.sleep(50)
+                    it.getOutputStream().write("HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n".toByteArray())
+                }
+            }
+        }
+        val (delayMs, error) = XrayCoreBridge.measureOutboundRealDelayDetailed(
+            """{"log":{"loglevel":"error"},"inbounds":[],"outbounds":[{"protocol":"freedom","settings":{"finalRules":[{"action":"allow"}]}}]}""",
+            "http://127.0.0.1:${server.localPort}/"
+        )
+        assertNull("server test failed", error)
+        delayMs
+    }
+
+    private fun processes(): List<String> =
+        (context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).runningAppProcesses.map { it.processName }
 
     private fun state(): VpnConnectionState = OpsDeckVpnService.state.value.state
 

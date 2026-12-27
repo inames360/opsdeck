@@ -115,6 +115,7 @@ internal class VpnRoutePlan(
     /** Rules in the order Xray tries them. [hasBlockedDomains]: the ad domain list is not empty. */
     fun routingRules(hasBlockedDomains: Boolean): JsonArray {
         val rules = orderedRules(hasBlockedDomains)
+        if (lookedUpAllowed.isNotEmpty()) keepFiltersOffAllowed(rules)
         if (restDirect) keepCoreTestsOnServer(rules)
         XrayConfigSections.numberRefusals(rules)
         return rules
@@ -125,7 +126,32 @@ internal class VpnRoutePlan(
      * inbound would catch it and send it direct, and a dead server would look fine.
      */
     private fun keepCoreTestsOnServer(rules: JsonArray) {
-        rules.map { it.asJsonObject }.filter { !it.has("inboundTag") }.forEach { it.add("inboundTag", XrayConfigSections.strings(APP_INBOUNDS)) }
+        rules.map { it.asJsonObject }.filter { !it.has("inboundTag") }.forEach { it.add("inboundTag", XrayConfigSections.strings(APP_INBOUNDS + ALLOWED_INBOUND)) }
+    }
+
+    /**
+     * Allowed sites that no list of a country names. Only their address tells whether they go direct, and a rule for the
+     * name would decide before anybody looks at it. They go through the rules a second time, without the filters.
+     */
+    private val lookedUpAllowed: Set<String> by lazy {
+        val byAddress = listOfNotNull(hongKongRoute, chinaRoute).map { it.exit }
+        val hasAddressRules = hasGeoIpData && if (restDirect) byAddress.any { it != RouteExit.Direct } else bypassCountries.isNotEmpty() || byAddress.isNotEmpty()
+        val hasOnlyLanInbounds = allowLanProxy && !tunInbound
+        if (hasAddressRules && !hasOnlyLanInbounds) allowedSet - directAllowed - allowedSet.filter { allowedRouteOf(it) != null }.toSet() else emptySet()
+    }
+
+    fun addOutbounds(outbounds: JsonArray) {
+        if (lookedUpAllowed.isNotEmpty()) outbounds.add(JsonObject().apply {
+            addProperty("tag", ALLOWED_AGAIN)
+            addProperty("protocol", "loopback")
+            add("settings", JsonObject().apply { addProperty("inboundTag", ALLOWED_INBOUND) })
+        })
+    }
+
+    /** What stands before the routes only refuses traffic, and an allowed site is past that. */
+    private fun keepFiltersOffAllowed(rules: JsonArray) {
+        rules.map { it.asJsonObject }.filter { !it.has("inboundTag") && it.get("outboundTag")?.asString == "block" && !it.has("ruleTag") }
+            .forEach { it.add("inboundTag", XrayConfigSections.strings(APP_INBOUNDS)) }
     }
 
     private fun orderedRules(hasBlockedDomains: Boolean): JsonArray = JsonArray().apply {
@@ -164,7 +190,16 @@ internal class VpnRoutePlan(
         val directAllowed = this.directAllowed - routed
         val otherAllowed = allowedSet - routed - directAllowed
         if (directAllowed.isNotEmpty()) rules.add(XrayAdBlockConfigSupport.buildAllowlistRoutingRule(directAllowed, outboundTag = "direct"))
-        if (otherAllowed.isNotEmpty()) rules.add(XrayAdBlockConfigSupport.buildAllowlistRoutingRule(otherAllowed, outboundTag = rest))
+        if (lookedUpAllowed.isNotEmpty()) {
+            fun allow(inbounds: List<String>, tag: String) = rules.add(
+                XrayAdBlockConfigSupport.buildAllowlistRoutingRule(lookedUpAllowed, outboundTag = tag).apply { add("inboundTag", XrayConfigSections.strings(inbounds)) }
+            )
+            allow(OWN_INBOUNDS, ALLOWED_AGAIN)
+            // Devices in the LAN: a second pass would lose the rules that keep them away from the services of this phone
+            if (allowLanProxy) allow(LAN_INBOUNDS, rest)
+        } else if (otherAllowed.isNotEmpty()) {
+            rules.add(XrayAdBlockConfigSupport.buildAllowlistRoutingRule(otherAllowed, outboundTag = rest))
+        }
         if (hasBlockedDomains) rules.add(XrayConfigSections.blockedDomainsRule())
         // Block DoT to whichever resolvers the TUN hands Android, so Automatic Private DNS cannot skip the sinkhole.
         if (tunInbound) {
@@ -269,7 +304,11 @@ internal class VpnRoutePlan(
     private companion object {
         const val DNS_TAG = "dns-internal"
         const val SPEED_TEST_SITE = "speed.cloudflare.com"
-        val APP_INBOUNDS = listOf("tun-in", "socks-in", "http-in", "lan-socks-in", "lan-http-in")
+        const val ALLOWED_AGAIN = "allowed-again"
+        const val ALLOWED_INBOUND = "allowed-in"
+        val OWN_INBOUNDS = listOf("tun-in", "socks-in", "http-in")
+        val LAN_INBOUNDS = listOf("lan-socks-in", "lan-http-in")
+        val APP_INBOUNDS = OWN_INBOUNDS + LAN_INBOUNDS
 
         /** The resolvers for all names still follow, and together they must answer before Android gives up after 5 s. */
         const val PROXIED_NAME_TIMEOUT_MS = 800
