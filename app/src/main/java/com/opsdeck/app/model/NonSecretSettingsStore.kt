@@ -248,6 +248,24 @@ class NonSecretSettingsStore(
         get() = readString("last_critical_alert_fp", "")
         set(value) = store.putString("last_critical_alert_fp", value)
 
+    /** Home, Nodes, Services and Tools. True until [AppMode.setUp] has decided. */
+    var showServerTools: Boolean
+        get() = store.getBoolean(KEY_SHOW_SERVER_TOOLS, true)
+        set(value) = store.putBoolean(KEY_SHOW_SERVER_TOOLS, value)
+
+    /** Checks the servers in the background although their tools are hidden. */
+    var keepServerChecks: Boolean
+        get() = store.getBoolean("keep_server_checks", false)
+        set(value) = store.putBoolean("keep_server_checks", value)
+
+    var lockScope: LockScope
+        get() = LockScope.entries.find { it.name == store.getString("lock_scope", LockScope.APP.name) } ?: LockScope.APP
+        set(value) = store.putString("lock_scope", value.name)
+
+    var isVpnSetupDone: Boolean
+        get() = store.getBoolean("vpn_setup_done", true)
+        set(value) = store.putBoolean("vpn_setup_done", value)
+
     fun removeStrictHostKeyChecking() = store.remove("strict_host_key_checking")
 
     fun invalidateCaches() {
@@ -268,6 +286,7 @@ class NonSecretSettingsStore(
     fun flushSync(): Boolean = (store as? SharedPreferencesKeyValueStore)?.flushSync() ?: true
 
     companion object {
+        internal const val KEY_SHOW_SERVER_TOOLS = "show_server_tools"
         @Volatile
         private var cachedStore: NonSecretSettingsStore? = null
 

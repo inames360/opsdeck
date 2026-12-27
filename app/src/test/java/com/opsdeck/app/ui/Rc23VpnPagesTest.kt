@@ -67,9 +67,9 @@ class Rc23VpnPagesTest {
     @After
     fun tearDown() = OpsDeckVpnService.resetStateForTests()
 
-    private fun showVpn(settings: VpnSettings = base) {
+    private fun showVpn(settings: VpnSettings = base, nodes: List<com.opsdeck.app.model.FleetNode> = emptyList()) {
         prefs.saveVpnSettings(settings)
-        composeRule.setContent { OpsDeckTheme(themeMode = ThemeMode.DARK) { VpnScreen(nodes = emptyList()) } }
+        composeRule.setContent { OpsDeckTheme(themeMode = ThemeMode.DARK) { VpnScreen(nodes = nodes) } }
     }
 
     private fun list() = composeRule.onAllNodes(hasScrollToNodeAction()).onFirst()
@@ -233,7 +233,7 @@ class Rc23VpnPagesTest {
 
     @Test
     fun everyWayToAddAServerIsInTheSheet() {
-        showVpn(VpnSettings(profiles = emptyList()))
+        showVpn(VpnSettings(profiles = emptyList()), SampleFleetData.nodes())
         tap("Server")
         composeRule.onNode(hasText("Add a server") and hasClickAction()).performClick()
         composeRule.waitForIdle()

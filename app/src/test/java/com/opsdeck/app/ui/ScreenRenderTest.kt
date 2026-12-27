@@ -19,6 +19,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.onNodeWithText
 import com.opsdeck.app.R
@@ -576,4 +577,39 @@ class ScreenRenderTest {
         session = session(VpnConnectionState.ERROR, message = "Tokyo WS needs a vless:// link — open VPN > Server to sync or edit it.")
     )
     @Test @Config(qualifiers = "w860dp-h400dp-land-xhdpi") fun vpnLandscape() = renderVpn("vpn_landscape", ThemeMode.DARK)
+
+    /** The whole app without the server tools, on [tab]. */
+    private fun renderVpnOnly(name: String, mode: ThemeMode, tab: NavTab, setupDone: Boolean = true, scope: com.opsdeck.app.model.LockScope? = null, interact: () -> Unit = {}) {
+        val ctx = composeRule.activity.applicationContext
+        androidx.work.testing.WorkManagerTestInitHelper.initializeTestWorkManager(ctx)
+        val now = System.currentTimeMillis()
+        com.opsdeck.app.vpn.BlockedSiteLog.resetForTests()
+        listOf("ads.example.com" to 9, "track.example.net" to 4, "cdn.metrics.example.org" to 1).forEachIndexed { i, (site, count) ->
+            repeat(count) { com.opsdeck.app.vpn.BlockedSiteLog.add(site, now - 60_000L + i * 20_000L + it * 1_500L) }
+        }
+        AppContainer.get(ctx).securityPreferences.apply {
+            showServerTools = false
+            isVpnSetupDone = setupDone
+            isLockEnabled = scope != null
+            scope?.let { lockScope = it }
+            periodicSyncEnabled = true
+            saveVpnSettings(VpnSettings(adBlockEnabled = true, adBlockLastUpdatedMs = now - 90_000_000L))
+        }
+        render(name, mode, interact = {
+            composeRule.onNodeWithTag("tab_${tab.name}").performSemanticsAction(SemanticsActions.OnClick)
+            Snapshot.sendApplyNotifications()
+            composeRule.mainClock.advanceTimeBy(1_000)
+            composeRule.waitForIdle()
+            interact()
+        }) { MainScreen() }
+        com.opsdeck.app.vpn.BlockedSiteLog.resetForTests()
+    }
+
+    @Test fun vpnOnlySetup() = renderVpnOnly("only_setup", ThemeMode.DARK, NavTab.VPN, setupDone = false)
+    @Test @Config(qualifiers = "b+zh+Hant-w400dp-h860dp-xhdpi") fun vpnOnlySetupChinese() = renderVpnOnly("only_setup_zh", ThemeMode.LIGHT, NavTab.VPN, setupDone = false)
+    @Test fun vpnOnlyAds() = renderVpnOnly("only_ads", ThemeMode.LIGHT, NavTab.ADBLOCK)
+    @Test @Config(qualifiers = "b+zh+Hant-w400dp-h860dp-xhdpi") fun vpnOnlyAdsChinese() = renderVpnOnly("only_ads_zh", ThemeMode.DARK, NavTab.ADBLOCK)
+    @Test fun vpnOnlySettings() = renderVpnOnly("only_settings", ThemeMode.DARK, NavTab.SETTINGS)
+    @Test @Config(qualifiers = "w860dp-h400dp-land-xhdpi") fun vpnOnlyLandscape() = renderVpnOnly("only_landscape", ThemeMode.DARK, NavTab.VPN, setupDone = false)
+    @Test fun vpnOnlyLock() = renderVpnOnly("only_lock", ThemeMode.DARK, NavTab.SETTINGS, scope = com.opsdeck.app.model.LockScope.SERVER_TOOLS)
 }

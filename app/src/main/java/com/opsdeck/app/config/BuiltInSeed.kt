@@ -106,6 +106,14 @@ object BuiltInSeed {
         )
     }
 
+    /** Nothing was ever set up here. */
+    fun isFreshInstall(context: Context): Boolean {
+        val prefs = AppContainer.get(context).securityPreferences
+        val raw = prefs.rawPrefs()
+        return prefs.getConfigValue(ConfigDeviceBridge.KEY_SEED_VERSION) == null &&
+            USER_DATA_KEYS.none { raw.contains(it) || prefs.nonSecretStore.contains(it) }
+    }
+
     /** Call once at app start, before any screen reads data. Fast no-op after the first launch. */
     @Synchronized
     fun ensureApplied(context: Context): Outcome {

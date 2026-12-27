@@ -210,6 +210,7 @@ object XrayConfigBuilder {
             add(XrayConfigSections.lanDirectRule())
             if (strictAdBlockDnsGuard) XrayAdBlockConfigSupport.buildStrictDnsGuardRules().forEach { add(it) }
             add(XrayConfigSections.blockQuicRule())
+            XrayConfigSections.numberRefusals(this)
         }
         root.add("routing", JsonObject().apply {
             // With LAN sharing, resolve hostnames that match no rule so the loopback SSRF guard also catches
@@ -394,7 +395,8 @@ object XrayConfigBuilder {
             parsed
         }
         val root = JsonObject()
-        root.add("log", JsonObject().apply { addProperty("loglevel", "error") })
+        // Its log settings count for the whole process, so also for the connections of a running tunnel
+        root.add("log", XrayAdBlockConfigSupport.buildLogSettings(lowPowerMode = true, recordPath = null))
         root.add("inbounds", JsonArray())
         root.add("outbounds", JsonArray().apply {
             add(buildProxyOutbound(probeParsed))
@@ -404,6 +406,13 @@ object XrayConfigBuilder {
 
     private fun buildStreamSettings(cfg: ParsedVlessConfig): JsonObject =
         XrayOutboundBuilder.buildStreamSettings(cfg)
+
+    /** A core that does nothing but own the log output. */
+    fun buildLogOnlyConfigJson(logPath: String): String = compactGson.toJson(JsonObject().apply {
+        add("log", XrayAdBlockConfigSupport.buildLogSettings(lowPowerMode = false, recordPath = logPath))
+        add("inbounds", JsonArray())
+        add("outbounds", JsonArray())
+    })
 
     fun validateProfileConfig(cfg: ParsedVlessConfig): String? =
         XrayOutboundBuilder.validateProfileConfig(cfg)

@@ -1,6 +1,9 @@
 package com.opsdeck.app.config
 
 import android.content.Context
+import com.opsdeck.app.model.SecurityPreferences
+import com.opsdeck.app.model.LockScope
+import com.opsdeck.app.model.AppMode
 import com.opsdeck.app.model.AppContainer
 import com.opsdeck.app.model.SafeLog
 import com.opsdeck.app.model.SshConnectionManager
@@ -254,6 +257,7 @@ object ConfigImporter {
         val vpnBefore = runCatching { AppContainer.get(appCtx).securityPreferences.loadVpnSettings() }.getOrNull()
         val lowPowerBefore = vpnBefore?.lowPowerBatteryMode
         val snapshot = bridge.snapshot()
+        val wasLocked = AppContainer.get(appCtx).securityPreferences.isLockEnabled
         val notes = mutableListOf<ConfigDeviceBridge.ApplyNote>()
         try {
             selected.forEach { section ->
@@ -280,6 +284,7 @@ object ConfigImporter {
             SafeLog.w("ConfigImport", "import rolled back", t)
             throw ImportFailedException("Import failed and was rolled back: ${t.message ?: t.javaClass.simpleName}", t)
         }
+        val lockNote = settleAppMode(appCtx, plan, selected, wasLocked)
         postApply(appCtx, selected, lowPowerBefore)
         val needsReconnect = ConfigSection.VPN in selected &&
             AppContainer.get(appCtx).securityPreferences.loadVpnSettings() != vpnBefore &&
@@ -287,10 +292,34 @@ object ConfigImporter {
         ImportSummary(
             applied = notes,
             skipped = plan.availableSections - selected.toSet(),
-            messages = notes.flatMap { it.messages } + plan.warnings +
+            messages = notes.flatMap { it.messages } + plan.warnings + listOfNotNull(lockNote) +
                 listOfNotNull("Reconnect the VPN to use the imported settings".takeIf { needsReconnect }),
             sourceAppVersion = plan.envelope.appVersion.ifBlank { "unknown" }
         )
+    }
+
+    private val SERVER_SECTIONS = setOf(
+        ConfigSection.FLEET_NODES, ConfigSection.FLEET_DNS, ConfigSection.AI_GATEWAY, ConfigSection.SSH_SETTINGS, ConfigSection.SSH_BOOKMARKS,
+        ConfigSection.SSH_HOST_OVERRIDES, ConfigSection.CLOUD_RE_IP, ConfigSection.TAILSCALE, ConfigSection.SYNC
+    )
+
+    /** What a file from before 1.1.0-rc.3 does not say: which tools to show and what its lock covers. Returns a note for the user. */
+    private fun settleAppMode(context: Context, plan: ImportPlan, selected: List<ConfigSection>, wasLocked: Boolean): String? {
+        fun says(section: ConfigSection, key: String) = section in selected && (plan.sectionData[section] as? JsonObject)?.has(key) == true
+        val prefs = AppContainer.get(context).securityPreferences
+        // Imported servers must not stay invisible
+        if (selected.any { it in SERVER_SECTIONS } && !says(ConfigSection.UI, "showServerTools") && AppMode.managesServers(context, prefs)) {
+            prefs.showServerTools = true
+        }
+        if (ConfigSection.SECURITY !in selected || wasLocked || !prefs.isLockEnabled) return null
+        if (prefs.pinState == SecurityPreferences.PinState.DEFAULT_PIN) {
+            // Nobody chose a PIN here, so the user would stand in front of a lock without knowing the number
+            prefs.isLockEnabled = false
+            return "The app lock stays off: the file has no PIN. Turn it on in Settings > App lock"
+        }
+        // Its lock covered the whole app
+        if (!says(ConfigSection.SECURITY, "lockScope")) prefs.lockScope = LockScope.APP
+        return null
     }
 
     /** Writing one of these rewrites stored credentials, also when the file itself has none. */
@@ -371,18 +400,9 @@ object ConfigImporter {
         // Low-power mode stretches the periodic fleet sync (15 -> 60 min): re-apply it when the import changed it
         val lowPowerChanged = lowPowerBefore != null &&
             runCatching { prefs.loadVpnSettings().lowPowerBatteryMode }.getOrNull()?.let { it != lowPowerBefore } == true
-        if (ConfigSection.SYNC in sections) {
+        if (sections.any { it == ConfigSection.SYNC || it == ConfigSection.UI || it == ConfigSection.FLEET_NODES }) {
             runCatching {
-                if (prefs.periodicSyncEnabled) {
-                    com.opsdeck.app.work.FleetWorkScheduler.schedulePeriodicFleetSync(
-                        context = context,
-                        intervalMinutes = prefs.periodicSyncIntervalMinutes.toLong(),
-                        requireUnmeteredWifi = prefs.periodicSyncWifiOnly
-                    )
-                    com.opsdeck.app.work.FleetWorkScheduler.scheduleAiAndSslWork(context, prefs.periodicSyncWifiOnly)
-                } else {
-                    com.opsdeck.app.work.FleetWorkScheduler.cancelPeriodicFleetSync(context)
-                }
+                com.opsdeck.app.work.FleetWorkScheduler.applyServerChecks(context)
             }.onFailure { SafeLog.w("ConfigImport", "reschedule", it) }
         } else if (lowPowerChanged && prefs.periodicSyncEnabled) {
             runCatching {

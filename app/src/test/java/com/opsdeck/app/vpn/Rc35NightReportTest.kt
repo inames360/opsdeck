@@ -154,4 +154,10 @@ class Rc35NightReportTest {
         listOf("my-servers", "198.51.100.7", "2001:db8", "11111111-2222", "private-site").forEach { assertFalse(it, report.contains(it, ignoreCase = true)) }
         assertTrue("times stay readable", Regex("""\d\d-\d\d \d\d:\d\d:\d\d \[Error]""").containsMatchIn(report))
     }
+
+    @Test
+    fun `the report hides the names of the user's own servers, but not words that only contain them`() {
+        val text = VpnReport.hideAddresses("SSH edge-1 closed, edge-10 stays, hk ok, HKT mobile", VpnSettings(), listOf("edge-1", "HK", ""))
+        assertEquals("SSH [host] closed, edge-10 stays, [host] ok, HKT mobile", text)
+    }
 }

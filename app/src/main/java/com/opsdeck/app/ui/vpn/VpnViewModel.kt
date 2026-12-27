@@ -24,6 +24,7 @@ import com.opsdeck.app.vpn.VpnServerSwitchEngine
 import com.opsdeck.app.vpn.VpnSubscriptionImporter
 import com.opsdeck.app.vpn.XrayCoreBridge
 import com.opsdeck.app.vpn.withNodeServers
+import com.opsdeck.app.vpn.withRoutesForNewServers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -132,8 +133,9 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
         refreshAdBlockCounts()
     }
 
-    fun persistSettings(updated: VpnSettings, markDirtyIfConnected: Boolean = true) {
+    fun persistSettings(changed: VpnSettings, markDirtyIfConnected: Boolean = true) {
         val previousSettings = _uiState.value.settings
+        val updated = changed.withRoutesForNewServers(previousSettings)
         val previousAdBlockEnabled = previousSettings.usesAdBlockLists()
         val previousLowPowerBatteryMode = previousSettings.lowPowerBatteryMode
         val currentVpnState = OpsDeckVpnService.state.value.state

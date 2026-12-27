@@ -251,7 +251,9 @@ data class TailscaleSectionData(
 // ---------- security ----------
 data class SecuritySectionData(
     @SerializedName("lockEnabled") val lockEnabled: Boolean = true,
-    @SerializedName("autoLockTimeoutSeconds") val autoLockTimeoutSeconds: Int = 120
+    @SerializedName("autoLockTimeoutSeconds") val autoLockTimeoutSeconds: Int = 120,
+    /** `APP` or `SERVER_TOOLS`; null in files before 1.1.0-rc.3, which leaves the setting alone. */
+    @SerializedName("lockScope") val lockScope: String? = null
 )
 
 // ---------- sync ----------
@@ -266,7 +268,10 @@ data class SyncSectionData(
 data class UiSectionData(
     @SerializedName("themeMode") val themeMode: String = "SYSTEM",
     @SerializedName("liveRefreshSeconds") val liveRefreshSeconds: Int = 0,
-    @SerializedName("terminalFontSizeSp") val terminalFontSizeSp: Int = 12
+    @SerializedName("terminalFontSizeSp") val terminalFontSizeSp: Int = 12,
+    /** Null in files before 1.1.0-rc.3, which leaves both settings alone. */
+    @SerializedName("showServerTools") val showServerTools: Boolean? = null,
+    @SerializedName("keepServerChecks") val keepServerChecks: Boolean? = null
 )
 
 // ---------- secrets (decrypted) ----------

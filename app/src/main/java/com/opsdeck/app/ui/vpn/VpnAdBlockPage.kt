@@ -29,17 +29,26 @@ import com.opsdeck.app.vpn.AdBlockListManager
 import com.opsdeck.app.vpn.PerAppProxyMode
 import com.opsdeck.app.vpn.VpnSettings
 
-/** The main switch is in the title bar. Filter lists and the check of a broken site have their own pages. */
+/** The main switch is in the title bar, or on top when the page is a tab of its own. Filter lists and the check of a broken site have their own pages. */
 internal fun LazyListScope.vpnAdBlockPageItems(
     settings: VpnSettings,
+    showsMainSwitch: Boolean,
+    isBlocking: Boolean,
     geositeRuleCount: Int,
     isAdsOnlyRunning: Boolean,
     actions: VpnAdBlockActions,
     onToggleAdsOnly: (Boolean) -> Unit,
     onOpen: (VpnPage) -> Unit
 ) {
+    if (showsMainSwitch) {
+        item(key = "ads_main") {
+            AppCard(contentPadding = PaddingValues(vertical = 4.dp)) {
+                AdSwitch(R.string.vpn_page_adblock, R.string.adb_main_hint, settings.adBlockEnabled) { actions.change(settings.copy(adBlockEnabled = it)) }
+            }
+        }
+    }
+    item(key = "ads_today") { VpnBlockedSitesCard(settings, isBlocking, onAllow = actions::allow) }
     if (settings.usesAdBlockLists()) {
-        // First, because a broken site is the reason people come here
         item(key = "ads_broken_site") {
             AppCard(contentPadding = PaddingValues(0.dp)) {
                 NavRow(

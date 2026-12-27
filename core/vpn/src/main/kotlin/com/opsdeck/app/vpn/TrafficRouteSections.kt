@@ -113,7 +113,11 @@ internal class TrafficRouteSections(val rules: List<TrafficRouteRule>, private v
             RouteExit.MainServer -> addProperty("outboundTag", TrafficRouteTags.MAIN)
             is RouteExit.Servers -> {
                 if (route in switched) addProperty("balancerTag", TrafficRouteTags.balancerTag(route.kind))
-                else addProperty("outboundTag", serversOf[route.kind]?.firstOrNull()?.tag ?: if (exit.mayGoDirect) TrafficRouteTags.DIRECT else "block")
+                else {
+                    val tag = serversOf[route.kind]?.firstOrNull()?.tag ?: TrafficRouteTags.DIRECT.takeIf { exit.mayGoDirect }
+                    addProperty("outboundTag", tag ?: "block")
+                    if (tag == null) addProperty("ruleTag", XrayConfigSections.REFUSED)
+                }
             }
         }
     }

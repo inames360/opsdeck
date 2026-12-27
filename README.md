@@ -1,10 +1,10 @@
 # OpsDeck (`com.opsdeck.app`)
 
-**Version:** `1.1.0-rc.2` (`versionCode 10100102`, **release candidate**) · **License:** GPL-3.0 ([LICENSE](LICENSE), [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)) · **Platform:** Android (`minSdk 24`, `compileSdk 35`, `targetSdk 35`) · **UI:** Jetpack Compose (Material 3) · **Architecture:** [ARCHITECTURE.md](ARCHITECTURE.md) · **Contributing:** [CONTRIBUTING.md](CONTRIBUTING.md)
+**Version:** `1.1.0-rc.3` (`versionCode 10100103`, **release candidate**) · **License:** GPL-3.0 ([LICENSE](LICENSE), [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)) · **Platform:** Android (`minSdk 24`, `compileSdk 35`, `targetSdk 35`) · **UI:** Jetpack Compose (Material 3) · **Architecture:** [ARCHITECTURE.md](ARCHITECTURE.md) · **Contributing:** [CONTRIBUTING.md](CONTRIBUTING.md)
 
 OpsDeck is an open-source native Android app for people who run their own servers: an SSH/SFTP terminal, fleet monitoring and alerts, cloud re-IP and DNS tools, Tailscale API/ACL tools, AI-gateway health checks, and a built-in Xray-core (`libv2ray.aar`) VPN client. **Nothing about any infrastructure is compiled in and the public build ships no sample data**: nodes, keys, VPN profiles, cloud accounts and rules all come from your own portable `opsdeck-config` JSON file or are added in the app.
 
-> **Release candidate.** `1.1.0-rc.2` is a candidate for 1.1.0. The latest final release is `1.0.0`. Export your configuration before upgrading.
+> **Release candidate.** `1.1.0-rc.3` is a candidate for 1.1.0. The latest final release is `1.0.0`. Export your configuration before upgrading.
 
 ## Quick Start
 
@@ -64,7 +64,7 @@ All configuration lives in the versioned **`opsdeck-config`** JSON format — se
 ## CI & Releases
 
 - **CI (`.github/workflows/android-ci.yml`)**: `gitleaks` secret scanning, `:core:common` + `public` flavor unit tests (including `PublicReleaseScanTest`), `:app:verifyQualityGate`, `:app:lintPublicDebug`, debug + R8 release builds, and `scripts/check-apk.sh` APK verification on every push/PR to `main` / `master` using GitHub-hosted `ubuntu-latest` runners.
-- **Releases (`.github/workflows/release.yml`)**: on pushes to `main` / `master` and `workflow_dispatch`. A final version such as `1.0.0` is published once under its own tag `v1.0.0` and never changed afterwards; a version with a suffix such as `1.1.0-rc.2` force-updates the rolling `OpsDeck-pre` pre-release. Both hold the public release APK (signed when `RELEASE_KEYSTORE_*` secrets exist, unsigned otherwise), a clean source archive (without `app/libs/libv2ray.aar`), `THIRD_PARTY_NOTICES.md`, `SHA256SUMS.txt` and changelog notes. The workflow never builds or uploads a private-flavor APK.
+- **Releases (`.github/workflows/release.yml`)**: on pushes to `main` / `master` and `workflow_dispatch`. A final version such as `1.0.0` is published once under its own tag `v1.0.0` and never changed afterwards; a version with a suffix such as `1.1.0-rc.3` force-updates the rolling `OpsDeck-pre` pre-release. Both hold the public release APK (signed when `RELEASE_KEYSTORE_*` secrets exist, unsigned otherwise), a clean source archive (without `app/libs/libv2ray.aar`), `THIRD_PARTY_NOTICES.md`, `SHA256SUMS.txt` and changelog notes. The workflow never builds or uploads a private-flavor APK.
 
 ## Version Governance
 

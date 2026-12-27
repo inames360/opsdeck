@@ -48,9 +48,10 @@ fun AppTopBar(
     subtitle: String,
     isRefreshing: Boolean,
     alertCount: Int,
-    onRefresh: () -> Unit,
-    onOpenAlerts: () -> Unit,
-    onOpenSettings: () -> Unit,
+    /** Actions that are null have no button. */
+    onRefresh: (() -> Unit)?,
+    onOpenAlerts: (() -> Unit)?,
+    onOpenSettings: (() -> Unit)?,
     refreshLabel: String = "Refresh all nodes"
 ) {
     TopAppBar(
@@ -73,14 +74,14 @@ fun AppTopBar(
             }
         },
         actions = {
-            IconButton(onClick = onRefresh, enabled = !isRefreshing) {
+            if (onRefresh != null) IconButton(onClick = onRefresh, enabled = !isRefreshing) {
                 if (isRefreshing) {
                     CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
                 } else {
                     Icon(imageVector = Icons.Default.Refresh, contentDescription = refreshLabel)
                 }
             }
-            IconButton(onClick = onOpenAlerts) {
+            if (onOpenAlerts != null) IconButton(onClick = onOpenAlerts) {
                 BadgedBox(badge = { if (alertCount > 0) Badge { Text(alertCount.toString()) } }) {
                     Icon(
                         imageVector = Icons.Outlined.Notifications,
@@ -88,7 +89,7 @@ fun AppTopBar(
                     )
                 }
             }
-            IconButton(onClick = onOpenSettings) {
+            if (onOpenSettings != null) IconButton(onClick = onOpenSettings) {
                 Icon(imageVector = Icons.Outlined.Settings, contentDescription = "Settings")
             }
         },
@@ -106,9 +107,14 @@ fun useNavigationRail(): Boolean {
 
 /** Stateless bottom navigation; a dot on Dashboard flags critical alerts from any tab. */
 @Composable
-fun AppBottomBar(currentTab: NavTab, hasCriticalAlerts: Boolean, onTabSelected: (NavTab) -> Unit) {
+fun AppBottomBar(
+    currentTab: NavTab,
+    hasCriticalAlerts: Boolean,
+    tabs: List<NavTab> = NavTab.WITH_SERVER_TOOLS,
+    onTabSelected: (NavTab) -> Unit
+) {
     NavigationBar(containerColor = AppColors.surface) {
-        NavTab.entries.forEach { tab ->
+        tabs.forEach { tab ->
             val selected = currentTab == tab
             NavigationBarItem(
                 selected = selected,
@@ -125,10 +131,15 @@ fun AppBottomBar(currentTab: NavTab, hasCriticalAlerts: Boolean, onTabSelected: 
 
 /** Same tabs as [AppBottomBar] as a side rail, centred vertically so they sit under the thumb in landscape. */
 @Composable
-fun AppNavigationRail(currentTab: NavTab, hasCriticalAlerts: Boolean, onTabSelected: (NavTab) -> Unit) {
+fun AppNavigationRail(
+    currentTab: NavTab,
+    hasCriticalAlerts: Boolean,
+    tabs: List<NavTab> = NavTab.WITH_SERVER_TOOLS,
+    onTabSelected: (NavTab) -> Unit
+) {
     NavigationRail(containerColor = AppColors.surface, windowInsets = WindowInsets(0, 0, 0, 0)) {
         Spacer(Modifier.weight(1f))
-        NavTab.entries.forEach { tab ->
+        tabs.forEach { tab ->
             val selected = currentTab == tab
             NavigationRailItem(
                 selected = selected,

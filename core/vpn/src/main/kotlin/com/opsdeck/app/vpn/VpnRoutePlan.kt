@@ -116,6 +116,7 @@ internal class VpnRoutePlan(
     fun routingRules(hasBlockedDomains: Boolean): JsonArray {
         val rules = orderedRules(hasBlockedDomains)
         if (restDirect) keepCoreTestsOnServer(rules)
+        XrayConfigSections.numberRefusals(rules)
         return rules
     }
 

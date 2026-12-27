@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -47,6 +48,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.opsdeck.app.model.AppContainer
 import com.opsdeck.app.model.AppVersion
+import com.opsdeck.app.model.LockScope
 import com.opsdeck.app.model.SshConnectionManager
 import com.opsdeck.app.ui.components.AppCard
 import com.opsdeck.app.ui.components.ChoiceRow
@@ -96,6 +98,16 @@ internal enum class SettingsPage(val title: String) {
     LOG("App log")
 }
 
+/** What the settings show and change about the tools for servers. */
+data class ServerToolsSettings(
+    val isShown: Boolean = true,
+    val onShow: (Boolean) -> Unit = {},
+    val keepChecks: Boolean = false,
+    val onKeepChecks: (Boolean) -> Unit = {},
+    val lockScope: LockScope = LockScope.APP,
+    val onLockScope: (LockScope) -> Unit = {}
+)
+
 private val REFRESH_SECONDS = listOf(0, 300, 900, 1800, 3600)
 private val LOCK_SECONDS = listOf(0, 30, 120, 600)
 private val IDLE_MINUTES = listOf(15, 30, 60, 0)
@@ -125,6 +137,8 @@ fun ConfigScreen(
     onThemeModeChange: (ThemeMode) -> Unit = {},
     liveRefreshSeconds: Int = 0,
     onLiveRefreshChange: (Int) -> Unit = {},
+    serverTools: ServerToolsSettings = ServerToolsSettings(),
+    onInnerPageChange: (Boolean) -> Unit = {},
     sharedWorkUiState: FleetWorkUiState? = null,
     onBackupRestored: () -> Unit = {},
     initialSection: String = CONFIG_SECTION_ALL,
@@ -171,6 +185,7 @@ fun ConfigScreen(
     var page by rememberSaveable(initialSection) {
         mutableStateOf(if (initialSection == CONFIG_SECTION_BACKUP) SettingsPage.BACKUP else SettingsPage.HOME)
     }
+    LaunchedEffect(page) { onInnerPageChange(page != SettingsPage.HOME) }
     // Reported by the page that is open. Its text is not kept: it may be a key
     var hasUnsaved by remember(page) { mutableStateOf(false) }
     var confirmDiscard by remember { mutableStateOf(false) }
@@ -230,7 +245,29 @@ fun ConfigScreen(
                         }
                     }
                 }
-                item(key = "refresh") {
+                item(key = "server_tools") {
+                    SettingsGroup(title = "Servers") {
+                        SwitchRow(
+                            title = "Show server tools",
+                            subtitle = "Home, Nodes, Services and Tools for your own servers. Hiding them deletes nothing." +
+                                if (configState.periodicSyncEnabled && serverTools.isShown) " While they are hidden, nothing is checked and no alert is sent." else "",
+                            checked = serverTools.isShown,
+                            onCheckedChange = serverTools.onShow,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                        )
+                        if (!serverTools.isShown && configState.periodicSyncEnabled) {
+                            SwitchRow(
+                                title = "Keep checking in the background",
+                                subtitle = if (serverTools.keepChecks) "You are still told when a server stops"
+                                else "Off: nobody tells you when a server stops or a certificate runs out",
+                                checked = serverTools.keepChecks,
+                                onCheckedChange = serverTools.onKeepChecks,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                            )
+                        }
+                    }
+                }
+                if (serverTools.isShown) item(key = "refresh") {
                     val savesBattery = remember(backupRestoreVersion, page) { securityPrefs.loadVpnSettings().lowPowerBatteryMode }
                     SettingsGroup(title = "Refresh") {
                         LabeledChoice("While the app is open, every … minutes") {
@@ -255,6 +292,7 @@ fun ConfigScreen(
                             title = "App lock",
                             hint = when {
                                 !isLockEnabled -> "Off"
+                                serverTools.lockScope == LockScope.SERVER_TOOLS -> "On · only server tools and settings"
                                 autoLockSeconds <= 0 -> "On · locks at once"
                                 else -> "On · locks after ${lockDelayLabel(autoLockSeconds)}"
                             },
@@ -263,7 +301,7 @@ fun ConfigScreen(
                         )
                     }
                 }
-                item(key = "nodes") {
+                if (serverTools.isShown) item(key = "nodes") {
                     val signIn = remember(backupRestoreVersion, page) {
                         when {
                             securityPrefs.sshPrivateKey.isNotBlank() -> "Key saved"
@@ -288,7 +326,7 @@ fun ConfigScreen(
                         )
                     }
                 }
-                item(key = "accounts") {
+                if (serverTools.isShown) item(key = "accounts") {
                     val cloudCount = remember(backupRestoreVersion, page) {
                         val cloud = securityPrefs.loadCloudReIpSettings()
                         cloud.ociAccounts.keys.count { cloud.ociAccountForRegion(it) != null } + if (cloud.gcpAccount.isConfigured) 1 else 0
@@ -373,12 +411,26 @@ fun ConfigScreen(
                 AppCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(vertical = 4.dp)) {
                     SwitchRow(
                         title = "Lock the app",
-                        subtitle = "Ask for your PIN or fingerprint to open it",
+                        subtitle = "Ask for your PIN or fingerprint",
                         checked = isLockEnabled,
                         onCheckedChange = onToggleLock,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
                     )
                     if (isLockEnabled) {
+                        Column(modifier = Modifier.selectableGroup()) {
+                            ChoiceRow(
+                                title = "The whole app",
+                                subtitle = "Nothing opens without your PIN",
+                                selected = serverTools.lockScope == LockScope.APP,
+                                onSelect = { serverTools.onLockScope(LockScope.APP) }
+                            )
+                            ChoiceRow(
+                                title = "Only server tools and settings",
+                                subtitle = "VPN and ad blocking open for anyone who holds the phone, with the saved VPN servers",
+                                selected = serverTools.lockScope == LockScope.SERVER_TOOLS,
+                                onSelect = { serverTools.onLockScope(LockScope.SERVER_TOOLS) }
+                            )
+                        }
                         LabeledChoice("Lock after leaving the app") {
                             SegmentedChoice(
                                 LOCK_SECONDS, autoLockSeconds,
@@ -498,7 +550,7 @@ fun ConfigScreen(
 
             SettingsPage.BACKUP -> {
                 item(key = "export_import") { ExportImportPage(onImported = onConfigRestored) }
-                item(key = "node_list") { NodeListFileGroup(onFleetChanged = onFleetInventoryChanged) }
+                if (serverTools.isShown) item(key = "node_list") { NodeListFileGroup(onFleetChanged = onFleetInventoryChanged) }
             }
 
             SettingsPage.LOG -> item(key = "log") { SafeLogWarningsCard() }

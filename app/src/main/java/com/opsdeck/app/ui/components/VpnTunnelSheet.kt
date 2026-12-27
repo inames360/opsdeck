@@ -52,7 +52,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.opsdeck.app.R
 import com.opsdeck.app.model.FleetNode
-import com.opsdeck.app.ui.components.SectionTitle
 import com.opsdeck.app.ui.theme.AppColors
 import com.opsdeck.app.ui.theme.Spacing
 import com.opsdeck.app.ui.vpn.VpnAdBlockActions
@@ -70,11 +69,13 @@ import com.opsdeck.app.ui.vpn.VpnLatencyHistoryCard
 import com.opsdeck.app.ui.vpn.VpnPage
 import com.opsdeck.app.ui.vpn.VpnPageHeader
 import com.opsdeck.app.ui.vpn.VpnServerActions
+import com.opsdeck.app.ui.vpn.VpnSetupCard
 import com.opsdeck.app.ui.vpn.VpnServerPageState
 import com.opsdeck.app.ui.vpn.VpnServerTestsCard
 import com.opsdeck.app.ui.vpn.VpnTrafficSheet
 import com.opsdeck.app.ui.vpn.VpnViewModel
 import com.opsdeck.app.ui.vpn.rememberVpnPageStack
+import com.opsdeck.app.ui.vpn.rememberVpnSetup
 import com.opsdeck.app.ui.vpn.routeTroubleText
 import com.opsdeck.app.ui.vpn.runLatencyTest
 import com.opsdeck.app.ui.vpn.titleRes
@@ -85,7 +86,6 @@ import com.opsdeck.app.ui.vpn.vpnFilterListsPageItems
 import com.opsdeck.app.ui.vpn.vpnRouteEditPageItems
 import com.opsdeck.app.ui.vpn.vpnRoutesPageItems
 import com.opsdeck.app.ui.vpn.vpnServerPageItems
-import com.opsdeck.app.vpn.BlockedSiteRecorder
 import com.opsdeck.app.vpn.DEFAULT_FLEET_VPN_PROFILES
 import com.opsdeck.app.vpn.OpsDeckVpnService
 import com.opsdeck.app.vpn.TrafficKind
@@ -125,9 +125,11 @@ fun VpnTunnelSheet(
 }
 
 @Composable
-fun VpnControlPanel(
+internal fun VpnControlPanel(
     nodes: List<FleetNode>,
     onOpenProxyDialogForNode: ((FleetNode) -> Unit)? = null,
+    onOpenAdBlock: (() -> Unit)? = null,
+    rootPage: VpnPage = VpnPage.HOME,
     vpnViewModel: VpnViewModel = viewModel()
 ) {
     val context = LocalContext.current
@@ -139,10 +141,9 @@ fun VpnControlPanel(
     // Coarse connection state & switch reason only — 2-3s speed ticks stay isolated inside VpnHeroPowerCard
     val connectionState by vpnViewModel.connectionState.collectAsStateWithLifecycle()
     val runtime by OpsDeckVpnService.state.collectAsStateWithLifecycle()
-    val blockedRecording by BlockedSiteRecorder.state.collectAsStateWithLifecycle()
     val lastSwitchReason by vpnViewModel.lastSwitchReason.collectAsStateWithLifecycle()
 
-    val pages = rememberVpnPageStack()
+    val pages = rememberVpnPageStack(rootPage)
     // Not saved: after the app was recreated behind the app lock, a restored sheet would cover the lock
     var showTrafficSheet by remember { mutableStateOf(false) }
     var showAddServerSheet by remember { mutableStateOf(false) }
@@ -405,7 +406,7 @@ fun VpnControlPanel(
             routeAppsPage.onTop = settings.appsOf(editedRoute, uiState.installedApps.mapTo(HashSet()) { it.packageName }, context.packageName)
         }
     }
-    BackHandler(enabled = pages.current != VpnPage.HOME) { pages.back() }
+    BackHandler(enabled = pages.current != pages.root) { pages.back() }
 
     val isConnected = connectionState == VpnConnectionState.CONNECTED
     val isTunnelActive = isConnected || connectionState == VpnConnectionState.CONNECTING
@@ -419,6 +420,8 @@ fun VpnControlPanel(
     val parsedUrisById = remember(settings.profiles) {
         settings.profiles.associate { it.id to XrayConfigBuilder.parseVlessUri(it.vlessUri) }
     }
+
+    val setup = rememberVpnSetup(connectionState)
 
     var confirmLeaveVpn by rememberSaveable { mutableStateOf(false) }
     if (confirmLeaveVpn) {
@@ -468,7 +471,7 @@ fun VpnControlPanel(
         verticalArrangement = Arrangement.spacedBy(Spacing.sm)
     ) {
         val page = pages.current
-        if (page != VpnPage.HOME) {
+        if (page != pages.root) {
             VpnPageHeader(title = stringResource(if (page == VpnPage.ROUTE_EDIT) editedRoute.titleRes else page.titleRes), onBack = pages::back) {
                 if (page == VpnPage.SERVER) {
                     IconButton(onClick = { showAddServerSheet = true }) {
@@ -512,7 +515,21 @@ fun VpnControlPanel(
             verticalArrangement = Arrangement.spacedBy(if (page == VpnPage.SERVER || page == VpnPage.APPS || page == VpnPage.ROUTE_EDIT) 1.dp else Spacing.md)
         ) {
             when (page) {
-                VpnPage.HOME -> {
+                VpnPage.HOME -> if (setup.isShown(connectionState)) {
+                    item(key = "vpn_setup") {
+                        VpnSetupCard(
+                            settings = settings,
+                            onAddServer = {
+                                addServerNotice = null
+                                showAddServerSheet = true
+                            },
+                            onChoosePlace = { vpnViewModel.persistSettings(settings.withPlace(it)) },
+                            onConnect = { requestConnect(settings.activeProfile?.id, honorSwitchRule = true) },
+                            onBlockAdsOnly = { requestBlockAdOnly(true) },
+                            onSkip = setup::finish
+                        )
+                    }
+                } else {
                     item(key = "vpn_hero", contentType = "hero") {
                         VpnHeroPowerCard(
                             settings = settings,
@@ -538,7 +555,7 @@ fun VpnControlPanel(
                             standIns = runtime.standIns,
                             activeRuleCount = if (isConnected && runtime.adBlockEnabled) runtime.adBlockDomainCount else 0,
                             onOpenTraffic = { showTrafficSheet = true },
-                            onOpen = pages::open,
+                            onOpen = { target -> if (target == VpnPage.ADBLOCK && onOpenAdBlock != null) onOpenAdBlock() else pages.open(target) },
                             onToggleAdBlock = { vpnViewModel.persistSettings(settings.copy(adBlockEnabled = it)) },
                             onChoosePlace = { place ->
                                 vpnViewModel.persistSettings(settings.withPlace(place))
@@ -570,6 +587,8 @@ fun VpnControlPanel(
 
                 VpnPage.ADBLOCK -> vpnAdBlockPageItems(
                     settings = settings,
+                    showsMainSwitch = page == pages.root && !isAdBlockOnlyMode,
+                    isBlocking = isConnected && runtime.adBlockEnabled,
                     geositeRuleCount = uiState.geositeAdsCount,
                     isAdsOnlyRunning = isTunnelActive && runtime.activeProfileId == OpsDeckVpnService.PROFILE_ID_ADBLOCK_ONLY,
                     actions = adBlockActions,
@@ -584,7 +603,7 @@ fun VpnControlPanel(
                 VpnPage.FILTER_LISTS -> vpnFilterListsPageItems(uiState, adBlockInputs, adBlockActions)
 
                 VpnPage.BROKEN_SITE -> vpnBrokenSitePageItems(
-                    uiState, adBlockInputs, blockedRecording, canRecord = isConnected && runtime.adBlockEnabled, actions = adBlockActions
+                    uiState, adBlockInputs, isBlocking = isConnected && runtime.adBlockEnabled, actions = adBlockActions
                 )
 
                 VpnPage.APPS -> vpnAppsPageItems(uiState, appsPage, isAdBlockOnlyMode, { vpnViewModel.persistSettings(it) }, context, messenger)
@@ -729,6 +748,7 @@ fun VpnControlPanel(
                 showAddServerSheet = false
                 qrGalleryLauncher.launch("image/*")
             },
+            hasNodes = nodes.isNotEmpty(),
             onSyncNodes = {
                 showAddServerSheet = false
                 vpnViewModel.syncServersFromNodes(nodes) { ok, total, added ->

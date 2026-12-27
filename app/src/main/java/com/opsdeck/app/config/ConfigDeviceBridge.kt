@@ -81,11 +81,13 @@ class ConfigDeviceBridge internal constructor(context: Context) {
                 prefs.loadCloudReIpSettings(), catalog.gcp.nodeHostnames, catalog.gcp.nodeRegions
             ).first
             ConfigSection.TAILSCALE -> SectionMappers.tailscaleToSection(prefs.loadTailscaleApiSettings()).first
-            ConfigSection.SECURITY -> SecuritySectionData(prefs.isLockEnabled, prefs.autoLockTimeoutSeconds)
+            ConfigSection.SECURITY -> SecuritySectionData(prefs.isLockEnabled, prefs.autoLockTimeoutSeconds, prefs.lockScope.name)
             ConfigSection.SYNC -> SyncSectionData(
                 prefs.periodicSyncEnabled, prefs.periodicSyncIntervalMinutes, prefs.periodicSyncWifiOnly, prefs.backgroundNotificationsEnabled
             )
-            ConfigSection.UI -> UiSectionData(prefs.themeMode, prefs.liveRefreshSeconds, prefs.terminalFontSizeSp)
+            ConfigSection.UI -> UiSectionData(
+                prefs.themeMode, prefs.liveRefreshSeconds, prefs.terminalFontSizeSp, prefs.showServerTools, prefs.keepServerChecks
+            )
         }
     }
 
@@ -296,6 +298,7 @@ class ConfigDeviceBridge internal constructor(context: Context) {
                 val d = decode(SecuritySectionData::class.java)
                 prefs.isLockEnabled = d.lockEnabled
                 prefs.autoLockTimeoutSeconds = d.autoLockTimeoutSeconds
+                com.opsdeck.app.model.LockScope.entries.find { it.name == d.lockScope }?.let { prefs.lockScope = it }
                 val msgs = mutableListOf<String>()
                 secrets?.security?.let { s ->
                     if (isValidPinMaterial(s.pinHash, s.pinSalt, s.pinLength)) {
@@ -322,6 +325,8 @@ class ConfigDeviceBridge internal constructor(context: Context) {
                 prefs.themeMode = (d.themeMode ?: "SYSTEM").uppercase().takeIf { it in setOf("SYSTEM", "LIGHT", "DARK") } ?: "SYSTEM"
                 prefs.liveRefreshSeconds = d.liveRefreshSeconds
                 prefs.terminalFontSizeSp = d.terminalFontSizeSp
+                d.showServerTools?.let { prefs.showServerTools = it }
+                d.keepServerChecks?.let { prefs.keepServerChecks = it }
                 ApplyNote(section, 1)
             }
         }

@@ -70,10 +70,12 @@ internal object XrayAdBlockConfigSupport {
         })
     }
 
-    /** Core log. With [recordPath], info lines (which name blocked domains) go to that file until the next restart. */
+    /** Core log. With [recordPath], info lines (which name blocked domains) go there. */
     fun buildLogSettings(lowPowerMode: Boolean, recordPath: String?): JsonObject = JsonObject().apply {
         addProperty("loglevel", if (recordPath != null) "info" else if (lowPowerMode) "error" else "warning")
         if (recordPath != null) addProperty("error", recordPath)
+        // Otherwise the core prints every connection with its destination to the system log
+        addProperty("access", "none")
     }
 
     /**
@@ -241,6 +243,7 @@ internal object XrayAdBlockConfigSupport {
             add("inboundTag", JsonArray().apply { add("tun-in") })
             addProperty("port", "853")
             addProperty("outboundTag", "block")
+            addProperty("ruleTag", XrayConfigSections.REFUSED)
         },
         JsonObject().apply {
             addProperty("type", "field")
@@ -250,6 +253,7 @@ internal object XrayAdBlockConfigSupport {
                 STRICT_DOH_BYPASS_DOMAINS.forEach { add("domain:$it") }
             })
             addProperty("outboundTag", "block")
+            addProperty("ruleTag", XrayConfigSections.REFUSED)
         },
         JsonObject().apply {
             addProperty("type", "field")
@@ -259,6 +263,7 @@ internal object XrayAdBlockConfigSupport {
                 STRICT_DOH_BYPASS_IPS.forEach { add(it) }
             })
             addProperty("outboundTag", "block")
+            addProperty("ruleTag", XrayConfigSections.REFUSED)
         },
         JsonObject().apply {
             addProperty("type", "field")
@@ -268,6 +273,7 @@ internal object XrayAdBlockConfigSupport {
                 STRICT_HTTPDNS_BYPASS_DOMAINS.forEach { add("domain:$it") }
             })
             addProperty("outboundTag", "block")
+            addProperty("ruleTag", XrayConfigSections.REFUSED)
         }
     )
 

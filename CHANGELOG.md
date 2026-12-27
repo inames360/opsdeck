@@ -5,6 +5,19 @@ All notable changes to OpsDeck are documented here. Versions follow `MAJOR.MINOR
 stage*100 + N` (stage 0 = pre, 1 = rc, 2 = final). Pre-releases up to 1.0.0-pre.99 used
 `major*1_000_000 + minor*10_000 + patch*100 + N`, which had no room after pre.99.
 
+## 1.1.0-rc.3 (versionCode 10100103) — 2026-12-27 — RELEASE CANDIDATE
+The app can now be only a VPN with ad blocking. The tools for servers are one switch away, and nothing of them is deleted. Phones that already have servers in the app keep every tab, and their app lock stays as it is. Older configuration files can be imported. Checked in tests and with the same Xray version, not on a physical device.
+- Settings: "Show server tools" shows or hides Home, Nodes, Services and Tools. Without them the app has three tabs, VPN, AdBlock and Settings, and opens on the VPN page. A new install starts this way. Importing a file with servers from an older version shows the tools.
+- Hidden server tools rest: the periodic checks stop, open SSH sessions are closed, and no alert is sent when a server stops. "Keep checking in the background" keeps the checks. Filter lists are still updated.
+- AdBlock: the page shows how many times something was blocked today and the latest blocked sites, and allows one with a tap. This replaces the recording, which restarted the VPN twice. Site names stay in memory, only the number of the day is saved.
+- New install: three steps on the VPN page, add a server, choose where you are, connect. Without a server, ad blocking alone starts from there.
+- App lock: it can cover only the server tools and the settings, so the VPN opens without a PIN. A new install has no lock until you set a PIN, and offers one when the server tools are shown for the first time.
+- App lock: while only the server tools are locked, the VPN page shows nothing about the servers, and a tap on an alert notification asks for the PIN first.
+- VPN: the core no longer writes the address of every connection to the system log of the phone, also not during a server test.
+- VPN: a place chosen before the first server was added gets its routes when the servers arrive. Routes that work, and those you changed, stay.
+- VPN report: the names of your own servers are left out.
+- Configuration files hold the three new settings. A file that turns the app lock on without a PIN leaves it off on a phone that had none, and the preview says when a file hides the server tools.
+
 ## 1.1.0-rc.2 (versionCode 10100102) — 2026-12-27 — RELEASE CANDIDATE
 Different routes now have backups, and the app learns which servers are steady. Configuration files of 1.0 and 1.1.0-rc.1 can be imported. Checked in tests and with the same Xray version, where servers were stopped and started again, not on a physical device.
 - Different routes: when no server in the chosen country answers, AI uses a server in another country that the AI services accept. It is never sent direct or through Hong Kong, Macau or China. Without the Hong Kong server, Hong Kong sites and apps use the VPN server, or go direct where everything else goes direct.

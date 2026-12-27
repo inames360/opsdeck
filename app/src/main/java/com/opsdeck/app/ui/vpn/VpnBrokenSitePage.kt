@@ -34,22 +34,16 @@ import com.opsdeck.app.ui.theme.AppColors
 import com.opsdeck.app.vpn.AdBlockDomainInspection
 import com.opsdeck.app.vpn.AdBlockDomainVerdict
 import com.opsdeck.app.vpn.AdBlockListManager
-import com.opsdeck.app.vpn.BlockedSiteRecording
-
-private const val VISIBLE_SITES = 5
 
 /** Find what broke a site, allow it in one tap, and manage the sites the user allowed or blocked. */
 internal fun LazyListScope.vpnBrokenSitePageItems(
     uiState: VpnUiState,
     inputs: VpnAdBlockInputs,
-    recording: BlockedSiteRecording,
-    canRecord: Boolean,
+    isBlocking: Boolean,
     actions: VpnAdBlockActions
 ) {
     val settings = uiState.settings
-    item(key = "site_record") {
-        VpnRecordingCard(recording, canRecord, settings.customAllowedDomains, onRecord = actions::setRecording, onAllow = actions::allow)
-    }
+    item(key = "site_blocked") { VpnBlockedSitesCard(settings, isBlocking, onAllow = actions::allow) }
     item(key = "site_check") {
         AppCard {
             CardTitle(stringResource(R.string.adb_test_domain), stringResource(R.string.adb_test_hint))
@@ -114,78 +108,6 @@ private fun SiteField(value: String, onChange: (String) -> Unit, modifier: Modif
         placeholder = { Text("example.com") },
         isError = value.isNotBlank() && AdBlockListManager.normalizeCustomDomain(value) == null
     )
-}
-
-@Composable
-internal fun VpnRecordingCard(
-    recording: BlockedSiteRecording,
-    canRecord: Boolean,
-    allowedDomains: List<String>,
-    onRecord: (Boolean) -> Unit,
-    onAllow: (String) -> Unit
-) {
-    var isConfirming by remember { mutableStateOf(false) }
-    var showAll by remember { mutableStateOf(false) }
-    if (isConfirming) {
-        ConfirmActionDialog(
-            title = stringResource(R.string.adb_record_title),
-            message = stringResource(R.string.adb_record_body),
-            confirmLabel = stringResource(R.string.adb_record),
-            onConfirm = { onRecord(true) },
-            onDismiss = { isConfirming = false },
-            destructive = false
-        )
-    }
-    AppCard {
-        CardTitle(stringResource(R.string.adb_rec_title), stringResource(R.string.adb_rec_hint))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Text(
-                text = when {
-                    recording.isRecording && recording.sites.isEmpty() -> stringResource(R.string.adb_rec_waiting)
-                    recording.isRecording -> stringResource(R.string.adb_rec_running)
-                    !canRecord -> stringResource(R.string.adb_rec_needs_vpn)
-                    recording.sites.isNotEmpty() -> stringResource(R.string.adb_rec_last)
-                    else -> ""
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = if (recording.isRecording || !canRecord) AppColors.warning else AppColors.textSecondary,
-                modifier = Modifier.weight(1f)
-            )
-            if (recording.isRecording) {
-                OutlinedButton(onClick = { onRecord(false) }) { Text(stringResource(R.string.adb_stop)) }
-            } else {
-                Button(onClick = { isConfirming = true }, enabled = canRecord) { Text(stringResource(R.string.adb_record)) }
-            }
-        }
-        val shown = if (showAll) recording.sites else recording.sites.take(VISIBLE_SITES)
-        shown.forEach { site ->
-            key(site.domain) {
-                Row(modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = if (site.count > 1) "${site.domain} ×${site.count}" else site.domain,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = AppColors.textPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                    val isAllowed = site.domain in allowedDomains
-                    TextButton(onClick = { onAllow(site.domain) }, enabled = !isAllowed) {
-                        Text(stringResource(if (isAllowed) R.string.adb_allowed else R.string.adb_allow))
-                    }
-                }
-            }
-        }
-        if (recording.sites.size > VISIBLE_SITES) {
-            TextButton(onClick = { showAll = !showAll }) {
-                Text(if (showAll) stringResource(R.string.adb_show_less) else stringResource(R.string.adb_show_all, recording.sites.size))
-            }
-        }
-    }
 }
 
 @Composable
