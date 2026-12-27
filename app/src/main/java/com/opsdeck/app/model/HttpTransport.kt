@@ -1,7 +1,9 @@
 package com.opsdeck.app.model
 
 import com.google.gson.JsonParser
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asContextElement
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import okhttp3.Call
@@ -206,6 +208,14 @@ object HttpTransport {
     internal fun callTimeoutMsFor(connectTimeoutMs: Int, readTimeoutMs: Int): Long =
         (connectTimeoutMs.toLong() + readTimeoutMs.toLong() * 3L).coerceIn(5_000L, 120_000L)
 
+    private val withoutVpn = ThreadLocal<Boolean>()
+
+    /**
+     * Every request in [block] goes out directly, not through the VPN. For work on the server the VPN runs through:
+     * its connection ends halfway, and a request that is lost then may or may not have been carried out.
+     */
+    suspend fun <T> withoutVpnProxy(block: suspend CoroutineScope.() -> T): T = withContext(withoutVpn.asContextElement(true), block)
+
     private class PreparedCall(
         val request: Request,
         val client: OkHttpClient,
@@ -255,7 +265,7 @@ object HttpTransport {
         val vpnConnected = runCatching {
             isProxyTunnelConnected(com.opsdeck.app.vpn.OpsDeckVpnService.state.value)
         }.getOrDefault(false)
-        val useVpnProxy = shouldRouteThroughLocalVpnProxy(cleanUrl, vpnConnected)
+        val useVpnProxy = withoutVpn.get() != true && shouldRouteThroughLocalVpnProxy(cleanUrl, vpnConnected)
         val proxyEndpoint = if (useVpnProxy) {
             runCatching { com.opsdeck.app.vpn.OpsDeckVpnService.activeLocalHttpProxy }
                 .getOrDefault(com.opsdeck.app.vpn.OpsDeckVpnService.LocalHttpProxyEndpoint(LOCAL_VPN_HTTP_PROXY_PORT))

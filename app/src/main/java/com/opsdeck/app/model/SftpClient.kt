@@ -79,7 +79,7 @@ object SftpClient {
                 ch.cancellable {
                     ch.connect(channelConnectMs)
                     val list = mutableListOf<ChannelSftp.LsEntry>()
-                    val vector = ch.ls(normalizedPath)
+                    val vector = ch.ls(literalPath(normalizedPath))
                     for (i in 0 until vector.size) {
                         val entry = vector[i] as? ChannelSftp.LsEntry ?: continue
                         if (entry.filename != "." && entry.filename != "..") {
@@ -90,7 +90,7 @@ object SftpClient {
                     // (it used to be shown as a folder). Broken links keep the link type.
                     list.filter { it.attrs.isLink }.forEach { link ->
                         val full = if (normalizedPath == "/") "/${link.filename}" else "${normalizedPath.trimEnd('/')}/${link.filename}"
-                        runCatching { ch.stat(full) }.getOrNull()?.let { target ->
+                        runCatching { ch.stat(literalPath(full)) }.getOrNull()?.let { target ->
                             link.attrs.setPERMISSIONS(target.permissions)
                             link.attrs.setSIZE(target.size)
                         }
@@ -123,7 +123,7 @@ object SftpClient {
                 channel = ch
                 ch.cancellable {
                     ch.connect(channelConnectMs)
-                    ch.get(cleanPath).use { input ->
+                    ch.get(literalPath(cleanPath)).use { input ->
                         val out = ByteArrayOutputStream()
                         val buf = ByteArray(8192)
                         while (true) {
@@ -241,7 +241,7 @@ object SftpClient {
                 try {
                     channel.cancellable {
                         channel.connect(SshEngine.STRICT_TIMEOUT_MS)
-                        channel.put(path, ChannelSftp.OVERWRITE).use { stream ->
+                        channel.put(literalPath(path), ChannelSftp.OVERWRITE).use { stream ->
                             stream.write(payload)
                             stream.flush()
                         }
@@ -341,6 +341,14 @@ object SftpClient {
     }
 
     /**
+     * JSch reads `*` and `?` in a path as wildcards, so deleting a file named `foo*` would delete `foo1` as well.
+     * Use this for every path given to [ChannelSftp] except `mkdir`, which takes the name as it is.
+     */
+    internal fun literalPath(path: String): String = path.replace(WILDCARD_REGEX, "\\\\$0")
+
+    private val WILDCARD_REGEX = Regex("[\\\\*?]")
+
+    /**
      * Canonicalizes a remote POSIX path by collapsing duplicate slashes, rejecting NUL bytes,
      * and resolving `.` and `..` segments so traversal strings like `/tmp/..` or `/.` resolve
      * to `/` and are rejected by root-deletion guards.
@@ -436,7 +444,7 @@ object SftpClient {
                 channel = ch
                 ch.cancellable {
                     ch.connect(6_000)
-                    ch.rename(cleanOld, cleanNew)
+                    ch.rename(literalPath(cleanOld), literalPath(cleanNew))
                 }
                 SshConnectionManager.recordActivity(node)
                 true
@@ -494,9 +502,9 @@ object SftpClient {
                 ch.cancellable {
                     ch.connect(6_000)
                     if (isDirectory) {
-                        ch.rmdir(cleanTarget)
+                        ch.rmdir(literalPath(cleanTarget))
                     } else {
-                        ch.rm(cleanTarget)
+                        ch.rm(literalPath(cleanTarget))
                     }
                 }
                 SshConnectionManager.recordActivity(node)
@@ -556,7 +564,7 @@ object SftpClient {
                     sftpCh.cancellable {
                         sftpCh.connect(SshEngine.STRICT_TIMEOUT_MS)
                         // -1 = size unknown (stat refused); the copy then falls back to a fixed budget
-                        runCatching { sftpCh.stat(cleanRemotePath).size }.getOrNull() ?: -1L
+                        runCatching { sftpCh.stat(literalPath(cleanRemotePath)).size }.getOrNull() ?: -1L
                     }
                 } ?: throw RuntimeException("SFTP download timed out for $remotePath while opening the channel")
                 val copyTimeoutMs = if (remoteSize >= 0) transferTimeoutMs(remoteSize) else UNKNOWN_SIZE_DOWNLOAD_TIMEOUT_MS
@@ -566,7 +574,7 @@ object SftpClient {
                 try {
                     val downloadedBytes = withTimeoutOrNull(copyTimeoutMs) {
                         sftpCh.cancellable {
-                            sftpCh.get(cleanRemotePath).use { input ->
+                            sftpCh.get(literalPath(cleanRemotePath)).use { input ->
                                 FileOutputStream(partFile).use { output ->
                                     val buf = ByteArray(8192)
                                     var total = 0L

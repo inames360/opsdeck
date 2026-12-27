@@ -20,6 +20,10 @@ import java.util.UUID
 object GcpIpRotator {
 
     private const val TAG = "GcpIpRotator"
+    private const val PENDING_PROVIDER = "gcp"
+
+    /** Answers instead of Google Cloud: method, URL, body -> status, body. */
+    internal var transportForTests: ((String, String, String?) -> Pair<Int, String>)? = null
     private const val COMPUTE_SCOPE = "https://www.googleapis.com/auth/compute"
 
     internal data class ParsedServiceAccount(
@@ -42,22 +46,26 @@ object GcpIpRotator {
         ParsedServiceAccount(projectId, clientEmail, privateKey, tokenUri)
     }
 
+    /**
+     * Replaces [expectedOldIp] on the first of [instanceNames] that really has it. The address decides, not the name:
+     * the saved instance name may belong to another VM. [pending] recognises a VM whose old IP an earlier try released.
+     */
     suspend fun rotateEphemeralPublicIp(
         account: GcpCloudAccount,
-        fallbackInstanceName: String = com.opsdeck.app.config.AppCatalog.current.gcp.nodeHostnames.firstOrNull().orEmpty()
+        instanceNames: List<String>,
+        expectedOldIp: String,
+        pending: PendingIpRotations? = null
     ): Result<CloudIpRotationResult> = withContext(Dispatchers.IO) {
         val sa = parseServiceAccountJson(account.serviceAccountJson).getOrElse { err ->
             return@withContext Result.failure(err)
         }
         val zone = account.zone.trim()
-        val cleanFallback = fallbackInstanceName.trim()
-        val defaultInstance = com.opsdeck.app.config.AppCatalog.current.gcp.nodeHostnames.firstOrNull().orEmpty()
-        val instanceName = if (cleanFallback.isNotBlank() && !cleanFallback.equals(defaultInstance, ignoreCase = true)) {
-            cleanFallback
-        } else {
-            account.instanceName.trim().ifBlank { cleanFallback }.ifBlank { defaultInstance }
+        val expectedIp = expectedOldIp.trim()
+        val candidates = instanceNames.map { it.trim() }.filter { it.isNotEmpty() }.distinctBy { it.lowercase() }
+        if (!IpAddressValidator.isValidIpv4(expectedIp)) {
+            return@withContext Result.failure(IllegalArgumentException("Current Public IP '$expectedIp' is not a valid IPv4 address."))
         }
-        if (zone.isBlank() || instanceName.isBlank()) {
+        if (zone.isBlank() || candidates.isEmpty()) {
             return@withContext Result.failure(IllegalArgumentException("GCP zone and instance name are required."))
         }
 
@@ -70,43 +78,72 @@ object GcpIpRotator {
                 return@withContext Result.failure(err)
             }
 
-            val baseInstanceUrl = "https://compute.googleapis.com/compute/v1/projects/${urlEnc(sa.projectId)}/zones/${urlEnc(zone)}/instances/${urlEnc(instanceName)}"
-
-            // 1. Inspect current instance networkInterface, accessConfig name, and networkTier
-            val (getCode, getBody) = gcpRequest("GET", baseInstanceUrl, accessToken, null)
-            if (getCode !in 200..299) {
-                return@withContext Result.failure(IllegalStateException("GCP get instance failed (HTTP $getCode): ${getBody.take(180)}"))
+            // 1. Find the VM by its address, then inspect its networkInterface, accessConfig name, and networkTier
+            val providerLabel = "Google Cloud ($zone)"
+            val unfinished = pending?.find(expectedIp)?.takeIf { it.provider == PENDING_PROVIDER && it.place == zone }
+            val seen = mutableListOf<String>()
+            var found: Pair<String, JsonObject>? = null
+            for (name in candidates) {
+                val (getCode, getBody) = gcpRequest("GET", instanceUrl(sa.projectId, zone, name), accessToken, null)
+                if (getCode == 404) {
+                    seen += "$name does not exist"
+                    continue
+                }
+                if (getCode !in 200..299) {
+                    return@withContext Result.failure(IllegalStateException("GCP get instance failed (HTTP $getCode): ${getBody.take(180)}"))
+                }
+                val json = JsonParser.parseString(getBody).asJsonObject
+                val ip = natIpOf(json)
+                val isUnfinished = unfinished?.target.equals(name, ignoreCase = true)
+                if (isUnfinished && ip.isNotBlank() && ip != expectedIp) {
+                    return@withContext Result.success(
+                        CloudIpRotationResult(ip, providerLabel, "The earlier change had already assigned $ip to $name (was $expectedIp).")
+                    )
+                }
+                if (ip == expectedIp || (isUnfinished && ip.isBlank())) {
+                    found = name to json
+                    break
+                }
+                seen += if (ip.isBlank()) "$name has no public IP" else "$name has $ip"
             }
-            val instJson = JsonParser.parseString(getBody).asJsonObject
+            val (instanceName, instJson) = found ?: return@withContext Result.failure(
+                IllegalStateException("No Google Cloud VM in $zone has the address $expectedIp: ${seen.joinToString(", ")}. Nothing was changed. Check the instance name and zone in Settings.")
+            )
+            val baseInstanceUrl = instanceUrl(sa.projectId, zone, instanceName)
             val nic0 = instJson.getAsJsonArray("networkInterfaces")?.firstOrNull()?.takeIf { it.isJsonObject }?.asJsonObject
                 ?: return@withContext Result.failure(IllegalStateException("GCP instance '$instanceName' has no networkInterfaces"))
             val nicName = nic0.safeString("name").ifBlank { "nic0" }
             val existingAc = nic0.getAsJsonArray("accessConfigs")?.firstOrNull()?.takeIf { it.isJsonObject }?.asJsonObject
             val acName = existingAc?.safeString("name").orEmpty()
                 .ifBlank { account.accessConfigName.trim().ifBlank { "External NAT" } }
-            val networkTier = existingAc?.safeString("networkTier").orEmpty().ifBlank { "STANDARD" }
-            val oldNatIp = existingAc?.safeString("natIP").orEmpty()
+            val networkTier = existingAc?.safeString("networkTier").orEmpty().ifBlank { unfinished?.extra.orEmpty() }.ifBlank { "STANDARD" }
 
             // 2. Delete existing External NAT access config (if present). requestId makes a re-send a no-op.
-            val providerLabel = "Google Cloud ($zone)"
             if (existingAc != null) {
+                pending?.remember(PendingIpRotation(expectedIp, PENDING_PROVIDER, zone, instanceName, networkTier))
                 val delUrl = "$baseInstanceUrl/deleteAccessConfig?accessConfig=${urlEnc(acName)}&networkInterface=${urlEnc(nicName)}" +
                     "&requestId=${UUID.randomUUID()}"
-                val (delCode, delBody) = gcpRequest("POST", delUrl, accessToken, "")
-                if (delCode !in 200..299) {
-                    return@withContext Result.failure(IllegalStateException("GCP deleteAccessConfig failed (HTTP $delCode): ${delBody.take(180)}"))
+                val deleteFailure = try {
+                    val (delCode, delBody) = gcpRequest("POST", delUrl, accessToken, "")
+                    if (delCode !in 200..299) {
+                        "HTTP $delCode: ${delBody.take(180)}"
+                    } else {
+                        val delOpName = JsonParser.parseString(delBody).takeIf { it.isJsonObject }?.asJsonObject?.safeString("name").orEmpty()
+                        if (delOpName.isBlank()) null else waitForZoneOperation(sa.projectId, zone, delOpName, accessToken).exceptionOrNull()?.let { it.message ?: "not confirmed" }
+                    }
+                } catch (e: java.io.IOException) {
+                    e.message ?: e.javaClass.simpleName
                 }
-                val delOpName = JsonParser.parseString(delBody).takeIf { it.isJsonObject }?.asJsonObject?.safeString("name").orEmpty()
-                if (delOpName.isNotBlank()) {
-                    waitForZoneOperation(sa.projectId, zone, delOpName, accessToken).getOrElse { err ->
+                if (deleteFailure != null) {
+                    // A lost answer does not say whether the IP is still there
+                    val current = readCurrentNatIp(baseInstanceUrl, accessToken)
+                    if (current == null) {
                         return@withContext Result.failure(
-                            CloudIpPartialFailureException(
-                                providerLabel = providerLabel,
-                                oldPublicIp = oldNatIp,
-                                reason = "GCP deleteAccessConfig submitted but confirmation failed: ${err.message}",
-                                cause = err
-                            )
+                            IllegalStateException("The old IP $expectedIp may already be released: $deleteFailure. Press Replace IP again to check and finish.")
                         )
+                    }
+                    if (current.isNotBlank()) {
+                        return@withContext Result.failure(IllegalStateException("GCP deleteAccessConfig failed ($deleteFailure). $current is still in use."))
                     }
                 }
             }
@@ -165,31 +202,28 @@ object GcpIpRotator {
             if (!IpAddressValidator.isValidIpv4(newNatIp)) {
                 val reason = "GCP addAccessConfig did not yield a valid natIP ('$newNatIp')" +
                     if (addFailure.isNotBlank()) ": $addFailure" else ""
-                if (existingAc != null) {
-                    return@withContext Result.failure(
-                        CloudIpPartialFailureException(
-                            providerLabel = providerLabel,
-                            oldPublicIp = oldNatIp,
-                            reason = reason,
-                            cause = addErr
-                        )
+                return@withContext Result.failure(
+                    CloudIpPartialFailureException(
+                        providerLabel = providerLabel,
+                        oldPublicIp = expectedIp,
+                        reason = reason,
+                        cause = addErr
                     )
-                }
-                return@withContext Result.failure(IllegalStateException(reason, addErr))
+                )
             }
 
-            SafeLog.i(TAG, "Rotated GCP ($zone/$instanceName) Public IP: $oldNatIp -> $newNatIp (tier=$networkTier)")
+            SafeLog.i(TAG, "Rotated GCP ($zone/$instanceName) Public IP: $expectedIp -> $newNatIp (tier=$networkTier)")
             Result.success(
                 CloudIpRotationResult(
                     newPublicIp = newNatIp,
                     providerLabel = providerLabel,
-                    detail = "Rotated $networkTier ephemeral natIP on $instanceName (${oldNatIp.ifBlank { "none" }} -> $newNatIp)."
+                    detail = "Rotated $networkTier ephemeral natIP on $instanceName ($expectedIp -> $newNatIp)."
                 )
             )
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            SafeLog.w(TAG, "rotateEphemeralPublicIp($zone/$instanceName)", e)
+            SafeLog.w(TAG, "rotateEphemeralPublicIp($zone/$candidates)", e)
             Result.failure(e)
         }
     }
@@ -219,6 +253,7 @@ object GcpIpRotator {
         sa: ParsedServiceAccount,
         privateKey: PrivateKey
     ): Result<String> {
+        if (transportForTests != null) return Result.success("test-token")
         val assertion = buildSignedJwtAssertion(sa, privateKey)
         val form = "grant_type=${urlEnc("urn:ietf:params:oauth:grant-type:jwt-bearer")}&assertion=${urlEnc(assertion)}"
         return try {
@@ -289,15 +324,20 @@ object GcpIpRotator {
     }
 
     /** natIP of nic0's first accessConfig: the address, "" when none, or null when the GET failed. */
+    private fun instanceUrl(projectId: String, zone: String, instanceName: String): String =
+        "https://compute.googleapis.com/compute/v1/projects/${urlEnc(projectId)}/zones/${urlEnc(zone)}/instances/${urlEnc(instanceName)}"
+
+    private fun natIpOf(instance: JsonObject?): String =
+        instance?.getAsJsonArray("networkInterfaces")?.firstOrNull()?.takeIf { it.isJsonObject }?.asJsonObject
+            ?.getAsJsonArray("accessConfigs")?.firstOrNull()?.takeIf { it.isJsonObject }?.asJsonObject
+            ?.safeString("natIP").orEmpty()
+
     private suspend fun readCurrentNatIp(baseInstanceUrl: String, accessToken: String): String? = try {
         val (code, body) = gcpRequest("GET", baseInstanceUrl, accessToken, null)
         if (code !in 200..299) {
             null
         } else {
-            JsonParser.parseString(body).takeIf { it.isJsonObject }?.asJsonObject
-                ?.getAsJsonArray("networkInterfaces")?.firstOrNull()?.takeIf { it.isJsonObject }?.asJsonObject
-                ?.getAsJsonArray("accessConfigs")?.firstOrNull()?.takeIf { it.isJsonObject }?.asJsonObject
-                ?.safeString("natIP").orEmpty()
+            natIpOf(JsonParser.parseString(body).takeIf { it.isJsonObject }?.asJsonObject)
         }
     } catch (e: CancellationException) {
         throw e
@@ -312,6 +352,7 @@ object GcpIpRotator {
         accessToken: String,
         jsonBody: String?
     ): Pair<Int, String> {
+        transportForTests?.let { return it(method, urlString, jsonBody) }
         val resp = HttpTransport.executeSuspend(
             method = method,
             url = urlString,

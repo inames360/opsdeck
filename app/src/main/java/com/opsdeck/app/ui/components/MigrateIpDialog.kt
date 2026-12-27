@@ -42,10 +42,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,30 +55,23 @@ import androidx.compose.ui.unit.dp
 import com.opsdeck.app.model.AppContainer
 import com.opsdeck.app.model.CloudReIpSettings
 import com.opsdeck.app.model.FleetNode
-import com.opsdeck.app.model.GcpIpRotator
+import com.opsdeck.app.model.IpChangeOptions
 import com.opsdeck.app.model.IpAddressValidator
 import com.opsdeck.app.model.IpTargetType
-import com.opsdeck.app.model.MigrationStepResult
-import com.opsdeck.app.model.NodeMigrationResult
-import com.opsdeck.app.model.OciIpRotator
 import com.opsdeck.app.model.TailscaleAclClient
 import com.opsdeck.app.ui.theme.AppColors
 import com.opsdeck.app.ui.theme.AppTextStyles
 import com.opsdeck.app.ui.theme.Spacing
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @Composable
 fun MigrateIpDialog(
     node: FleetNode,
     initialTargetType: IpTargetType = IpTargetType.PUBLIC_IP,
-    onDismiss: () -> Unit,
-    onNodeMigrated: (FleetNode) -> Unit
+    onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
-    val fleetRepo = remember(context) { AppContainer.get(context).fleetRepository }
     val messenger = LocalAppMessenger.current
-    val scope = rememberCoroutineScope()
 
     var targetType by remember(node.hostname, initialTargetType) { mutableStateOf(initialTargetType) }
     var newIpAddress by remember(node.hostname, initialTargetType) {
@@ -122,144 +113,35 @@ fun MigrateIpDialog(
         else -> null
     }
 
-    var isMigrating by remember { mutableStateOf(false) }
+    val ipChanges = remember(context) { AppContainer.get(context).ipChanges }
+    val anyChange by ipChanges.state.collectAsStateWithLifecycle()
+    // Runs outside this dialog: the app lock or a rotation closes it, and the change must not stop halfway
+    val change = anyChange?.takeIf { it.hostname.equals(node.hostname, ignoreCase = true) }
+    val otherHostBusy = anyChange?.takeIf { it !== change && it.isRunning }?.hostname
+    val isMigrating = change?.isRunning == true
+    val isRequestingCloudIp = change?.isRequestingCloudIp == true
+    val liveSteps = change?.steps.orEmpty()
+    val migrationResult = change?.result
+    val migratedFromIp = change?.fromIp.orEmpty()
     var confirmAutoRotate by remember { mutableStateOf(false) }
-    var isRequestingCloudIp by remember { mutableStateOf(false) }
-    val liveSteps = remember { mutableStateListOf<MigrationStepResult>() }
-    var migrationResult by remember { mutableStateOf<NodeMigrationResult?>(null) }
-    var migratedFromIp by remember { mutableStateOf("") }
+    val close = {
+        ipChanges.forget(node.hostname)
+        onDismiss()
+    }
+
+    fun changeOptions() = IpChangeOptions(
+        updateCloudflareDns = updateCloudflareDns && targetType == IpTargetType.PUBLIC_IP,
+        syncVpnProfiles = syncVpnProfiles && targetType == IpTargetType.PUBLIC_IP,
+        verifyRemoteConnectivity = verifyRemoteConnectivity,
+        updateTailscaleDerpMap = updateTailscaleDerpMap && targetType == IpTargetType.PUBLIC_IP
+    )
 
     fun startAutoRotateAndMigrate() {
-        if (isMigrating || !canAutoRotateCloud) return
-        isMigrating = true
-        liveSteps.clear()
-        migrationResult = null
-        migratedFromIp = node.publicIp
-        isRequestingCloudIp = true
-
-        scope.launch {
-            try {
-                // The configured instance belongs to the catalog's GCP node(s); any other GCP node is addressed by hostname
-                val gcpHosts = com.opsdeck.app.config.AppCatalog.current.gcp.nodeHostnames
-                val targetGcpInstance = gcpAccount?.instanceName?.trim()
-                    ?.takeIf { it.isNotBlank() && (gcpHosts.isEmpty() || gcpHosts.any { h -> h.equals(node.hostname, ignoreCase = true) }) }
-                    ?: node.hostname
-                val rotationRes = when {
-                    ociAccount != null -> OciIpRotator.rotateEphemeralPublicIp(ociAccount, node.publicIp)
-                    gcpAccount != null -> GcpIpRotator.rotateEphemeralPublicIp(gcpAccount, targetGcpInstance)
-                    else -> Result.failure(IllegalStateException("No cloud API credentials configured"))
-                }
-                val rotated = rotationRes.getOrElse { err ->
-                    val failStep = MigrationStepResult(
-                        stepIndex = 1,
-                        stepName = "Cloud Public IP Rotation",
-                        success = false,
-                        detail = err.localizedMessage ?: "Cloud IP rotation failed"
-                    )
-                    liveSteps.add(failStep)
-                    migrationResult = NodeMigrationResult(
-                        success = false,
-                        updatedNode = node,
-                        steps = listOf(failStep),
-                        summaryMessage = "Cloud IP rotation failed: ${err.localizedMessage ?: "Unknown error"}"
-                    )
-                    return@launch
-                }
-
-                val cloudStep = MigrationStepResult(
-                    stepIndex = 1,
-                    stepName = "Cloud Public IP Rotation",
-                    success = true,
-                    detail = rotated.detail
-                )
-                liveSteps.add(cloudStep)
-                newIpAddress = rotated.newPublicIp
-                isRequestingCloudIp = false
-
-                val result = fleetRepo.migrateNodeIp(
-                    context = context,
-                    node = node,
-                    newIpRaw = rotated.newPublicIp,
-                    targetType = IpTargetType.PUBLIC_IP,
-                    updateCloudflareDns = updateCloudflareDns,
-                    regenerateProxyConfig = syncVpnProfiles,
-                    verifyRemoteConnectivity = verifyRemoteConnectivity,
-                    updateTailscaleDerpMap = updateTailscaleDerpMap,
-                    onStepProgress = { idx, name, ok, detail ->
-                        scope.launch(Dispatchers.Main.immediate) {
-                            liveSteps.add(MigrationStepResult(idx + 1, name, ok, detail))
-                        }
-                    }
-                )
-                migrationResult = result.copy(
-                    steps = listOf(cloudStep) + result.steps.map { it.copy(stepIndex = it.stepIndex + 1) },
-                    summaryMessage = if (result.success) {
-                        "Auto-rotated via ${rotated.providerLabel} & synced (${node.publicIp} -> ${rotated.newPublicIp})."
-                    } else {
-                        val failedDetail = result.steps.firstOrNull { !it.success }?.detail ?: "One or more follow-up steps failed"
-                        "Cloud IP rotated via ${rotated.providerLabel} (${node.publicIp} -> ${rotated.newPublicIp}), but sync reported an issue: $failedDetail"
-                    }
-                )
-                if (result.success || result.updatedNode != node) {
-                    onNodeMigrated(result.updatedNode)
-                }
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                migrationResult = NodeMigrationResult(
-                    success = false,
-                    updatedNode = node,
-                    steps = liveSteps.toList(),
-                    summaryMessage = "Could not change the IP: ${e.localizedMessage ?: e.javaClass.simpleName}"
-                )
-            } finally {
-                isMigrating = false
-                isRequestingCloudIp = false
-            }
-        }
+        if (canAutoRotateCloud) ipChanges.rotate(node, ociAccount, gcpAccount, changeOptions())
     }
 
     fun startMigration() {
-        if (isMigrating || !isChangedIp) return
-        isMigrating = true
-        liveSteps.clear()
-        migrationResult = null
-        migratedFromIp = currentOldIp
-
-        scope.launch {
-            try {
-                val result = fleetRepo.migrateNodeIp(
-                    context = context,
-                    node = node,
-                    newIpRaw = newIpAddress,
-                    targetType = targetType,
-                    updateCloudflareDns = updateCloudflareDns && targetType == IpTargetType.PUBLIC_IP,
-                    regenerateProxyConfig = syncVpnProfiles && targetType == IpTargetType.PUBLIC_IP,
-                    verifyRemoteConnectivity = verifyRemoteConnectivity,
-                    updateTailscaleDerpMap = updateTailscaleDerpMap && targetType == IpTargetType.PUBLIC_IP,
-                    onStepProgress = { idx, name, ok, detail ->
-                        scope.launch(Dispatchers.Main.immediate) {
-                            liveSteps.add(MigrationStepResult(idx, name, ok, detail))
-                        }
-                    }
-                )
-                migrationResult = result
-                if (result.success || result.updatedNode != node) {
-                    onNodeMigrated(result.updatedNode)
-                }
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                migrationResult = NodeMigrationResult(
-                    success = false,
-                    updatedNode = node,
-                    steps = liveSteps.toList(),
-                    summaryMessage = "Could not change the IP: ${e.localizedMessage ?: e.javaClass.simpleName}"
-                )
-            } finally {
-                isMigrating = false
-            }
-        }
+        if (isChangedIp) ipChanges.migrate(node, newIpAddress, targetType, changeOptions())
     }
 
     val needsManualDerpReminder = remember(migrationResult, isDerpNode, targetType, migratedFromIp) {
@@ -288,7 +170,7 @@ fun MigrateIpDialog(
     }
 
     AlertDialog(
-        onDismissRequest = { if (!isMigrating) onDismiss() },
+        onDismissRequest = { if (!isMigrating) close() },
         icon = { Icon(imageVector = Icons.Default.Router, contentDescription = null, tint = AppColors.primary) },
         title = {
             Text(
@@ -304,6 +186,13 @@ fun MigrateIpDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(Spacing.sm)
             ) {
+                if (otherHostBusy != null) {
+                    Text(
+                        text = "The IP of $otherHostBusy is being changed. Wait until that is done.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = AppColors.warning
+                    )
+                }
                 if (migrationResult == null && !isMigrating) {
                     Text(
                         text = "Tells OpsDeck the new address of this node. Open SSH sessions to the old address are closed.",
@@ -372,7 +261,7 @@ fun MigrateIpDialog(
                         if (canAutoRotateCloud) {
                             FilledTonalButton(
                                 onClick = { confirmAutoRotate = true },
-                                enabled = !isMigrating,
+                                enabled = !isMigrating && otherHostBusy == null,
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Icon(imageVector = Icons.Default.CloudSync, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -527,13 +416,13 @@ fun MigrateIpDialog(
         },
         confirmButton = {
             if (migrationResult != null) {
-                Button(onClick = onDismiss) {
+                Button(onClick = close) {
                     Text("Done")
                 }
             } else {
                 Button(
                     onClick = { startMigration() },
-                    enabled = isChangedIp && !isMigrating
+                    enabled = isChangedIp && !isMigrating && otherHostBusy == null
                 ) {
                     if (isMigrating) {
                         CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
@@ -545,7 +434,7 @@ fun MigrateIpDialog(
         },
         dismissButton = {
             if (!isMigrating) {
-                TextButton(onClick = onDismiss) {
+                TextButton(onClick = close) {
                     Text(if (migrationResult != null) "Close" else "Cancel")
                 }
             }

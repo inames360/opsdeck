@@ -7,6 +7,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.security.KeyPairGenerator
 
+/** A key made for this test run only. */
+internal fun newTestKeyPem(): String = "-----BEGIN PRIVATE KEY-----\n" +
+    Base64Compat.encodeToString(KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.generateKeyPair().private.encoded) +
+    "\n-----END PRIVATE KEY-----"
+
 class CloudIpRotatorTest {
 
     private fun node(host: String): FleetNode =

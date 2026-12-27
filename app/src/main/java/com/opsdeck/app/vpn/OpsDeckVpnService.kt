@@ -113,13 +113,15 @@ class OpsDeckVpnService : VpnService() {
             onRequestImmediateCheck = { requestImmediateCheck() },
             onSwitchToProfile = { sessionId, targetProfileId, reason ->
                 val restartStartId = latestStartId
+                val previousId = _state.value.activeProfileId
                 tunnelJobs.launchAutomaticRestart(sessionId) {
                     startTunnel(
                         requestedProfileId = targetProfileId,
                         startId = restartStartId,
                         honorSwitchRule = false,
                         isAutomatic = true,
-                        switchReason = reason
+                        switchReason = reason,
+                        previousProfileId = previousId
                     )
                 }
             }
@@ -174,10 +176,16 @@ class OpsDeckVpnService : VpnService() {
     /** Stops the service only if [startId] is still the most recent start request (never kills a newer START). */
     private fun finishStartRequest(startId: Int) = startRequests.finish(startId)
 
+    private val trafficHold = VpnTrafficHold(tunInterfaceRef)
     private val startRetry = VpnStartRetry(
         requests = startRequests,
         userWantsVpn = { VpnServiceRuntimeSupport.userWantsVpn(applicationContext) },
         notifyStopped = { VpnNotificationFactory.postVpnStoppedNotification(applicationContext, it) },
+        holdTraffic = {
+            val status = if (trafficHold.hold()) "Apps wait until the VPN is back" else "Apps use the normal network until then"
+            promoteWithoutConnection("Trying again soon", "Not connected. $status")
+        },
+        releaseTraffic = { stopCoreAndTunOnly() },
         launch = { block -> tunnelJobs.launch { block() } }
     )
 
@@ -229,7 +237,7 @@ class OpsDeckVpnService : VpnService() {
                 // Hardening: if ACTION_STOP is ever delivered via startForegroundService() while not yet
                 // foreground, briefly promote so Android never throws ForegroundServiceDidNotStartInTimeException.
                 if (shouldPromoteForStop(startRequests.isForegroundActive)) {
-                    promoteToForeground("Disconnecting…", VpnRoutingMode.GLOBAL_NO_ROUTING, adBlockOn = false, lowPower = true)
+                    promoteWithoutConnection("Disconnecting…", "Turning the VPN off")
                 }
                 tunnelJobs.launch {
                     tunnelMutex.withLock {
@@ -241,7 +249,7 @@ class OpsDeckVpnService : VpnService() {
             ACTION_START, SERVICE_INTERFACE -> {
                 trafficMonitor.resetWatchdogCounters()
                 val promoted = runCatching {
-                    promoteToForeground("Connecting…", VpnRoutingMode.GLOBAL_NO_ROUTING, adBlockOn = false, lowPower = true)
+                    promoteWithoutConnection("Connecting…", "Not connected yet")
                 }
                 if (promoted.isFailure) {
                     // Android can refuse a background restart; never crash, show why and let the user reconnect.
@@ -273,11 +281,14 @@ class OpsDeckVpnService : VpnService() {
         honorSwitchRule: Boolean = true,
         isAutomatic: Boolean = false,
         switchReason: String = "",
-        attempt: VpnStartAttempt = VpnStartAttempt(unattended = isAutomatic)
+        attempt: VpnStartAttempt = VpnStartAttempt(unattended = isAutomatic),
+        previousProfileId: String? = null
     ): Unit = tunnelMutex.withLock {
         suspend fun endStart(snapshot: VpnRuntimeSnapshot, canRetry: Boolean = true, coreFailed: Boolean = false) =
             startRetry.onFailed(startId, snapshot, attempt, canRetry, coreFailed) { next ->
-                startTunnel(requestedProfileId, startId, honorSwitchRule, isAutomatic, switchReason, next)
+                // An automatic switch that failed goes back to the server that ran before, and waits before it switches again
+                if (previousProfileId != null) autoSwitchCoordinator.lastAutoSwitchAtMs = System.currentTimeMillis()
+                startTunnel(previousProfileId ?: requestedProfileId, startId, honorSwitchRule, isAutomatic, if (previousProfileId != null) "" else switchReason, next)
             }
 
         val prefs = com.opsdeck.app.model.AppContainer.get(applicationContext).securityPreferences
@@ -351,6 +362,12 @@ class OpsDeckVpnService : VpnService() {
         // "Block connections without VPN" cuts off every app outside a tunnel, so the local proxy alone would leave the phone offline
         val isLockedDown = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && isLockdownEnabled
         val isProxyOnly = plan.routing.isProxyOnly && !isLockedDown
+        val openTun = {
+            val builder = Builder()
+            VpnTunBuilder.configureTunBuilder(builder, packageName, profile.name, settings, adBlockOn, routingMode, plan.apps)
+            builder.establish()
+        }
+        trafficHold.open = openTun.takeUnless { isProxyOnly || isAdBlockOnly }
         try {
             val prevNets = networkMonitor?.snapshotNetworks()
             // Make-before-break: keep the old TUN up (no reader -> packets drop, never leak) until the new one is established.
@@ -386,18 +403,7 @@ class OpsDeckVpnService : VpnService() {
                 closeTunInterface()
                 0
             } else {
-                val builder = Builder()
-                VpnTunBuilder.configureTunBuilder(
-                    builder = builder,
-                    packageName = packageName,
-                    profileName = profile.name,
-                    settings = settings,
-                    adBlockOn = adBlockOn,
-                    effectiveRoutingMode = routingMode,
-                    appScope = plan.apps
-                )
-
-                val pfd = builder.establish() ?: run {
+                val pfd = openTun() ?: run {
                     VpnNotificationFactory.postConsentRequiredNotification(applicationContext)
                     throw VpnConsentRequiredException()
                 }
@@ -469,7 +475,8 @@ class OpsDeckVpnService : VpnService() {
                     detail = resolvedReason.ifBlank { routingMode.label }
                 )
                 registerUnderlyingNetworkCallback()
-                startLiveMetricsLoop(
+                metricsJob?.cancel()
+                metricsJob = trafficMonitor.start(
                     sessionId = sessionId,
                     profileId = profile.id,
                     profileName = profile.name,
@@ -501,7 +508,7 @@ class OpsDeckVpnService : VpnService() {
                     profileName = profile.name,
                     detail = result.exceptionOrNull()?.localizedMessage ?: "Xray start failed"
                 )
-                stopCoreAndTunOnly()
+                stopCoreKeepTun()
                 // Terminal: release the start request (no "Connected" FGS left behind) and stop the sticky retry loop
                 endStart(VpnCoreLaunchSupport.errorSnapshot(
                     labels, "Xray start failed: ${result.exceptionOrNull()?.localizedMessage ?: "Unknown error"}"
@@ -511,7 +518,7 @@ class OpsDeckVpnService : VpnService() {
             throw e
         } catch (e: Exception) {
             SafeLog.e(TAG, "Failed to establish VPN tunnel (${profile.name})", e)
-            stopCoreAndTunOnly()
+            stopCoreKeepTun()
             endStart(VpnCoreLaunchSupport.profileErrorSnapshot(profile, e.localizedMessage ?: "VPN tunnel error"), canRetry = e !is VpnConsentRequiredException)
         }
     }
@@ -544,29 +551,9 @@ class OpsDeckVpnService : VpnService() {
         startRequests.onPromotedToForeground()
     }
 
-    private fun startLiveMetricsLoop(
-        sessionId: Long,
-        profileId: String,
-        profileName: String,
-        routingMode: VpnRoutingMode,
-        adBlockOn: Boolean,
-        perAppSummary: String,
-        lowPower: Boolean,
-        updateNotification: Boolean = true,
-        hasTunInterface: Boolean = true
-    ) {
-        metricsJob?.cancel()
-        metricsJob = trafficMonitor.start(
-            sessionId = sessionId,
-            profileId = profileId,
-            profileName = profileName,
-            routingMode = routingMode,
-            adBlockOn = adBlockOn,
-            perAppSummary = perAppSummary,
-            lowPower = lowPower,
-            updateNotification = updateNotification,
-            hasTunInterface = hasTunInterface
-        )
+    private fun promoteWithoutConnection(title: String, status: String) {
+        VpnServiceRuntimeSupport.promoteWithoutConnection(this, title, status)
+        startRequests.onPromotedToForeground()
     }
 
     private fun registerUnderlyingNetworkCallback() {

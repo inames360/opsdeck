@@ -418,15 +418,14 @@ object VpnServiceRuntimeSupport {
         routingMode: VpnRoutingMode,
         adBlockOn: Boolean,
         lowPower: Boolean
-    ) {
+    ) = showForeground(service, VpnNotificationFactory.buildForegroundNotification(service, profileName, routingMode, adBlockOn, lowPower))
+
+    /** The same card while there is no connection: [title] and [status] say so. */
+    internal fun promoteWithoutConnection(service: Service, title: String, status: String) =
+        showForeground(service, VpnNotificationFactory.build(service, title, subText = "", contentText = status))
+
+    private fun showForeground(service: Service, notification: android.app.Notification) {
         VpnNotificationFactory.ensureChannel(service)
-        val notification = VpnNotificationFactory.buildForegroundNotification(
-            context = service,
-            profileName = profileName,
-            routingMode = routingMode,
-            adBlockOn = adBlockOn,
-            lowPower = lowPower
-        )
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             service.startForeground(VpnNotificationFactory.NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         } else {
