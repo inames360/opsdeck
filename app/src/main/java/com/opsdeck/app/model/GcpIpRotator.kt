@@ -338,7 +338,7 @@ object GcpIpRotator {
         val region = zone.substringBeforeLast('-')
         val (code, body) = gcpRequest(
             "GET",
-            "https://compute.googleapis.com/compute/v1/projects/${urlEnc(projectId)}/regions/${urlEnc(region)}/addresses?filter=${urlEnc("address=$ip")}",
+            "https://compute.googleapis.com/compute/v1/projects/${urlEnc(projectId)}/regions/${urlEnc(region)}/addresses?maxResults=500",
             accessToken, null
         )
         code in 200..299 && JsonParser.parseString(body).asJsonObject.getAsJsonArray("items")

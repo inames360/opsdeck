@@ -18,10 +18,13 @@ internal class VpnTunnelJobs(
     private var userJob: Job? = null
     private var automaticJob: Job? = null
 
-    /** A start or stop the user (or Android) asked for: cancels what is running, then runs [block]. */
-    fun launch(block: suspend CoroutineScope.() -> Unit) {
+    /**
+     * A start or stop the user (or Android) asked for: cancels what is running, then runs [block].
+     * [isStillWanted] is asked under the lock, so that a retry cannot replace a request that came in just before it.
+     */
+    fun launch(isStillWanted: () -> Boolean = { true }, block: suspend CoroutineScope.() -> Unit) {
         synchronized(lock) {
-            if (isDestroyed()) return
+            if (isDestroyed() || !isStillWanted()) return
             val previous = listOfNotNull(userJob, automaticJob)
             automaticJob = null
             userJob = scope.launch {

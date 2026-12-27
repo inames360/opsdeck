@@ -3,6 +3,7 @@ package com.opsdeck.app.model
 import android.content.Context
 import com.jcraft.jsch.ChannelExec
 import com.jcraft.jsch.ChannelSftp
+import com.jcraft.jsch.SftpException
 import com.jcraft.jsch.Session
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -270,6 +271,7 @@ object SftpClient {
                 }
                 try {
                     staged = true
+                    var mayWriteDirectly = false
                     val isStagedBySftp = try {
                         channel.cancellable {
                             channel.connect(SshEngine.STRICT_TIMEOUT_MS)
@@ -286,10 +288,15 @@ object SftpClient {
                         SafeLog.d("SftpClient", "stage: ${e.javaClass.simpleName}")
                         // The session is gone: the caller connects again and repeats the whole upload
                         if (!session.isConnected) throw e
+                        // With a full disk a direct write would destroy the file that is there
+                        mayWriteDirectly = (e as? SftpException)?.id in setOf(ChannelSftp.SSH_FX_NO_SUCH_FILE, ChannelSftp.SSH_FX_PERMISSION_DENIED)
+                        if (channel.isConnected && !mayWriteDirectly) {
+                            error = "Couldn't write to /tmp on the server (${e.message ?: "unknown reason"}). Is the disk full? The file was not changed."
+                        }
                         false
                     }
                     if (!isStagedBySftp) {
-                        if (channel.isConnected) return@withSessionRetryTimeout putDirectly()
+                        if (channel.isConnected) return@withSessionRetryTimeout if (mayWriteDirectly) putDirectly() else false
                         val b64 = Base64Compat.encodeToString(payload)
                         val stageRes = SshEngine.executeCommandTyped(
                             node = node,
@@ -376,11 +383,15 @@ object SftpClient {
     private const val COPY_DONE = "od_copy_done"
     private const val COPY_FAILED = "od_copy_failed"
 
-    /** `cat` writes into the existing file; `cp` with sudo is for files that only root may change. */
+    /**
+     * `cat` writes into the existing file; `cp` with sudo is for files that only root may change. The source is opened
+     * first: when it is already gone after a stalled connection, the shell must not have emptied the target yet.
+     * A folder is refused, because `cp` would put the file into it.
+     */
     internal fun stagedCopyCommand(tempPath: String, path: String): String {
         val source = shellQuote(tempPath)
         val target = shellQuote(path)
-        return "if { cat $source > $target; } 2>/dev/null || sudo -n cp -- $source $target; then echo $COPY_DONE; else echo $COPY_FAILED; fi"
+        return "if [ ! -d $target ] && { { cat < $source > $target; } 2>/dev/null || sudo -n cp -- $source $target; }; then echo $COPY_DONE; else echo $COPY_FAILED; fi"
     }
 
     /** An account for file transfer only answers with neither word, sometimes even with exit code 0. */

@@ -7,8 +7,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.security.MessageDigest
 import java.security.SecureRandom
-import javax.crypto.SecretKeyFactory
-import javax.crypto.spec.PBEKeySpec
 
 class SecurityPreferences(context: Context) {
     // Shared process-wide: creating EncryptedSharedPreferences does keystore work, and the app used to build a new
@@ -88,7 +86,7 @@ class SecurityPreferences(context: Context) {
         return try {
             val salt = Base64Compat.decode(storedSaltB64)
             val expectedHash = Base64Compat.decode(storedHashB64)
-            val candidateHash = pbkdf2Hash(candidate, salt)
+            val candidateHash = PinHash.compute(candidate, salt)
             MessageDigest.isEqual(expectedHash, candidateHash)
         } catch (e: Exception) {
             SafeLog.d("SecurityPreferences", "L53: ${e.javaClass.simpleName}")
@@ -108,8 +106,13 @@ class SecurityPreferences(context: Context) {
     /** False when the secure storage did not take the PIN; then nothing says that one is set. */
     private fun storePinHash(pin: String): Boolean {
         if (isSecretWriteBlocked) return false
+        // An entry that could not be read a moment ago refuses a write. Reading all three first keeps a new salt from
+        // ending up next to the old hash, which no PIN would match.
+        prefs.getString(KEY_PIN_HASH_V2, null)
+        prefs.getString(KEY_PIN_SALT_V2, null)
+        prefs.getInt(KEY_PIN_LEN_V2, 0)
         val salt = ByteArray(16).apply { SecureRandom().nextBytes(this) }
-        val hash = Base64Compat.encodeToString(pbkdf2Hash(pin, salt))
+        val hash = Base64Compat.encodeToString(PinHash.compute(pin, salt))
         val isWritten = prefs.edit()
             .putString(KEY_PIN_HASH_V2, hash)
             .putString(KEY_PIN_SALT_V2, Base64Compat.encodeToString(salt))
@@ -119,15 +122,6 @@ class SecurityPreferences(context: Context) {
         if (!isWritten || prefs.getString(KEY_PIN_HASH_V2, null) != hash) return false
         nonSecretStore.customPinSet = true
         return true
-    }
-
-    private fun pbkdf2Hash(pin: String, salt: ByteArray): ByteArray {
-        val spec = PBEKeySpec(pin.toCharArray(), salt, PIN_PBKDF2_ITERATIONS, 256)
-        return try {
-            SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
-        } finally {
-            spec.clearPassword()
-        }
     }
 
     var isLockEnabled: Boolean
@@ -736,7 +730,6 @@ class SecurityPreferences(context: Context) {
         private const val KEY_PIN_HASH_V2 = "user_pin_hash_v2"
         private const val KEY_PIN_SALT_V2 = "user_pin_salt_v2"
         private const val KEY_PIN_LEN_V2 = "user_pin_len_v2"
-        private const val PIN_PBKDF2_ITERATIONS = 120_000
 
         const val MAX_PIN_LOCKOUT_MS = 300_000L
 

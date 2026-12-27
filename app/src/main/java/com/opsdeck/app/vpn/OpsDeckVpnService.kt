@@ -189,7 +189,7 @@ class OpsDeckVpnService : VpnService() {
             promoteWithoutConnection("Trying again soon", "Not connected. $status")
         },
         releaseTraffic = { stopCoreAndTunOnly() },
-        launch = { block -> tunnelJobs.launch { block() } }
+        launch = { startId, block -> tunnelJobs.launch({ startId == startRequests.latestStartId }) { block() } }
     )
 
     private fun syncStatusSurfaces() {

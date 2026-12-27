@@ -5,6 +5,20 @@ All notable changes to OpsDeck are documented here. Versions follow `MAJOR.MINOR
 stage*100 + N` (stage 0 = pre, 1 = rc, 2 = final). Pre-releases up to 1.0.0-pre.99 used
 `major*1_000_000 + minor*10_000 + patch*100 + N`, which had no room after pre.99.
 
+## 1.0.0 (versionCode 10000200) — 2026-12-27
+The first final release. Compared with rc.38 it holds only what a last audit of the whole app found. Saved settings and configuration files stay as they are. Checked in tests, with the same Xray version and in a local shell, not on a physical device.
+- App lock: a dialog, such as the one of a configuration import, no longer opens above the lock screen. It appears after the unlock.
+- App lock: a PIN can be set on Android 7. If the secure storage does not answer for a moment, a new PIN is still written completely.
+- Files: if the connection stalls while a file is saved, the file on the server can no longer end up empty. A full disk or a folder with the same name is reported, and nothing is changed.
+- Import: a failed import no longer loses logins that could not be read at that moment.
+- VPN: servers with empty fields in the XHTTP `extra` settings can be used again. With "Different routes", a server that Xray refuses is left out and no longer stops the whole VPN.
+- VPN: a retry after a failed start no longer replaces a Disconnect or a new server that was chosen at the same moment.
+- Ads only: devices in the home network can be opened by their local name on Android 12 and older.
+- Terminal: connecting again right after a disconnect waits until the old connection is cleaned up.
+- Docker: Pull & Up gets 10 minutes instead of 1. Renewing certificates gets 3 minutes in the maintenance actions too.
+- Google Cloud: the check for a reserved static IP no longer depends on a search filter.
+- Release: final versions get their own tag and stay unchanged. The licence texts of the libraries are included.
+
 ## 1.0.0-rc.38 (versionCode 10000138) — 2026-12-27 — RELEASE CANDIDATE
 The small findings of the audit of the whole app; all findings are now done. Saved settings and configuration files stay as they are. Checked in tests, not on a physical device.
 - VPN: a new server key is taken over when servers are read from a node, also for a server that was saved before.

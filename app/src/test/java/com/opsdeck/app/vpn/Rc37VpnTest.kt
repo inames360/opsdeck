@@ -90,7 +90,7 @@ class Rc37VpnTest {
             publish = { events += "${it.state} ${it.activeProfileName}" }, syncSurfaces = {}, stopForegroundAndRemove = {}, stopSelfResult = {},
             setUserWantsVpn = { events += "wanted $it" }
         )
-        VpnStartRetry(tracker, { true }, { events += "notified" }, {}, { events += "release" }, {})
+        VpnStartRetry(tracker, { true }, { events += "notified" }, {}, { events += "release" }, { _, _ -> })
             .giveUp("The VPN engine kept stopping.", VpnRuntimeSnapshot(state = VpnConnectionState.CONNECTED, activeProfileName = "jp"))
         assertEquals(listOf("release", "wanted false", "ERROR jp", "notified"), events)
     }

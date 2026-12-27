@@ -104,7 +104,7 @@ fun DockerComposeCard(
                 val res = sshSession.executeCommandTyped(
                     node = node,
                     command = command,
-                    timeoutMs = 60_000L,
+                    timeoutMs = 600_000L,
                     context = context.applicationContext ?: context
                 )
                 if (res.isSuccess) {
@@ -205,7 +205,7 @@ fun DockerComposeCard(
                     ) {
                         OutlinedButton(
                             onClick = {
-                                pendingAction = ComposeAction(stack, "Pull & Up", DockerComposeCommandBuilder.buildPullAndUpCommand(stack), "Downloads newer images and starts the containers again with them.")
+                                pendingAction = ComposeAction(stack, "Pull & Up", DockerComposeCommandBuilder.buildPullAndUpCommand(stack), "Downloads newer images and starts the containers again with them. Keep this page open until it is done.")
                             },
                             enabled = busyStackName == null,
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),

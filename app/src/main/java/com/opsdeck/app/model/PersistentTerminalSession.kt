@@ -295,8 +295,8 @@ class PersistentTerminalSession(
             trailingFrameJob?.cancel()
             trailingFrameJob = null
         }
+        // Kept, so the next connect waits until this one has cleaned up; otherwise that would clear the new shell's state
         activeJob?.cancel()
-        activeJob = null
         SshEngine.closeShell(reason, sessionId)
         runOnUi {
             isConnected = false

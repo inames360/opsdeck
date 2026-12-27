@@ -1,11 +1,11 @@
 {
   "project_name": "OpsDeck",
-  "version": "1.0.0-rc.38",
-  "version_code": 10000138,
+  "version": "1.0.0",
+  "version_code": 10000200,
   "version_control": {
     "scheme": "MAJOR.MINOR.PATCH-(pre|rc).N; versionCode = major*10_000_000 + minor*100_000 + patch*1_000 + stage*100 + N (stage 0 = pre, 1 = rc, 2 = final)",
-    "current": "1.0.0-rc.38",
-    "next": "1.0.0 (versionCode 10_000_200) or 1.0.0-rc.39 for fixes found in testing",
+    "current": "1.0.0",
+    "next": "1.0.1 (versionCode 10_001_200) for fixes, 1.1.0 for features; test them as 1.0.1-rc.1 and so on first",
     "branching": "Commit straight to main; no feature branches or pull requests unless the owner asks.",
     "sync_files": [
       "app/build.gradle.kts",
@@ -62,7 +62,7 @@
     "docs/config-format.md",
     "docs/schema/opsdeck-config.schema.json"
   ],
-  "release_stage": "public release candidate (privacy and hygiene audit done 2026-12-13; feature complete)",
+  "release_stage": "final release (privacy and hygiene audit done 2026-12-13; feature complete)",
   "completed_features": [
     "PTY leases separate from channel accounting; PTY recovery login budget",
     "Known-hosts-only credential reload keeps terminal tabs open",
@@ -140,7 +140,7 @@
       "No analytics, crash-reporting or telemetry SDK; allowBackup=false and data extraction excludes everything",
       "Exported components: launcher activity, QS tile (system permission), boot receiver, widget provider; the widget toggle receiver is not exported"
     ],
-    "release_status": "Public release candidate; repository is still private on GitHub.",
+    "release_status": "1.0.0 final; the repository is public on GitHub.",
     "outstanding_issues": [
       "Confirm the OPSDECK_DENYLIST Actions secret is set; without it the exact-value deny-list scan is inactive in CI",
       "Legacy migrations kept on purpose for existing installs: plaintext PIN to PBKDF2 hash, EncryptedSharedPreferences to NonSecretSettingsStore, SharedPreferences CSV to SQLite metrics",

@@ -20,7 +20,8 @@ internal class VpnStartRetry(
     private val holdTraffic: () -> Unit = {},
     /** Ends the VPN interface: nothing is tried any more, so apps must not stay cut off. */
     private val releaseTraffic: () -> Unit = {},
-    private val launch: (suspend () -> Unit) -> Unit
+    /** Runs the block unless a request newer than the given start ID came in; checked and started in one step. */
+    private val launch: (Int, suspend () -> Unit) -> Unit
 ) {
     suspend fun onFailed(
         startId: Int,
@@ -38,7 +39,7 @@ internal class VpnStartRetry(
             VpnEventTimeline.record(VpnEventKind.WATCHDOG, snapshot.activeProfileName, "Could not connect, next try in ${waitMs / 1_000} s: ${snapshot.statusMessage}")
             holdTraffic()
             requests.waiting(snapshot.copy(state = VpnConnectionState.CONNECTING, statusMessage = "Trying again soon. ${snapshot.statusMessage}"))
-            launch {
+            launch(startId) {
                 delay(waitMs)
                 if (userWantsVpn()) {
                     startAgain(attempt.copy(number = attempt.number + 1))

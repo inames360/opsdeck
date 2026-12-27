@@ -264,7 +264,7 @@ internal fun SshSignInPage(
         }
     }
 
-    if (confirmRestoreDefaults) androidx.compose.material3.AlertDialog(
+    if (confirmRestoreDefaults) com.opsdeck.app.ui.components.AlertDialog(
         onDismissRequest = { confirmRestoreDefaults = false },
         title = { Text("Restore built-in credentials?") },
         text = { Text("Replaces the global SSH key, password and Cloudflare settings with the ones bundled in this build, turns off strict host key checking and closes open SSH sessions.") },

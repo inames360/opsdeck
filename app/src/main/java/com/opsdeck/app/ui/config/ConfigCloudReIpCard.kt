@@ -265,7 +265,7 @@ fun ConfigCloudReIpCard(reloadKey: Int = 0, onUnsavedChange: (Boolean) -> Unit =
                     Text(if (builtInAccount != null) "Use built-in" else "Clear", fontSize = 12.sp)
                 }
                 confirmClearRegion?.let { region ->
-                    androidx.compose.material3.AlertDialog(
+                    com.opsdeck.app.ui.components.AlertDialog(
                         onDismissRequest = { confirmClearRegion = null },
                         title = { Text("Clear OCI account for $region?") },
                         text = { Text("Removes the saved OCIDs, fingerprint and API private key for this region from this device.") },

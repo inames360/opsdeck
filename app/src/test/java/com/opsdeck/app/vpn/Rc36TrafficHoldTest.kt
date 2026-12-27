@@ -34,7 +34,7 @@ class Rc36TrafficHoldTest {
         events.clear()
         wantsVpn = true
         var starts = 0
-        val retry = VpnStartRetry(tracker, { wantsVpn && !turnedOff }, {}, { events += "hold" }, { events += "release" }, launch = { block -> launch { block() } })
+        val retry = VpnStartRetry(tracker, { wantsVpn && !turnedOff }, {}, { events += "hold" }, { events += "release" }, launch = { _, block -> launch { block() } })
         tracker.onStartCommand(1)
         if (newerRequest) tracker.onStartCommand(2)
         suspend fun start(attempt: VpnStartAttempt) {

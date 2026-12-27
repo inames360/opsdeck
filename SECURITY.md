@@ -4,8 +4,8 @@
 
 | Version | Supported |
 |---|---|
-| 1.0.0-rc.x | Yes (release candidate; fixes go into the next candidate) |
-| 1.0.0-pre.x | No (upgrade to the latest release candidate) |
+| 1.0.x | Yes |
+| 1.0.0-rc.x, 1.0.0-pre.x | No (upgrade to the latest release) |
 | < 1.0 (v26.x date builds) | No |
 
 ## Reporting a vulnerability

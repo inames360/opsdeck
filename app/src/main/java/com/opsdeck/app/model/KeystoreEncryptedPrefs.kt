@@ -221,6 +221,8 @@ class KeystoreEncryptedPrefs internal constructor(
 
     internal fun isUnreadableNow(key: String): Boolean = key in unreadable
 
+    internal fun unreadableKeys(): Set<String> = unreadable.toSet()
+
     internal fun quarantinedEntryCount(): Int = quarantinedCount.get()
 
     private fun readDecrypted(key: String?): String? {

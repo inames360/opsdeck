@@ -338,17 +338,23 @@ class ConfigDeviceBridge internal constructor(context: Context) {
     class Snapshot internal constructor(
         val secure: Map<String, Any?>,
         val snippets: Map<String, Any?>,
-        val nonSecret: Map<String, Any?>
+        val nonSecret: Map<String, Any?>,
+        /** Stored, but not readable at the moment of the snapshot. */
+        val unreadable: Set<String> = emptySet()
     )
 
-    fun snapshot(): Snapshot = Snapshot(
-        HashMap(prefs.rawPrefs().all),
-        HashMap(snippetPrefs().all),
-        prefs.nonSecretStore.snapshot()
-    )
+    fun snapshot(): Snapshot {
+        val secure = HashMap(prefs.rawPrefs().all)
+        return Snapshot(
+            secure,
+            HashMap(snippetPrefs().all),
+            prefs.nonSecretStore.snapshot(),
+            (prefs.rawPrefs() as? com.opsdeck.app.model.KeystoreEncryptedPrefs)?.unreadableKeys().orEmpty()
+        )
+    }
 
     fun restore(s: Snapshot) {
-        restoreInto(prefs.rawPrefs(), s.secure)
+        restoreInto(prefs.rawPrefs(), s.secure, s.unreadable)
         restoreInto(snippetPrefs(), s.snippets)
         prefs.nonSecretStore.restore(s.nonSecret)
         prefs.invalidateCaches()
@@ -362,8 +368,10 @@ class ConfigDeviceBridge internal constructor(context: Context) {
         return a && b && c
     }
 
-    private fun restoreInto(target: SharedPreferences, values: Map<String, Any?>) {
-        val e = target.edit().clear()
+    private fun restoreInto(target: SharedPreferences, values: Map<String, Any?>, unreadable: Set<String> = emptySet()) {
+        // Not clear(): an entry the Keystore cannot read now is in neither map, and must stay
+        val e = target.edit()
+        (target.all.keys - values.keys - unreadable).forEach { e.remove(it) }
         values.forEach { (k, v) ->
             when (v) {
                 is String -> e.putString(k, v)
