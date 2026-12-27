@@ -174,8 +174,12 @@ class OpsDeckVpnService : VpnService() {
     /** Stops the service only if [startId] is still the most recent start request (never kills a newer START). */
     private fun finishStartRequest(startId: Int) = startRequests.finish(startId)
 
-    /** Publishes a terminal start failure and releases this start request. */
-    private fun failStart(startId: Int, snapshot: VpnRuntimeSnapshot) = startRequests.fail(startId, snapshot)
+    private val startRetry = VpnStartRetry(
+        requests = startRequests,
+        userWantsVpn = { VpnServiceRuntimeSupport.userWantsVpn(applicationContext) },
+        notifyStopped = { VpnNotificationFactory.postVpnStoppedNotification(applicationContext, it) },
+        launch = { block -> tunnelJobs.launch { block() } }
+    )
 
     private fun syncStatusSurfaces() {
         VpnQuickSettingsTileService.requestTileSync(applicationContext)
@@ -217,6 +221,7 @@ class OpsDeckVpnService : VpnService() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         startRequests.onStartCommand(startId)
+        VpnNotificationFactory.cancelVpnStoppedNotification(applicationContext)
         val wantsVpn = VpnServiceRuntimeSupport.userWantsVpn(applicationContext)
         when (VpnServiceRuntimeSupport.resolveStartAction(intent?.action, intent == null, wantsVpn)) {
             ACTION_STOP -> {
@@ -241,6 +246,7 @@ class OpsDeckVpnService : VpnService() {
                 if (promoted.isFailure) {
                     // Android can refuse a background restart; never crash, show why and let the user reconnect.
                     SafeLog.w(TAG, "Foreground start refused: ${promoted.exceptionOrNull()?.message}")
+                    VpnNotificationFactory.postVpnStoppedNotification(applicationContext, "Android stopped it.")
                     publishState(VpnServiceRuntimeSupport.disconnectedSnapshot("VPN stopped by Android. Tap Connect to resume."))
                     syncStatusSurfaces()
                     stopSelfResult(startId)
@@ -250,9 +256,8 @@ class OpsDeckVpnService : VpnService() {
                 pendingStart.set(true)
                 val profileId = intent?.getStringExtra(EXTRA_PROFILE_ID)
                 val honorSwitchRule = intent?.getBooleanExtra(EXTRA_HONOR_SWITCH_RULE, true) ?: true
-                tunnelJobs.launch {
-                    startTunnel(profileId, startId = startId, honorSwitchRule = honorSwitchRule)
-                }
+                val attempt = VpnStartAttempt(unattended = intent?.action != ACTION_START || intent.getBooleanExtra(EXTRA_UNATTENDED, false))
+                tunnelJobs.launch { startTunnel(profileId, startId = startId, honorSwitchRule = honorSwitchRule, attempt = attempt) }
                 return START_STICKY
             }
             else -> {
@@ -262,24 +267,22 @@ class OpsDeckVpnService : VpnService() {
         }
     }
 
-    /**
-     * Copies bundled `geoip.dat` and `geosite.dat` from `libv2ray.aar` APK assets into `filesDir` once
-     * so Xray-core always finds them at `xray.location.asset` without relying on `mobasset`.
-     */
-    private fun ensureGeoAssetsExtracted() {
-        VpnServiceRuntimeSupport.ensureGeoAssetsExtracted(applicationContext, filesDir)
-    }
-
     private suspend fun startTunnel(
         requestedProfileId: String?,
         startId: Int,
         honorSwitchRule: Boolean = true,
         isAutomatic: Boolean = false,
-        switchReason: String = ""
-    ) = tunnelMutex.withLock {
+        switchReason: String = "",
+        attempt: VpnStartAttempt = VpnStartAttempt(unattended = isAutomatic)
+    ): Unit = tunnelMutex.withLock {
+        suspend fun endStart(snapshot: VpnRuntimeSnapshot, canRetry: Boolean = true, coreFailed: Boolean = false) =
+            startRetry.onFailed(startId, snapshot, attempt, canRetry, coreFailed) { next ->
+                startTunnel(requestedProfileId, startId, honorSwitchRule, isAutomatic, switchReason, next)
+            }
+
         val prefs = com.opsdeck.app.model.AppContainer.get(applicationContext).securityPreferences
         var settings = prefs.loadVpnSettings()
-        ensureGeoAssetsExtracted()
+        VpnServiceRuntimeSupport.ensureGeoAssetsExtracted(applicationContext, filesDir)
         XrayCoreBridge.initCoreEnv(filesDir.absolutePath)
 
         // A start with no explicit profile (Always-on VPN / system restart via SERVICE_INTERFACE) keeps the saved mode.
@@ -302,7 +305,7 @@ class OpsDeckVpnService : VpnService() {
         val resolvedReason = resolution.switchReason
         val initialMeasuredDelay = resolution.initialMeasuredDelay
         if (profile == null) {
-            failStart(startId, VpnRuntimeSnapshot(
+            endStart(VpnRuntimeSnapshot(
                 state = VpnConnectionState.ERROR,
                 statusMessage = "No VPN profile selected. Import a vless:// link or fetch one from a server.",
                 coreVersion = XrayCoreBridge.coreVersion()
@@ -319,7 +322,7 @@ class OpsDeckVpnService : VpnService() {
         } ?: if (XrayCoreBridge.isCoreAvailable()) null else "Xray-core library unavailable (${XrayCoreBridge.coreVersion()})"
         if (refusal != null) {
             if (!keepRunningConnection(profile, refusal)) {
-                failStart(startId, VpnCoreLaunchSupport.profileErrorSnapshot(profile, refusal))
+                endStart(VpnCoreLaunchSupport.profileErrorSnapshot(profile, refusal), canRetry = false)
             }
             return@withLock
         }
@@ -345,7 +348,9 @@ class OpsDeckVpnService : VpnService() {
         )
         publishState(VpnCoreLaunchSupport.connectingSnapshot(labels))
 
-        val isProxyOnly = plan.routing.isProxyOnly
+        // "Block connections without VPN" cuts off every app outside a tunnel, so the local proxy alone would leave the phone offline
+        val isLockedDown = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && isLockdownEnabled
+        val isProxyOnly = plan.routing.isProxyOnly && !isLockedDown
         try {
             val prevNets = networkMonitor?.snapshotNetworks()
             // Make-before-break: keep the old TUN up (no reader -> packets drop, never leak) until the new one is established.
@@ -394,7 +399,7 @@ class OpsDeckVpnService : VpnService() {
 
                 val pfd = builder.establish() ?: run {
                     VpnNotificationFactory.postConsentRequiredNotification(applicationContext)
-                    throw IllegalStateException("VPN consent required — tap notification, tile, or widget to grant VPN permission")
+                    throw VpnConsentRequiredException()
                 }
                 establishedPfd = pfd
                 val previousPfd = tunInterfaceRef.getAndSet(pfd)
@@ -450,7 +455,7 @@ class OpsDeckVpnService : VpnService() {
                     statusMessage = VpnCoreLaunchSupport.connectedStatusMessage(
                         isAdBlockOnly, isProxyOnly, routingMode, adBlockOn, settings.lowPowerBatteryMode,
                         lanPorts.httpPort, endpoints.localSocksPort, localProxy.port
-                    ),
+                    ) + VpnCoreLaunchSupport.lockdownNote(isLockedDown, settings),
                     nowMs = System.currentTimeMillis(),
                     initialMeasuredDelay = initialMeasuredDelay,
                     switchRule = settings.switchRule,
@@ -498,16 +503,16 @@ class OpsDeckVpnService : VpnService() {
                 )
                 stopCoreAndTunOnly()
                 // Terminal: release the start request (no "Connected" FGS left behind) and stop the sticky retry loop
-                startRequests.coreStartFailed(startId, VpnCoreLaunchSupport.errorSnapshot(
+                endStart(VpnCoreLaunchSupport.errorSnapshot(
                     labels, "Xray start failed: ${result.exceptionOrNull()?.localizedMessage ?: "Unknown error"}"
-                ))
+                ), coreFailed = true)
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             SafeLog.e(TAG, "Failed to establish VPN tunnel (${profile.name})", e)
             stopCoreAndTunOnly()
-            failStart(startId, VpnCoreLaunchSupport.profileErrorSnapshot(profile, e.localizedMessage ?: "VPN tunnel error"))
+            endStart(VpnCoreLaunchSupport.profileErrorSnapshot(profile, e.localizedMessage ?: "VPN tunnel error"), canRetry = e !is VpnConsentRequiredException)
         }
     }
 
@@ -718,13 +723,7 @@ class OpsDeckVpnService : VpnService() {
         VpnNotificationFactory.cancelLiveMetricsNotification(applicationContext)
         val endState = _state.value.state // keep ERROR so UI/widget/tile can show why the start failed
         if (endState != VpnConnectionState.DISCONNECTED && endState != VpnConnectionState.ERROR) {
-            updateState(
-                VpnRuntimeSnapshot(
-                    state = VpnConnectionState.DISCONNECTED,
-                    statusMessage = "Disconnected",
-                    coreVersion = XrayCoreBridge.coreVersion()
-                )
-            )
+            updateState(VpnServiceRuntimeSupport.disconnectedSnapshot("Disconnected"))
         }
         VpnQuickSettingsTileService.requestTileSync(applicationContext)
         VpnStatusWidgetProvider.requestWidgetUpdate(applicationContext)
@@ -771,6 +770,7 @@ class OpsDeckVpnService : VpnService() {
         const val ACTION_STOP = "com.opsdeck.app.vpn.STOP"
         const val EXTRA_PROFILE_ID = "profile_id"
         const val EXTRA_HONOR_SWITCH_RULE = "honor_switch_rule"
+        const val EXTRA_UNATTENDED = "unattended"
         const val PROFILE_ID_ADBLOCK_ONLY = "__adblock_only__"
 
         @Volatile
@@ -788,8 +788,9 @@ class OpsDeckVpnService : VpnService() {
 
         internal fun resetStateForTests() = updateState(VpnServiceRuntimeSupport.disconnectedSnapshot("Disconnected"))
 
-        fun startVpn(context: Context, profileId: String? = null, honorSwitchRule: Boolean = true) =
-            VpnServiceRuntimeSupport.launchStartVpn(context, profileId, honorSwitchRule)
+        /** [unattended]: the app asks for it by itself, so a failure is retried and then shown as a notification. */
+        fun startVpn(context: Context, profileId: String? = null, honorSwitchRule: Boolean = true, unattended: Boolean = false) =
+            VpnServiceRuntimeSupport.launchStartVpn(context, profileId, honorSwitchRule, unattended)
 
         fun stopVpn(context: Context) {
             if (_state.value.state == VpnConnectionState.DISCONNECTED && !pendingStart.get()) return

@@ -5,6 +5,21 @@ All notable changes to OpsDeck are documented here. Versions follow `MAJOR.MINOR
 stage*100 + N` (stage 0 = pre, 1 = rc, 2 = final). Pre-releases up to 1.0.0-pre.99 used
 `major*1_000_000 + minor*10_000 + patch*100 + N`, which had no room after pre.99.
 
+## 1.0.0-rc.33 (versionCode 10000133) — 2026-12-27 — RELEASE CANDIDATE
+No internet after a night with the VPN on, and the findings of an audit of the VPN, its routes, running in the background and ad blocking. Saved settings and configuration files stay as they are. Checked in tests and with the same Xray version on a computer, not on a physical device.
+- VPN: it comes back after an app update if it was on. Before, Android ended it for the update and nothing started it again.
+- VPN: a start that fails while nobody is looking is tried three more times. If the VPN still ends by itself, a notification says so and connects again with one tap.
+- VPN: when you use the phone after a pause, the connection is tested and repaired at once. Before, only some of the choices for changing servers did that, and with one fixed server a dead connection was never repaired.
+- VPN: a connection that died while the phone slept is given up after 20 seconds. Before, an app could wait for up to 15 minutes.
+- VPN: sites still open when the provider of the ad-blocking DNS cannot be reached.
+- VPN: when the secure storage of the phone does not answer for a moment, the saved servers stay. Before, they were deleted.
+- VPN: Local proxy no longer leaves the phone offline while Android blocks connections without VPN.
+- Different routes: a second server that did not answer last time no longer stands in for the first. Sites you send to China directly are looked up in China, and Hong Kong and Google sites no longer are.
+- Different routes: corrected some app and site names in the built-in AI and Hong Kong lists.
+- Ad blocking: "Always block" now works for a site below one that you allow.
+- Ad blocking: a list you just turned on is downloaded even if another download was waiting, and an update no longer deletes a list added meanwhile.
+- Ad blocking: login codes by SMS of apps that use MobTech are not blocked. Checking a site now also names the limit for all lists together.
+
 ## 1.0.0-rc.32 (versionCode 10000132) — 2026-12-26 — RELEASE CANDIDATE
 Longer built-in lists for the different routes. Saved settings and configuration files stay as they are. Checked in tests, not on a physical device.
 - VPN: Hong Kong apps are now found automatically, as AI and Chinese apps already were: banks, wallets, government, transport, shopping, food, TV, news, phone companies, hospitals and schools. More than 300 apps are listed by name, and every app whose package name starts with "hk." counts as well.

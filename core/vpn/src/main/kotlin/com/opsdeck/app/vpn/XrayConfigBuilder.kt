@@ -1,7 +1,9 @@
 package com.opsdeck.app.vpn
 
 import com.google.gson.JsonArray
+import com.google.gson.JsonElement
 import com.google.gson.JsonObject
+import com.google.gson.JsonPrimitive
 
 data class ParsedVlessConfig(
     val uuid: String,
@@ -64,6 +66,22 @@ object XrayConfigBuilder {
 
     /** Resolvers handed to Android through the TUN otherwise. */
     val PLAIN_DNS_SERVERS: List<String> = listOf("1.1.1.1", "8.8.8.8")
+
+    /** Another provider, asked over TCP: it also answers when a server drops UDP. */
+    private const val FALLBACK_DNS_SERVER = "tcp://1.1.1.1"
+    private const val AD_DNS_TIMEOUT_MS = 2_000
+
+    /**
+     * The ad-blocking resolvers, then one of another provider. Both ad-blocking ones belong to one company, so without
+     * the last one no site opened while that company could not be reached. Android gives up after 5 seconds, so the
+     * first two may take 2 seconds each. The ad lists of the phone apply before any resolver is asked.
+     */
+    internal fun adBlockResolvers(): List<JsonElement> = ADBLOCK_DNS_SERVERS.map { address ->
+        JsonObject().apply {
+            addProperty("address", address)
+            addProperty("timeoutMs", AD_DNS_TIMEOUT_MS)
+        }
+    } + JsonPrimitive(FALLBACK_DNS_SERVER)
 
     /** The DNS servers the app's TUN builder gives Android; the same IPs the config builders recognise. */
     fun tunDnsServers(adBlockOn: Boolean, useAdBlockDns: Boolean): List<String> =
@@ -152,7 +170,7 @@ object XrayConfigBuilder {
         )
         root.add("dns", XrayConfigSections.dnsSection(hosts, JsonArray().apply {
             if (useAdBlockDns && allowedSet.isNotEmpty()) add(XrayAdBlockConfigSupport.buildAllowlistDnsServer(allowedSet))
-            resolvers.forEach { add(it) }
+            if (useAdBlockDns) adBlockResolvers().forEach { add(it) } else resolvers.forEach { add(it) }
         }))
 
         root.add("inbounds", JsonArray().apply {
@@ -180,6 +198,8 @@ object XrayConfigBuilder {
             if (allowLanProxy) {
                 XrayAdBlockConfigSupport.buildLanLoopbackGuardRules(listOf("lan-socks-in", "lan-http-in")).forEach { add(it) }
             }
+            val ownBlocks = XrayAdBlockConfigSupport.ownBlocksBelowAllowed(customBlockedDomains, allowedSet)
+            if (ownBlocks.isNotEmpty()) add(XrayAdBlockConfigSupport.buildAllowlistRoutingRule(ownBlocks, outboundTag = "block"))
             if (allowedSet.isNotEmpty()) add(XrayAdBlockConfigSupport.buildAllowlistRoutingRule(allowedSet, outboundTag = "direct"))
             if (blockedDomains != null) add(XrayConfigSections.blockedDomainsRule())
             add(XrayConfigSections.adBlockDotFallbackRule(resolvers))
@@ -269,7 +289,8 @@ object XrayConfigBuilder {
             cnAllowedDomains = cnAllowedDomains,
             sshProxyUser = localSshProxyUser,
             routes = routes,
-            aiAllowedDomains = aiAllowedDomains
+            aiAllowedDomains = aiAllowedDomains,
+            customBlockedDomains = customBlockedDomains
         )
         val baseDomains = if (includeDefaultDomains) DEFAULT_ADBLOCK_DOMAINS else emptyList()
 

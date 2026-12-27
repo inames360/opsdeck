@@ -1,0 +1,53 @@
+package com.opsdeck.app.vpn
+
+import com.opsdeck.app.model.SafeLog
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+
+/** One try to start the tunnel. [unattended]: nobody is looking, because Android or the app itself asked for it. */
+internal data class VpnStartAttempt(val unattended: Boolean, val number: Int = 0)
+
+/**
+ * What happens after a failed start. A start by the user ends with the error on the screen. An unattended one, at
+ * night for example, is tried again, and if that does not help a notification says that the VPN is off.
+ */
+internal class VpnStartRetry(
+    private val requests: VpnStartRequestTracker,
+    private val userWantsVpn: () -> Boolean,
+    private val notifyStopped: (String) -> Unit,
+    private val launch: (suspend () -> Unit) -> Unit
+) {
+    suspend fun onFailed(
+        startId: Int,
+        snapshot: VpnRuntimeSnapshot,
+        attempt: VpnStartAttempt,
+        canRetry: Boolean = true,
+        coreFailed: Boolean = false,
+        startAgain: suspend (VpnStartAttempt) -> Unit
+    ) {
+        val waitMs = RETRY_DELAYS_MS.getOrNull(attempt.number)
+        // A newer request of the user must never be replaced by a retry of this one
+        val isLatest = startId == requests.latestStartId && currentCoroutineContext().isActive
+        if (attempt.unattended && canRetry && isLatest && waitMs != null) {
+            SafeLog.w(TAG, "Start failed, next try in ${waitMs / 1_000} s: ${snapshot.statusMessage}")
+            requests.waiting(snapshot.copy(state = VpnConnectionState.CONNECTING, statusMessage = "Trying again soon. ${snapshot.statusMessage}"))
+            launch {
+                delay(waitMs)
+                if (userWantsVpn()) startAgain(attempt.copy(number = attempt.number + 1)) else requests.fail(startId, snapshot)
+            }
+            return
+        }
+        if (coreFailed) requests.coreStartFailed(startId, snapshot) else requests.fail(startId, snapshot)
+        if (attempt.unattended) notifyStopped(snapshot.statusMessage)
+    }
+
+    companion object {
+        private const val TAG = "VpnStartRetry"
+        internal val RETRY_DELAYS_MS = listOf(5_000L, 30_000L, 120_000L)
+    }
+}
+
+/** Android refused the tunnel because the user has not (or no longer) allowed it; trying again cannot help. */
+internal class VpnConsentRequiredException :
+    IllegalStateException("VPN consent required — tap notification, tile, or widget to grant VPN permission")

@@ -19,6 +19,7 @@ internal object VpnNotificationFactory {
     const val CHANNEL_ID = "opsdeck_xray_vpn_channel"
     const val NOTIFICATION_ID = 9401
     const val CONSENT_NOTIFICATION_ID = 9402
+    const val STOPPED_NOTIFICATION_ID = 9403
 
     /** Removes the live-metrics card ([NOTIFICATION_ID], re-posted by VpnTrafficMonitor) after the tunnel stops. */
     fun cancelLiveMetricsNotification(context: Context) {
@@ -104,8 +105,21 @@ internal object VpnNotificationFactory {
         return builder.build()
     }
 
-    /** Posts a dismissible notification whose tap launches [VpnToggleActivity] to request VPN consent. */
-    fun postConsentRequiredNotification(context: Context) {
+    fun postConsentRequiredNotification(context: Context) =
+        postToggleNotification(context, CONSENT_NOTIFICATION_ID, "VPN consent required", "Tap to grant Android VPN permission and connect.")
+
+    /** The VPN ended although the user did not turn it off. Without this it would only show inside the app. */
+    fun postVpnStoppedNotification(context: Context, reason: String) =
+        postToggleNotification(context, STOPPED_NOTIFICATION_ID, "VPN is off", "Tap to connect again. $reason")
+
+    /** Its tap turns the VPN on or off, so it must be gone once the VPN is started or stopped another way. */
+    fun cancelVpnStoppedNotification(context: Context) {
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        runCatching { nm.cancel(STOPPED_NOTIFICATION_ID) }
+    }
+
+    /** Posts a dismissible notification whose tap launches [VpnToggleActivity], which also asks for VPN consent. */
+    private fun postToggleNotification(context: Context, id: Int, title: String, text: String) {
         ensureChannel(context)
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
         val consentIntent = Intent(context, VpnToggleActivity::class.java).apply {
@@ -114,20 +128,21 @@ internal object VpnNotificationFactory {
         }
         val pi = PendingIntent.getActivity(
             context,
-            CONSENT_NOTIFICATION_ID,
+            id,
             consentIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val notif = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_vpn)
             .setColor(0xFF0A84FF.toInt())
-            .setContentTitle("VPN consent required")
-            .setContentText("Tap to grant Android VPN permission and connect.")
+            .setContentTitle(title)
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setAutoCancel(true)
             .setCategory(NotificationCompat.CATEGORY_ERROR)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setContentIntent(pi)
             .build()
-        runCatching { nm.notify(CONSENT_NOTIFICATION_ID, notif) }
+        runCatching { nm.notify(id, notif) }
     }
 }

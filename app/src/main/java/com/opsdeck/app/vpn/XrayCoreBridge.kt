@@ -414,8 +414,10 @@ object XrayCoreBridge {
     /**
      * Queries and resets Xray-core's native outbound traffic counters (`tag,direction,value;...`).
      * Returns exact per-outbound byte deltas for `proxy` and `direct` without TUN double-counting.
+     * [isRecent] is false when the counters cover a longer time, such as a night with the screen off: those bytes do
+     * not prove that the tunnel works now.
      */
-    fun queryOutboundTrafficStats(): OutboundStatsDelta {
+    fun queryOutboundTrafficStats(isRecent: Boolean = true): OutboundStatsDelta {
         val delta = outboundStatsOverride?.invoke() ?: run {
             val controller = activeControllerRef.get() ?: return OutboundStatsDelta()
             try {
@@ -426,7 +428,7 @@ object XrayCoreBridge {
             }
         }
         // Only the main server's own traffic proves that it works
-        if (delta.proxyRxBytes > delta.routedRxBytes) {
+        if (isRecent && delta.proxyRxBytes > delta.routedRxBytes) {
             recordProxyDownlinkActivity()
         }
         return delta

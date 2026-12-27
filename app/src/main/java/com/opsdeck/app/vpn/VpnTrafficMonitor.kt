@@ -107,7 +107,7 @@ internal class VpnTrafficMonitor(
                 }
                 consecutiveIdleTicks = 0
                 // Drain Xray's reset-on-read counters into the totals (not the rate) before the next sample
-                val pending = XrayCoreBridge.queryOutboundTrafficStats()
+                val pending = XrayCoreBridge.queryOutboundTrafficStats(isRecent = false)
                 tracker.absorbIntoTotalsOnly(
                     proxyRxDelta = pending.proxyRxBytes,
                     proxyTxDelta = pending.proxyTxBytes,

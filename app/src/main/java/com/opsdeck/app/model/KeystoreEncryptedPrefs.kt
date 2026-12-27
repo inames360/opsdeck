@@ -2,13 +2,16 @@ package com.opsdeck.app.model
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.os.Build
+import android.security.KeyStoreException
 import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
-import java.security.InvalidKeyException
 import java.security.KeyStore
 import java.security.SecureRandom
 import java.security.UnrecoverableKeyException
 import java.util.concurrent.ConcurrentHashMap
+import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -21,6 +24,8 @@ import javax.crypto.spec.GCMParameterSpec
  */
 internal interface PrefsCipherBackend {
     fun encrypt(plaintext: String): String
+
+    /** Null when [stored] can never be read again. Throws when it cannot be read now, but maybe later. */
     fun decrypt(stored: String): String?
 }
 
@@ -69,7 +74,10 @@ internal class AndroidKeystoreAesGcmBackend(
             } else {
                 val existing = try {
                     keyStore.getKey(keyAlias, null) as? SecretKey
-                } catch (_: UnrecoverableKeyException) {
+                } catch (e: UnrecoverableKeyException) {
+                    // Android also reports a busy Keystore this way, and a new key makes everything stored unreadable
+                    if (!isKeyLost(e)) throw e
+                    SafeLog.w("KeystoreEncryptedPrefs", "Keystore key is lost; making a new one", e)
                     runCatching { keyStore.deleteEntry(keyAlias) }
                     null
                 }
@@ -97,31 +105,67 @@ internal class AndroidKeystoreAesGcmBackend(
     override fun encrypt(plaintext: String): String {
         val bytes = plaintext.toByteArray(Charsets.UTF_8)
         return try {
-            val cipher = Cipher.getInstance(TRANSFORMATION)
-            cipher.init(Cipher.ENCRYPT_MODE, getOrCreateSecretKey(forceRecreate = false))
-            val cipherBytes = cipher.doFinal(bytes)
-            AesGcmWireFormat.encode(cipher.iv, cipherBytes)
+            retryKeystore { encryptOnce(bytes, forceRecreate = false) }
         } catch (e: java.security.GeneralSecurityException) {
+            if (!isKeyLost(e)) throw e
             // Keystore alias invalidated (e.g., OS/Keystore reset): regenerate key once so storage stays encrypted.
             SafeLog.w("KeystoreEncryptedPrefs", "Keystore key invalidated during encrypt; regenerating alias", e)
-            val cipher = Cipher.getInstance(TRANSFORMATION)
-            cipher.init(Cipher.ENCRYPT_MODE, getOrCreateSecretKey(forceRecreate = true))
-            val cipherBytes = cipher.doFinal(bytes)
-            AesGcmWireFormat.encode(cipher.iv, cipherBytes)
+            encryptOnce(bytes, forceRecreate = true)
         }
+    }
+
+    private fun encryptOnce(bytes: ByteArray, forceRecreate: Boolean): String {
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        cipher.init(Cipher.ENCRYPT_MODE, getOrCreateSecretKey(forceRecreate))
+        val cipherBytes = cipher.doFinal(bytes)
+        return AesGcmWireFormat.encode(cipher.iv, cipherBytes)
     }
 
     override fun decrypt(stored: String): String? {
         if (!stored.startsWith(AesGcmWireFormat.PREFIX)) return stored
         val (iv, cipherBytes) = AesGcmWireFormat.decode(stored) ?: return null
-        return runCatching {
-            val cipher = Cipher.getInstance(TRANSFORMATION)
-            cipher.init(Cipher.DECRYPT_MODE, getOrCreateSecretKey(forceRecreate = false), GCMParameterSpec(AesGcmWireFormat.TAG_LENGTH_BITS, iv))
-            String(cipher.doFinal(cipherBytes), Charsets.UTF_8)
-        }.getOrNull()
+        return try {
+            retryKeystore {
+                val cipher = Cipher.getInstance(TRANSFORMATION)
+                cipher.init(Cipher.DECRYPT_MODE, getOrCreateSecretKey(forceRecreate = false), GCMParameterSpec(AesGcmWireFormat.TAG_LENGTH_BITS, iv))
+                String(cipher.doFinal(cipherBytes), Charsets.UTF_8)
+            }
+        } catch (e: AEADBadTagException) {
+            SafeLog.w("KeystoreEncryptedPrefs", "Entry was written with another key", e)
+            null
+        } catch (e: java.security.GeneralSecurityException) {
+            if (isKeyLost(e)) null else throw e
+        }
     }
 
+    /** The Keystore is a service of its own that can be busy or restarting, right after a wake-up for example. */
+    private fun <T> retryKeystore(block: () -> T): T {
+        for (waitMs in KEYSTORE_RETRY_MS) {
+            try {
+                return block()
+            } catch (e: AEADBadTagException) {
+                throw e
+            } catch (e: java.security.GeneralSecurityException) {
+                if (isKeyLost(e)) throw e
+                SafeLog.w("KeystoreEncryptedPrefs", "Keystore did not answer; trying again", e)
+            } catch (e: java.security.ProviderException) {
+                SafeLog.w("KeystoreEncryptedPrefs", "Keystore did not answer; trying again", e)
+            }
+            cachedKey = null
+            Thread.sleep(waitMs)
+        }
+        return block()
+    }
+
+    private fun isKeyLost(e: Throwable): Boolean =
+        generateSequence(e) { it.cause }.take(5).any { cause ->
+            cause is KeyPermanentlyInvalidatedException ||
+                (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && cause is KeyStoreException && cause.numericErrorCode in LOST_KEY_CODES)
+        }
+
     private companion object {
+        val LOST_KEY_CODES = setOf(KeyStoreException.ERROR_KEY_CORRUPTED, KeyStoreException.ERROR_KEY_DOES_NOT_EXIST)
+        val KEYSTORE_RETRY_MS = listOf(50L, 250L)
         const val ANDROID_KEYSTORE = "AndroidKeyStore"
         const val DEFAULT_KEY_ALIAS = "opsdeck_aes256_gcm_master"
         const val TRANSFORMATION = "AES/GCM/NoPadding"
@@ -172,6 +216,11 @@ class KeystoreEncryptedPrefs internal constructor(
     private val decodedCache = ConcurrentHashMap<String, Pair<String, String>>()
     private val quarantinedCount = java.util.concurrent.atomic.AtomicInteger(0)
 
+    /** Entries that could not be read this time. They stay stored, and nothing based on their absence replaces them. */
+    private val unreadable: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+    internal fun isUnreadableNow(key: String): Boolean = key in unreadable
+
     internal fun quarantinedEntryCount(): Int = quarantinedCount.get()
 
     private fun readDecrypted(key: String?): String? {
@@ -183,7 +232,14 @@ class KeystoreEncryptedPrefs internal constructor(
         decodedCache[key]?.let { (cachedRaw, cachedPlain) ->
             if (cachedRaw == raw) return cachedPlain
         }
-        val decoded = backend.decrypt(raw) ?: run {
+        val result = runCatching { backend.decrypt(raw) }.onFailure { e ->
+            SafeLog.w("KeystoreEncryptedPrefs", "Cannot read '$key' now; keeping it", e)
+            decodedCache.remove(key)
+            unreadable.add(key)
+            return null
+        }
+        unreadable.remove(key)
+        val decoded = result.getOrNull() ?: run {
             decodedCache.remove(key)
             if (raw.startsWith(AesGcmWireFormat.PREFIX)) {
                 quarantinedCount.incrementAndGet()
@@ -199,7 +255,7 @@ class KeystoreEncryptedPrefs internal constructor(
     override fun getAll(): MutableMap<String, *> {
         val result = LinkedHashMap<String, Any?>()
         delegate.all.forEach { (key, value) ->
-            val decoded = if (value is String) backend.decrypt(value) else value
+            val decoded = if (value is String) readDecrypted(key) else value
             if (decoded != null) result[key] = decoded
         }
         return result
@@ -232,7 +288,19 @@ class KeystoreEncryptedPrefs internal constructor(
 
     override fun contains(key: String?): Boolean = key != null && delegate.contains(key)
 
-    override fun edit(): SharedPreferences.Editor = EncryptedEditor(delegate.edit(), backend, decodedCache)
+    override fun edit(): SharedPreferences.Editor = EncryptedEditor(delegate.edit(), backend, decodedCache, ::isStaleWrite)
+
+    /**
+     * True for a value that was made while the stored one could not be read: it comes from the defaults and would
+     * replace the real one, such as all VPN servers. An entry that stays unreadable while the Keystore works is lost.
+     */
+    private fun isStaleWrite(key: String): Boolean {
+        if (key !in unreadable) return false
+        val stillThere = readDecrypted(key) != null
+        unreadable.remove(key)
+        if (stillThere) SafeLog.w("KeystoreEncryptedPrefs", "Kept the stored '$key': it can be read again")
+        return stillThere
+    }
 
     override fun registerOnSharedPreferenceChangeListener(
         listener: SharedPreferences.OnSharedPreferenceChangeListener?
@@ -249,7 +317,8 @@ class KeystoreEncryptedPrefs internal constructor(
     private class EncryptedEditor(
         private val editor: SharedPreferences.Editor,
         private val backend: PrefsCipherBackend,
-        private val cache: ConcurrentHashMap<String, Pair<String, String>>
+        private val cache: ConcurrentHashMap<String, Pair<String, String>>,
+        private val isStaleWrite: (String) -> Boolean
     ) : SharedPreferences.Editor {
         private val pendingPuts = LinkedHashMap<String, Pair<String, String>>()
         private val pendingRemovals = LinkedHashSet<String>()
@@ -257,6 +326,7 @@ class KeystoreEncryptedPrefs internal constructor(
 
         private fun stagePut(key: String, plainValue: String) {
             val encrypted = backend.encrypt(plainValue)
+            if (isStaleWrite(key)) return
             editor.putString(key, encrypted)
             pendingRemovals.remove(key)
             pendingPuts[key] = encrypted to plainValue

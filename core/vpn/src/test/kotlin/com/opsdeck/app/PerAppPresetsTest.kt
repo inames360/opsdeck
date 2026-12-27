@@ -59,7 +59,6 @@ class PerAppPresetsTest {
             "ai.mainfunc.genspark",
             "com.heygen.app",
             "ai.inflection.pi",
-            "com.luma.ai.dream.machine",
             "app.gamma.mobile",
             "com.aisense.otter",
             "com.selabs.speak",

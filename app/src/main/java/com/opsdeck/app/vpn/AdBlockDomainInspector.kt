@@ -37,7 +37,16 @@ object AdBlockDomainInspector {
         val domain = AdBlockListManager.normalizeCustomDomain(rawInput)
             ?: return AdBlockDomainInspection(rawInput.trim(), AdBlockDomainVerdict.INVALID)
 
-        if (settings.keepPushServices &&
+        val customBlocked = settings.customBlockedDomains
+            .mapNotNull { AdBlockListManager.normalizeCustomDomain(it) }
+            .toSet()
+        val suffixes = buildDomainSuffixes(domain)
+        val allowedEntries = settings.effectiveAllowedDomains.mapNotNull { AdBlockListManager.normalizeCustomDomain(it) }.toSet()
+        // The more exact of the user's entries wins, as in the tunnel
+        val exactBlock = suffixes.filter { it in customBlocked }.maxOfOrNull { it.length } ?: 0
+        val ownBlockWins = exactBlock > (suffixes.filter { it in allowedEntries }.maxOfOrNull { it.length } ?: 0)
+
+        if (!ownBlockWins && settings.keepPushServices &&
             AdBlockListManager.isDomainMatchedBySubtree(domain, AdBlockListSafety.PUSH_SERVICE_DOMAINS.toSet())
         ) {
             return AdBlockDomainInspection(domain, AdBlockDomainVerdict.ALLOWED_BY_USER, listOf("Keep push services"))
@@ -46,7 +55,7 @@ object AdBlockDomainInspector {
         val userAllowed = settings.customAllowedDomains
             .mapNotNull { AdBlockListManager.normalizeCustomDomain(it) }
             .toSet()
-        if (AdBlockListManager.isDomainMatchedBySubtree(domain, userAllowed)) {
+        if (!ownBlockWins && AdBlockListManager.isDomainMatchedBySubtree(domain, userAllowed)) {
             return AdBlockDomainInspection(
                 normalizedDomain = domain,
                 verdict = AdBlockDomainVerdict.ALLOWED_BY_USER,
@@ -55,13 +64,11 @@ object AdBlockDomainInspector {
         }
 
         if (AdBlockListManager.isDomainMatchedBySubtree(domain, settings.keptEmailLinkDomains.toSet())) {
-            return AdBlockDomainInspection(domain, AdBlockDomainVerdict.NOT_BLOCKED, listOf("Keeps links in e-mails working"))
+            val reason = if (AdBlockListSafety.SMS_CODE_DOMAIN in suffixes) "Sends SMS login codes" else "Keeps links in e-mails working"
+            return AdBlockDomainInspection(domain, AdBlockDomainVerdict.NOT_BLOCKED, listOf(reason))
         }
 
         val sources = mutableListOf<String>()
-        val customBlocked = settings.customBlockedDomains
-            .mapNotNull { AdBlockListManager.normalizeCustomDomain(it) }
-            .toSet()
         val blockedCustom = AdBlockListManager.isDomainMatchedBySubtree(domain, customBlocked)
         if (blockedCustom) sources += "Custom Blocklist"
 
@@ -84,7 +91,6 @@ object AdBlockDomainInspector {
         }
 
         // Candidate suffixes for exact/parent matching against cached remote lists and cross-list @@ exceptions.
-        val suffixes = buildDomainSuffixes(domain)
         val remoteMatches = mutableListOf<Pair<String, Set<String>>>()
         val listAllowed = HashSet<String>()
         val remoteEntries = AdBlockListManager.BUILTIN_LISTS
@@ -117,13 +123,16 @@ object AdBlockDomainInspector {
         }
 
         // An `@@` exception removes the rules at or below it; a blocked parent above it still blocks this domain.
-        remoteMatches.forEach { (label, rules) ->
-            if (rules.any { !AdBlockListManager.isDomainMatchedBySubtree(it, listAllowed) }) sources += label
-        }
+        val blockingLists = remoteMatches.filter { (_, rules) -> rules.any { !AdBlockListManager.isDomainMatchedBySubtree(it, listAllowed) } }.map { it.first }
+        val overLimit = blockingLists.isNotEmpty() && isOverLimit(appCtx, domain, settings)
+        if (!overLimit) sources += blockingLists
 
         return when {
             blockedCustom -> AdBlockDomainInspection(domain, AdBlockDomainVerdict.BLOCKED_CUSTOM, sources)
             sources.isNotEmpty() -> AdBlockDomainInspection(domain, AdBlockDomainVerdict.BLOCKED_FILTER, sources)
+            overLimit -> AdBlockDomainInspection(
+                domain, AdBlockDomainVerdict.NOT_BLOCKED, listOf("In ${blockingLists.joinToString()}, but over the limit for all lists together")
+            )
             listAllowed.isNotEmpty() -> AdBlockDomainInspection(
                 domain,
                 AdBlockDomainVerdict.NOT_BLOCKED,
@@ -135,6 +144,12 @@ object AdBlockDomainInspector {
                 if (settings.useAdBlockDns) listOf(AD_DNS_NOTE) else emptyList()
             )
         }
+    }
+
+    /** Too many lists at once: the rules past the limit never reach the tunnel. */
+    private fun isOverLimit(context: Context, domain: String, settings: VpnSettings): Boolean {
+        val loaded = AdBlockListManager.loadCachedDomainsWithStatus(context, settings.enabledAdBlockListIds, settings.customAdBlockListUrls)
+        return loaded.capReached && !AdBlockListManager.isDomainMatchedBySubtree(domain, loaded.domains.toSet())
     }
 
     private fun buildDomainSuffixes(domain: String): Set<String> {

@@ -74,13 +74,15 @@ class VpnAdBlockAuditFixesTest {
             }
         }
 
-        // Seed an old custom list cache, then update with only urlA + urlB so urlOld gets pruned.
+        // Seed an old custom list cache, then update urlA + urlB and prune urlOld.
         AdBlockListManager.updateEnabledLists(ctx, emptyList(), listOf(urlOld))
         val cacheDir = File(ctx.filesDir, "adblock_cache")
         val oldFile = File(cacheDir, "${AdBlockListManager.customListId(urlOld)}.domains")
         assertTrue("Old custom list cache should exist before pruning", oldFile.exists())
 
         AdBlockListManager.updateEnabledLists(ctx, emptyList(), listOf(urlA, urlB))
+        assertTrue("An update must not delete a list it does not know: it may have been added meanwhile", oldFile.exists())
+        AdBlockListManager.pruneUnusedCustomCaches(ctx, listOf(urlA, urlB))
         assertFalse("Removed custom list cache must be pruned", oldFile.exists())
 
         val full = AdBlockListManager.loadCachedDomainsWithStatus(

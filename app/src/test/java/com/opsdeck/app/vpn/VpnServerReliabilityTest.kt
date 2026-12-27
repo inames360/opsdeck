@@ -138,7 +138,7 @@ class VpnServerReliabilityTest {
         r.force.set(true)
         advanceTimeBy(60_000L)
         assertTrue(r.health.size >= 3)
-        assertTrue(r.switches.isEmpty() && r.probes.isEmpty())
+        assertTrue("only its own server is asked", r.switches.isEmpty() && r.probes.all { it == listOf("a") })
     }
 
     @Test

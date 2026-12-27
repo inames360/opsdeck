@@ -375,7 +375,7 @@ class SecurityPreferences(context: Context) {
             activeProfileId = com.opsdeck.app.vpn.DEFAULT_FLEET_VPN_PROFILES.firstOrNull()?.id
         )
         val raw = prefs.getString("xray_vpn_settings_json", null)
-            ?: return defaultSeed.also { cachedVpnSettings = it }
+            ?: return defaultSeed.also { if (!isVpnSettingsUnreadable()) cachedVpnSettings = it }
         return try {
             val decoded = FleetDataRepository.gson.fromJson(
                 raw,
@@ -550,13 +550,16 @@ class SecurityPreferences(context: Context) {
 
     @Synchronized
     fun saveVpnSettings(settings: com.opsdeck.app.vpn.VpnSettings) {
-        cachedVpnSettings = settings
+        // These come from the defaults: the next load must read the stored ones again
+        cachedVpnSettings = settings.takeUnless { isVpnSettingsUnreadable() }
         _vpnSettingsVersion.value = _vpnSettingsVersion.value + 1L
         try {
             val encoded = FleetDataRepository.gson.toJson(settings)
             prefs.edit().putString("xray_vpn_settings_json", encoded).apply()
         } catch (e: Exception) { SafeLog.w("SecurityPrefs", "catch", e) }
     }
+
+    private fun isVpnSettingsUnreadable(): Boolean = (prefs as? KeystoreEncryptedPrefs)?.isUnreadableNow("xray_vpn_settings_json") == true
 
     val hasDefaultCredentials: Boolean
         get() = com.opsdeck.app.config.BuiltInSeed.defaultCredentials().let { d ->
@@ -824,6 +827,7 @@ class SecurityPreferences(context: Context) {
                 } catch (e: Exception) {
                     lastError = e
                     if (attempt == 0) {
+                        Thread.sleep(300)
                         SafeLog.w("SecurityPreferences", "KeystoreEncryptedPrefs init attempt 1 failed; retrying once", e)
                     }
                 }

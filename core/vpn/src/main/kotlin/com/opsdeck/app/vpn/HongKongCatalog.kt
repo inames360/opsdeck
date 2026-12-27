@@ -21,7 +21,7 @@ internal object HongKongCatalog {
         "com.oslmobile",
         // Stocks
         "com.brightsmart.android.etnet", "com.megahub.brightsmart.mtrader.activity", "com.app.chief", "com.ftl.hktrader",
-        "com.usmart.stock", "com.zhuorui.securities", "eddid.international", "com.cathaysec.mobilex", "com.tsci.ecg",
+        "com.usmart.stock", "cn.futu.trader", "com.zhuorui.securities", "eddid.international", "com.cathaysec.mobilex", "com.tsci.ecg",
         "com.tsci.cis", "com.tsci.css", "com.cmschina.cmschina_hk_app", "com.firstsechk.tc.trade", "com.fuqiang.sec.hk",
         "vip.winbull.invest.app", "com.aastocks.dzh", "com.aastocks.tradinggame", "com.etnet.android.iq", "com.etnet.android.tq",
         "com.gravitas.etnet", "com.etnet.calendar", "com.money.on", "com.pccw.finance", "com.hkex.soma",
@@ -43,7 +43,7 @@ internal object HongKongCatalog {
         "com.cstaxi.taxifleet", "com.excaliburplus.protaxi", "com.xs2theworld.cxmobile", "com.am", "com.hkexpress.android",
         "com.hkairlines.b2c.app", "com.hongkongairport.app.myflight", "com.hongkongairport.taxi", "com.wilsonparking",
         "com.hkwww.carpart", "com.wingontravel.m", "com.egltours.memberloyalty", "com.disney.hongkongdisneyland_goo",
-        "com.digitalmare.oceanpark", "com.clp.charger", "echarge.main", "ev.chargeforfuture.hk", "com.exxonmobil.esso.hk",
+        "com.clp.charger", "echarge.main", "ev.chargeforfuture.hk", "com.exxonmobil.esso.hk",
         "com.shell.sitibv.noncnmainlandshell", "uni.UNI42811E9",
         // Shopping, delivery and food
         "com.hktv.android.hktvmall", "com.hktv.android.hktvmalllite", "com.hktv.android.hktvmerchantevoucher",
@@ -55,7 +55,7 @@ internal object HongKongCatalog {
         "com.gogoalsoft.pacificcoffee", "com.eatizen.android", "com.maxims.genkiapp", "com.tamjai.android", "com.tamjaisamgor.hk",
         "com.yoshinoyahk.android", "com.sthonore", "com.chagee.application.zh", "com.weecreation.shop.greentea",
         // Malls
-        "com.shkp.shkmalls", "com.mis.sinorewards", "com.linkreit.shopper.prd", "com.k11.membership", "com.harborcity.app",
+        "com.shkp.shkmalls", "com.mis.sinorewards", "com.linkreit.shopper.prd", "com.k11.membership",
         "com.timessquare", "com.pacificplace.app", "com.taikooplus.app", "com.taikooplace.tpapp", "com.langhamplace.app",
         "com.kaishing.liveEasy", "com.ktsp.app",
         // TV, radio, news and forums
@@ -85,7 +85,7 @@ internal object HongKongCatalog {
         "com.hkcec.gohkcec",
         // Health
         "com.hkt.nightingale", "com.hkshgp.android.patientapp", "org.unionhospital.uh", "com.inc.drnow", "com.thmc.telemedicine",
-        "com.turtlefung.hkaewaiting", "com.pure.international.pure360", "pure.fitness",
+        "com.turtlefung.hkaewaiting", "com.pure.international.pure360",
         // Schools
         "com.broadlearning.eclass", "com.broadlearning.eclassstudent", "com.broadlearning.eclassteacher",
         "com.broadlearning.dkiparent", "com.pccw.hktedu.parentapp", "net.hkedcity.apps.edcityteacher", "com.cardapp.hkust.cic",
@@ -102,7 +102,7 @@ internal object HongKongCatalog {
     val SITES: List<String> = listOf(
         "28hse.com", "881903.com", "aastocks.com", "airstarbank.com", "alipayhk.com", "asiamiles.com", "baby-kingdom.com",
         "bastillepost.com", "bochk.com", "bonjourhk.com", "broadwaylifestyle.com", "cathay.com", "cathaypacific.com",
-        "centanet.com", "chbank.com", "chiyubank.com", "cityline.com", "cmbwinglungbank.com", "cncbinternational.com", "d100.net",
+        "chbank.com", "chiyubank.com", "cityline.com", "cmbwinglungbank.com", "cncbinternational.com", "d100.net",
         "dahsing.com", "dotdotnews.com", "earnmorecard.com", "egltours.com", "emperorcapital.com", "emperorcinemas.com",
         "fusionbank.com", "futuhk.com", "gogox.com", "hangseng.com", "hellotoby.com", "hgcbroadband.com", "hk.jobsdb.com",
         "hk.yahoo.com", "hk01.com", "hkbea-cyberbanking.com", "hkbea.com", "hkbn.net", "hkbnes.net", "hkbus.app", "hkcec.com",
@@ -116,6 +116,8 @@ internal object HongKongCatalog {
         "primecredit.com", "ricacorp.com", "sasa.com", "scmp.com", "smartone.com", "stheadline.com", "sthonore.com",
         "sundaykiss.com", "taihing.com", "taikooplace.com", "tjsamgor.com", "towngas.com", "towngasfun.com", "townhealth.com",
         "tvb.com", "union.org", "utvhk.com", "uwants.com", "viu.com", "viu.tv", "weekendhk.com", "welab.bank", "wenweipo.com",
-        "wewacard.com", "wilsonparking.com", "wingontravel.com", "yohohongkong.com", "za.group"
+        "wewacard.com", "wilsonparking.com", "wingontravel.com", "yohohongkong.com", "za.group",
+        "hk.centanet.com", "oir.centanet.com", "elebank.com", "klub-11.com", "hkbnes.com", "hk.chinamobile.com",
+        "hk.bankcomm.com", "hk.cntaiping.com"
     )
 }

@@ -35,4 +35,13 @@ class RouteCatalogTest {
         assertTrue(HongKongCatalog.SITES.none { it.endsWith(".hk") })
         assertEquals(emptySet<String>(), AiCatalog.SITES.toSet() intersect HongKongCatalog.SITES.toSet())
     }
+
+    @Test
+    fun `packages of other publishers with a similar name are not listed`() {
+        val wrong = listOf(
+            "com.harborcity.app", "com.digitalmare.oceanpark", "pure.fitness",
+            "com.synthesia.synthesia", "com.luma.ai.dream.machine", "captions.ai.videoeditor"
+        )
+        assertEquals(emptyList<String>(), wrong.filter { it in HongKongCatalog.APPS || PerAppPresets.matches(PerAppPresets.AI_APPS, it) })
+    }
 }

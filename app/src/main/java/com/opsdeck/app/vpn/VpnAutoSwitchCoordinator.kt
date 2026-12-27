@@ -67,14 +67,17 @@ internal class VpnAutoSwitchCoordinator(
     /**
      * A tunnel that fails while its server answers is restarted once, and once more after the switch cooldown. If the
      * check still fails, restarting does not help (e.g. the user's own rules block the test site) and would only keep
-     * cutting connections, so it stops until traffic was seen again.
+     * cutting connections, so it stops until traffic was seen again. After that [isNewSituation] (another network, or
+     * the phone was woken up) allows one more now and then, or the phone could stay offline until the user reconnects.
      */
-    private fun mayRefreshTunnel(profileId: String, nowMs: Long): Boolean {
+    private fun mayRefreshTunnel(profileId: String, nowMs: Long, isNewSituation: Boolean): Boolean {
         if (lastRefreshProfileId != profileId) {
             lastRefreshProfileId = profileId
             refreshesWithoutTraffic = 0
         }
-        if (refreshesWithoutTraffic >= MAX_REFRESHES_WITHOUT_TRAFFIC) return false
+        if (refreshesWithoutTraffic >= MAX_REFRESHES_WITHOUT_TRAFFIC &&
+            !(isNewSituation && nowMs - lastRefreshAtMs >= EXTRA_REFRESH_INTERVAL_MS)
+        ) return false
         if (refreshesWithoutTraffic > 0 && nowMs - lastRefreshAtMs in 0L until VpnHealthPolicy.SWITCH_COOLDOWN_MS) return false
         refreshesWithoutTraffic++
         lastRefreshAtMs = nowMs
@@ -83,6 +86,15 @@ internal class VpnAutoSwitchCoordinator(
 
     private fun onTrafficVerified() {
         refreshesWithoutTraffic = 0
+    }
+
+    private fun refreshTunnel(sessionId: Long, profile: VpnProfile, serverMs: Long) {
+        VpnEventTimeline.record(
+            kind = VpnEventKind.WATCHDOG,
+            profileName = profile.name,
+            detail = "No traffic, but the server answers ($serverMs ms): connecting again"
+        )
+        onSwitchToProfile(sessionId, profile.id, "")
     }
 
     fun launchAutoSwitchLoop(
@@ -115,6 +127,7 @@ internal class VpnAutoSwitchCoordinator(
             wishAtSwitch = null
             // When a failover-rule live check fails inside the post-switch cooldown, re-run FULL once cooldown ends.
             var deferredFailoverDueAtMs = 0L
+            var lastLiveCheckAtMs = clock()
 
             while (isActive && isLiveSession(sessionId)) {
                 // The wait is outside the probe tracker, so workers are not starved meanwhile
@@ -122,6 +135,7 @@ internal class VpnAutoSwitchCoordinator(
                 else retryFromMs + VpnHealthPolicy.degradedRetryDelayMs(failedRounds, pm?.isInteractive ?: true)
                 // Pending forced check / network change / expired deferred failover or retry: skip the interval wait
                 val nowWait = clock()
+                var isWakeCheck = false
                 val eventDueAtMs = minOf(if (deferredFailoverDueAtMs > 0L) deferredFailoverDueAtMs else Long.MAX_VALUE, retryDueAtMs())
                 val snapSettings = readSettings()
                 if (!forceCheckRequested.get() && !isNetworkDropDetected() && nowWait < eventDueAtMs && snapSettings.wish() == checkedWish) {
@@ -153,6 +167,9 @@ internal class VpnAutoSwitchCoordinator(
                     if (wasWoken && retryFromMs > 0L && (pm?.isInteractive ?: true) && clock() - retryFromMs >= WAKE_RECHECK_MIN_MS) {
                         forceCheckRequested.set(true)
                     }
+                    // Nothing reports a server that stopped or a tunnel that broke while the phone slept, so look once
+                    // when it is used again, whatever the interval is
+                    isWakeCheck = wasWoken && (pm?.isInteractive ?: true) && clock() - lastLiveCheckAtMs >= WAKE_CHECK_AFTER_MS
                 }
                 val networkChanged = isNetworkDropDetected()
                 if (networkChanged) {
@@ -209,13 +226,14 @@ internal class VpnAutoSwitchCoordinator(
                     onSwitchToProfile(sessionId, activeProfileId, "")
                     break
                 }
+                val isNewSituation = networkChanged || isWakeCheck
                 val ruleChanged = settings.wish() != checkedWish
                 checkedWish = settings.wish()
                 val gate = VpnHealthPolicy.gateAutoCheck(
                     rule = settings.switchRule,
                     mode = checkMode,
                     forced = forced,
-                    networkChanged = networkChanged,
+                    networkChanged = isNewSituation,
                     coreStopped = nativeCoreCrashed || (checkMode.isOnDisconnectOnly && !XrayCoreBridge.isRunning()),
                     nowMs = now,
                     lastCheckAtMs = lastCheckAtMs,
@@ -241,15 +259,16 @@ internal class VpnAutoSwitchCoordinator(
                     continue
                 }
 
-                suspend fun measureLiveResilient(extraRetry: Boolean): Long {
+                suspend fun measureLiveResilient(): Long {
+                    lastLiveCheckAtMs = clock()
                     val ms = VpnServiceRuntimeSupport.probeLiveTunnelDelay(
                         primaryUrl = testUrl,
                         coreGeneration = coreGeneration,
-                        extraRetryOnPrimary = extraRetry,
+                        extraRetryOnPrimary = isNewSituation,
                         isStillLive = { isActive && isLiveSession(sessionId) }
                     )
                     if (ms > 0L) return ms
-                    if (!networkChanged && XrayCoreBridge.hasRecentProxyDownlink()) {
+                    if (!isNewSituation && XrayCoreBridge.hasRecentProxyDownlink()) {
                         return 120L
                     }
                     return -1L
@@ -259,7 +278,17 @@ internal class VpnAutoSwitchCoordinator(
                 try {
                     if (gate == VpnHealthPolicy.AutoCheckGate.LIVE_ONLY) {
                         // Manual Strict Lock or post-switch cooldown: verify the live tunnel only, never switch now
-                        val liveMs = measureLiveResilient(extraRetry = networkChanged)
+                        val liveMs = measureLiveResilient()
+                        // Manual lock stays on its server, but a broken connection to it is made again
+                        if (liveMs <= 0L && !settings.switchRule.usesPeriodicCheck) {
+                            val locked = settings.profiles.find { it.id == activeProfileId && VpnServerSwitchEngine.isSyncedProfile(it) }
+                            val answersMs = locked?.let { probeProfiles(listOf(it), testUrl)[it.id] } ?: VpnServerSwitchEngine.DELAY_UNREACHABLE
+                            if (!isActive || !isLiveSession(sessionId)) break
+                            if (locked != null && answersMs > 0L && mayRefreshTunnel(locked.id, now, isNewSituation)) {
+                                refreshTunnel(sessionId, locked, answersMs)
+                                break
+                            }
+                        }
                         val cooldownEnd = lastAutoSwitchAtMs + VpnHealthPolicy.SWITCH_COOLDOWN_MS
                         if (liveMs > 0L) {
                             deferredFailoverDueAtMs = 0L
@@ -284,7 +313,7 @@ internal class VpnAutoSwitchCoordinator(
 
                     var quickFailedDelay: Long? = null
                     if (gate == VpnHealthPolicy.AutoCheckGate.QUICK_THEN_FULL) {
-                        val aliveMs = measureLiveResilient(extraRetry = networkChanged)
+                        val aliveMs = measureLiveResilient()
                         if (aliveMs > 0L) {
                             deferredFailoverDueAtMs = 0L
                             trafficVerified()
@@ -297,7 +326,7 @@ internal class VpnAutoSwitchCoordinator(
                     }
                     lastCheckAtMs = now
 
-                    val liveDelay = quickFailedDelay ?: measureLiveResilient(extraRetry = networkChanged)
+                    val liveDelay = quickFailedDelay ?: measureLiveResilient()
                     val normalizedLive = if (liveDelay > 0L) liveDelay else VpnServerSwitchEngine.DELAY_UNREACHABLE
                     if (normalizedLive > 0L) {
                         deferredFailoverDueAtMs = 0L
@@ -327,7 +356,7 @@ internal class VpnAutoSwitchCoordinator(
                             effectiveActiveDelay = freshActiveMs
                             if ((gate == VpnHealthPolicy.AutoCheckGate.QUICK_THEN_FULL ||
                                     settings.switchRule == VpnServerSwitchRule.MANUAL_FAILOVER) &&
-                                mayRefreshTunnel(activeProfile.id, now)
+                                mayRefreshTunnel(activeProfile.id, now, isNewSituation)
                             ) {
                                 val refreshAt = clock()
                                 if (!isActive || !isLiveSession(sessionId)) break
@@ -340,12 +369,7 @@ internal class VpnAutoSwitchCoordinator(
                                         }
                                     )
                                 }
-                                VpnEventTimeline.record(
-                                    kind = VpnEventKind.WATCHDOG,
-                                    profileName = activeProfile.name,
-                                    detail = "Refreshed tunnel sockets on ${activeProfile.name} ($freshActiveMs ms)"
-                                )
-                                onSwitchToProfile(sessionId, activeProfile.id, "")
+                                refreshTunnel(sessionId, activeProfile, freshActiveMs)
                                 break
                             }
                         }
@@ -431,14 +455,9 @@ internal class VpnAutoSwitchCoordinator(
                             )
                         }
                         if (normalizedLive <= 0L && effectiveActiveDelay > 0L && activeProfile != null &&
-                            mayRefreshTunnel(activeProfile.id, now)
+                            mayRefreshTunnel(activeProfile.id, now, isNewSituation)
                         ) {
-                            VpnEventTimeline.record(
-                                kind = VpnEventKind.WATCHDOG,
-                                profileName = activeProfile.name,
-                                detail = "Refreshed wedged tunnel on ${activeProfile.name} ($effectiveActiveDelay ms)"
-                            )
-                            onSwitchToProfile(sessionId, activeProfile.id, "")
+                            refreshTunnel(sessionId, activeProfile, effectiveActiveDelay)
                             break
                         }
                         if (normalizedLive <= 0L) scheduleRetry()
@@ -545,6 +564,9 @@ internal class VpnAutoSwitchCoordinator(
         private const val TAG = "OpsDeckVpnService"
         /** Shortest time between a failed check and one that turning the screen on starts. */
         const val WAKE_RECHECK_MIN_MS = 5_000L
+        /** Turning the screen on tests the tunnel when the last test is older than this. */
+        const val WAKE_CHECK_AFTER_MS = 5 * 60_000L
         private const val MAX_REFRESHES_WITHOUT_TRAFFIC = 2
+        private const val EXTRA_REFRESH_INTERVAL_MS = 30 * 60_000L
     }
 }

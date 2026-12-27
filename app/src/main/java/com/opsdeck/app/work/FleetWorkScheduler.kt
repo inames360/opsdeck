@@ -361,7 +361,8 @@ object FleetWorkScheduler {
                 .build()
             wm.enqueueUniqueWork(
                 "${AdBlockRefreshWorker.UNIQUE_WORK_NAME}_FormatUpgrade",
-                ExistingWorkPolicy.KEEP,
+                // A waiting run knows only the lists that were on when it was made, and would hold back a new one
+                ExistingWorkPolicy.REPLACE,
                 upgradeRequest
             )
         }

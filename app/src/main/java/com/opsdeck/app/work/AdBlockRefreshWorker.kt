@@ -102,7 +102,10 @@ class AdBlockRefreshWorker(
                 if (onlyListIds == null ||
                     AdBlockListManager.uncachedRemoteListIds(applicationContext, enabledIds, customUrls).isEmpty()
                 ) {
-                    markFreshAndApply(prefs, summary.updatedAtMs, pm)
+                    // Fetching a newly chosen list does not make the older ones fresh. One millisecond tells the page
+                    // that something changed.
+                    val olderListsMs = settings.adBlockLastUpdatedMs.takeIf { onlyMissing && it > 0L }
+                    markFreshAndApply(prefs, olderListsMs?.plus(1) ?: summary.updatedAtMs, pm)
                 }
                 SafeLog.i(
                     TAG,
@@ -138,7 +141,7 @@ class AdBlockRefreshWorker(
             )
         ) {
             runCatching {
-                OpsDeckVpnService.startVpn(applicationContext, snap.activeProfileId, honorSwitchRule = false)
+                OpsDeckVpnService.startVpn(applicationContext, snap.activeProfileId, honorSwitchRule = false, unattended = true)
                 SafeLog.i(TAG, "Auto-reloaded active tunnel quietly after idle AdBlock refresh")
             }.onFailure { err ->
                 SafeLog.d(TAG, "Idle AdBlock auto-reload skipped: ${err.javaClass.simpleName}")

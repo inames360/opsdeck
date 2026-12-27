@@ -84,6 +84,13 @@ object XrayOutboundBuilder {
     private const val GRPC_DEAD_LINK_TIMEOUT_MS = 10_000
 
     /**
+     * How long sent data may stay unanswered before a connection counts as dead. While the phone sleeps, a router can
+     * forget a connection without telling anyone. An app that uses it after waking up would wait about 15 minutes, the
+     * limit of Linux; now it is told after 20 seconds and connects again. It sends no extra packets.
+     */
+    private const val DEAD_LINK_TIMEOUT_MS = 20_000
+
+    /**
      * Seconds without traffic before the phone checks that a connection is still open. Xray's default is 45, so every
      * idle connection (chat apps, push) used the mobile radio 80 times an hour. Mobile networks usually keep an idle
      * TCP connection for at least 5 minutes, so 4 minutes still keeps it open.
@@ -338,7 +345,10 @@ object XrayOutboundBuilder {
     }
 
     /** Socket options for every outgoing connection. */
-    fun idleKeepAliveSockopt(): JsonObject = JsonObject().apply { addProperty("tcpKeepAliveIdle", IDLE_KEEPALIVE_SECONDS) }
+    fun connectionSockopt(): JsonObject = JsonObject().apply {
+        addProperty("tcpKeepAliveIdle", IDLE_KEEPALIVE_SECONDS)
+        addProperty("tcpUserTimeout", DEAD_LINK_TIMEOUT_MS)
+    }
 
     /** Xray's own XHTTP defaults, which it drops as soon as one value is set, with a less frequent idle check. */
     private fun http3ConnectionReuse(): JsonObject = JsonObject().apply {
@@ -356,7 +366,7 @@ object XrayOutboundBuilder {
         }
         val cleanHostHeader = cfg.hostHeader.trim()
         val sec = cfg.security.trim().lowercase().ifEmpty { "none" }
-        val sockopt = idleKeepAliveSockopt()
+        val sockopt = connectionSockopt()
         addProperty("network", normalizedNetwork)
         addProperty("security", sec)
 
@@ -500,7 +510,7 @@ object XrayOutboundBuilder {
             add("settings", settings)
             add(
                 "streamSettings",
-                if (protocol == "shadowsocks") JsonObject().apply { add("sockopt", idleKeepAliveSockopt()) } else buildStreamSettings(cfg)
+                if (protocol == "shadowsocks") JsonObject().apply { add("sockopt", connectionSockopt()) } else buildStreamSettings(cfg)
             )
         }
     }

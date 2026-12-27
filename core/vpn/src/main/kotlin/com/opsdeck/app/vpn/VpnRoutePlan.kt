@@ -2,6 +2,7 @@ package com.opsdeck.app.vpn
 
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
+import com.google.gson.JsonPrimitive
 
 /**
  * Decides which names and addresses go through the proxy, go direct or are blocked, and which resolver answers them.
@@ -24,7 +25,8 @@ internal class VpnRoutePlan(
     private val sshProxyUser: String = "",
     private val routes: TrafficRouteSections = TrafficRouteSections(emptyList()),
     /** Allowed domains of AI services, needed only while those have a way out of their own. */
-    private val aiAllowedDomains: Set<String> = emptySet()
+    private val aiAllowedDomains: Set<String> = emptySet(),
+    customBlockedDomains: List<String> = emptyList()
 ) {
     private val bypassCountries: List<String> = if (routingMode == VpnRoutingMode.GLOBAL_NO_ROUTING) {
         emptyList()
@@ -47,6 +49,8 @@ internal class VpnRoutePlan(
 
     val allowedSet: Set<String> =
         if (adBlockEnabled) XrayAdBlockConfigSupport.normalizeAllowedSet(customAllowedDomains) else emptySet()
+
+    private val ownBlocks: Set<String> = XrayAdBlockConfigSupport.ownBlocksBelowAllowed(customBlockedDomains, allowedSet)
 
     // Allowing a domain must only undo the ad block, not pull a bypassed China / HK domain into the proxy.
     private val cnAllowed: Set<String> = if (hasGeoData) allowedSet.filterTo(LinkedHashSet()) { it in cnAllowedDomains } else emptySet()
@@ -79,15 +83,29 @@ internal class VpnRoutePlan(
         if (adBlockEnabled && useAdBlockDns && allowDnsDomains.isNotEmpty()) {
             add(XrayAdBlockConfigSupport.buildAllowlistDnsServer(allowDnsDomains))
         }
-        if (bypassCn && hasGeoData) {
-            add(XrayConfigSections.limitedDnsServer("https://dns.alidns.com/dns-query", listOf("geosite:private", "geosite:cn")))
+        if (bypassCn) {
+            // Names that leave through the proxy are asked there too, also where the list of Chinese sites has them
+            val proxied = proxiedNamesInChinaList()
+            if (hasGeoData && proxied.isNotEmpty()) {
+                val resolver = if (adBlockEnabled && useAdBlockDns) XrayConfigBuilder.ADBLOCK_DNS_SERVERS.first() else "https://cloudflare-dns.com/dns-query"
+                add(XrayConfigSections.limitedDnsServer(resolver, proxied).apply { addProperty("timeoutMs", PROXIED_NAME_TIMEOUT_MS) })
+            }
+            val chinaSites = (if (hasGeoData) listOf("geosite:private", "geosite:cn") else emptyList()) +
+                chinaRoute?.takeIf { it.exit == RouteExit.Direct }?.sites.orEmpty().map { "domain:$it" }
+            if (chinaSites.isNotEmpty()) add(XrayConfigSections.limitedDnsServer("https://dns.alidns.com/dns-query", chinaSites))
         }
         // Everything else, through the proxy
         when {
-            adBlockEnabled && useAdBlockDns -> XrayConfigBuilder.ADBLOCK_DNS_SERVERS
-            bypassCn -> listOf("https://cloudflare-dns.com/dns-query", "1.1.1.1")
-            else -> XrayConfigBuilder.PLAIN_DNS_SERVERS
+            adBlockEnabled && useAdBlockDns -> XrayConfigBuilder.adBlockResolvers()
+            bypassCn -> listOf("https://cloudflare-dns.com/dns-query", "1.1.1.1").map(::JsonPrimitive)
+            else -> XrayConfigBuilder.PLAIN_DNS_SERVERS.map(::JsonPrimitive)
         }.forEach { add(it) }
+    }
+
+    private fun proxiedNamesInChinaList(): List<String> = buildList {
+        routes.rules.filter { it.exit is RouteExit.Country }.forEach { route -> route.sites.forEach { add("domain:$it") } }
+        addAll(googleSites)
+        if (hongKongRoute?.exit is RouteExit.Country) HongKongCatalog.SITES.forEach { add("domain:$it") }
     }
 
     /** Rules in the order Xray tries them. [hasBlockedDomains]: the ad domain list is not empty. */
@@ -97,7 +115,12 @@ internal class VpnRoutePlan(
             val lanInbounds = if (tunInbound) listOf("lan-socks-in", "lan-http-in") else listOf("socks-in", "http-in")
             XrayAdBlockConfigSupport.buildLanLoopbackGuardRules(lanInbounds).forEach { add(it) }
         }
-        if (adBlockEnabled) addAdBlockRules(this, hasBlockedDomains)
+        if (adBlockEnabled) {
+            addAdBlockRules(this, hasBlockedDomains)
+        } else if (tunInbound && domainStrategy == "IPIfNonMatch") {
+            // Automatic Private DNS would skip Xray's DNS, and with it the Chinese resolver of Chinese names
+            add(XrayConfigSections.adBlockDotFallbackRule(XrayConfigBuilder.tunDnsServers(adBlockOn = false, useAdBlockDns = useAdBlockDns)))
+        }
         addResolverRules(this)
         if (routingMode.bypassesLan) add(XrayConfigSections.lanDirectRule())
         if (adBlockEnabled && tunInbound && strictAdBlockDnsGuard) {
@@ -110,6 +133,7 @@ internal class VpnRoutePlan(
     }
 
     private fun addAdBlockRules(rules: JsonArray, hasBlockedDomains: Boolean) {
+        if (ownBlocks.isNotEmpty()) rules.add(XrayAdBlockConfigSupport.buildAllowlistRoutingRule(ownBlocks, outboundTag = "block"))
         val routed = addAllowedRouteRules(rules)
         val directAllowed = this.directAllowed - routed
         val proxyAllowed = allowedSet - routed - directAllowed
@@ -214,6 +238,9 @@ internal class VpnRoutePlan(
 
     private companion object {
         const val DNS_TAG = "dns-internal"
+
+        /** The resolvers for all names still follow, and together they must answer before Android gives up after 5 s. */
+        const val PROXIED_NAME_TIMEOUT_MS = 800
         const val AI_SITES = "geosite:category-ai-!cn"
         const val BOOTSTRAP_FALLBACK_IP = "1.0.0.1"
         val ALIDNS_IPS = listOf("223.5.5.5", "223.6.6.6")
