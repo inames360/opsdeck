@@ -97,6 +97,25 @@ class Rc23VpnPagesTest {
     }
 
     @Test
+    fun whatStandsInForACountryIsShownOnTheVpnTab() {
+        val standIns = listOf(
+            com.opsdeck.app.vpn.RouteStandIn(com.opsdeck.app.vpn.TrafficKind.AI, "JP", "SG"),
+            com.opsdeck.app.vpn.RouteStandIn(com.opsdeck.app.vpn.TrafficKind.HONG_KONG, "HK", com.opsdeck.app.vpn.TrafficRoute.DIRECT)
+        )
+        fakeVpnSession(VpnRuntimeSnapshot(state = VpnConnectionState.CONNECTED, activeProfileId = "p0", activeProfileName = "p0", standIns = standIns))
+        showVpn(
+            base.copy(
+                trafficRoutesEnabled = true,
+                trafficRoutes = listOf(com.opsdeck.app.vpn.TrafficRoute(com.opsdeck.app.vpn.TrafficKind.AI, "JP"), com.opsdeck.app.vpn.TrafficRoute(com.opsdeck.app.vpn.TrafficKind.HONG_KONG, "HK"))
+            )
+        )
+        list().performScrollToNode(hasText("AI → Singapore (for now) · Hong Kong → Direct (for now)"))
+        composeRule.onNode(hasText("AI → Singapore (for now) · Hong Kong → Direct (for now)")).performClick()
+        list().performScrollToNode(hasText("No server in Japan answers. For now this uses Singapore: AI.", substring = true))
+        composeRule.onNode(hasText("For now this goes direct: Hong Kong sites and apps.", substring = true)).assertExists()
+    }
+
+    @Test
     fun everyStoredRuleIsOneChoiceAndOneSwitch() {
         VpnServerSwitchRule.entries.forEach { rule ->
             assertEquals(rule, VpnServerChooser.of(rule).rule(VpnServerChooser.isSwitchOn(rule)))

@@ -309,7 +309,8 @@ class OpsDeckVpnService : VpnService() {
             requestedProfileId = requestedProfileId,
             isAdBlockOnly = isAdBlockOnly,
             honorSwitchRule = honorSwitchRule,
-            switchReason = switchReason
+            switchReason = switchReason,
+            experience = ServerMemory.experience(applicationContext)
         )
         resolution.persistActiveProfileId?.let { nextId ->
             settings = prefs.updateVpnSettings { it.copy(activeProfileId = nextId) }

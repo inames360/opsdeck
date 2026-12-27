@@ -36,14 +36,17 @@ import com.opsdeck.app.ui.theme.AppColors
 import com.opsdeck.app.vpn.AdBlockListManager
 import com.opsdeck.app.vpn.ConnectionApps
 import com.opsdeck.app.vpn.PerAppProxyMode
+import com.opsdeck.app.vpn.RouteStandIn
 import com.opsdeck.app.vpn.TrafficKind
 import com.opsdeck.app.vpn.TrafficRoute
+import com.opsdeck.app.vpn.VpnRuntimeSnapshot
 import com.opsdeck.app.vpn.VpnServerSwitchEngine
 import com.opsdeck.app.vpn.VpnSettings
 import com.opsdeck.app.vpn.VpnTunnelMode
 import com.opsdeck.app.vpn.appsOf
 import com.opsdeck.app.vpn.routeCountries
 import com.opsdeck.app.vpn.routeOf
+import com.opsdeck.app.vpn.routeWays
 import com.opsdeck.app.vpn.sendsRestDirect
 import com.opsdeck.app.vpn.usesTrafficRoutes
 import com.opsdeck.app.vpn.withPerAppMode
@@ -78,10 +81,13 @@ private fun targetName(target: String): String = when (target) {
     else -> countryName(target)
 }
 
-/** "AI → Japan · China → Direct", or Off. */
+/** "AI → Japan · China → Direct", or Off. While something stands in, only that: "AI → Singapore (for now)". */
 @Composable
-internal fun routesValue(settings: VpnSettings): String {
+internal fun routesValue(settings: VpnSettings, standIns: List<RouteStandIn> = emptyList()): String {
     if (!settings.usesTrafficRoutes) return stringResource(R.string.vpn_off)
+    if (standIns.isNotEmpty()) {
+        return standIns.map { "${stringResource(it.kind.titleRes)} → ${stringResource(R.string.vpn_route_for_now, targetName(it.via))}" }.joinToString(" · ")
+    }
     val own = TrafficKind.entries.map { settings.routeOf(it) }.filter { it.target.isNotEmpty() }
         .map { "${stringResource(it.kind.titleRes)} → ${targetName(it.target)}" }
     val rest = if (settings.sendsRestDirect) listOf("${stringResource(R.string.vpn_route_rest)} → ${stringResource(R.string.vpn_route_direct)}") else emptyList()
@@ -92,12 +98,32 @@ internal fun routesValue(settings: VpnSettings): String {
 internal fun routesDownText(countries: List<String>): String =
     stringResource(R.string.vpn_routes_down, countries.map { targetName(it) }.joinToString(", "))
 
+/** What does not work now and what stands in for it, or null when every route is as chosen. */
+@Composable
+internal fun routeTroubleText(status: VpnRuntimeSnapshot): String? {
+    val down = status.routesDown.takeIf { it.isNotEmpty() }?.let { routesDownText(it) }
+    val standIns = status.standIns.map {
+        val country = targetName(it.country)
+        val kind = stringResource(
+            when (it.kind) {
+                TrafficKind.AI -> R.string.vpn_route_ai
+                TrafficKind.HONG_KONG -> R.string.vpn_route_hk_traffic
+                TrafficKind.CHINA -> R.string.vpn_route_cn_traffic
+            }
+        )
+        if (it.via == TrafficRoute.DIRECT) stringResource(R.string.vpn_route_stand_in_direct, country, kind)
+        else stringResource(R.string.vpn_route_stand_in, country, kind, targetName(it.via))
+    }
+    return (listOfNotNull(down) + standIns).takeIf { it.isNotEmpty() }?.joinToString("\n")
+}
+
 /** Which way AI, Hong Kong and China leave. Every way out stays behind the ad blocking of the VPN. */
 internal fun LazyListScope.vpnRoutesPageItems(
     uiState: VpnUiState,
     adBlockOn: Boolean,
     selfPackage: String,
-    routesDown: List<String>,
+    /** Text of [routeTroubleText] while connected. */
+    trouble: String?,
     onChange: (VpnSettings) -> Unit,
     onEdit: (TrafficKind) -> Unit
 ) {
@@ -114,7 +140,7 @@ internal fun LazyListScope.vpnRoutesPageItems(
                     titleStyle = MaterialTheme.typography.titleSmall
                 )
             }
-            if (settings.trafficRoutesEnabled && routesDown.isNotEmpty()) PageNote(routesDownText(routesDown))
+            if (settings.trafficRoutesEnabled && trouble != null) PageNote(trouble)
             if (settings.trafficRoutesEnabled) RouteNotes(settings, onChange)
         }
     }
@@ -123,6 +149,26 @@ internal fun LazyListScope.vpnRoutesPageItems(
     TrafficKind.entries.forEach { kind ->
         item(key = "vpn_route_$kind") {
             RouteCard(settings, kind, appCount = settings.appsOf(kind, installed, selfPackage).size, onChange = onChange, onEdit = { onEdit(kind) })
+        }
+    }
+    if (TrafficKind.entries.any { settings.routeOf(it).country != null }) {
+        item(key = "vpn_route_only_chosen") {
+            AppCard(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)) {
+                SwitchRow(
+                    title = stringResource(R.string.vpn_route_only_chosen),
+                    subtitle = stringResource(
+                        when {
+                            settings.onlyChosenCountries -> R.string.vpn_route_only_chosen_on_hint
+                            settings.restDirect -> R.string.vpn_route_only_chosen_off_direct_hint
+                            else -> R.string.vpn_route_only_chosen_off_hint
+                        }
+                    ),
+                    checked = settings.onlyChosenCountries,
+                    onCheckedChange = { onChange(settings.copy(onlyChosenCountries = it)) },
+                    modifier = Modifier.padding(vertical = 4.dp),
+                    titleStyle = MaterialTheme.typography.titleSmall
+                )
+            }
         }
     }
     item(key = "vpn_route_rest") { RestCard(settings.restDirect) { onChange(settings.copy(restDirect = it)) } }
@@ -177,6 +223,8 @@ private fun RouteCard(settings: VpnSettings, kind: TrafficKind, appCount: Int, o
     // While everything else uses the VPN server too, this choice would be the same as "like all other traffic"
     val mainServer = listOf(TrafficRoute.MAIN_SERVER).filter { settings.restDirect || route.target == it }
     val lostCountry = route.country?.takeIf { it !in countries }
+    val main = settings.activeProfile
+    val hasStandIn = main != null && settings.routeWays(kind, main)?.let { it.options.isNotEmpty() || it.mayGoDirect } == true
     AppCard(contentPadding = PaddingValues(top = 16.dp, bottom = 4.dp)) {
         Column(Modifier.padding(horizontal = 16.dp)) {
             Text(stringResource(kind.titleRes), style = MaterialTheme.typography.titleSmall, color = AppColors.textPrimary)
@@ -194,9 +242,9 @@ private fun RouteCard(settings: VpnSettings, kind: TrafficKind, appCount: Int, o
             }
             if (lostCountry != null) {
                 Text(
-                    text = stringResource(R.string.vpn_route_no_server, targetName(lostCountry)),
+                    text = stringResource(if (hasStandIn) R.string.vpn_route_no_server_stand_in else R.string.vpn_route_no_server, targetName(lostCountry)),
                     style = MaterialTheme.typography.bodySmall,
-                    color = AppColors.danger
+                    color = if (hasStandIn) AppColors.textSecondary else AppColors.danger
                 )
             }
         }

@@ -405,6 +405,16 @@
     <string name="vpn_routes_use_all_apps">Use all apps</string>
     <string name="vpn_routes_note_android">Before Android 10 only sites are recognised, not apps.</string>
     <string name="vpn_routes_down">No connection to %1$s right now. Trying again by itself.</string>
+    <string name="vpn_route_stand_in">No server in %1$s answers. For now this uses %3$s: %2$s.</string>
+    <string name="vpn_route_stand_in_direct">No server in %1$s answers. For now this goes direct: %2$s.</string>
+    <string name="vpn_route_for_now">%1$s (for now)</string>
+    <string name="vpn_route_hk_traffic">Hong Kong sites and apps</string>
+    <string name="vpn_route_cn_traffic">Chinese sites and apps</string>
+    <string name="vpn_route_only_chosen">Only use the chosen countries</string>
+    <string name="vpn_route_only_chosen_on_hint">When no server in the chosen country works, this traffic is blocked.</string>
+    <string name="vpn_route_only_chosen_off_hint">When the chosen country does not answer, AI uses another country, and Hong Kong and China use the VPN server. It goes back by itself.</string>
+    <string name="vpn_route_only_chosen_off_direct_hint">When the chosen country does not answer, AI uses another country, and Hong Kong and China go direct. It goes back by itself.</string>
+    <string name="vpn_route_no_server_stand_in">No server in %1$s. This traffic uses its backup until you add one.</string>
     <string name="vpn_routes_note_untagged">No country set, so not used here: %1$s. Set the country with Edit in the menu of the server.</string>
     <string name="vpn_event_check">Tested</string>
     <string name="vpn_event_app_ended">Ended by Android</string>

@@ -220,13 +220,15 @@ object VpnServerSwitchEngine {
      *
      * @param settings Current user VPN settings (contains rule, preferredCountryCode, hysteresisMarginMs, profiles).
      * @param currentProfileId Currently connected (or requested) profile ID.
+     * @param experience Lets an unreliable server count as slower than it was measured.
      * @param measuredDelaysMs Map of `profileId -> realDelayMs` (`>0` = reachable, `<=0` = unreachable/failed).
      */
     fun evaluateSwitchRule(
         settings: VpnSettings,
         currentProfileId: String?,
         measuredDelaysMs: Map<String, Long>,
-        liveTunnelActive: Boolean = false
+        liveTunnelActive: Boolean = false,
+        experience: ServerExperience = ServerExperience()
     ): SwitchDecision {
         val synced = settings.profiles.filter { isSyncedProfile(it) }
         if (synced.isEmpty()) {
@@ -254,7 +256,11 @@ object VpnServerSwitchEngine {
                     val d = measuredDelaysMs[p.id] ?: DELAY_UNTESTED
                     if (d > 0L) p to d else null
                 }
-                .minByOrNull { it.second }
+                .minByOrNull { (server, ms) -> ms + experience.penaltyMs(server.id) }
+
+        /** How much better [other] is than the current server, reliability included. */
+        fun gainOf(other: Pair<VpnProfile, Long>): Long =
+            currentDelay + (current?.let { experience.penaltyMs(it.id) } ?: 0L) - other.second - experience.penaltyMs(other.first.id)
 
         val targetCountry = settings.preferredCountryCode.trim().uppercase()
         val countryProfiles = synced.filter { inferCountryCode(it) == targetCountry }
@@ -272,7 +278,7 @@ object VpnServerSwitchEngine {
                     )
                 } else {
                     val margin = if (current != null) liveSwitchJitterMarginMs(currentDelay) else 0L
-                    if (liveTunnelActive && isCurrentAllowed && current != null && currentDelay > 0L && best.first.id != current.id && (currentDelay - best.second) < margin) {
+                    if (liveTunnelActive && isCurrentAllowed && current != null && currentDelay > 0L && best.first.id != current.id && gainOf(best) < margin) {
                         SwitchDecision(
                             targetProfile = current,
                             shouldSwitch = false,
@@ -299,7 +305,7 @@ object VpnServerSwitchEngine {
                 val bestInCountry = fastestOf(countryProfiles)
                 if (bestInCountry != null) {
                     val margin = if (current != null) liveSwitchJitterMarginMs(currentDelay) else 0L
-                    if (liveTunnelActive && current != null && currentDelay > 0L && inferCountryCode(current) == targetCountry && bestInCountry.first.id != current.id && (currentDelay - bestInCountry.second) < margin) {
+                    if (liveTunnelActive && current != null && currentDelay > 0L && inferCountryCode(current) == targetCountry && bestInCountry.first.id != current.id && gainOf(bestInCountry) < margin) {
                         SwitchDecision(
                             targetProfile = current,
                             shouldSwitch = false,
@@ -377,7 +383,7 @@ object VpnServerSwitchEngine {
                 val bestInCountry = fastestOf(countryProfiles)
                 if (bestInCountry != null) {
                     val margin = if (current != null) liveSwitchJitterMarginMs(currentDelay) else 0L
-                    if (liveTunnelActive && current != null && currentDelay > 0L && inferCountryCode(current) == targetCountry && bestInCountry.first.id != current.id && (currentDelay - bestInCountry.second) < margin) {
+                    if (liveTunnelActive && current != null && currentDelay > 0L && inferCountryCode(current) == targetCountry && bestInCountry.first.id != current.id && gainOf(bestInCountry) < margin) {
                         SwitchDecision(
                             targetProfile = current,
                             shouldSwitch = false,
@@ -400,7 +406,7 @@ object VpnServerSwitchEngine {
                 } else {
                     val bestGlobal = fastestOf(allowed)
                     val margin = liveSwitchJitterMarginMs(currentDelay)
-                    if (bestGlobal != null && liveTunnelActive && current != null && isCurrentAllowed && currentDelay > 0L && bestGlobal.first.id != current.id && (currentDelay - bestGlobal.second) < margin) {
+                    if (bestGlobal != null && liveTunnelActive && current != null && isCurrentAllowed && currentDelay > 0L && bestGlobal.first.id != current.id && gainOf(bestGlobal) < margin) {
                         SwitchDecision(
                             targetProfile = current,
                             shouldSwitch = false,
@@ -446,12 +452,13 @@ object VpnServerSwitchEngine {
                             measuredDelaysMs = measuredDelaysMs
                         )
                     }
-                } else if (best != null && best.first.id != current.id && (currentDelay - best.second) >= margin) {
+                } else if (best != null && best.first.id != current.id && gainOf(best) >= margin) {
                     val gain = currentDelay - best.second
                     SwitchDecision(
                         targetProfile = best.first,
                         shouldSwitch = true,
-                        reason = "Smart Sticky: ${best.first.name} is ${gain} ms faster (${best.second} vs $currentDelay ms)",
+                        reason = if (gain > 0L) "Smart Sticky: ${best.first.name} is ${gain} ms faster (${best.second} vs $currentDelay ms)"
+                        else "Smart Sticky: ${best.first.name} is steadier than ${current.name}",
                         measuredDelaysMs = measuredDelaysMs
                     )
                 } else {

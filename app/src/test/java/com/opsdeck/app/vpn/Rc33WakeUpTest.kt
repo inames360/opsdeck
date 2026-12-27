@@ -61,16 +61,19 @@ class Rc33WakeUpTest {
         XrayCoreBridge.clearRecentProxyActivity()
     }
 
+    private var health: VpnHealth? = null
+    private var routes: VpnSettings.() -> VpnSettings = { this }
+
     private fun TestScope.coordinator(rule: VpnServerSwitchRule, interval: VpnAutoCheckInterval): VpnAutoSwitchCoordinator {
         val settings = VpnSettings(
             profiles = listOf(server("a"), server("b")), activeProfileId = "a", switchRule = rule, autoCheckIntervalMinutes = interval.minutes
-        )
+        ).routes()
         AppContainer.get(ctx).securityPreferences.saveVpnSettings(settings)
         return VpnAutoSwitchCoordinator(
             context = ctx, scope = backgroundScope, wakeSignal = wake, forceCheckRequested = AtomicBoolean(false),
             isNetworkDropDetected = { false }, clearNetworkDropDetected = {}, isUnderlyingNetworkAvailable = { true },
             currentSwitchRule = { rule }, isLiveSession = { true }, updateSessionState = { _, _ -> true },
-            applySessionHealth = { _, _ -> }, trackProbeEnter = {}, trackProbeExit = {}, onRequestImmediateCheck = {},
+            applySessionHealth = { _, change -> health = change(VpnRuntimeSnapshot()).health }, trackProbeEnter = {}, trackProbeExit = {}, onRequestImmediateCheck = {},
             onSwitchToProfile = { _, id, _ -> switches += id },
             clock = { base + slept + testScheduler.currentTime }, loadSettings = { settings },
             probeProfiles = { list, _ -> list.associate { it.id to (answers[it.id] ?: VpnServerSwitchEngine.DELAY_UNREACHABLE) } }
@@ -98,6 +101,33 @@ class Rc33WakeUpTest {
             liveMs = -1L
             sleepAndTurnScreenOn(night)
             assertEquals("$rule $interval", listOf("a"), switches)
+        }
+    }
+
+    @Test
+    fun `a dead main server is left alone while only the routes use servers`() {
+        fun switchesWith(target: String) = runTest {
+            switches.clear()
+            health = null
+            answers = mapOf("b" to 50L)
+            liveMs = -1L
+            routes = { copy(trafficRoutesEnabled = true, restDirect = true, trafficRoutes = listOf(TrafficRoute(TrafficKind.AI, target))) }
+            coordinator(VpnServerSwitchRule.MANUAL_FAILOVER, VpnAutoCheckInterval.THIRTY_MIN).launchAutoSwitchLoop("a", 1L, XrayCoreBridge.currentGeneration())
+            runCurrent()
+            sleepAndTurnScreenOn(night)
+        }
+        try {
+            OpsDeckVpnService.activeLocalHttpProxy = OpsDeckVpnService.LocalHttpProxyEndpoint(10809, restDirect = true)
+            switchesWith("JP")
+            assertEquals(emptyList<String>(), switches)
+            assertEquals(VpnHealth.OK, health)
+            switchesWith(TrafficRoute.MAIN_SERVER)
+            assertEquals("AI depends on it here", listOf("b"), switches)
+            OpsDeckVpnService.activeLocalHttpProxy = OpsDeckVpnService.LocalHttpProxyEndpoint(10809)
+            switchesWith("JP")
+            assertEquals("the running tunnel still sends everything there", listOf("b"), switches)
+        } finally {
+            OpsDeckVpnService.activeLocalHttpProxy = OpsDeckVpnService.LocalHttpProxyEndpoint(10809)
         }
     }
 

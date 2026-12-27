@@ -265,7 +265,8 @@ object VpnServiceRuntimeSupport {
         isAdBlockOnly: Boolean,
         honorSwitchRule: Boolean,
         switchReason: String,
-        nowMs: Long = System.currentTimeMillis()
+        nowMs: Long = System.currentTimeMillis(),
+        experience: ServerExperience = ServerExperience()
     ): InitialProfileResolution {
         if (isAdBlockOnly) {
             return InitialProfileResolution(
@@ -297,7 +298,8 @@ object VpnServiceRuntimeSupport {
                 val decision = VpnServerSwitchEngine.evaluateSwitchRule(
                     settings = settings,
                     currentProfileId = profile?.id,
-                    measuredDelaysMs = cachedDelays
+                    measuredDelaysMs = cachedDelays,
+                    experience = experience
                 )
                 val chosen = decision.targetProfile ?: profile
                 if (chosen != null) {

@@ -60,11 +60,11 @@ class TrafficRoutesTest {
     @Test
     fun `sites and apps take their own way out and ads are blocked before that`() {
         val config = config()
-        assertEquals("route-jp", config.exitOf("domain", "geosite:category-ai-!cn"))
-        assertEquals("route-hk-1", config.exitOf("domain", "domain:hk"))
-        assertEquals("route-hk-1", config.exitOf("ip", "geoip:hk"))
+        assertEquals("route-ai", config.exitOf("domain", "geosite:category-ai-!cn"))
+        assertEquals("route-hk", config.exitOf("domain", "domain:hk"))
+        assertEquals("route-hk", config.exitOf("ip", "geoip:hk"))
         assertEquals("direct", config.exitOf("domain", "geosite:cn"))
-        assertEquals("route-jp", config.exitOf("process", "10101"))
+        assertEquals("route-ai", config.exitOf("process", "10101"))
         assertEquals("direct", config.exitOf("process", "10102"))
         // Google Play services belongs to no AI app alone
         assertFalse(config.rules().any { it.has("process", "10007") })
@@ -79,17 +79,24 @@ class TrafficRoutesTest {
     }
 
     @Test
-    fun `the backup is the next best server of the same country and only the first one is checked`() {
+    fun `every server that can stand in is ready, and the app switches between them`() {
         val config = config()
         val outbounds = config.getAsJsonArray("outbounds").map { it.asJsonObject }.associateBy { it.get("tag").asString }
         fun address(tag: String) = outbounds.getValue(tag).getAsJsonObject("settings").get("address").asString
         assertEquals("proxy", config.getAsJsonArray("outbounds")[0].asJsonObject.get("tag").asString)
-        assertEquals("jp-fast.example.net", address("route-jp-1"))
-        assertEquals("jp-slow.example.net", address("route-jp-2"))
-        val balancer = config.getAsJsonObject("routing").getAsJsonArray("balancers").single().asJsonObject
-        assertEquals("route-jp-1", balancer.getAsJsonArray("selector").single().asString)
-        assertEquals("route-jp-2", balancer.get("fallbackTag").asString)
-        assertEquals("route-jp-1", config.getAsJsonObject("observatory").getAsJsonArray("subjectSelector").single().asString)
+        val fast = TrafficRouteTags.serverTag("jp-fast")
+        assertEquals("jp-fast.example.net", address(fast))
+        listOf("jp-slow", "jp-dead", "hk").forEach { assertEquals("$it.example.net", address(TrafficRouteTags.serverTag(it))) }
+        val balancers = config.getAsJsonObject("routing").getAsJsonArray("balancers").map { it.asJsonObject }.associateBy { it.get("tag").asString }
+        assertEquals(setOf("route-ai", "route-hk"), balancers.keys)
+        assertEquals(fast, balancers.getValue("route-ai").getAsJsonArray("selector").single().asString)
+        // The app tests the servers, so the core has no timer of its own
+        assertFalse(config.has("observatory"))
+        assertEquals("api", config.getAsJsonObject("api").get("tag").asString)
+        val rules = config.rules()
+        val control = rules.indexOfFirst { it.has("user", TrafficRouteTags.CONTROL_LOGIN) }
+        assertEquals("only the app's own login reaches the control interface", 1, rules.count { it.exit() == "api" })
+        assertTrue(control < rules.indexOfFirst { it.has("domain", "geosite:category-ads-all") })
         // The servers' own names are resolved outside the tunnel
         val bootstrap = config.getAsJsonObject("dns").getAsJsonArray("servers")[0].asJsonObject
         listOf("sg", "jp-fast", "jp-slow", "hk").forEach { assertTrue(it, bootstrap.has("domains", "full:$it.example.net")) }
@@ -97,26 +104,70 @@ class TrafficRoutesTest {
 
     @Test
     fun `the server in use is not connected to twice`() {
-        val config = config(settings.withRoute(TrafficRoute(TrafficKind.AI, "SG")))
+        val strict = settings.copy(onlyChosenCountries = true)
+        val config = config(strict.withRoute(TrafficRoute(TrafficKind.AI, "SG")).withRoute(TrafficRoute(TrafficKind.HONG_KONG, "")))
         assertEquals("proxy", config.exitOf("domain", "geosite:category-ai-!cn"))
-        assertFalse(config.has("observatory"))
+        assertFalse("nothing to switch", config.has("api"))
+    }
+
+    private fun waysOf(s: VpnSettings, kind: TrafficKind) = s.routeWays(kind, main)!!.let { ways -> ways.options.map { "${it.server.id} ${it.rank}" } to ways.mayGoDirect }
+
+    @Test
+    fun `AI moves on to countries that accept it and never to Hong Kong, China or an unknown one`() {
+        val s = settings.copy(profiles = settings.profiles + server("us", "US", 200L) + server("fr", "FR", 10L) + server("cn", "CN") + server("mystery", ""))
+        assertEquals(listOf("jp-fast 0", "jp-slow 0", "jp-dead 0", "sg 1", "us 1", "fr 2") to false, waysOf(s, TrafficKind.AI))
+        assertEquals("never direct, also where the rest is", false, waysOf(s.copy(restDirect = true), TrafficKind.AI).second)
+        val lost = config(s.withRoute(TrafficRoute(TrafficKind.AI, "KR")))
+        assertEquals("a country without a server uses the next one", "route-ai", lost.exitOf("domain", "geosite:category-ai-!cn"))
     }
 
     @Test
-    fun `without a server in the country the traffic is refused and never leaves elsewhere`() {
-        assertEquals("block", config(settings.withRoute(TrafficRoute(TrafficKind.AI, "US"))).exitOf("domain", "geosite:category-ai-!cn"))
+    fun `Hong Kong falls back to what all other traffic uses`() {
+        assertEquals(listOf("hk 0", "sg 1") to false, waysOf(settings, TrafficKind.HONG_KONG))
+        assertEquals(listOf("hk 0") to true, waysOf(settings.copy(restDirect = true), TrafficKind.HONG_KONG))
+    }
+
+    @Test
+    fun `only the chosen countries means that the traffic is refused and never leaves elsewhere`() {
+        val strict = settings.copy(onlyChosenCountries = true)
+        assertEquals(listOf("jp-fast 0", "jp-slow 0", "jp-dead 0") to false, waysOf(strict, TrafficKind.AI))
+        assertEquals(listOf("hk 0") to false, waysOf(strict.copy(restDirect = true), TrafficKind.HONG_KONG))
+        assertEquals("block", config(strict.withRoute(TrafficRoute(TrafficKind.AI, "US"))).exitOf("domain", "geosite:category-ai-!cn"))
+        assertFalse("old files allow the backups", FleetDataRepository.gson.fromJson("{}", VpnSettings::class.java).onlyChosenCountries)
+    }
+
+    @Test
+    fun `a server that often failed here comes after a slower steady one`() {
+        val at = Situation(isMobile = false, dayPart = 0)
+        var records = emptyMap<String, ServerRecord>()
+        repeat(6) { records = ServerMemory.withTests(records, at, mapOf("jp-fast" to if (it % 2 == 0) 40L else -2L, "jp-slow" to 90L), nowMs = 1_000L) }
+        fun first(situation: Situation) = settings.routeWays(TrafficKind.AI, main, ServerExperience(records, situation, 1_000L))!!.options[0].server.id
+        assertEquals("jp-slow", first(at))
+        assertEquals("nothing is known about mobile data", "jp-fast", first(at.copy(isMobile = true)))
+    }
+
+    @Test
+    fun `without a control login the core itself falls back to the second server`() {
+        val root = JsonParser.parseString(
+            XrayConfigBuilder.buildXrayConfigJson(vlessUri = main.vlessUri, trafficRoutes = settings.trafficRouteRules(main, emptyMap(), self))
+        ).asJsonObject
+        assertFalse(root.has("api"))
+        assertTrue(root.has("observatory"))
+        val ai = root.getAsJsonObject("routing").getAsJsonArray("balancers")[0].asJsonObject
+        assertEquals(TrafficRouteTags.serverTag("jp-slow"), ai.get("fallbackTag").asString)
+        assertFalse("no open proxy gets logins", root.getAsJsonArray("inbounds").toString().contains("route-"))
     }
 
     @Test
     fun `an allowed site keeps the way out of its kind`() {
         val config = config(allowed = listOf("openai.com", "shop.com.hk", "qq.com", "example.org"))
         fun exit(domain: String) = config.rules().first { it.has("domain", "domain:$domain") && !it.has("process") }.exit()
-        assertEquals("route-jp", exit("openai.com"))
-        assertEquals("route-hk-1", exit("shop.com.hk"))
+        assertEquals("route-ai", exit("openai.com"))
+        assertEquals("route-hk", exit("shop.com.hk"))
         assertEquals("direct", exit("qq.com"))
         assertEquals("proxy", exit("example.org"))
         // An app keeps its route on every allowed site
-        assertEquals("route-jp", config.rules().first { it.has("domain", "domain:example.org") && it.has("process", "10101") }.exit())
+        assertEquals("route-ai", config.rules().first { it.has("domain", "domain:example.org") && it.has("process", "10101") }.exit())
     }
 
     @Test
@@ -125,7 +176,7 @@ class TrafficRoutesTest {
         assertEquals(emptyList<String>(), s.routeOf(TrafficKind.CHINA).sites)
         val rules = config(s).rules()
         val own = rules.indexOfFirst { it.has("domain", "domain:example.hk") }
-        assertEquals("route-jp", rules[own].exit())
+        assertEquals("route-ai", rules[own].exit())
         assertTrue(own < rules.indexOfFirst { it.has("domain", "domain:hk") })
     }
 
@@ -161,7 +212,7 @@ class TrafficRoutesTest {
         assertFalse(off.toString().contains("route-") || off.toString().contains("process"))
         val proxy = config(tun = false)
         assertFalse(proxy.toString().contains("process"))
-        assertEquals("route-hk-1", proxy.exitOf("domain", "domain:hk"))
+        assertEquals("route-hk", proxy.exitOf("domain", "domain:hk"))
     }
 
     @Test

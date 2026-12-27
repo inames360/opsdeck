@@ -76,6 +76,7 @@ object PersistedStoreRegistry {
         x("ssl_certs_cache", "*", RUNTIME),
         x("ai_ssl_alert_dedup", "*", RUNTIME),
         x("opsdeck_vpn_latency_history", "*", RUNTIME),
+        x("opsdeck_vpn_server_memory", "*", "which servers were steady on this phone and its networks"),
         x("opsdeck_pending_ip_rotation", "*", "cloud IP change that is not finished yet"),
         x("opsdeck_metrics.db", "*", "metrics SQLite ($RUNTIME)"),
         x("files:logs", "*", "app log"),

@@ -154,6 +154,8 @@ data class VpnSettings(
     @SerializedName("trafficRoutes") val trafficRoutes: List<TrafficRoute>? = null,
     /** With the routes on: all other traffic goes direct, and only the kinds above use a server. */
     @SerializedName("restDirect") val restDirect: Boolean = false,
+    /** A kind of traffic never leaves from another country than the chosen one, even when no server there works. */
+    @SerializedName("onlyChosenCountries") val onlyChosenCountries: Boolean = false,
     /** Where the user is; null = never chosen. */
     @SerializedName("place") val place: VpnPlace? = null,
     /** The user's changed routes of the other places. */
@@ -257,8 +259,14 @@ data class VpnRuntimeSnapshot(
     val lanSocksPort: Int = 0,
     val lanHttpPort: Int = 0,
     /** Countries of "Different routes" that no server reaches now. */
-    val routesDown: List<String> = emptyList()
+    val routesDown: List<String> = emptyList(),
+    /** Kinds of traffic that take another way for now, because the chosen country does not answer. */
+    val standIns: List<RouteStandIn> = emptyList()
 )
+
+/** [kind] leaves by [via] for now: a country, [TrafficRoute.DIRECT] or [TrafficRoute.MAIN_SERVER]. */
+@Immutable
+data class RouteStandIn(val kind: TrafficKind, val country: String, val via: String)
 
 /** Built-in fleet VPN profiles = the ones bundled in this build's optional seed (empty in the public build). */
 val DEFAULT_FLEET_VPN_PROFILES: List<VpnProfile>

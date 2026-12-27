@@ -44,7 +44,7 @@ internal class VpnAutoSwitchCoordinator(
     private val probeProfiles: suspend (List<VpnProfile>, String) -> Map<String, Long> = { list, url ->
         VpnServerSwitchEngine.probeProfilesRealDelay(profiles = list, testUrl = url, activeConnectedProfileId = null)
     },
-    testRoute: (suspend (String) -> RouteAnswer)? = null
+    testOutbound: (suspend (String) -> RouteAnswer)? = null
 ) {
     private val routeChecker: VpnRouteChecker = run {
         val prefs by lazy { com.opsdeck.app.model.AppContainer.get(context).securityPreferences }
@@ -54,26 +54,45 @@ internal class VpnAutoSwitchCoordinator(
             prefs.updateVpnSettings { cur ->
                 cur.copy(profiles = cur.profiles.map { p -> measured[p.id]?.let { p.copy(lastRealDelayMs = it, lastDelayCheckedAtMs = at) } ?: p })
             }
+            ServerMemory.learn(context, measured, at)
         }
         val testServers: suspend (List<VpnProfile>) -> Map<String, Long> = { list ->
             probeProfiles(list, read().probeTestUrl.ifBlank { VpnServerSwitchEngine.DEFAULT_PROBE_URL })
         }
         val isScreenOn = { (context.getSystemService(Context.POWER_SERVICE) as? PowerManager)?.isInteractive ?: true }
-        if (testRoute == null) VpnRouteChecker(clock, isScreenOn, isUnderlyingNetworkAvailable, read, saveDelays, testServers)
-        else VpnRouteChecker(clock, isScreenOn, isUnderlyingNetworkAvailable, read, saveDelays, testServers, testRoute)
+        val learnLost: (String) -> Unit = { ServerMemory.learnLost(context, it, clock()) }
+        val experience = { ServerMemory.experience(context, clock()) }
+        if (testOutbound == null) VpnRouteChecker(
+            clock, isScreenOn, isUnderlyingNetworkAvailable, read, saveDelays, testServers, learnLost = learnLost, experience = experience
+        )
+        else VpnRouteChecker(clock, isScreenOn, isUnderlyingNetworkAvailable, read, saveDelays, testServers, testOutbound, learnLost = learnLost, experience = experience)
     }
 
     private var shownRoutesDown: List<String> = emptyList()
 
     private suspend fun checkRoutes(activeProfileId: String, sessionId: Long, requests: Channel<Boolean>) = routeChecker.run(
         activeProfileId, requests,
-        showDown = { down ->
+        show = { (down, standIns) ->
             if (down != shownRoutesDown) VpnEventTimeline.record(
                 kind = if (down.isEmpty()) VpnEventKind.CHECK else VpnEventKind.WATCHDOG,
                 detail = if (down.isEmpty()) "All routes work again" else "No connection on the route to ${down.joinToString(", ")}"
             )
             shownRoutesDown = down
-            updateSessionState(sessionId) { if (it.routesDown == down) it else it.copy(routesDown = down) }
+            updateSessionState(sessionId) {
+                if (it.routesDown == down && it.standIns == standIns) it else it.copy(routesDown = down, standIns = standIns)
+            }
+        },
+        onMoved = { move ->
+            val way = move.to
+            VpnEventTimeline.record(
+                kind = VpnEventKind.FAILOVER,
+                profileName = way?.server?.name.orEmpty(),
+                detail = "${move.kind.label}: " + when {
+                    way == null -> "${move.country} does not answer, going direct for now"
+                    way.rank == 0 -> "using ${move.country} (${way.server.name})"
+                    else -> "${move.country} does not answer, using this server for now"
+                }
+            )
         },
         restart = { server, country, delayMs ->
             VpnEventTimeline.record(
@@ -90,6 +109,10 @@ internal class VpnAutoSwitchCoordinator(
 
     /** What the user asked for. A change is acted on at once instead of at the next interval. */
     private data class Wish(val rule: VpnServerSwitchRule, val country: String, val skipHkCn: Boolean)
+
+    /** Both the running tunnel and the settings send nothing to the VPN server in use, see [usesMainServer]. */
+    private fun runsWithoutMainServer(settings: VpnSettings): Boolean =
+        OpsDeckVpnService.activeLocalHttpProxy.restDirect && !settings.usesMainServer
 
     private fun VpnSettings.wish() = Wish(
         switchRule, if (switchRule.usesCountry) preferredCountryCode.trim().uppercase() else "", autoSwitchSkipHkCn
@@ -306,6 +329,16 @@ internal class VpnAutoSwitchCoordinator(
                     continue
                 }
 
+                if (runsWithoutMainServer(settings)) {
+                    // Nothing depends on this server: the routes are checked on their own, and switching would only cut
+                    // the traffic that goes direct
+                    lastCheckAtMs = now
+                    lastLiveCheckAtMs = now
+                    trafficVerified(isNewSituation)
+                    applySessionHealth(sessionId) { it.copy(lastAutoCheckMs = now, switchRule = settings.switchRule, health = VpnHealth.OK) }
+                    continue
+                }
+
                 fun noteResult(ms: Long) {
                     if (!isActive || !isLiveSession(sessionId)) return
                     val why = when {
@@ -337,7 +370,11 @@ internal class VpnAutoSwitchCoordinator(
                     return -1L
                 }
 
-                suspend fun measureLiveResilient(): Long = testLive().also(::noteResult)
+                suspend fun measureLiveResilient(): Long = testLive().also {
+                    noteResult(it)
+                    // Another server may have gone down together with this one
+                    if (it <= 0L) routeRequests.trySend(isNewSituation)
+                }
 
                 trackProbeEnter()
                 try {
@@ -468,7 +505,8 @@ internal class VpnAutoSwitchCoordinator(
                         settings = settings,
                         currentProfileId = activeProfileId,
                         measuredDelaysMs = measured,
-                        liveTunnelActive = true
+                        liveTunnelActive = true,
+                        experience = ServerMemory.experience(context, clock())
                     )
 
                     val checkedAt = clock()
@@ -558,9 +596,11 @@ internal class VpnAutoSwitchCoordinator(
         rule: VpnServerSwitchRule,
         coreGeneration: Long
     ): Job = scope.launch {
-        if (VpnHealthPolicy.shouldSkipProxyFailover(profileId)) {
+        val settingsAtStart = (loadSettings ?: { com.opsdeck.app.model.AppContainer.get(context).securityPreferences.loadVpnSettings() })()
+        if (VpnHealthPolicy.shouldSkipProxyFailover(profileId) || runsWithoutMainServer(settingsAtStart)) {
+            val isOnline = VpnHealthPolicy.shouldSkipProxyFailover(profileId) || isUnderlyingNetworkAvailable()
             applySessionHealth(sessionId) {
-                it.copy(lastAutoCheckMs = System.currentTimeMillis(), health = VpnHealth.OK)
+                it.copy(lastAutoCheckMs = System.currentTimeMillis(), health = if (isOnline) VpnHealth.OK else VpnHealth.DEGRADED)
             }
             return@launch
         }

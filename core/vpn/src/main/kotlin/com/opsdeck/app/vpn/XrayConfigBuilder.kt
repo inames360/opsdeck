@@ -279,7 +279,7 @@ object XrayConfigBuilder {
             throw IllegalArgumentException(reason)
         }
 
-        val routes = TrafficRouteSections(trafficRoutes)
+        val routes = TrafficRouteSections(trafficRoutes, isControlled = localHttpProxyUser.isNotEmpty())
         val plan = VpnRoutePlan(
             serverAddresses = XrayOutboundBuilder.serverAddresses(parsed),
             routingMode = routingMode,
@@ -322,7 +322,7 @@ object XrayConfigBuilder {
             }
             // Always keep lightweight loopback HTTP proxy listening so in-app API calls
             // (GCP Re-IP, Tailscale ACL, Cloudflare DNS, GitHub AdBlock lists) can tunnel through Xray behind China GFW
-            add(XrayConfigSections.httpInbound(localHttpProxyPort, proxyListen, listOf(localHttpProxyUser, localSshProxyUser) + routes.checkLogins.filter { localHttpProxyUser.isNotEmpty() }, localHttpProxyPassword))
+            add(XrayConfigSections.httpInbound(localHttpProxyPort, proxyListen, listOf(localHttpProxyUser, localSshProxyUser) + routes.checkLogins, localHttpProxyPassword))
             if (allowLanProxy && enableTunInbound) {
                 XrayAdBlockConfigSupport.buildLanProxyInbounds(lanSocksPort, lanHttpPort).forEach { add(it) }
             }
