@@ -84,11 +84,16 @@ internal fun routesValue(settings: VpnSettings): String {
         .map { "${stringResource(it.kind.titleRes)} → ${targetName(it.target)}" }.joinToString(" · ")
 }
 
+@Composable
+internal fun routesDownText(countries: List<String>): String =
+    stringResource(R.string.vpn_routes_down, countries.map { targetName(it) }.joinToString(", "))
+
 /** Which way AI, Hong Kong and China leave. Every way out stays behind the ad blocking of the VPN. */
 internal fun LazyListScope.vpnRoutesPageItems(
     uiState: VpnUiState,
     adBlockOn: Boolean,
     selfPackage: String,
+    routesDown: List<String>,
     onChange: (VpnSettings) -> Unit,
     onEdit: (TrafficKind) -> Unit
 ) {
@@ -105,6 +110,7 @@ internal fun LazyListScope.vpnRoutesPageItems(
                     titleStyle = MaterialTheme.typography.titleSmall
                 )
             }
+            if (settings.trafficRoutesEnabled && routesDown.isNotEmpty()) PageNote(routesDownText(routesDown))
             if (settings.trafficRoutesEnabled) RouteNotes(settings, onChange)
         }
     }

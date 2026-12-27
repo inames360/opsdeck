@@ -111,6 +111,7 @@ internal class VpnRoutePlan(
     /** Rules in the order Xray tries them. [hasBlockedDomains]: the ad domain list is not empty. */
     fun routingRules(hasBlockedDomains: Boolean): JsonArray = JsonArray().apply {
         if (tunInbound) add(XrayConfigSections.tunDnsRule())
+        routes.checkRules().forEach { add(it) }
         if (allowLanProxy) {
             val lanInbounds = if (tunInbound) listOf("lan-socks-in", "lan-http-in") else listOf("socks-in", "http-in")
             XrayAdBlockConfigSupport.buildLanLoopbackGuardRules(lanInbounds).forEach { add(it) }

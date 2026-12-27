@@ -5,6 +5,12 @@ All notable changes to OpsDeck are documented here. Versions follow `MAJOR.MINOR
 stage*100 + N` (stage 0 = pre, 1 = rc, 2 = final). Pre-releases up to 1.0.0-pre.99 used
 `major*1_000_000 + minor*10_000 + patch*100 + N`, which had no room after pre.99.
 
+## 1.0.0-rc.34 (versionCode 10000134) — 2026-12-27 — RELEASE CANDIDATE
+The servers of "Different routes" are now checked and repaired like the main one. Saved settings and configuration files stay as they are. Checked in tests and with the same Xray version on a computer, not on a physical device.
+- Different routes: when you use the phone after a pause, change the network or the VPN tests its server, each route is tested through its own server too. Before, a dead connection to the server for AI or Hong Kong left those apps offline while the VPN looked fine.
+- Different routes: if a server answers but its route has no traffic, the VPN connects again by itself. If the first server is down, another one in the same country takes over.
+- Different routes: a country that no server reaches is named on the VPN tab, and the test is repeated until it works again.
+
 ## 1.0.0-rc.33 (versionCode 10000133) — 2026-12-27 — RELEASE CANDIDATE
 No internet after a night with the VPN on, and the findings of an audit of the VPN, its routes, running in the background and ad blocking. Saved settings and configuration files stay as they are. Checked in tests and with the same Xray version on a computer, not on a physical device.
 - VPN: it comes back after an app update if it was on. Before, Android ended it for the update and nothing started it again.

@@ -54,6 +54,9 @@ class TrafficRoutesTest {
         assertEquals("SG", changed.withTrafficRoutes(false).withTrafficRoutes(true).routeOf(TrafficKind.AI).target)
     }
 
+    /** Carries only the app's own test of a route, never the traffic of an app. */
+    private fun JsonObject.isRouteCheck() = has("user") && getAsJsonArray("user").single().asString.startsWith(TrafficRouteTags.PREFIX)
+
     @Test
     fun `sites and apps take their own way out and ads are blocked before that`() {
         val config = config()
@@ -68,7 +71,7 @@ class TrafficRoutesTest {
 
         val rules = config.rules()
         val ads = rules.indexOfFirst { it.exit() == "block" && it.has("domain", "geosite:category-ads-all") }
-        val firstRoute = rules.indexOfFirst { it.exit().startsWith("route-") || it.has("process", "10102") }
+        val firstRoute = rules.indexOfFirst { (it.exit().startsWith("route-") && !it.isRouteCheck()) || it.has("process", "10102") }
         assertTrue("$ads < $firstRoute", ads in 0 until firstRoute)
         assertTrue(rules.indexOfFirst { it.has("domain", "geosite:google") } < rules.indexOfFirst { it.has("ip", "geoip:hk") })
         assertTrue(rules.indexOfFirst { it.has("user", "ssh") } < firstRoute)

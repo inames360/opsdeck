@@ -247,7 +247,9 @@ data class VpnRuntimeSnapshot(
     val sessionId: Long = 0L,
     /** Active LAN/Hotspot proxy ports when `allowLanProxy` is enabled; 0 when loopback-only. */
     val lanSocksPort: Int = 0,
-    val lanHttpPort: Int = 0
+    val lanHttpPort: Int = 0,
+    /** Countries of "Different routes" that no server reaches now. */
+    val routesDown: List<String> = emptyList()
 )
 
 /** Built-in fleet VPN profiles = the ones bundled in this build's optional seed (empty in the public build). */

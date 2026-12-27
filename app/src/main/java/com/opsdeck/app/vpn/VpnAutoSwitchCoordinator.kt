@@ -43,8 +43,38 @@ internal class VpnAutoSwitchCoordinator(
     private val loadSettings: (() -> VpnSettings)? = null,
     private val probeProfiles: suspend (List<VpnProfile>, String) -> Map<String, Long> = { list, url ->
         VpnServerSwitchEngine.probeProfilesRealDelay(profiles = list, testUrl = url, activeConnectedProfileId = null)
-    }
+    },
+    testRoute: (suspend (String) -> RouteAnswer)? = null
 ) {
+    private val routeChecker: VpnRouteChecker = run {
+        val prefs by lazy { com.opsdeck.app.model.AppContainer.get(context).securityPreferences }
+        val read = loadSettings ?: { prefs.loadVpnSettings() }
+        val saveDelays: (Map<String, Long>) -> Unit = { measured ->
+            val at = clock()
+            prefs.updateVpnSettings { cur ->
+                cur.copy(profiles = cur.profiles.map { p -> measured[p.id]?.let { p.copy(lastRealDelayMs = it, lastDelayCheckedAtMs = at) } ?: p })
+            }
+        }
+        val testServers: suspend (List<VpnProfile>) -> Map<String, Long> = { list ->
+            probeProfiles(list, read().probeTestUrl.ifBlank { VpnServerSwitchEngine.DEFAULT_PROBE_URL })
+        }
+        val isScreenOn = { (context.getSystemService(Context.POWER_SERVICE) as? PowerManager)?.isInteractive ?: true }
+        if (testRoute == null) VpnRouteChecker(clock, isScreenOn, isUnderlyingNetworkAvailable, read, saveDelays, testServers)
+        else VpnRouteChecker(clock, isScreenOn, isUnderlyingNetworkAvailable, read, saveDelays, testServers, testRoute)
+    }
+
+    private suspend fun checkRoutes(activeProfileId: String, sessionId: Long, requests: Channel<Boolean>) = routeChecker.run(
+        activeProfileId, requests,
+        showDown = { down -> updateSessionState(sessionId) { if (it.routesDown == down) it else it.copy(routesDown = down) } },
+        restart = { server, country, delayMs ->
+            VpnEventTimeline.record(
+                kind = VpnEventKind.WATCHDOG,
+                profileName = server.name,
+                detail = "No traffic on the route to $country, but this server answers ($delayMs ms): connecting again"
+            )
+            onSwitchToProfile(sessionId, activeProfileId, "")
+        }
+    )
 
     @Volatile
     internal var lastAutoSwitchAtMs: Long = 0L
@@ -107,6 +137,8 @@ internal class VpnAutoSwitchCoordinator(
             return kotlinx.coroutines.Job().apply { complete() }
         }
         return scope.launch {
+            val routeRequests = Channel<Boolean>(Channel.CONFLATED)
+            val routeChecks = launch { checkRoutes(activeProfileId, sessionId, routeRequests) }
             var failedRounds = 0
             // When the last check found no traffic; 0 = nothing to retry. Retries do not wait for the user's interval.
             var retryFromMs = 0L
@@ -114,7 +146,10 @@ internal class VpnAutoSwitchCoordinator(
                 failedRounds = (failedRounds + 1).coerceAtMost(10)
                 retryFromMs = clock()
             }
-            fun trafficVerified() {
+            fun trafficVerified(isNewSituation: Boolean) {
+                if (isNewSituation || (context.getSystemService(Context.POWER_SERVICE) as? PowerManager)?.isInteractive != false) {
+                    routeRequests.trySend(isNewSituation)
+                }
                 failedRounds = 0
                 retryFromMs = 0L
                 onTrafficVerified()
@@ -292,7 +327,7 @@ internal class VpnAutoSwitchCoordinator(
                         val cooldownEnd = lastAutoSwitchAtMs + VpnHealthPolicy.SWITCH_COOLDOWN_MS
                         if (liveMs > 0L) {
                             deferredFailoverDueAtMs = 0L
-                            trafficVerified()
+                            trafficVerified(isNewSituation)
                         } else if (settings.switchRule.usesPeriodicCheck && lastAutoSwitchAtMs > 0L && cooldownEnd > now) {
                             deferredFailoverDueAtMs = cooldownEnd
                         } else {
@@ -316,7 +351,7 @@ internal class VpnAutoSwitchCoordinator(
                         val aliveMs = measureLiveResilient()
                         if (aliveMs > 0L) {
                             deferredFailoverDueAtMs = 0L
-                            trafficVerified()
+                            trafficVerified(isNewSituation)
                             applySessionHealth(sessionId) {
                                 it.copy(lastDelayMs = aliveMs, lastAutoCheckMs = now, health = VpnHealth.OK)
                             }
@@ -330,7 +365,7 @@ internal class VpnAutoSwitchCoordinator(
                     val normalizedLive = if (liveDelay > 0L) liveDelay else VpnServerSwitchEngine.DELAY_UNREACHABLE
                     if (normalizedLive > 0L) {
                         deferredFailoverDueAtMs = 0L
-                        trafficVerified()
+                        trafficVerified(isNewSituation)
                     }
 
                     // While the current tunnel is healthy, don't test all servers with the screen off or in battery saver
@@ -475,6 +510,7 @@ internal class VpnAutoSwitchCoordinator(
                     trackProbeExit()
                 }
             }
+            routeChecks.cancel()
         }
     }
 

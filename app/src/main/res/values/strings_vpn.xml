@@ -404,5 +404,6 @@
     <string name="vpn_routes_note_apps">Some apps skip the VPN on the Apps page. They get no ad blocking and no route.</string>
     <string name="vpn_routes_use_all_apps">Use all apps</string>
     <string name="vpn_routes_note_android">Before Android 10 only sites are recognised, not apps.</string>
+    <string name="vpn_routes_down">No connection to %1$s right now. Trying again by itself.</string>
     <string name="vpn_routes_note_untagged">No country set, so not used here: %1$s. Set the country with Edit in the menu of the server.</string>
 </resources>

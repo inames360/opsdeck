@@ -404,5 +404,6 @@
     <string name="vpn_routes_note_apps">有些 App 在「App」頁設定為不經過 VPN，它們不會封鎖廣告，也不會分流。</string>
     <string name="vpn_routes_use_all_apps">使用所有 App</string>
     <string name="vpn_routes_note_android">Android 10 以下只能辨認網站，不能辨認 App。</string>
+    <string name="vpn_routes_down">%1$s 目前無法連線，會自動重試。</string>
     <string name="vpn_routes_note_untagged">以下伺服器未設定國家，因此不能用於分流：%1$s。請在伺服器選單點編輯來設定國家。</string>
 </resources>
