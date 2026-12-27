@@ -30,6 +30,12 @@ internal object XrayServerRules {
         if (cfg.network.trim().lowercase() in setOf("xhttp", "splithttp") && cfg.xhttpMode.trim().lowercase() !in XHTTP_MODES) {
             return "Unsupported XHTTP mode '${cfg.xhttpMode}'"
         }
+        if (cfg.network.trim().lowercase() in setOf("xhttp", "splithttp") && cfg.xhttpExtraJson.isNotBlank()) {
+            val extra = XrayOutboundBuilder.xhttpExtra(cfg)
+            if (extra == null || listOf("xmux", "headers", "downloadSettings").any { extra.has(it) && !extra.get(it).isJsonObject }) {
+                return "The XHTTP settings (extra) of the link are damaged"
+            }
+        }
         val isPlain = security == "none" && (proto == "trojan" || (proto == "vless" && encryption == "none"))
         if (isPlain && !isPrivateAddress(cfg.address)) {
             return "Xray no longer connects without TLS or REALITY to a server on the internet. Turn on TLS on the server and in this profile"

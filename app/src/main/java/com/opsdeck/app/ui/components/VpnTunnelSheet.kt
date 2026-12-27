@@ -767,7 +767,12 @@ fun VpnControlPanel(
         showRecoverySheet = showRecoverySheet,
         showSniTesterDialog = showSniTesterDialog,
         onOpenProxyDialogForNode = onOpenProxyDialogForNode,
-        onRequestConnect = { profileId, honorSwitchRule -> requestConnect(profileId, honorSwitchRule = honorSwitchRule) },
+        // Neither the recovery page nor a saved edit chooses another server or ends Ads only
+        onReconnect = { profileId ->
+            val live = OpsDeckVpnService.state.value.state
+            if (live == VpnConnectionState.CONNECTED || live == VpnConnectionState.CONNECTING) applyPendingChanges()
+            else requestConnect(profileId, honorSwitchRule = false, isRestart = true)
+        },
         onDismissEditor = {
             isAddingNewProfile = false
             editingProfile = null

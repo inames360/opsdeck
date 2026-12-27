@@ -432,7 +432,7 @@ object AdBlockListManager {
     internal fun cacheFileForListId(context: Context, listId: String): File =
         cacheFileForId(context, listId)
 
-    private fun cacheFileForId(context: Context, listId: String): File =
+    internal fun cacheFileForId(context: Context, listId: String): File =
         File(cacheDir(context), "${listId.replace(SAFE_LIST_ID_REGEX, "_")}.domains")
 
     fun customListId(url: String): String {
@@ -450,7 +450,17 @@ object AdBlockListManager {
         enabledListIds: List<String>,
         customUrls: List<String> = emptyList(),
         geositeAdsEnabled: Boolean = true
-    ): Boolean {
+    ): Boolean = outdatedRemoteListIds(context, enabledListIds, customUrls, geositeAdsEnabled).isNotEmpty()
+
+    /** The lists to fetch again because of their format. One that failed a short time ago waits like a missing one. */
+    internal fun outdatedRemoteListIds(
+        context: Context,
+        enabledListIds: List<String>,
+        customUrls: List<String> = emptyList(),
+        geositeAdsEnabled: Boolean = true,
+        nowMs: Long = System.currentTimeMillis()
+    ): List<String> = buildList {
+        val attempts = AdBlockListAttempts.read(context)
         val expectedHeader = "$META_FORMAT_PREFIX$CACHE_FORMAT_VERSION"
         val downloadableIds = BUILTIN_LISTS.filter { it.id in enabledListIds && it.url.isNotBlank() }.map { it.id }
         val customIds = customUrls.filter { it.isNotBlank() }.map { customListId(it) }
@@ -469,10 +479,10 @@ object AdBlockListManager {
                     }
                 }
             }
-            if (formatLine != expectedHeader) return true
-            if (!geositeAdsEnabled && geositeDedupedLine != "${META_GEOSITE_DEDUPED_PREFIX}0") return true
+            val isOutdated = formatLine != expectedHeader ||
+                (!geositeAdsEnabled && geositeDedupedLine != "${META_GEOSITE_DEDUPED_PREFIX}0")
+            if (isOutdated && !AdBlockListAttempts.failedRecently(attempts[id], nowMs)) add(id)
         }
-        return false
     }
 
     /** True when an enabled remote list has no cache and did not fail in the last 12 h (see [AdBlockListAttempts]). */

@@ -358,6 +358,25 @@ object XrayOutboundBuilder {
         addProperty("hKeepAlivePeriod", HTTP3_KEEPALIVE_SECONDS)
     }
 
+    /** The `extra` object of an XHTTP link, or null when there is none or it is not a JSON object. */
+    fun xhttpExtra(cfg: ParsedVlessConfig): JsonObject? {
+        if (cfg.xhttpExtraJson.isBlank()) return null
+        return runCatching { JsonParser.parseString(cfg.xhttpExtraJson.trim()) }.getOrNull()?.takeIf { it.isJsonObject }?.asJsonObject
+    }
+
+    /** Every address the app itself connects to for this server; XHTTP can download from a second one. */
+    fun serverAddresses(cfg: ParsedVlessConfig): List<String> {
+        val download = xhttpExtra(cfg)?.get("downloadSettings")?.takeIf { it.isJsonObject }?.asJsonObject
+        val address = download?.get("address")?.takeIf { it.isJsonPrimitive }?.asString.orEmpty().trim()
+        return listOf(cfg.address) + listOf(address).filter { it.isNotEmpty() }
+    }
+
+    /** True when the server is reached over UDP only, so that a TCP connection to it says nothing. */
+    fun usesOnlyHttp3(cfg: ParsedVlessConfig): Boolean =
+        cfg.network.trim().lowercase() in setOf("xhttp", "splithttp") &&
+            cfg.security.trim().equals("tls", ignoreCase = true) &&
+            cfg.alpn.trim().equals("h3", ignoreCase = true)
+
     fun buildStreamSettings(cfg: ParsedVlessConfig): JsonObject = JsonObject().apply {
         val rawNet = cfg.network.trim().lowercase().ifEmpty { "raw" }
         val normalizedNetwork = when (rawNet) {
@@ -397,6 +416,7 @@ object XrayOutboundBuilder {
                     // Xray refuses to start with "allowInsecure"; pinning replaces it for self-signed certificates
                     if (cfg.pinnedCertSha256.isNotBlank()) addProperty("pinnedPeerCertSha256", cfg.pinnedCertSha256.trim())
                     if (cfg.verifyCertName.isNotBlank()) addProperty("verifyPeerCertByName", cfg.verifyCertName.trim())
+                    if (cfg.echConfigList.isNotBlank()) addProperty("echConfigList", cfg.echConfigList.trim())
                 })
             }
         }
@@ -407,7 +427,12 @@ object XrayOutboundBuilder {
                     addProperty("path", normalizePath(cfg.path, "/xhttp"))
                     if (cleanHostHeader.isNotEmpty()) addProperty("host", cleanHostHeader)
                     addProperty("mode", cfg.xhttpMode.trim().lowercase().ifEmpty { "auto" })
-                    if (cfg.alpn.trim().equals("h3", ignoreCase = true)) add("xmux", http3ConnectionReuse())
+                    val extra = xhttpExtra(cfg)
+                    // Xray reads the connection reuse from "extra" alone as soon as there is one
+                    if (cfg.alpn.trim().equals("h3", ignoreCase = true) && extra?.has("xmux") != true) {
+                        (extra ?: this).add("xmux", http3ConnectionReuse())
+                    }
+                    if (extra != null) add("extra", extra)
                 })
                 // Requests share a few connections; this drops one that stops answering
                 sockopt.addProperty("tcpUserTimeout", XHTTP_DEAD_LINK_TIMEOUT_MS)

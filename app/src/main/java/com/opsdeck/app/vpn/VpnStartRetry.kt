@@ -55,6 +55,19 @@ internal class VpnStartRetry(
         if (attempt.unattended) notifyStopped(snapshot.statusMessage)
     }
 
+    /** A running VPN whose core keeps stopping is turned off, and a notification says so. */
+    fun giveUp(reason: String, running: VpnRuntimeSnapshot) {
+        releaseTraffic()
+        requests.coreStartFailed(requests.latestStartId, VpnRuntimeSnapshot(
+            state = VpnConnectionState.ERROR,
+            activeProfileId = running.activeProfileId,
+            activeProfileName = running.activeProfileName,
+            statusMessage = "$reason Tap Connect to try again.",
+            coreVersion = running.coreVersion
+        ))
+        notifyStopped(reason)
+    }
+
     companion object {
         private const val TAG = "VpnStartRetry"
         internal val RETRY_DELAYS_MS = listOf(5_000L, 30_000L, 120_000L)

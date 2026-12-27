@@ -49,7 +49,11 @@ data class ParsedVlessConfig(
     /** Comma-separated names to verify the certificate against instead of the SNI (`vcn`). */
     val verifyCertName: String = "",
     /** Shadowsocks SIP003 plugin (`plugin=`). Kept so the user is told: Xray has no plugin support. */
-    val plugin: String = ""
+    val plugin: String = "",
+    /** More XHTTP settings as a JSON object (`extra`), needed by servers with their own padding or download path. */
+    val xhttpExtraJson: String = "",
+    /** Encrypted Client Hello: the keys in Base64, or the DNS server to ask for them (`ech`). */
+    val echConfigList: String = ""
 )
 
 object XrayConfigBuilder {
@@ -275,7 +279,7 @@ object XrayConfigBuilder {
 
         val routes = TrafficRouteSections(trafficRoutes)
         val plan = VpnRoutePlan(
-            serverAddress = parsed.address,
+            serverAddresses = XrayOutboundBuilder.serverAddresses(parsed),
             routingMode = routingMode,
             bypassGeoIpCountries = bypassGeoIpCountries,
             hasGeoData = hasGeoData,
@@ -309,7 +313,7 @@ object XrayConfigBuilder {
 
         val proxyListen = if (allowLanProxy && !enableTunInbound) "0.0.0.0" else "127.0.0.1"
         root.add("inbounds", JsonArray().apply {
-            if (enableTunInbound) add(XrayConfigSections.tunInbound(tunMtu))
+            if (enableTunInbound) add(XrayConfigSections.tunInbound(tunMtu, keepLanAddresses = routingMode.bypassesLan))
             if (!enableTunInbound || !lowPowerMode) {
                 add(XrayConfigSections.socksInbound(localSocksProxyPort, proxyListen, localHttpProxyUser, localHttpProxyPassword))
             }

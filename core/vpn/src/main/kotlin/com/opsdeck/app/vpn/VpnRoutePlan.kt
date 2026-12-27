@@ -10,7 +10,7 @@ import com.google.gson.JsonPrimitive
  * is asked for, outside the tunnel.
  */
 internal class VpnRoutePlan(
-    serverAddress: String,
+    serverAddresses: List<String>,
     private val routingMode: VpnRoutingMode,
     bypassGeoIpCountries: List<String>,
     private val hasGeoData: Boolean,
@@ -43,7 +43,7 @@ internal class VpnRoutePlan(
     private val aiSites = (if (hasGeoData) listOf(AI_SITES) else emptyList()) + AiCatalog.SITES.map { "domain:$it" }
 
     /** The servers' own names, where they are not IP addresses. They have to be resolved outside the tunnel. */
-    private val serverNames: List<String> = (listOf(serverAddress) + routes.serverAddresses).map { it.trim().lowercase() }.distinct().filter { host ->
+    private val serverNames: List<String> = (serverAddresses + routes.serverAddresses).map { it.trim().lowercase() }.distinct().filter { host ->
         host.isNotEmpty() && !host.contains(":") && !host.matches(Regex("""^\d+\.\d+\.\d+\.\d+$"""))
     }
 

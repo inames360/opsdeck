@@ -351,7 +351,7 @@ object FleetWorkScheduler {
             }
             val upgradeRequest = OneTimeWorkRequestBuilder<AdBlockRefreshWorker>()
                 .setConstraints(oneTimeConstraints)
-                .setInputData(workDataOf(AdBlockRefreshWorker.KEY_ONLY_MISSING to !outdated))
+                .setInputData(workDataOf(AdBlockRefreshWorker.KEY_ONLY_MISSING to true))
                 .setBackoffCriteria(
                     BackoffPolicy.EXPONENTIAL,
                     INITIAL_BACKOFF_SECONDS,

@@ -92,6 +92,41 @@ data class PortScanResult(
     val statusText: String
 )
 
+private val COMMON_PORTS = listOf(
+    21 to "FTP File Transfer",
+    22 to "SSH (Standard)",
+    25 to "SMTP Mail",
+    53 to "DNS Name Resolution",
+    80 to "HTTP Ingress",
+    110 to "POP3 Mail",
+    143 to "IMAP Mail",
+    443 to "HTTPS / Xray REALITY",
+    465 to "SMTPS Secure Mail",
+    587 to "SMTP Submission",
+    993 to "IMAPS Secure Mail",
+    995 to "POP3S Secure Mail",
+    1194 to "OpenVPN Tunnel",
+    2222 to "SSH (Managed / Alt)",
+    2375 to "Docker Engine HTTP",
+    2376 to "Docker Engine TLS",
+    3000 to "Grafana Monitoring",
+    3306 to "MySQL / MariaDB",
+    3389 to "RDP Remote Desktop",
+    4000 to "LiteLLM AI Gateway",
+    5432 to "PostgreSQL Database",
+    5900 to "VNC Remote Desktop",
+    6379 to "Redis Key-Value Cache",
+    6443 to "Kubernetes API Server",
+    8080 to "HTTP Web Proxy / Alt",
+    8443 to "HTTPS Alt / Cloudflare",
+    9000 to "Portainer Management",
+    9090 to "Prometheus Metrics",
+    11434 to "Ollama Local LLM AI",
+    27017 to "MongoDB Database",
+    41641 to "Tailscale Peer",
+    51820 to "WireGuard VPN"
+)
+
 @Composable
 fun NetworkDiagnosticsSheet(
     initialNode: FleetNode? = null,
@@ -228,49 +263,14 @@ fun NetworkDiagnosticsSheet(
                     return@launch
                 }
 
-                val commonPorts = listOf(
-                    21 to "FTP File Transfer",
-                    22 to "SSH (Standard)",
-                    25 to "SMTP Mail",
-                    53 to "DNS Name Resolution",
-                    80 to "HTTP Ingress",
-                    110 to "POP3 Mail",
-                    143 to "IMAP Mail",
-                    443 to "HTTPS / Xray REALITY",
-                    465 to "SMTPS Secure Mail",
-                    587 to "SMTP Submission",
-                    993 to "IMAPS Secure Mail",
-                    995 to "POP3S Secure Mail",
-                    1194 to "OpenVPN Tunnel",
-                    2222 to "SSH (Managed / Alt)",
-                    2375 to "Docker Engine HTTP",
-                    2376 to "Docker Engine TLS",
-                    3000 to "Grafana Monitoring",
-                    3306 to "MySQL / MariaDB",
-                    3389 to "RDP Remote Desktop",
-                    4000 to "LiteLLM AI Gateway",
-                    5432 to "PostgreSQL Database",
-                    5900 to "VNC Remote Desktop",
-                    6379 to "Redis Key-Value Cache",
-                    6443 to "Kubernetes API Server",
-                    8080 to "HTTP Web Proxy / Alt",
-                    8443 to "HTTPS Alt / Cloudflare",
-                    9000 to "Portainer Management",
-                    9090 to "Prometheus Metrics",
-                    11434 to "Ollama Local LLM AI",
-                    27017 to "MongoDB Database",
-                    41641 to "Tailscale Peer",
-                    51820 to "WireGuard VPN"
-                )
-
                 try {
-                    SafeLog.d("SbDiagnostics", "[PORTSCAN_START] [SCAN_START] target=$cleanTarget resolved=$dnsResolvedIp totalPorts=${commonPorts.size}")
+                    SafeLog.d("SbDiagnostics", "[PORTSCAN_START] [SCAN_START] target=$cleanTarget resolved=$dnsResolvedIp totalPorts=${COMMON_PORTS.size}")
                 } catch (t: Throwable) { com.opsdeck.app.model.SafeLog.w("Diagnostics", "probe", t) }
                 
                 val semaphore = Semaphore(16)
                 
                 coroutineScope {
-                    commonPorts.map { (port, service) ->
+                    COMMON_PORTS.map { (port, service) ->
                         async(Dispatchers.IO) {
                             semaphore.withPermit {
                                 try {
@@ -342,7 +342,11 @@ fun NetworkDiagnosticsSheet(
                 Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                     OutlinedTextField(
                         value = targetHost,
-                        onValueChange = { targetHost = it },
+                        onValueChange = {
+                            targetHost = it
+                            tcpOpen = null
+                        },
+                        enabled = !isBusy,
                         modifier = Modifier.weight(2f),
                         label = { Text("Host or IP") },
                         singleLine = true,
@@ -350,7 +354,11 @@ fun NetworkDiagnosticsSheet(
                     )
                     OutlinedTextField(
                         value = customPortInput,
-                        onValueChange = { customPortInput = it.filter { c -> c.isDigit() } },
+                        onValueChange = {
+                            customPortInput = it.filter { c -> c.isDigit() }
+                            tcpOpen = null
+                        },
+                        enabled = !isBusy,
                         modifier = Modifier.weight(1f),
                         label = { Text("Port") },
                         singleLine = true,
@@ -369,7 +377,11 @@ fun NetworkDiagnosticsSheet(
                         val selected = effectivePort == port
                         FilterChip(
                             selected = selected,
-                            onClick = { customPortInput = "$port" },
+                            onClick = {
+                                customPortInput = "$port"
+                                tcpOpen = null
+                            },
+                            enabled = !isBusy,
                             label = { Text("$port") },
                             leadingIcon = if (selected) {
                                 {
@@ -416,7 +428,7 @@ fun NetworkDiagnosticsSheet(
                             Spacer(Modifier.width(Spacing.sm))
                             Text(text = "Scanning…", maxLines = 1, overflow = TextOverflow.Ellipsis)
                         } else {
-                            Text(text = "Scan 39 ports", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(text = "Scan ${COMMON_PORTS.size} ports", maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
@@ -493,7 +505,7 @@ fun NetworkDiagnosticsSheet(
                     SectionHeader(
                         title = "Port scan",
                         subtitle = if (isScanning) {
-                            "Scanning 39 common service ports… (${portScanResults.size}/39)"
+                            "Scanning ${COMMON_PORTS.size} common service ports… (${portScanResults.size}/${COMMON_PORTS.size})"
                         } else {
                             "${portScanResults.count { it.isOpen }} of ${portScanResults.size} open"
                         }
@@ -502,9 +514,7 @@ fun NetworkDiagnosticsSheet(
                     if (isScanning && portScanResults.isEmpty()) {
                         DiagnosticsSkeletonRows(count = 4)
                     } else {
-                        val sortedResults = remember(portScanResults) {
-                            portScanResults.sortedWith(compareByDescending<PortScanResult> { it.isOpen }.thenBy { it.port })
-                        }
+                        val sortedResults = portScanResults.sortedWith(compareByDescending<PortScanResult> { it.isOpen }.thenBy { it.port })
                         sortedResults.forEachIndexed { index, result ->
                             PortScanRow(result = result, showDivider = index < sortedResults.lastIndex)
                         }

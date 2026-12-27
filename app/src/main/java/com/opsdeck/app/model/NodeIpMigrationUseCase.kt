@@ -111,7 +111,8 @@ object NodeIpMigrationUseCase {
             val upsertRes = CloudflareDnsClient.upsertARecord(
                 recordName = cfRecordName,
                 ipAddress = newIp,
-                proxied = node.cloudflareDns.proxied
+                proxied = node.cloudflareDns.proxied,
+                previousIp = oldIp
             )
             if (upsertRes is CloudflareDnsClient.DnsUpsertResult.Success) {
                 updatedNode = updatedNode.copy(
@@ -125,7 +126,7 @@ object NodeIpMigrationUseCase {
                 }
                 persistMigratedNode(context, updatedNode, updatedNodesList)
                 val dupNote = if (upsertRes.duplicateCount > 0) {
-                    " Note: ${upsertRes.duplicateCount} duplicate record(s) for '$cfRecordName' exist and were left untouched — remove them in Cloudflare."
+                    " Note: ${upsertRes.duplicateCount} other record(s) for '$cfRecordName' exist and were left untouched. Check them in Cloudflare."
                 } else {
                     ""
                 }

@@ -17,6 +17,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -29,6 +30,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
@@ -66,6 +68,17 @@ import com.opsdeck.app.work.FleetWorkUiState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+private val PROCESS_TOKEN: String = java.util.UUID.randomUUID().toString()
+
+/**
+ * Saved state also survives the end of the process. An unlock must not: the relock comes after the first frame, and
+ * the restored sheets would show over the lock screen until then.
+ */
+private val ThisProcessOnlySaver = Saver<MutableState<Boolean>, String>(
+    save = { "$PROCESS_TOKEN ${it.value}" },
+    restore = { saved -> saved.takeIf { it.startsWith(PROCESS_TOKEN) }?.let { mutableStateOf(it.endsWith("true")) } }
+)
 
 /** Five top-level destinations (Material guidance is 3–5); Settings lives behind the top-bar gear. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -112,9 +125,9 @@ fun MainScreen(
     }
 
     var pinVersion by remember { mutableIntStateOf(0) }
-    var isAppUnlocked by rememberSaveable { mutableStateOf(false) }
+    var isAppUnlocked by rememberSaveable(saver = ThisProcessOnlySaver) { mutableStateOf(false) }
     var isLockEnabled by remember { mutableStateOf(securityPrefs.isLockEnabled) }
-    var hasUnlockedThisProcess by rememberSaveable { mutableStateOf(!isLockEnabled) }
+    var hasUnlockedThisProcess by rememberSaveable(saver = ThisProcessOnlySaver) { mutableStateOf(!isLockEnabled) }
     var lastBackgroundElapsedMs by rememberSaveable { mutableLongStateOf(0L) }
 
     var currentTabName by rememberSaveable { mutableStateOf(NavTab.DASHBOARD.name) }

@@ -196,13 +196,11 @@ fun SftpExplorerSheet(
     var renameInput by remember { mutableStateOf("") }
     var itemToDelete by remember { mutableStateOf<SftpFileItem?>(null) }
 
-    val uploadLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent()
-    ) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
+    fun upload(uri: android.net.Uri, replacing: SftpUploadConflict?) {
         sftpViewModel.uploadUri(
             node = node,
             uri = uri,
+            replacing = replacing,
             onSuccess = { fileName, byteCount ->
                 messenger.notify(context, "Uploaded $fileName (${byteCount / 1024} KB)", FeedbackLevel.SUCCESS)
             },
@@ -210,6 +208,12 @@ fun SftpExplorerSheet(
             onError = { errorBoundary.reportError(it) },
             onClearError = { errorBoundary.clear() }
         )
+    }
+
+    val uploadLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri ->
+        if (uri != null) upload(uri, null)
     }
 
     LaunchedEffect(node.hostname) {
@@ -228,10 +232,16 @@ fun SftpExplorerSheet(
         }
     }
 
-    AppBottomSheet(onDismiss = { guardedLeaveEditor(onDismiss) }) {
+    // The view model outlives the sheet, so an editor left open would come back with the discarded text
+    fun leaveSheet() = guardedLeaveEditor {
+        sftpViewModel.closeEditor()
+        onDismiss()
+    }
+
+    AppBottomSheet(onDismiss = { leaveSheet() }) {
         SheetHeader(
             title = "Files · ${node.hostname}",
-            onClose = { guardedLeaveEditor(onDismiss) },
+            onClose = { leaveSheet() },
             icon = Icons.Default.Folder,
             actions = {
                 if (activeFileToEdit == null) {
@@ -452,6 +462,16 @@ fun SftpExplorerSheet(
             byteCount = fileContent.toByteArray(Charsets.UTF_8).size,
             onConfirmOverwrite = { saveActiveFile() },
             onDismiss = { showSaveConfirm = false }
+        )
+    }
+
+    uiState.uploadConflict?.let { conflict ->
+        ConfirmActionDialog(
+            title = "Replace ${conflict.fileName}?",
+            message = "${conflict.directory} on ${node.hostname} already has something with this name. Uploading replaces the file there.",
+            confirmLabel = "Replace",
+            onConfirm = { upload(conflict.uri, conflict) },
+            onDismiss = { sftpViewModel.dismissUploadConflict() }
         )
     }
 

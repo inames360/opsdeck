@@ -99,21 +99,26 @@ class SecurityPreferences(context: Context) {
     private fun migrateLegacyPinIfNeeded() {
         val legacy = prefs.getString("user_pin", null) ?: return
         if (!prefs.contains(KEY_PIN_HASH_V2) && legacy.length in 4..8 && legacy.all { it in '0'..'9' }) {
-            storePinHash(legacy)
+            // Kept while it cannot be stored, or the lock would fall back to the default PIN
+            if (!storePinHash(legacy)) return
         }
         prefs.edit().remove("user_pin").apply()
     }
 
-    private fun storePinHash(pin: String) {
+    /** False when the secure storage did not take the PIN; then nothing says that one is set. */
+    private fun storePinHash(pin: String): Boolean {
+        if (isSecretWriteBlocked) return false
         val salt = ByteArray(16).apply { SecureRandom().nextBytes(this) }
-        val hash = pbkdf2Hash(pin, salt)
-        prefs.edit()
-            .putString(KEY_PIN_HASH_V2, Base64Compat.encodeToString(hash))
+        val hash = Base64Compat.encodeToString(pbkdf2Hash(pin, salt))
+        val isWritten = prefs.edit()
+            .putString(KEY_PIN_HASH_V2, hash)
             .putString(KEY_PIN_SALT_V2, Base64Compat.encodeToString(salt))
             .putInt(KEY_PIN_LEN_V2, pin.length.coerceIn(4, 8))
             .remove("user_pin")
-            .apply()
+            .commit()
+        if (!isWritten || prefs.getString(KEY_PIN_HASH_V2, null) != hash) return false
         nonSecretStore.customPinSet = true
+        return true
     }
 
     private fun pbkdf2Hash(pin: String, salt: ByteArray): ByteArray {
@@ -654,8 +659,7 @@ class SecurityPreferences(context: Context) {
 
     fun updatePin(oldPin: String, newPin: String): Boolean {
         if (verifyPin(oldPin) && isAcceptableNewPin(newPin)) {
-            storePinHash(newPin)
-            return true
+            return storePinHash(newPin)
         }
         return false
     }
@@ -666,8 +670,7 @@ class SecurityPreferences(context: Context) {
      */
     fun setNewPin(newPin: String): Boolean {
         if (!isAcceptableNewPin(newPin)) return false
-        storePinHash(newPin)
-        return true
+        return storePinHash(newPin)
     }
 
     companion object {

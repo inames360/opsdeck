@@ -82,6 +82,8 @@ internal object SshStreamExecutor {
                 if (n < 0) break
                 if (n > 0) {
                     onActivity()
+                    // Read on to the end: JSch would otherwise wait for room and hold up every channel of the session
+                    if (truncated) continue
                     val decoded = decoder.decode(buf, 0, n)
                     val remaining = maxChars - sb.length
                     if (remaining > 0) {
@@ -90,11 +92,9 @@ internal object SshStreamExecutor {
                         } else {
                             sb.append(decoded, 0, remaining)
                             truncated = true
-                            break
                         }
                     } else {
                         truncated = true
-                        break
                     }
                 }
             }

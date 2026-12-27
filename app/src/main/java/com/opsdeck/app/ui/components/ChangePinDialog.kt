@@ -84,7 +84,7 @@ fun ChangePinDialog(
                             messenger.notify(context, "Security PIN set", FeedbackLevel.SUCCESS)
                             onDismiss()
                         }
-                        else -> fail(PinField.NEW, "Couldn't save the new PIN")
+                        else -> fail(PinField.NEW, "Couldn't save the new PIN: the secure storage of this phone does not answer. Restart the phone and try again")
                     }
                     return@launch
                 }
@@ -116,7 +116,7 @@ fun ChangePinDialog(
                         messenger.notify(context, "Security PIN updated", FeedbackLevel.SUCCESS)
                         onDismiss()
                     }
-                    else -> fail(PinField.NEW, "Couldn't save the new PIN")
+                    else -> fail(PinField.NEW, "Couldn't save the new PIN: the secure storage of this phone does not answer. Restart the phone and try again")
                 }
             } finally {
                 working = false

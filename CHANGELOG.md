@@ -5,6 +5,24 @@ All notable changes to OpsDeck are documented here. Versions follow `MAJOR.MINOR
 stage*100 + N` (stage 0 = pre, 1 = rc, 2 = final). Pre-releases up to 1.0.0-pre.99 used
 `major*1_000_000 + minor*10_000 + patch*100 + N`, which had no room after pre.99.
 
+## 1.0.0-rc.37 (versionCode 10000137) — 2026-12-27 — RELEASE CANDIDATE
+The medium findings of the audit of the whole app. Saved settings and configuration files stay as they are. Checked in tests, with the same Xray version and with a local SSH server on a computer, not on a physical device or with a real Cloudflare account.
+- VPN: links with XHTTP `extra` or ECH keep these settings. Before, they were dropped, and such a server could not connect.
+- VPN: devices in your home network are reached directly by name too, in the modes that leave the LAN out.
+- VPN: servers that use only HTTP/3 are no longer called offline because TCP does not answer.
+- VPN: with "best in country, then others", a backup server in another country stays while it is about as fast as the best one.
+- VPN: if the engine stops again and again within minutes, the VPN is turned off and a notification says so. Before, it still said "Connected".
+- VPN: "Reconnect" in the tunnel details uses the chosen server and does not pick another one.
+- AdBlock: an outdated list that cannot be downloaded is tried again after 12 hours, not at every start, and only the lists in need are downloaded.
+- Files: saving keeps the owner, the mode and links, and a lost connection during the upload no longer leaves half a file.
+- Files: uploading and renaming no longer replace an existing file unasked. A file that is not UTF-8 text is not opened in the editor, because saving would damage it.
+- Files: names with a space at the start or end work. Edits you discard do not come back.
+- SSH: a command with more than 2 MB of output no longer blocks the other work on that connection.
+- Cloudflare: changing an IP keeps the proxy setting, TTL and comment of the record. If several records share the name, only the one with the old address changes. A name outside the zone is refused.
+- App lock: after Android ended the app, it always asks for the PIN, and open screens no longer show over the lock. A PIN that could not be saved is no longer reported as set.
+- Diagnostics: the port scan shows its real number of ports, and an old result goes away when the host or port changes.
+- Docker: Pull & Up and Restart ask first.
+
 ## 1.0.0-rc.36 (versionCode 10000136) — 2026-12-27 — RELEASE CANDIDATE
 The most serious findings of an audit of the whole app: changing an IP, deleting files over SFTP, and traffic outside the VPN. Saved settings and configuration files stay as they are. Checked in tests, not on a physical device or with a real cloud account.
 - VPN: when an automatic start fails and is tried again, apps wait inside the VPN. Before, they used the normal network for up to a few minutes while the notification said "Connected". "Ads only" does not hold them back. After the last try the VPN is off and a notification says so.

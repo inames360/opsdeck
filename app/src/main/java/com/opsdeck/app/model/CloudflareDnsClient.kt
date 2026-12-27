@@ -13,7 +13,7 @@ import java.net.URLEncoder
 
 /**
  * Single-responsibility Cloudflare Zone DNS v4 client extracted from [FleetDataRepository].
- * Handles A-record listing, record ID lookup, PUT/POST upserts, and parallel fleet DNS verification.
+ * Handles A-record listing, record ID lookup, PATCH/POST upserts, and parallel fleet DNS verification.
  */
 object CloudflareDnsClient {
 
@@ -46,7 +46,10 @@ object CloudflareDnsClient {
 
                 val publicIsValidIp = IpAddressValidator.isValidIpv4(node.publicIp) ||
                     IpAddressValidator.isValidIpv6(node.publicIp)
-                val cfIp = cfRecordsMap?.get(recordName.lowercase())
+                // A name can have several addresses, and Cloudflare may stand in front of it
+                val zoneRecords = snapshot?.all?.get(recordName.lowercase()).orEmpty()
+                val ownRecord = zoneRecords.find { it.ip.equals(node.publicIp, ignoreCase = true) }
+                val cfIp = ownRecord?.ip ?: cfRecordsMap?.get(recordName.lowercase())
                 val cfMatches = cfIp != null && (!publicIsValidIp || cfIp.equals(node.publicIp, ignoreCase = true))
                 val resolved = RealNetworkProbeEngine.resolveDns(recordName)
                 val isResolvedIp = resolved.isNotBlank() && resolved != recordName &&
@@ -79,7 +82,8 @@ object CloudflareDnsClient {
                             cfRecordsMap == null || !zoneComplete -> "unverified"
                             else -> "missing"
                         },
-                        dnsIp = effectiveDnsIp
+                        dnsIp = effectiveDnsIp,
+                        proxied = (ownRecord ?: zoneRecords.firstOrNull())?.proxied ?: node.cloudflareDns.proxied
                     )
                 )
             }
@@ -117,6 +121,19 @@ object CloudflareDnsClient {
         }
     }
 
+    /** Every A and AAAA record of a listing by its name. */
+    internal fun parseZoneRecords(rawJson: String?): Map<String, List<ZoneRecord>> {
+        if (rawJson.isNullOrBlank()) return emptyMap()
+        return runCatching {
+            JsonParser.parseString(rawJson).asJsonObject.getAsJsonArray("result").mapNotNull { element ->
+                val obj = element.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
+                fun text(key: String) = obj.get(key)?.takeIf { it.isJsonPrimitive }?.asString?.trim().orEmpty()
+                if (text("type").uppercase() !in setOf("A", "AAAA") || text("name").isEmpty()) return@mapNotNull null
+                text("name").lowercase() to ZoneRecord(text("content"), text("proxied") == "true")
+            }.groupBy({ it.first }, { it.second })
+        }.getOrDefault(emptyMap())
+    }
+
     internal fun parseTotalPages(rawJson: String?): Int {
         if (rawJson.isNullOrBlank()) return 1
         return runCatching {
@@ -129,8 +146,11 @@ object CloudflareDnsClient {
     /** Zone A/AAAA listing. [complete] is false when any page failed or the page cap was hit. */
     data class ZoneRecordsSnapshot(
         val records: Map<String, String>,
-        val complete: Boolean
+        val complete: Boolean,
+        val all: Map<String, List<ZoneRecord>> = emptyMap()
     )
+
+    data class ZoneRecord(val ip: String, val proxied: Boolean)
 
     data class DnsRecordRef(val id: String, val ttl: Int, val content: String)
 
@@ -164,6 +184,7 @@ object CloudflareDnsClient {
         if (token.isBlank() || zoneId.isBlank()) return@withContext null
         withTimeoutOrNull(15_000L) {
             val allRecords = mutableMapOf<String, String>()
+            val byName = mutableMapOf<String, List<ZoneRecord>>()
             var page = 1
             var totalPages = 1
             var hadFailure = false
@@ -183,6 +204,7 @@ object CloudflareDnsClient {
                         break
                     }
                     allRecords.putAll(parseDnsRecordsJson(resp.body))
+                    parseZoneRecords(resp.body).forEach { (name, records) -> byName[name] = byName[name].orEmpty() + records }
                     totalPages = parseTotalPages(resp.body)
                     page++
                 } catch (e: CancellationException) {
@@ -198,7 +220,7 @@ object CloudflareDnsClient {
                 SafeLog.w("CloudflareDnsClient", "Zone has $totalPages pages; only $MAX_ZONE_PAGES read — listing incomplete")
             }
             if (hadFailure && allRecords.isEmpty()) null
-            else ZoneRecordsSnapshot(records = allRecords, complete = !hadFailure && !hitPageCap)
+            else ZoneRecordsSnapshot(records = allRecords, complete = !hadFailure && !hitPageCap, all = byName)
         }
     }
 
@@ -232,7 +254,7 @@ object CloudflareDnsClient {
         }
     }
 
-    /** Validates both HTTP status and Cloudflare JSON `"success"` flag on PUT/POST upsert responses. */
+    /** Validates both HTTP status and Cloudflare JSON `"success"` flag on PATCH/POST upsert responses. */
     internal fun parseUpsertResponse(
         code: Int,
         body: String?,
@@ -254,6 +276,13 @@ object CloudflareDnsClient {
         }
         return DnsUpsertResult.Success(created = created, duplicateCount = duplicateCount)
     }
+
+    /** Cloudflare adds the zone to a name from another domain. Returns the ID of such a new record, else null. */
+    internal fun misplacedRecordId(body: String?, wantedName: String): String? = runCatching {
+        val result = JsonParser.parseString(body.orEmpty()).asJsonObject.getAsJsonObject("result")
+        val name = result.get("name").asString.trim().trimEnd('.')
+        result.get("id").asString.takeIf { it.isNotBlank() && name.startsWith(wantedName.trim().trimEnd('.') + ".", ignoreCase = true) }
+    }.getOrNull()
 
     private suspend fun lookupExistingRecords(
         zoneId: String,
@@ -288,14 +317,24 @@ object CloudflareDnsClient {
     ): Boolean = upsertARecord(recordName, ipAddress, proxied).isSuccess
 
     /**
-     * Creates or updates the A/AAAA record for [recordName]. Never creates a record when the lookup
-     * failed (that would duplicate an existing record). When several records share the name, only the
-     * first is updated and the extras are reported via [DnsUpsertResult.Success.duplicateCount].
+     * The record to change to [newIp], or null when that is unclear. Several records with one name are different
+     * servers, so only the one with [previousIp] may change.
+     */
+    internal fun recordToUpdate(records: List<DnsRecordRef>, newIp: String, previousIp: String): DnsRecordRef? =
+        records.singleOrNull()
+            ?: records.find { it.content.equals(newIp, ignoreCase = true) }
+            ?: records.filter { previousIp.isNotBlank() && it.content.equals(previousIp.trim(), ignoreCase = true) }.singleOrNull()
+
+    /**
+     * Creates or updates the A/AAAA record for [recordName]. Never creates a record when the lookup failed (that
+     * would duplicate an existing record). An existing record keeps its proxy setting, TTL and comment; [proxied] is
+     * only for a new one.
      */
     suspend fun upsertARecord(
         recordName: String,
         ipAddress: String,
-        proxied: Boolean
+        proxied: Boolean,
+        previousIp: String = ""
     ): DnsUpsertResult = withContext(Dispatchers.IO) {
         val (token, zoneId) = credentials()
         if (token.isBlank() || zoneId.isBlank()) {
@@ -322,14 +361,15 @@ object CloudflareDnsClient {
                 DnsLookupResult.NotFound -> null
                 is DnsLookupResult.Found -> lookup.records
             }
-            val target = existing?.firstOrNull()
-            val existingCount = existing?.size ?: 0
-            val duplicateCount = existingCount - 1
-            if (duplicateCount > 0) {
-                SafeLog.w(
-                    "CloudflareDnsClient",
-                    "$recordName has $existingCount $recordType records; updating the first only, $duplicateCount duplicate(s) left untouched"
+            val target = existing?.let { recordToUpdate(it, cleanIp, previousIp) }
+            if (existing != null && target == null) {
+                return@withTimeoutOrNull DnsUpsertResult.Failed(
+                    "${existing.size} $recordType records share this name and none can be matched to the old address. Change the right one in Cloudflare."
                 )
+            }
+            val duplicateCount = (existing?.size ?: 0) - 1
+            if (target != null && target.content.equals(cleanIp, ignoreCase = true)) {
+                return@withTimeoutOrNull DnsUpsertResult.Success(created = false, duplicateCount = duplicateCount)
             }
             try {
                 val endpoint = if (target != null) {
@@ -338,15 +378,17 @@ object CloudflareDnsClient {
                     "https://api.cloudflare.com/client/v4/zones/${HttpTransport.encodePathSegment(zoneId.trim())}/dns_records"
                 }
                 val payloadObj = JsonObject().apply {
-                    addProperty("type", recordType)
-                    addProperty("name", recordName.trim())
                     addProperty("content", cleanIp)
-                    addProperty("ttl", target?.ttl ?: 1)
-                    addProperty("proxied", proxied)
+                    if (target == null) {
+                        addProperty("type", recordType)
+                        addProperty("name", cleanRecord)
+                        addProperty("ttl", 1)
+                        addProperty("proxied", proxied)
+                    }
                 }
                 val payload = FleetDataRepository.gson.toJson(payloadObj)
                 val resp = HttpTransport.executeSuspend(
-                    method = if (target != null) "PUT" else "POST",
+                    method = if (target != null) "PATCH" else "POST",
                     url = endpoint,
                     headers = mapOf("Authorization" to "Bearer $token"),
                     body = payload.toByteArray(Charsets.UTF_8),
@@ -354,6 +396,20 @@ object CloudflareDnsClient {
                     connectTimeoutMs = 5_000,
                     readTimeoutMs = 6_000
                 )
+                if (target == null) {
+                    misplacedRecordId(resp.body, cleanRecord)?.let { id ->
+                        val removed = HttpTransport.executeSuspend(
+                            method = "DELETE",
+                            url = "$endpoint/${HttpTransport.encodePathSegment(id)}",
+                            headers = mapOf("Authorization" to "Bearer $token"),
+                            contentType = "application/json",
+                            connectTimeoutMs = 5_000,
+                            readTimeoutMs = 6_000
+                        ).isSuccessful
+                        val rest = if (removed) "Nothing was changed." else "Delete the wrong record '$cleanRecord.…' in Cloudflare."
+                        return@withTimeoutOrNull DnsUpsertResult.Failed("'$cleanRecord' does not belong to the domain of this Cloudflare zone. $rest")
+                    }
+                }
                 parseUpsertResponse(resp.code, resp.body, created = target == null, duplicateCount = duplicateCount.coerceAtLeast(0)).also { res ->
                     if (res is DnsUpsertResult.Failed) {
                         SafeLog.w("CloudflareDnsClient", "upsert $recordName failed: ${res.reason}")

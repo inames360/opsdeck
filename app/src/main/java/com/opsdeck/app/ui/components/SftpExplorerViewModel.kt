@@ -29,7 +29,9 @@ object SftpPathHelper {
     private val DUPLICATE_SLASHES_REGEX = Regex("/+")
 
     fun normalizePath(rawPath: String): String {
-        val cleaned = rawPath.replace("\u0000", "").trim().replace(DUPLICATE_SLASHES_REGEX, "/")
+        val noNul = rawPath.replace("\u0000", "")
+        // In an absolute path from a listing a space at the end belongs to the name
+        val cleaned = (if (noNul.startsWith("/")) noNul else noNul.trim()).replace(DUPLICATE_SLASHES_REGEX, "/")
         if (cleaned.isEmpty()) return "/"
         val stack = ArrayDeque<String>()
         cleaned.split('/').forEach { segment ->
@@ -47,7 +49,7 @@ object SftpPathHelper {
 
     fun joinPath(dir: String, childName: String): String {
         val cleanDir = normalizePath(dir)
-        val cleanChild = childName.trim().trimStart('/')
+        val cleanChild = childName.trimStart('/')
         return normalizePath(if (cleanDir == "/") "/$cleanChild" else "$cleanDir/$cleanChild")
     }
 
@@ -101,6 +103,9 @@ object SftpPathHelper {
 }
 
 @Immutable
+data class SftpUploadConflict(val uri: Uri, val fileName: String, val directory: String)
+
+@Immutable
 data class SftpExplorerUiState(
     val hostKey: String = "",
     val currentPath: String = "/",
@@ -109,7 +114,9 @@ data class SftpExplorerUiState(
     val activeFileToEdit: SftpFileItem? = null,
     val fileContent: String = "",
     val originalFileContent: String = "",
-    val downloadingFile: String? = null
+    val downloadingFile: String? = null,
+    /** A chosen file whose name is taken in the folder; waits for the user to replace it or not. */
+    val uploadConflict: SftpUploadConflict? = null
 ) {
     val isSaving: Boolean get() = isLoading && activeFileToEdit != null
     val hasUnsavedEdits: Boolean get() = activeFileToEdit != null && fileContent != originalFileContent
@@ -314,18 +321,24 @@ class SftpExplorerViewModel(
         }
     }
 
+    fun dismissUploadConflict() {
+        _uiState.update { it.copy(uploadConflict = null) }
+    }
+
+    /** Asks first when the name is taken: see [SftpExplorerUiState.uploadConflict]. [replacing] is the answer. */
     fun uploadUri(
         node: FleetNode,
         uri: Uri,
+        replacing: SftpUploadConflict? = null,
         onSuccess: (fileName: String, byteCount: Int) -> Unit,
         onMessage: (String) -> Unit,
         onError: (Throwable) -> Unit,
         onClearError: () -> Unit
     ) {
         if (_uiState.value.isLoading) return
-        val currentDir = _uiState.value.currentPath
+        val currentDir = replacing?.directory ?: _uiState.value.currentPath
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true) }
+            _uiState.update { it.copy(isLoading = true, uploadConflict = null) }
             onClearError()
             try {
                 val (fileName, bytes) = withContext(container.dispatchers.io) {
@@ -358,6 +371,10 @@ class SftpExplorerViewModel(
                         out.toByteArray()
                     }
                     safeFileName to raw
+                }
+                if (replacing?.fileName != fileName && sftpGateway.hasEntry(node, currentDir, fileName, appContext)) {
+                    if (isSameHost(node.hostname)) _uiState.update { it.copy(uploadConflict = SftpUploadConflict(uri, fileName, currentDir)) }
+                    return@launch
                 }
                 val remotePath = SftpPathHelper.joinPath(currentDir, fileName)
                 val res = sftpGateway.uploadBytes(node, remotePath, bytes, appContext)

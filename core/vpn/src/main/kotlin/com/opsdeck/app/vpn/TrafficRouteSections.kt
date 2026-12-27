@@ -53,7 +53,7 @@ internal class TrafficRouteSections(val rules: List<TrafficRouteRule>) {
     private val withBackup = countries.filterValues { it.size > 1 }
 
     /** Names of the route servers, which have to be resolved outside the tunnel. */
-    val serverAddresses: List<String> = countries.values.flatten().mapNotNull { it.config?.address }
+    val serverAddresses: List<String> = countries.values.flatten().flatMap { server -> server.config?.let(XrayOutboundBuilder::serverAddresses).orEmpty() }
 
     /** Exits with a server of their own; one that uses the main server is checked with the tunnel. */
     private val checkedExits = rules.map { it.exit }.filterIsInstance<RouteExit.Country>().distinctBy { it.code.trim().lowercase() }
