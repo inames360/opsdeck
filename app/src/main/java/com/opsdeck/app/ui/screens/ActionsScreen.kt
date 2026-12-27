@@ -84,6 +84,9 @@ import com.opsdeck.app.ui.terminal.terminalArrowSequence
 import com.opsdeck.app.ui.theme.AppColors
 import com.opsdeck.app.ui.theme.DarkAppPalette
 
+/** Long enough for a connection to begin after a command asked for it. */
+private const val UNSENT_COMMAND_GRACE_MS = 1_500L
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ActionsScreen(
@@ -256,6 +259,16 @@ fun ActionsScreen(
                 actionsViewModel.writeToShell(it, appendCarriageReturn = true, sessionId = termSession.sessionId)
             }
             pendingStartupCmd = null
+        }
+    }
+
+    // A command waits only for the connection it asked for. Kept after a failure, a restart typed now could run hours later.
+    LaunchedEffect(pendingCmd, isConnected, isConnecting, isReconnecting) {
+        val waiting = pendingCmd
+        if (waiting != null && !isConnected && !isConnecting && !isReconnecting) {
+            kotlinx.coroutines.delay(UNSENT_COMMAND_GRACE_MS)
+            pendingCmd = null
+            termSession.appendOutput("\nNot connected, so this was not sent: $waiting\n")
         }
     }
 

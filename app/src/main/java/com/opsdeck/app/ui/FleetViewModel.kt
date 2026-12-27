@@ -177,6 +177,8 @@ class FleetViewModel(
 
     init {
         viewModelScope.launch { restoreFromDisk() }
+        // The dialog may be closed by the app lock when the new IP arrives; an old address in this list would be saved again
+        viewModelScope.launch { container.ipChanges.changedNodes.collect { updateNode(it) } }
     }
 
     private fun persistNodesCacheAsync(snapshot: List<FleetNode>) {

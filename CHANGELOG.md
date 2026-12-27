@@ -5,6 +5,20 @@ All notable changes to OpsDeck are documented here. Versions follow `MAJOR.MINOR
 stage*100 + N` (stage 0 = pre, 1 = rc, 2 = final). Pre-releases up to 1.0.0-pre.99 used
 `major*1_000_000 + minor*10_000 + patch*100 + N`, which had no room after pre.99.
 
+## 1.0.0-rc.36 (versionCode 10000136) — 2026-12-27 — RELEASE CANDIDATE
+The most serious findings of an audit of the whole app: changing an IP, deleting files over SFTP, and traffic outside the VPN. Saved settings and configuration files stay as they are. Checked in tests, not on a physical device or with a real cloud account.
+- VPN: when an automatic start fails and is tried again, apps wait inside the VPN. Before, they used the normal network for up to a few minutes while the notification said "Connected". "Ads only" does not hold them back. After the last try the VPN is off and a notification says so.
+- VPN: if an automatic change to another server fails, the VPN goes back to the server it used before.
+- Change IP: Google Cloud replaces the address only on the VM that really has it. Before, with several VMs, the IP of another one could be replaced.
+- Change IP: it goes on when you leave the app, turn the phone or the app locks. Open Change IP again to see the result.
+- Change IP: if the old IP was released but no new one was assigned, "Replace IP" again finishes the change. Before, that failed on Oracle Cloud.
+- Change IP: for the server your VPN runs through, the cloud provider is contacted without the VPN. If that does not work, nothing is changed.
+- Files: deleting a name with `*` or `?` deletes only that file or folder, not all that match.
+- Files: a slow upload, delete or rename on one host no longer shows its files under another host.
+- SSH: a login saved for one host no longer deletes the others when the secure storage of the phone does not answer for a moment.
+- Terminal: a command typed without a connection is dropped if the connection fails. Before, it ran the next time you connected.
+- REALITY SNI: closing the screen no longer stops the change between the server and the app.
+
 ## 1.0.0-rc.35 (versionCode 10000135) — 2026-12-27 — RELEASE CANDIDATE
 If the VPN stops at night, you can see why in the morning. Saved settings and configuration files stay as they are. Checked in tests, not on a physical device.
 - VPN: the list of events is kept on the phone for 7 days. Before, it was lost when Android ended the app.

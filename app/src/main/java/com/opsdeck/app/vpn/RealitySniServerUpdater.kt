@@ -5,6 +5,8 @@ import com.opsdeck.app.model.AppContainer
 import com.opsdeck.app.model.FleetNode
 import com.opsdeck.app.model.SafeLog
 import com.opsdeck.app.model.SshCommandCatalog
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 
 /**
  * Coordinates atomic REALITY SNI updates across BOTH the remote VPS Xray-core server
@@ -27,7 +29,8 @@ object RealitySniServerUpdater {
 
     /**
      * Pushes [newSni] to [node]'s remote Xray `config.json` via SSH, restarts Xray, and updates
-     * any matching app `VpnProfile` in [SecurityPreferences] atomically.
+     * any matching app `VpnProfile` in [SecurityPreferences] atomically. Closing the screen does not stop it halfway:
+     * the server and the app would then use different names and the VPN could not connect.
      */
     suspend fun updateServerAndAppSni(
         context: Context,
@@ -35,6 +38,14 @@ object RealitySniServerUpdater {
         newSni: String,
         profileId: String? = null,
         sshRunner: com.opsdeck.app.model.SshCommandRunner = com.opsdeck.app.model.AppContainer.get(context).sshCommandRunner
+    ): Result<String> = withContext(NonCancellable) { updateBoth(context, node, newSni, profileId, sshRunner) }
+
+    private suspend fun updateBoth(
+        context: Context,
+        node: FleetNode,
+        newSni: String,
+        profileId: String?,
+        sshRunner: com.opsdeck.app.model.SshCommandRunner
     ): Result<String> {
         val cleanSni = newSni.trim().lowercase()
         if (!isValidSniDomain(cleanSni)) {

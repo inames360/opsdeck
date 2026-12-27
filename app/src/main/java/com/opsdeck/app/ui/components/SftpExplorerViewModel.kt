@@ -363,7 +363,7 @@ class SftpExplorerViewModel(
                 val res = sftpGateway.uploadBytes(node, remotePath, bytes, appContext)
                 if (res.isSuccess) {
                     onSuccess(fileName, bytes.size)
-                    loadDirectory(node, currentDir, keepBanner = true, onError = onError, onClearError = onClearError)
+                    if (isSameHost(node.hostname)) loadDirectory(node, currentDir, keepBanner = true, onError = onError, onClearError = onClearError)
                 } else {
                     onMessage(res.errorOrNull ?: "SFTP upload failed for $remotePath")
                 }
@@ -372,7 +372,7 @@ class SftpExplorerViewModel(
             } catch (e: Exception) {
                 onError(e)
             } finally {
-                _uiState.update { it.copy(isLoading = false) }
+                if (isSameHost(node.hostname)) _uiState.update { it.copy(isLoading = false) }
             }
         }
     }
@@ -398,7 +398,7 @@ class SftpExplorerViewModel(
                 val res = sftpGateway.createDirectory(node, targetDir, appContext)
                 if (res.isSuccess) {
                     onSuccess(targetDir)
-                    loadDirectory(node, currentDir, keepBanner = true, onError = onError, onClearError = onClearError)
+                    if (isSameHost(node.hostname)) loadDirectory(node, currentDir, keepBanner = true, onError = onError, onClearError = onClearError)
                 } else {
                     onMessage(res.errorOrNull ?: "Couldn't create $targetDir")
                 }
@@ -407,7 +407,7 @@ class SftpExplorerViewModel(
             } catch (e: Exception) {
                 onMessage(e.localizedMessage ?: "Couldn't create $targetDir")
             } finally {
-                _uiState.update { it.copy(isLoading = false) }
+                if (isSameHost(node.hostname)) _uiState.update { it.copy(isLoading = false) }
             }
         }
     }
@@ -436,7 +436,7 @@ class SftpExplorerViewModel(
                 val res = sftpGateway.renamePath(node, targetItem.path, destPath, appContext)
                 if (res.isSuccess) {
                     onSuccess(newName)
-                    loadDirectory(node, currentDir, keepBanner = true, onError = onError, onClearError = onClearError)
+                    if (isSameHost(node.hostname)) loadDirectory(node, currentDir, keepBanner = true, onError = onError, onClearError = onClearError)
                 } else {
                     onMessage(res.errorOrNull ?: "Rename failed")
                 }
@@ -445,7 +445,7 @@ class SftpExplorerViewModel(
             } catch (e: Exception) {
                 onMessage(e.localizedMessage ?: "Rename failed")
             } finally {
-                _uiState.update { it.copy(isLoading = false) }
+                if (isSameHost(node.hostname)) _uiState.update { it.copy(isLoading = false) }
             }
         }
     }
@@ -465,7 +465,7 @@ class SftpExplorerViewModel(
                 val res = sftpGateway.deletePath(node, targetItem.path, targetItem.isDirectory, appContext)
                 if (res.isSuccess) {
                     onSuccess(targetItem.name)
-                    loadDirectory(node, currentDir, keepBanner = true, onError = onError, onClearError = onClearError)
+                    if (isSameHost(node.hostname)) loadDirectory(node, currentDir, keepBanner = true, onError = onError, onClearError = onClearError)
                 } else {
                     onMessage(res.errorOrNull ?: "Delete failed")
                 }
@@ -474,7 +474,7 @@ class SftpExplorerViewModel(
             } catch (e: Exception) {
                 onMessage(e.localizedMessage ?: "Delete failed")
             } finally {
-                _uiState.update { it.copy(isLoading = false) }
+                if (isSameHost(node.hostname)) _uiState.update { it.copy(isLoading = false) }
             }
         }
     }

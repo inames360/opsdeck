@@ -195,7 +195,7 @@ class SecurityPreferences(context: Context) {
     fun loadTailscaleApiSettings(): TailscaleApiSettings {
         cachedTailscaleApiSettings?.let { return it }
         val raw = tailscaleApiSettingsJson
-        if (raw.isBlank()) return TailscaleApiSettings().also { cachedTailscaleApiSettings = it }
+        if (raw.isBlank()) return TailscaleApiSettings().also { if (!isUnreadable("tailscale_api_settings_json")) cachedTailscaleApiSettings = it }
         return try {
             sanitizeTailscaleApiSettings(
                 FleetDataRepository.gson.fromJson(raw, TailscaleApiSettings::class.java)
@@ -209,7 +209,7 @@ class SecurityPreferences(context: Context) {
     fun loadHostSshOverrides(): Map<String, HostSshOverride> {
         cachedHostSshOverrides?.let { return it }
         val raw = prefs.getString("host_ssh_overrides_json", null)
-        if (raw.isNullOrBlank()) return emptyMap<String, HostSshOverride>().also { cachedHostSshOverrides = it }
+        if (raw.isNullOrBlank()) return emptyMap<String, HostSshOverride>().also { if (!areHostSshOverridesUnreadable()) cachedHostSshOverrides = it }
         return try {
             val type = object : com.google.gson.reflect.TypeToken<Map<String, HostSshOverride>>() {}.type
             val decoded = FleetDataRepository.gson.fromJson<Map<String?, HostSshOverride?>>(raw, type).orEmpty()
@@ -233,11 +233,19 @@ class SecurityPreferences(context: Context) {
         return loadHostSshOverrides()[key]?.takeIf { it.authMode != HostSshAuthMode.GLOBAL_DEFAULT }
     }
 
+    /** The stored logins exist but the Keystore does not answer right now: they are not "none", so nothing may replace them. */
+    fun areHostSshOverridesUnreadable(): Boolean = isUnreadable("host_ssh_overrides_json")
+
+    private fun isUnreadable(key: String): Boolean = prefs.contains(key) && (prefs as? KeystoreEncryptedPrefs)?.isUnreadableNow(key) == true
+
+    /** Returns false when nothing was saved, because secure storage does not work right now. */
     @Synchronized
-    fun saveHostSshOverride(hostname: String, override: HostSshOverride?) {
+    fun saveHostSshOverride(hostname: String, override: HostSshOverride?): Boolean {
         val key = hostname.trim().lowercase()
-        if (key.isEmpty()) return
+        if (key.isEmpty()) return true
         val current = loadHostSshOverrides().toMutableMap()
+        if (areHostSshOverridesUnreadable()) return false
+        if (isSecretWriteBlocked && override != null && override.authMode != HostSshAuthMode.GLOBAL_DEFAULT) return false
         if (override == null || override.authMode == HostSshAuthMode.GLOBAL_DEFAULT) {
             current.remove(key)
         } else {
@@ -246,6 +254,7 @@ class SecurityPreferences(context: Context) {
         cachedHostSshOverrides = current.toMap()
         prefs.edit().putString("host_ssh_overrides_json", FleetDataRepository.gson.toJson(current)).apply()
         SshConnectionManager.disconnectHostname(key, reason = "host_ssh_override_saved", resetAuthLockout = true)
+        return true
     }
 
     @Synchronized
@@ -559,7 +568,7 @@ class SecurityPreferences(context: Context) {
         } catch (e: Exception) { SafeLog.w("SecurityPrefs", "catch", e) }
     }
 
-    private fun isVpnSettingsUnreadable(): Boolean = (prefs as? KeystoreEncryptedPrefs)?.isUnreadableNow("xray_vpn_settings_json") == true
+    private fun isVpnSettingsUnreadable(): Boolean = isUnreadable("xray_vpn_settings_json")
 
     val hasDefaultCredentials: Boolean
         get() = com.opsdeck.app.config.BuiltInSeed.defaultCredentials().let { d ->

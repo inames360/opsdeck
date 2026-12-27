@@ -31,6 +31,8 @@ class AppContainer(
     val sftpClient: SftpClient = SftpClient
     val sshBandwidthProber: SshBandwidthProber = SshBandwidthProber
     val benchmarkRunner: FleetBenchmarkRunner = FleetBenchmarkRunner
+    val pendingIpRotations: PendingIpRotations by lazy { PendingIpRotations(appContext) }
+    val ipChanges: IpChangeRunner by lazy { IpChangeRunner(appContext, fleetRepository) }
     val sshCommandRunner: SshCommandRunner = SshEngineCommandRunner
 
     init {

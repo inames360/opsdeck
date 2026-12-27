@@ -249,7 +249,9 @@ class ConfigDeviceBridge internal constructor(context: Context) {
             }
             ConfigSection.SSH_HOST_OVERRIDES -> {
                 val d = decode(HostOverridesSectionData::class.java)
-                val merged = SectionMappers.sectionToOverrides(d, secrets?.hostOverrides, prefs.loadHostSshOverrides())
+                val existing = prefs.loadHostSshOverrides()
+                check(!prefs.areHostSshOverridesUnreadable()) { "Secure storage is busy, so the saved SSH logins cannot be read. Try again." }
+                val merged = SectionMappers.sectionToOverrides(d, secrets?.hostOverrides, existing)
                 prefs.clearHostSshOverrides()
                 merged.forEach { (host, o) -> prefs.saveHostSshOverride(host, o) }
                 ApplyNote(section, merged.size)

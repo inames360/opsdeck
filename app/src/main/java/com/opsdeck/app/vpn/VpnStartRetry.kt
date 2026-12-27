@@ -16,6 +16,10 @@ internal class VpnStartRetry(
     private val requests: VpnStartRequestTracker,
     private val userWantsVpn: () -> Boolean,
     private val notifyStopped: (String) -> Unit,
+    /** Keeps the traffic of the apps inside the VPN until the next try. */
+    private val holdTraffic: () -> Unit = {},
+    /** Ends the VPN interface: nothing is tried any more, so apps must not stay cut off. */
+    private val releaseTraffic: () -> Unit = {},
     private val launch: (suspend () -> Unit) -> Unit
 ) {
     suspend fun onFailed(
@@ -32,13 +36,21 @@ internal class VpnStartRetry(
         if (attempt.unattended && canRetry && isLatest && waitMs != null) {
             SafeLog.w(TAG, "Start failed, next try in ${waitMs / 1_000} s: ${snapshot.statusMessage}")
             VpnEventTimeline.record(VpnEventKind.WATCHDOG, snapshot.activeProfileName, "Could not connect, next try in ${waitMs / 1_000} s: ${snapshot.statusMessage}")
+            holdTraffic()
             requests.waiting(snapshot.copy(state = VpnConnectionState.CONNECTING, statusMessage = "Trying again soon. ${snapshot.statusMessage}"))
             launch {
                 delay(waitMs)
-                if (userWantsVpn()) startAgain(attempt.copy(number = attempt.number + 1)) else requests.fail(startId, snapshot)
+                if (userWantsVpn()) {
+                    startAgain(attempt.copy(number = attempt.number + 1))
+                } else {
+                    releaseTraffic()
+                    requests.fail(startId, snapshot)
+                }
             }
             return
         }
+        // A newer request that is already waiting takes the interface over
+        if (isLatest) releaseTraffic()
         if (coreFailed) requests.coreStartFailed(startId, snapshot) else requests.fail(startId, snapshot)
         if (attempt.unattended) notifyStopped(snapshot.statusMessage)
     }

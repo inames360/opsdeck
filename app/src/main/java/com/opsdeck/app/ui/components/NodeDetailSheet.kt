@@ -98,7 +98,10 @@ fun NodeDetailSheet(
     var showRealitySniDialog by rememberSaveable(node.hostname) { mutableStateOf(false) }
     var showSftpExplorer by rememberSaveable(node.hostname) { mutableStateOf(false) }
     var showSystemLogs by rememberSaveable(node.hostname) { mutableStateOf(false) }
-    var showMigrateIpDialog by rememberSaveable(node.hostname) { mutableStateOf(false) }
+    // Shows again after the app lock closed this sheet during an IP change, so its result is not missed
+    var showMigrateIpDialog by rememberSaveable(node.hostname) {
+        mutableStateOf(AppContainer.get(context).ipChanges.state.value?.hostname.equals(node.hostname, ignoreCase = true))
+    }
     var initialIpTargetType by rememberSaveable(node.hostname) { mutableStateOf(IpTargetType.PUBLIC_IP) }
     var pendingConfirm by remember(node.hostname) { mutableStateOf<PendingMaintenance?>(null) }
     var showRemoveHostConfirm by remember(node.hostname) { mutableStateOf(false) }
@@ -609,10 +612,7 @@ fun NodeDetailSheet(
         MigrateIpDialog(
             node = node,
             initialTargetType = initialIpTargetType,
-            onDismiss = { showMigrateIpDialog = false },
-            onNodeMigrated = { updatedNode ->
-                onNodeUpdated(updatedNode)
-            }
+            onDismiss = { showMigrateIpDialog = false }
         )
     }
 

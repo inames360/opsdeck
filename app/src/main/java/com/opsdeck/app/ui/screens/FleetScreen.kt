@@ -499,7 +499,7 @@ fun AddHostDialog(
             try {
                 withContext(Dispatchers.IO) {
                     val prefs = AppContainer.get(context).securityPreferences
-                    prefs.saveHostSshOverride(inferredKeyHost, overrideToSave)
+                    check(prefs.saveHostSshOverride(inferredKeyHost, overrideToSave)) { SSH_LOGIN_NOT_SAVED }
                     if (initialNode != null && !initialNode.hostname.equals(inferredKeyHost, ignoreCase = true)) {
                         prefs.removeHostSshOverride(initialNode.hostname)
                         gateways.sshSession.disconnectNode(initialNode, "host_renamed")
@@ -525,7 +525,7 @@ fun AddHostDialog(
                     initialNode?.hostname?.equals(detected.hostname, ignoreCase = true) != true
                 if (!detected.hostname.equals(inferredKeyHost, ignoreCase = true) && overrideToSave != null && !hitsOtherBuiltIn) {
                     withContext(Dispatchers.IO) {
-                        AppContainer.get(context).securityPreferences.saveHostSshOverride(detected.hostname, overrideToSave)
+                        check(AppContainer.get(context).securityPreferences.saveHostSshOverride(detected.hostname, overrideToSave)) { SSH_LOGIN_NOT_SAVED }
                     }
                 }
                 val ok = detected.status == "online"
@@ -542,7 +542,7 @@ fun AddHostDialog(
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                messenger.notify(context, "Check failed: ${e.message}", FeedbackLevel.ERROR)
+                messenger.notify(context, if (e.message == SSH_LOGIN_NOT_SAVED) SSH_LOGIN_NOT_SAVED else "Check failed: ${e.message}", FeedbackLevel.ERROR)
             } finally {
                 isDetecting = false
             }
@@ -777,4 +777,5 @@ fun AddHostDialog(
     }
 }
 
+private const val SSH_LOGIN_NOT_SAVED = "Secure storage does not answer, so the SSH login was not saved. Try again."
 private val IPV4_LITERAL_REGEX = Regex("""^\d+\.\d+\.\d+\.\d+$""")
