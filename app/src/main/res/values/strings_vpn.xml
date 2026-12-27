@@ -445,6 +445,7 @@
     <string name="adb_today_title">Blocked today</string>
     <string name="adb_today_none">Nothing yet</string>
     <string name="adb_today_hint">Latest first. Allow one if a site or app needs it.</string>
+    <string name="adb_today_until_reconnect">Not counted until you connect again. Blocking works all the same.</string>
     <string name="adb_today_unavailable">This phone cannot count them. Blocking works all the same.</string>
     <string name="vpn_setup_title">Ready in 3 steps</string>
     <string name="vpn_setup_server">Add a VPN server</string>

@@ -126,7 +126,7 @@ internal class VpnRoutePlan(
      * inbound would catch it and send it direct, and a dead server would look fine.
      */
     private fun keepCoreTestsOnServer(rules: JsonArray) {
-        rules.map { it.asJsonObject }.filter { !it.has("inboundTag") }.forEach { it.add("inboundTag", XrayConfigSections.strings(APP_INBOUNDS + ALLOWED_INBOUND)) }
+        rules.map { it.asJsonObject }.filter { !it.has("inboundTag") }.forEach { it.add("inboundTag", XrayConfigSections.strings(APP_INBOUNDS + ALLOWED_INBOUND + ALLOWED_LAN_INBOUND)) }
     }
 
     /**
@@ -136,16 +136,24 @@ internal class VpnRoutePlan(
     private val lookedUpAllowed: Set<String> by lazy {
         val byAddress = listOfNotNull(hongKongRoute, chinaRoute).map { it.exit }
         val hasAddressRules = hasGeoIpData && if (restDirect) byAddress.any { it != RouteExit.Direct } else bypassCountries.isNotEmpty() || byAddress.isNotEmpty()
-        val hasOnlyLanInbounds = allowLanProxy && !tunInbound
-        if (hasAddressRules && !hasOnlyLanInbounds) allowedSet - directAllowed - allowedSet.filter { allowedRouteOf(it) != null }.toSet() else emptySet()
+        // Straight to its address, a site could lead a device in the LAN to this phone
+        val needsLanGuard = allowLanProxy && restDirect
+        if (hasAddressRules || needsLanGuard) allowedSet - directAllowed - allowedSet.filter { allowedRouteOf(it) != null }.toSet() else emptySet()
     }
 
+    /** Inbounds that other devices can reach. Without the TUN those are the ones of the phone itself. */
+    private val lanInbounds: List<String> =
+        if (!allowLanProxy) emptyList() else if (tunInbound) LAN_INBOUNDS else OWN_INBOUNDS - "tun-in"
+
     fun addOutbounds(outbounds: JsonArray) {
-        if (lookedUpAllowed.isNotEmpty()) outbounds.add(JsonObject().apply {
-            addProperty("tag", ALLOWED_AGAIN)
+        if (lookedUpAllowed.isEmpty()) return
+        fun loop(tag: String, inbound: String) = outbounds.add(JsonObject().apply {
+            addProperty("tag", tag)
             addProperty("protocol", "loopback")
-            add("settings", JsonObject().apply { addProperty("inboundTag", ALLOWED_INBOUND) })
+            add("settings", JsonObject().apply { addProperty("inboundTag", inbound) })
         })
+        loop(ALLOWED_AGAIN, ALLOWED_INBOUND)
+        if (allowLanProxy) loop(ALLOWED_LAN_AGAIN, ALLOWED_LAN_INBOUND)
     }
 
     /** What stands before the routes only refuses traffic, and an allowed site is past that. */
@@ -158,8 +166,9 @@ internal class VpnRoutePlan(
         if (tunInbound) add(XrayConfigSections.tunDnsRule())
         routes.checkRules().forEach { add(it) }
         if (allowLanProxy) {
-            val lanInbounds = if (tunInbound) listOf("lan-socks-in", "lan-http-in") else listOf("socks-in", "http-in")
-            XrayAdBlockConfigSupport.buildLanLoopbackGuardRules(lanInbounds).forEach { add(it) }
+            // On the second pass too, where the address of an allowed site is known for the first time
+            val guarded = if (lookedUpAllowed.isEmpty()) lanInbounds else lanInbounds + ALLOWED_LAN_INBOUND
+            XrayAdBlockConfigSupport.buildLanLoopbackGuardRules(guarded).forEach { add(it) }
         }
         if (adBlockEnabled) {
             addAdBlockRules(this, hasBlockedDomains)
@@ -194,9 +203,9 @@ internal class VpnRoutePlan(
             fun allow(inbounds: List<String>, tag: String) = rules.add(
                 XrayAdBlockConfigSupport.buildAllowlistRoutingRule(lookedUpAllowed, outboundTag = tag).apply { add("inboundTag", XrayConfigSections.strings(inbounds)) }
             )
-            allow(OWN_INBOUNDS, ALLOWED_AGAIN)
-            // Devices in the LAN: a second pass would lose the rules that keep them away from the services of this phone
-            if (allowLanProxy) allow(LAN_INBOUNDS, rest)
+            allow(OWN_INBOUNDS - lanInbounds.toSet(), ALLOWED_AGAIN)
+            // Devices in the LAN keep an inbound of their own, for the rules that keep them away from this phone
+            if (allowLanProxy) allow(lanInbounds, ALLOWED_LAN_AGAIN)
         } else if (otherAllowed.isNotEmpty()) {
             rules.add(XrayAdBlockConfigSupport.buildAllowlistRoutingRule(otherAllowed, outboundTag = rest))
         }
@@ -306,6 +315,8 @@ internal class VpnRoutePlan(
         const val SPEED_TEST_SITE = "speed.cloudflare.com"
         const val ALLOWED_AGAIN = "allowed-again"
         const val ALLOWED_INBOUND = "allowed-in"
+        const val ALLOWED_LAN_AGAIN = "allowed-lan-again"
+        const val ALLOWED_LAN_INBOUND = "allowed-lan-in"
         val OWN_INBOUNDS = listOf("tun-in", "socks-in", "http-in")
         val LAN_INBOUNDS = listOf("lan-socks-in", "lan-http-in")
         val APP_INBOUNDS = OWN_INBOUNDS + LAN_INBOUNDS

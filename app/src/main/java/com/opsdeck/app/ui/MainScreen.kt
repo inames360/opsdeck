@@ -48,6 +48,7 @@ import com.opsdeck.app.model.AlertSeverity
 import com.opsdeck.app.model.FleetAlert
 import com.opsdeck.app.model.FleetHealthMonitor
 import com.opsdeck.app.model.FleetMetricsHistory
+import com.opsdeck.app.MainActivity
 import com.opsdeck.app.model.FleetNode
 import com.opsdeck.app.model.IncidentTriageEngine
 import com.opsdeck.app.ui.components.AppSnackbarHost
@@ -162,6 +163,10 @@ fun MainScreen(
     val isSyncingDns by fleetViewModel.isSyncingDns.collectAsStateWithLifecycle()
     var showChangePinDialog by rememberSaveable { mutableStateOf(false) }
     var pinSetupReason by rememberSaveable { mutableStateOf<PinSetupReason?>(null) }
+    fun onServerToolsChanged() {
+        fleetViewModel.applyServerToolsChange()
+        if (showServerTools) AppLockSetupFlow.onServerToolsShown(securityPrefs)?.let { pinSetupReason = it }
+    }
     val isRefreshingFleet by fleetViewModel.isRefreshingFleet.collectAsStateWithLifecycle()
     val isRefreshingAi by fleetViewModel.isRefreshingAi.collectAsStateWithLifecycle()
     val isRefreshingSsl by fleetViewModel.isRefreshingSsl.collectAsStateWithLifecycle()
@@ -181,7 +186,13 @@ fun MainScreen(
     val lastFleetRefreshMs = fleetState.lastFleetRefreshMs
     val savedNodesLoaded = fleetState.savedNodesLoaded
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
-    LaunchedEffect(fleetViewModel, lifecycleOwner) {
+    // The messages name servers. Behind the lock they wait, also where the VPN page is open to everybody
+    val needsUnlock = isLockEnabled && !isAppUnlocked
+    LaunchedEffect(fleetViewModel, lifecycleOwner, needsUnlock) {
+        if (needsUnlock) {
+            snackbarHostState.currentSnackbarData?.dismiss()
+            return@LaunchedEffect
+        }
         lifecycleOwner.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
             fleetViewModel.events.collect { event ->
                 when (event) {
@@ -406,7 +417,6 @@ fun MainScreen(
         )
     }
 
-    val needsUnlock = isLockEnabled && !isAppUnlocked
     // Behind the lock no sheet or dialog is on the screen, also where the VPN page is open to everybody
     val anyModalOpen = !needsUnlock && (selectedNode != null ||
         showHealthAlertsSheet ||
@@ -422,13 +432,20 @@ fun MainScreen(
         systemLogsNode != null ||
         rebootCandidate != null)
 
-    val alertsRequested by com.opsdeck.app.MainActivity.alertsRequested.collectAsStateWithLifecycle()
-    LaunchedEffect(alertsRequested, needsUnlock) {
-        if (!alertsRequested || needsUnlock) return@LaunchedEffect
-        showHealthAlertsSheet = true
-        com.opsdeck.app.MainActivity.alertsRequested.value = false
+    val requestedPage by MainActivity.requestedPage.collectAsStateWithLifecycle()
+    LaunchedEffect(requestedPage, needsUnlock) {
+        if (requestedPage == null || needsUnlock) return@LaunchedEffect
+        when {
+            requestedPage == MainActivity.ServerPage.ALERTS -> showHealthAlertsSheet = true
+            showServerTools -> {
+                showSettings = false
+                currentTabName = NavTab.SERVICES.name
+            }
+            else -> messenger.show("Services are hidden. Turn on Show server tools in Settings to see them", FeedbackLevel.WARNING)
+        }
+        MainActivity.requestedPage.value = null
     }
-    val isOpenToAll = isOnlyToolsLock && !alertsRequested && !showSettings && (currentTab == NavTab.VPN || currentTab == NavTab.ADBLOCK)
+    val isOpenToAll = isOnlyToolsLock && requestedPage == null && !showSettings && (currentTab == NavTab.VPN || currentTab == NavTab.ADBLOCK)
     val isLocked = needsUnlock && !isOpenToAll
     // Under the lock screen a page stays as it was left. One that is opened while locked is not drawn at all, and neither
     // is one that fades out on the way back to the VPN
@@ -584,8 +601,11 @@ fun MainScreen(
                                     }
                                     isLockEnabled = securityPrefs.isLockEnabled
                                     lockScope = securityPrefs.lockScope
-                                    showServerTools = securityPrefs.showServerTools
                                     keepServerChecks = securityPrefs.keepServerChecks
+                                    if (showServerTools != securityPrefs.showServerTools) {
+                                        showServerTools = securityPrefs.showServerTools
+                                        onServerToolsChanged()
+                                    }
                                     liveRefreshSeconds = securityPrefs.liveRefreshSeconds
                                     routingMode = com.opsdeck.app.model.AppContainer.get(context).sshSession.routingMode
                                 },
@@ -600,11 +620,7 @@ fun MainScreen(
                                     onShow = { show ->
                                         securityPrefs.showServerTools = show
                                         showServerTools = show
-                                        fleetViewModel.applyServerToolsChange()
-                                        // Servers are worth a lock. Only offered: closing the dialog leaves it off
-                                        if (show && !isLockEnabled && securityPrefs.pinState != SecurityPreferences.PinState.CUSTOM_PIN) {
-                                            pinSetupReason = PinSetupReason.ENABLE_LOCK
-                                        }
+                                        onServerToolsChanged()
                                     },
                                     keepChecks = keepServerChecks,
                                     onKeepChecks = {
@@ -800,7 +816,7 @@ fun MainScreen(
         MainScreenLockDialogOverlay(
             onBackToVpn = if (isOnlyToolsLock) ({
                 showSettings = false
-                com.opsdeck.app.MainActivity.alertsRequested.value = false
+                MainActivity.requestedPage.value = null
                 currentTabName = NavTab.VPN.name
             }) else null,
             expectedPinLength = remember(pinVersion) { securityPrefs.pinLength },

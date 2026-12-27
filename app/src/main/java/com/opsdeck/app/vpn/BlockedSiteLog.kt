@@ -55,9 +55,11 @@ object BlockedSiteLog {
     private var savedDay = 0L
     private var isSavePlanned = false
 
-    /** False when the core does not report blocks although it should. Blocking itself goes on. */
-    private val _canCount = MutableStateFlow(true)
-    val canCount: StateFlow<Boolean> = _canCount.asStateFlow()
+    /** Whether the core reports what it blocks. Blocking itself always goes on. */
+    enum class Counting { ON, UNTIL_RECONNECT, NOT_ON_THIS_PHONE }
+
+    private val _counting = MutableStateFlow(Counting.ON)
+    val counting: StateFlow<Counting> = _counting.asStateFlow()
 
     /** Kept open as long as it is read: the core can then always open its end, and never gets an error for writing. */
     private var pipe: FileDescriptor? = null
@@ -75,13 +77,13 @@ object BlockedSiteLog {
         load(context)
         save()
         sessionPath = if (blocksAds) openPipe(File(context.noBackupFilesDir, "blocked_sites.pipe")) else null
-        _canCount.value = !blocksAds || sessionPath != null
+        _counting.value = if (blocksAds && sessionPath == null) Counting.NOT_ON_THIS_PHONE else Counting.ON
         return sessionPath
     }
 
-    /** The output of the core is lost until the next connection. Only without [ServerTestService], or after an error. */
+    /** The output of the core is lost until the next connection, after an error or a second core in this process. */
     internal fun onOutputLost() {
-        _canCount.value = false
+        _counting.value = Counting.UNTIL_RECONNECT
     }
 
     /** Reads the count of the day, so it is there before the first block. */
@@ -180,7 +182,7 @@ object BlockedSiteLog {
         store = null
         savedCount = 0
         savedDay = 0L
-        _canCount.value = true
+        _counting.value = Counting.ON
         _state.value = BlockedSites()
     }
 }

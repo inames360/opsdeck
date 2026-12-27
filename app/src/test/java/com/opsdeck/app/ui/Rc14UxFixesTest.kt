@@ -110,7 +110,7 @@ class Rc14UxFixesTest {
                 BlockedSitesContent(
                     blocked = BlockedSites(today, 1234, listOf(BlockedSite("cdn.example.net", 1L, 3), BlockedSite("ok.example.net", 1L, 1))),
                     settings = VpnSettings(customAllowedDomains = listOf("ok.example.net")),
-                    isBlocking = true, canCount = true, onAllow = { allowed.add(it) }
+                    isBlocking = true, counting = com.opsdeck.app.vpn.BlockedSiteLog.Counting.ON, onAllow = { allowed.add(it) }
                 )
             }
         }
@@ -126,7 +126,7 @@ class Rc14UxFixesTest {
         val today = BlockedSiteLog.localDay(System.currentTimeMillis())
         var blocked by androidx.compose.runtime.mutableStateOf(BlockedSites(today, 120))
         composeRule.setContent {
-            OpsDeckTheme(themeMode = ThemeMode.DARK) { BlockedSitesContent(blocked, VpnSettings(), isBlocking = true, canCount = true, onAllow = {}) }
+            OpsDeckTheme(themeMode = ThemeMode.DARK) { BlockedSitesContent(blocked, VpnSettings(), isBlocking = true, counting = com.opsdeck.app.vpn.BlockedSiteLog.Counting.ON, onAllow = {}) }
         }
         composeRule.onNodeWithText("Nothing yet").assertDoesNotExist()
         composeRule.onNodeWithText("Sites blocked from now on are listed here.").assertExists()

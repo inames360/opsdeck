@@ -30,10 +30,10 @@ class VpnPlacesTest {
     private val base = VpnSettings(profiles = listOf(main, server("jp", "JP"), server("hk", "HK")), activeProfileId = "sg")
     private fun VpnSettings.targets() = TrafficKind.entries.map { routeOf(it).target } + if (sendsRestDirect) "DIRECT" else ""
 
-    private fun config(settings: VpnSettings, adBlock: Boolean = true, allowed: List<String> = emptyList(), mode: VpnRoutingMode = settings.defaultRoutingMode, geoIp: Boolean = true, lan: Boolean = false): JsonObject =
+    private fun config(settings: VpnSettings, adBlock: Boolean = true, allowed: List<String> = emptyList(), mode: VpnRoutingMode = settings.defaultRoutingMode, geoIp: Boolean = true, lan: Boolean = false, tun: Boolean = true): JsonObject =
         JsonParser.parseString(
             XrayConfigBuilder.buildXrayConfigJson(
-                vlessUri = main.vlessUri, routingMode = mode, adBlockEnabled = adBlock, includeGeositeAds = adBlock, hasGeoData = true, hasGeoIpData = geoIp, allowLanProxy = lan,
+                vlessUri = main.vlessUri, routingMode = mode, adBlockEnabled = adBlock, includeGeositeAds = adBlock, hasGeoData = true, hasGeoIpData = geoIp, allowLanProxy = lan, enableTunInbound = tun,
                 localSshProxyUser = "ssh", localHttpProxyUser = "app", localHttpProxyPassword = "pw", customAllowedDomains = allowed,
                 trafficRoutes = settings.trafficRouteRules(main, mapOf("com.openai.chatgpt" to 10101), "self"), restDirect = settings.sendsRestDirect
             )
@@ -207,6 +207,13 @@ class VpnPlacesTest {
         assertEquals("an account must not change its country by itself", "US", us.copy(profiles = us.profiles + server("jp", "JP")).withRoutesForNewServers(us).routeOf(TrafficKind.AI).target)
         val own = us.withRoute(TrafficRoute(TrafficKind.HONG_KONG, TrafficRoute.DIRECT))
         assertEquals(TrafficRoute.DIRECT, own.copy(profiles = own.profiles + server("hk", "HK")).withRoutesForNewServers(own).routeOf(TrafficKind.HONG_KONG).target)
+        // Its only server does not say where it is, and AI works through it
+        val unknown = VpnSettings(profiles = listOf(server("x", "")), activeProfileId = "x").withPlace(VpnPlace.HONG_KONG)
+        assertEquals(TrafficRoute.MAIN_SERVER, unknown.routeOf(TrafficKind.AI).target)
+        assertEquals(TrafficRoute.MAIN_SERVER, unknown.copy(profiles = unknown.profiles + server("jp", "JP")).withRoutesForNewServers(unknown).routeOf(TrafficKind.AI).target)
+        // AI services refuse Hong Kong, so there was no way out for them
+        val onlyHk = VpnSettings(profiles = listOf(server("hk", "HK")), activeProfileId = "hk").withPlace(VpnPlace.HONG_KONG)
+        assertEquals("JP", onlyHk.copy(profiles = onlyHk.profiles + server("jp", "JP")).withRoutesForNewServers(onlyHk).routeOf(TrafficKind.AI).target)
         val off = VpnSettings(activeProfileId = "x")
         assertEquals(null, off.copy(profiles = listOf(server("hk", "HK"))).withRoutesForNewServers(off).trafficRoutes)
     }
@@ -245,6 +252,16 @@ class VpnPlacesTest {
     fun `devices in the LAN keep the rules that protect this phone`() {
         val config = config(base.withPlace(VpnPlace.ABROAD), allowed = listOf("a.example.org"), lan = true)
         val allowed = config.rules().filter { it.has("domain", "domain:a.example.org") && !it.has("process") }
-        assertEquals(listOf("allowed-again" to "tun-in", "direct" to "lan-socks-in"), allowed.map { it.exit() to it.getAsJsonArray("inboundTag")[0].asString })
+        assertEquals(listOf("allowed-again" to "tun-in", "allowed-lan-again" to "lan-socks-in"), allowed.map { it.exit() to it.getAsJsonArray("inboundTag")[0].asString })
+        val proxyOnly = config(base.withPlace(VpnPlace.ABROAD), allowed = listOf("a.example.org"), lan = true, tun = false)
+        assertEquals("everybody can reach these", "allowed-lan-again", proxyOnly.rules().single { it.has("domain", "domain:a.example.org") && it.has("inboundTag", "http-in") }.exit())
+        val hongKong = config(base.withPlace(VpnPlace.HONG_KONG), allowed = listOf("a.example.org"), lan = true)
+        listOf(config, proxyOnly, hongKong).forEach { shared ->
+            val second = shared.rules().filter { !it.has("inboundTag") || it.has("inboundTag", "allowed-lan-in") }
+            assertEquals("this phone first", listOf("domain:localhost" to "block", "127.0.0.0/8" to "block"), listOf(second[0].has("domain", "domain:localhost"), second[1].has("ip", "127.0.0.0/8")).zip(second).map { (has, rule) -> (if (!has) "-" else if (rule.has("domain")) "domain:localhost" else "127.0.0.0/8") to rule.exit() })
+            assertTrue("no filter and no loop", second.none { it.exit().startsWith("allowed-") || it.has("domain", "geosite:category-ads-all") })
+            assertEquals("direct", second.first { it.has("ip", "geoip:cn") }.exit())
+        }
+        assertTrue(config(base.withPlace(VpnPlace.HONG_KONG), allowed = listOf("a.example.org")).rules().none { it.exit().startsWith("allowed-") })
     }
 }

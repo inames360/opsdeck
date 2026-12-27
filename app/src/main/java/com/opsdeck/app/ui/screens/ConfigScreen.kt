@@ -250,7 +250,7 @@ fun ConfigScreen(
                         SwitchRow(
                             title = "Show server tools",
                             subtitle = "Home, Nodes, Services and Tools for your own servers. Hiding them deletes nothing." +
-                                if (configState.periodicSyncEnabled && serverTools.isShown) " While they are hidden, nothing is checked and no alert is sent." else "",
+                                if (configState.periodicSyncEnabled && serverTools.isShown && !serverTools.keepChecks) " While they are hidden, nothing is checked and no alert is sent." else "",
                             checked = serverTools.isShown,
                             onCheckedChange = serverTools.onShow,
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)

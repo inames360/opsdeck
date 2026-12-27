@@ -6,6 +6,7 @@ import com.opsdeck.app.model.AppVersion
 import com.opsdeck.app.model.LogRedactor
 import com.opsdeck.app.model.SafeLog
 import com.opsdeck.app.model.SshAdHocBookmarkStore
+import java.net.IDN
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -62,7 +63,9 @@ internal object VpnReport {
         val own = settings.profiles.flatMap { profile ->
             val parsed = XrayConfigBuilder.parseProxyUri(profile.vlessUri)
             listOfNotNull(parsed?.address, parsed?.sni, parsed?.hostHeader, profile.cdnAddressOverride, profile.nodeHostname)
-        }.map { it.trim().trim('[', ']') }.filter { it.length > 3 }.distinct().sortedByDescending { it.length }
+        }.map { it.trim().trim('[', ']') }
+            // A server without a name of its own is called by its host as it stood in the link, also in other letters
+            .flatMap { listOf(it, IDN.toUnicode(it, IDN.ALLOW_UNASSIGNED)) }.filter { it.length > 3 }.distinct().sortedByDescending { it.length }
         val withoutAddresses = own.fold(text) { out, address -> out.replace(address, "[server]", ignoreCase = true) }
         // The app log also has lines about the user's own servers. Their names can be common words, so only whole words count
         val withoutOwn = hostNames.filter { it.isNotBlank() }.sortedByDescending { it.length }.fold(withoutAddresses) { out, name ->

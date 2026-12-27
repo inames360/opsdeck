@@ -22,26 +22,46 @@ import java.util.concurrent.TimeoutException
  */
 internal class ServerTestClient(
     private val context: Context,
-    private val connectTimeoutMs: Long = 5_000L,
+    private val connectTimeoutMs: Long = 10_000L,
     private val idleMs: Long = 20_000L
 ) {
-    /** Android does not start the process. A server that does not answer is a different error. */
-    class Unavailable(reason: String) : IOException(reason)
+    /**
+     * Android does not start the process. A server that does not answer is a different error.
+     * [afterCrash]: a test ended the process before, so that test must not run in another one.
+     */
+    class Unavailable(reason: String, val afterCrash: Boolean) : IOException(reason)
 
     private val handler = Handler(Looper.getMainLooper())
     private val disconnectWhenIdle = Runnable { synchronized(this) { if (running == 0) link?.let(::drop) } }
     private var running = 0
     private var link: Link? = null
     private var unavailableUntilNs: Long? = null
+    private var isUnavailableLogged = false
+    private var hasCrashed = false
+
+    /** Starts the process ahead of a group of tests, so a slow phone does not take the time from the first one. */
+    fun prepare() = inUse {
+        try {
+            connect()
+        } catch (e: Unavailable) {
+            SafeLog.d(TAG, "not started: ${e.message}")
+            return@inUse
+        }
+        repeat(START_ATTEMPTS) { attempt ->
+            try {
+                connect().await()
+                return@inUse
+            } catch (e: Unavailable) {
+                SafeLog.d(TAG, "start ${attempt + 1}: ${e.message}")
+                if (attempt + 1 < START_ATTEMPTS) synchronized(this) { unavailableUntilNs = null }
+            }
+        }
+    }
 
     /** The delay in milliseconds. Throws with the reason when the server cannot be reached. */
-    fun measure(configJson: String, testUrl: String): Long {
-        synchronized(this) {
-            running++
-            handler.removeCallbacks(disconnectWhenIdle)
-        }
+    fun measure(configJson: String, testUrl: String): Long = inUse {
         try {
-            return try {
+            try {
                 call(connect(), configJson, testUrl)
             } catch (e: DeadObjectException) {
                 // Android may end the process for memory, or it just went idle. Not repeated more than once, because
@@ -51,6 +71,17 @@ internal class ServerTestClient(
             }
         } catch (e: DeadObjectException) {
             throw IOException("the test process ended", e)
+        }
+    }
+
+    /** The process stays while [block] runs. */
+    private inline fun <T> inUse(block: () -> T): T {
+        synchronized(this) {
+            running++
+            handler.removeCallbacks(disconnectWhenIdle)
+        }
+        try {
+            return block()
         } finally {
             synchronized(this) {
                 running--
@@ -69,10 +100,18 @@ internal class ServerTestClient(
             data.writeString(testUrl)
             if (!binder.transact(ServerTestBinder.TEST, data, reply, 0)) throw IOException("the test process refused the test")
             val delayMs = reply.readLong()
-            reply.readString()?.let { throw IOException(it) }
+            val error = reply.readString()
+            synchronized(this) {
+                hasCrashed = false
+                isUnavailableLogged = false
+            }
+            if (error != null) throw IOException(error)
             return delayMs
         } catch (e: DeadObjectException) {
-            synchronized(this) { drop(to) }
+            synchronized(this) {
+                hasCrashed = true
+                drop(to)
+            }
             throw e
         } finally {
             data.recycle()
@@ -83,7 +122,7 @@ internal class ServerTestClient(
     @Synchronized
     private fun connect(): Link {
         link?.let { return it }
-        unavailableUntilNs?.let { if (System.nanoTime() - it < 0) throw Unavailable("the test process did not start before") }
+        unavailableUntilNs?.let { if (System.nanoTime() - it < 0) throw Unavailable("the test process did not start before", hasCrashed) }
         return Link().also {
             link = it
             val isBound = context.bindService(Intent(context, ServerTestService::class.java), it, Context.BIND_AUTO_CREATE)
@@ -110,11 +149,15 @@ internal class ServerTestClient(
             } catch (e: ExecutionException) {
                 "the test process did not start: ${e.cause?.message}"
             }
-            synchronized(this@ServerTestClient) {
+            val afterCrash = synchronized(this@ServerTestClient) {
                 drop(this)
                 unavailableUntilNs = System.nanoTime() + TimeUnit.MINUTES.toNanos(RETRY_START_MINUTES)
+                // Once, or a phone that never starts it would fill the log
+                if (!isUnavailableLogged) SafeLog.w(TAG, "Server tests are less exact for now: $reason")
+                isUnavailableLogged = true
+                hasCrashed
             }
-            throw Unavailable(reason)
+            throw Unavailable(reason, afterCrash)
         }
 
         override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
@@ -133,5 +176,6 @@ internal class ServerTestClient(
     private companion object {
         const val TAG = "ServerTest"
         const val RETRY_START_MINUTES = 5L
+        const val START_ATTEMPTS = 2
     }
 }

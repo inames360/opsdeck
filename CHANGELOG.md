@@ -5,6 +5,21 @@ All notable changes to OpsDeck are documented here. Versions follow `MAJOR.MINOR
 stage*100 + N` (stage 0 = pre, 1 = rc, 2 = final). Pre-releases up to 1.0.0-pre.99 used
 `major*1_000_000 + minor*10_000 + patch*100 + N`, which had no room after pre.99.
 
+## 1.1.0-rc.5 (versionCode 10100105) — 2026-12-27 — RELEASE CANDIDATE
+Only fixes, from an audit of rc.3 and rc.4. Checked in tests and with the same Xray version, not on a physical device.
+- VPN: a slow phone could still run a server test inside the VPN, and direct sites then lost the DNS of the VPN until it restarted. This never happens now. The test process gets more time to start, and if it does not, the app compares how fast the servers accept a connection.
+- VPN: a server that makes the test process crash is not tested again inside the app.
+- VPN: when your only server does not say its country, AI traffic no longer moves to another country because you add a server.
+- VPN report: the host of a server in letters outside English is hidden too.
+- AdBlock: an allowed site keeps its way out for devices that share the VPN over Wi-Fi too. A site with this phone itself as its address stays closed for them.
+- AdBlock: when blocks cannot be counted for a while, the page says that it counts again after the next connection.
+- Update: when the phone cannot read the saved logins at the first start, the app waits with hiding the server tools.
+- App lock: messages that name a server wait until you unlock.
+- App lock: a new install on a phone without working secure storage starts without a lock, like all others.
+- Notifications: the one about the AI gateway opens Services. A tap counts once, and not again when Android restores the app.
+- Configuration files: a file that hides the server tools closes the open SSH sessions, and one that shows them offers a PIN.
+- Settings: "Show server tools" no longer says that checks end when they go on in the background.
+
 ## 1.1.0-rc.4 (versionCode 10100104) — 2026-12-27 — RELEASE CANDIDATE
 Fixes the limits that rc.3 still named. Checked in tests and with the same Xray version, not on a physical device.
 - VPN: server tests run in a process of their own. Before, a test moved the name lookups of direct traffic to the phone's own DNS until the VPN restarted, and sites that need the DNS of the VPN stopped loading. Blocks during a test are counted now too. The process ends 20 seconds after the last test.

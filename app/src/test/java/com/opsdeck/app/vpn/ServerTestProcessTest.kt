@@ -115,6 +115,37 @@ class ServerTestProcessTest {
     }
 
     @Test
+    fun `a test that ended the process runs nowhere else, also when Android does not start the process again`() {
+        var isRunHere = false
+        XrayCoreBridge.ownProcessTest = { _, _ -> isRunHere = true; 1L }
+        val binders = ArrayDeque<IBinder?>(listOf(DeadBinder(), null))
+        XrayCoreBridge.serverTests = ServerTestClient(Phone { binders.removeFirst() }, connectTimeoutMs = 100L)
+        assertThrows(IOException::class.java) { XrayCoreBridge.testServer("{}", "u") }
+        // The same server with the second test address
+        assertThrows(ServerTestClient.Unavailable::class.java) { XrayCoreBridge.testServer("{}", "u2") }
+        assertFalse(isRunHere)
+    }
+
+    @Test
+    fun `a slow start is tried twice before the tests, and not again for a while`() {
+        val phone = Phone { null }
+        val client = ServerTestClient(phone, connectTimeoutMs = 100L)
+        client.prepare()
+        assertEquals(2, phone.starts.get())
+        client.prepare()
+        assertEquals(2, phone.starts.get())
+
+        val binders = ArrayDeque<IBinder?>(listOf(null, ServerTestBinder { _, _ -> 5L }))
+        val slow = Phone { binders.removeFirst() }
+        val second = ServerTestClient(slow, connectTimeoutMs = 100L)
+        second.prepare()
+        assertEquals(5L, second.measure("{}", "u"))
+        assertEquals("the test uses the process that was prepared", 2, slow.starts.get())
+        shadowOf(Looper.getMainLooper()).idleFor(21, TimeUnit.SECONDS)
+        assertEquals("nothing stays connected", 2, slow.stops.get())
+    }
+
+    @Test
     fun `a phone that does not start the process still gets its tests`() {
         listOf(Phone(accepts = false) { null }, Phone { null }).forEach { phone ->
             XrayCoreBridge.serverTests = ServerTestClient(phone, connectTimeoutMs = 100L)
@@ -124,10 +155,44 @@ class ServerTestProcessTest {
             assertEquals("not tried again for each server", 1, phone.starts.get())
             assertEquals(1, phone.stops.get())
         }
-        assertTrue("no VPN was running", BlockedSiteLog.canCount.value)
+        assertEquals("no VPN was running", BlockedSiteLog.Counting.ON, BlockedSiteLog.counting.value)
+    }
+
+    @Test
+    fun `no second core ever starts beside the VPN, and the servers can still be told apart`() {
+        var isRunHere = false
+        XrayCoreBridge.ownProcessTest = { _, _ -> isRunHere = true; 9L }
         XrayCoreBridge.coreStarterOverride = { _, _, _ -> Result.success {} }
         assertTrue(XrayCoreBridge.start("{}", 0).isSuccess)
-        XrayCoreBridge.testServer("{}", "u")
-        assertFalse("the page says that blocks are not counted", BlockedSiteLog.canCount.value)
+        val phone = Phone { null }
+        XrayCoreBridge.serverTests = ServerTestClient(phone, connectTimeoutMs = 100L)
+        java.net.ServerSocket(0, 5, java.net.InetAddress.getByName("127.0.0.1")).use { listening ->
+            val closedPort = java.net.ServerSocket(0).use { it.localPort }
+            fun server(id: String, port: Int) = VpnProfile(id = id, name = id, vlessUri = "vless://11111111-2222-3333-4444-555555555555@127.0.0.1:$port?security=tls&type=ws")
+            val measured = kotlinx.coroutines.runBlocking {
+                VpnServerSwitchEngine.probeProfilesRealDelay(listOf(server("up", listening.localPort), server("down", closedPort)))
+            }
+            assertTrue("$measured", measured.getValue("up") in 1L..2_500L)
+            assertEquals(VpnServerSwitchEngine.DELAY_UNREACHABLE, measured.getValue("down"))
+        }
+        assertFalse(isRunHere)
+        assertEquals("two tries for the whole group", 2, phone.starts.get())
+        assertEquals("the output of the VPN is untouched", BlockedSiteLog.Counting.ON, BlockedSiteLog.counting.value)
+    }
+
+    @Test
+    fun `the test process sets up nothing of the app`() {
+        try {
+            org.robolectric.shadows.ShadowApplication.setProcessName("${app.packageName}:servertest")
+            assertFalse(AppProcess.isMain(app))
+            com.opsdeck.app.OpsDeckApp().also { second ->
+                ContextWrapper::class.java.getDeclaredMethod("attachBaseContext", Context::class.java).apply { isAccessible = true }.invoke(second, app)
+                XrayCoreBridge.serverTests = null
+                second.onCreate()
+            }
+            assertEquals("no tests from within the test process", null, XrayCoreBridge.serverTests)
+        } finally {
+            org.robolectric.shadows.ShadowApplication.setProcessName(app.packageName)
+        }
     }
 }

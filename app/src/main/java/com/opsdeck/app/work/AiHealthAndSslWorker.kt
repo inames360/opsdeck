@@ -88,7 +88,8 @@ class AiHealthAndSslWorker(
                         context = context,
                         title = "AI Gateway Status Degraded",
                         message = "LiteLLM: ${aiStatus.liteLlmStatus} (${aiStatus.liteLlmLatencyMs}ms) • Ollama: ${aiStatus.ollamaStatus} (${aiStatus.ollamaLatencyMs}ms)",
-                        notificationId = 8801
+                        notificationId = 8801,
+                        opens = MainActivity.ServerPage.SERVICES
                     )
                     if (posted) {
                         dedupPrefs.edit { putString("last_ai_alert_sig", aiSig) }
@@ -156,7 +157,8 @@ class AiHealthAndSslWorker(
         context: Context,
         title: String,
         message: String,
-        notificationId: Int
+        notificationId: Int,
+        opens: MainActivity.ServerPage = MainActivity.ServerPage.ALERTS
     ): Boolean {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
@@ -180,7 +182,7 @@ class AiHealthAndSslWorker(
         val openIntent = PendingIntent.getActivity(
             context,
             notificationId,
-            MainActivity.alertsIntent(context).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            MainActivity.pageIntent(context, opens).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
