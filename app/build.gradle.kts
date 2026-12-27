@@ -208,7 +208,7 @@ dependencies {
     implementation("androidx.work:work-runtime-ktx:2.12.0")
 
     // Real SSH, SFTP and JSON parsing (Upgraded to latest JSch for modern ciphers like chacha20-poly1305)
-    implementation("com.github.mwiede:jsch:2.28.9")
+    implementation("com.github.mwiede:jsch:2.28.10")
     implementation("org.bouncycastle:bcprov-jdk18on:1.80")
     implementation("com.google.code.gson:gson:2.15.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
