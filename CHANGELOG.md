@@ -5,6 +5,12 @@ All notable changes to OpsDeck are documented here. Versions follow `MAJOR.MINOR
 stage*100 + N` (stage 0 = pre, 1 = rc, 2 = final). Pre-releases up to 1.0.0-pre.99 used
 `major*1_000_000 + minor*10_000 + patch*100 + N`, which had no room after pre.99.
 
+## 1.1.0-rc.10 (versionCode 10100110) — 2026-12-28 — RELEASE CANDIDATE
+AI abroad. Checked in tests, not on a physical device.
+- VPN: with the place "Abroad", AI uses a server like in Hong Kong, because some countries do not allow it. Without a fitting server it goes direct until you add one.
+- VPN: a new switch "AI through a server" below the places sends AI direct where it is allowed. The app remembers it for the next trip.
+- If you are in "Abroad" while you update, AI stays direct until you turn the switch on.
+
 ## 1.1.0-rc.9 (versionCode 10100109) — 2026-12-28 — RELEASE CANDIDATE
 Easier VPN pages. Nothing changes in how the VPN or the ad block works. Checked in tests and on rendered pages, not on a physical device.
 - VPN: while no traffic gets through or after an error, "Fix it" is a real button and "Other server" next to it opens the server page.

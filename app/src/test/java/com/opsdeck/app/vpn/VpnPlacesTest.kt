@@ -49,7 +49,7 @@ class VpnPlacesTest {
         val off = base.copy(adBlockEnabled = false)
         assertEquals(listOf("JP", "HK", "DIRECT", ""), off.withPlace(VpnPlace.MAINLAND).targets())
         assertEquals(listOf("JP", "DIRECT", "DIRECT", "DIRECT"), off.withPlace(VpnPlace.HONG_KONG).targets())
-        assertEquals(listOf("DIRECT", "HK", "DIRECT", "DIRECT"), off.withPlace(VpnPlace.ABROAD).targets())
+        assertEquals(listOf("JP", "HK", "DIRECT", "DIRECT"), off.withPlace(VpnPlace.ABROAD).targets())
         VpnPlace.entries.forEach { place ->
             val chosen = off.withPlace(place)
             assertTrue(chosen.adBlockEnabled && chosen.usesTrafficRoutes)
@@ -74,7 +74,7 @@ class VpnPlacesTest {
         val mine = base.withPlace(VpnPlace.HONG_KONG).let { it.withRoute(it.routeOf(TrafficKind.AI).copy(target = "SG", sites = listOf("ai.example.com"))) }
         assertFalse(mine.hasUsualRoutes(VpnPlace.HONG_KONG))
         val away = mine.withPlace(VpnPlace.ABROAD)
-        assertEquals(listOf("DIRECT", "HK", "DIRECT", "DIRECT"), away.targets())
+        assertEquals(listOf("JP", "HK", "DIRECT", "DIRECT"), away.targets())
         assertEquals("own sites belong to the kind, not to the place", listOf("ai.example.com"), away.routeOf(TrafficKind.AI).sites)
         val back = away.withPlace(VpnPlace.MAINLAND).withPlace(VpnPlace.HONG_KONG)
         assertEquals(listOf("SG", "DIRECT", "DIRECT", "DIRECT"), back.targets())
@@ -128,12 +128,12 @@ class VpnPlacesTest {
     }
 
     @Test
-    fun `abroad only Hong Kong uses a server, and Google does not follow Hong Kong addresses`() {
+    fun `abroad AI and Hong Kong use a server, and Google does not follow Hong Kong addresses`() {
         val config = config(base.withPlace(VpnPlace.ABROAD), adBlock = false)
         assertEquals("route-hk", config.exitOf("domain", "domain:hk"))
         assertEquals("route-hk", config.exitOf("ip", "geoip:hk"))
         val rules = config.rules()
-        assertEquals("direct", config.exitOf("domain", "geosite:category-ai-!cn"))
+        assertEquals("route-ai", config.exitOf("domain", "geosite:category-ai-!cn"))
         assertTrue(rules.indexOfFirst { it.has("domain", "geosite:google") && it.exit() == "direct" } < rules.indexOfFirst { it.has("ip", "geoip:hk") })
     }
 
@@ -279,5 +279,40 @@ class VpnPlacesTest {
             assertTrue("$place: before the ad rules", rule >= 0 && rule < rules.indexOfFirst { it.has("domain") })
             assertEquals("direct", rules[rule].exit())
         }
+    }
+
+    @Test
+    fun `abroad AI uses a server because some countries refuse it, and the user can send it direct`() {
+        val abroad = base.withPlace(VpnPlace.ABROAD)
+        assertTrue(abroad.sendsAiThroughServer)
+        assertEquals("route-ai", config(abroad).exitOf("domain", "geosite:category-ai-!cn"))
+        assertEquals("direct", config(abroad).rules().last().exit())
+
+        val direct = abroad.withAiThroughServer(false)
+        assertEquals(listOf("DIRECT", "HK", "DIRECT", "DIRECT"), direct.targets())
+        assertFalse(direct.sendsAiThroughServer)
+        assertEquals("direct", config(direct).exitOf("domain", "geosite:category-ai-!cn"))
+        assertTrue("the switch is not an own route", direct.hasUsualRoutes(VpnPlace.ABROAD))
+        assertFalse(abroad.withRoute(TrafficRoute(TrafficKind.AI, "SG")).hasUsualRoutes(VpnPlace.ABROAD))
+
+        val nextTrip = direct.withPlace(VpnPlace.HONG_KONG)
+        assertEquals("Hong Kong always needs a server for AI", "JP", nextTrip.routeOf(TrafficKind.AI).target)
+        assertEquals("kept for the next trip", direct.targets(), nextTrip.withPlace(VpnPlace.ABROAD).targets())
+        assertEquals(abroad.targets(), direct.withAiThroughServer(true).targets())
+    }
+
+    @Test
+    fun `abroad AI goes direct only while no server fits`() {
+        val onlyHk = VpnSettings(profiles = listOf(server("hk", "HK")), activeProfileId = "hk").withPlace(VpnPlace.ABROAD)
+        assertEquals(TrafficRoute.DIRECT, onlyHk.routeOf(TrafficKind.AI).target)
+        assertNull("AI refuses Hong Kong too, so there is nothing to switch on", onlyHk.aiServerAbroad())
+        assertEquals("JP", onlyHk.copy(profiles = onlyHk.profiles + server("jp", "JP")).withRoutesForNewServers(onlyHk).routeOf(TrafficKind.AI).target)
+
+        val untagged = VpnSettings(profiles = listOf(server("x", "")), activeProfileId = "x").withPlace(VpnPlace.ABROAD)
+        assertEquals("nobody knows where it is", TrafficRoute.DIRECT, untagged.routeOf(TrafficKind.AI).target)
+        assertEquals("but the user may", TrafficRoute.MAIN_SERVER, untagged.withAiThroughServer(true).routeOf(TrafficKind.AI).target)
+
+        val chosen = base.withPlace(VpnPlace.ABROAD).withAiThroughServer(false)
+        assertEquals("a new server does not undo the choice", TrafficRoute.DIRECT, chosen.copy(profiles = chosen.profiles + server("us", "US")).withRoutesForNewServers(chosen).routeOf(TrafficKind.AI).target)
     }
 }

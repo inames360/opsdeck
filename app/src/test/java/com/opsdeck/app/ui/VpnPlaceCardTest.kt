@@ -21,6 +21,7 @@ import com.opsdeck.app.vpn.VpnProfile
 import com.opsdeck.app.vpn.VpnRuntimeSnapshot
 import com.opsdeck.app.vpn.VpnSettings
 import com.opsdeck.app.vpn.activePlace
+import com.opsdeck.app.vpn.routeOf
 import com.opsdeck.app.vpn.sendsRestDirect
 import com.opsdeck.app.vpn.withPlace
 import org.junit.After
@@ -105,6 +106,28 @@ class VpnPlaceCardTest {
         tap("Abroad")
         val start = startedServices().single { it.action == OpsDeckVpnService.ACTION_START }
         assertEquals("sg", start.getStringExtra(OpsDeckVpnService.EXTRA_PROFILE_ID))
+    }
+
+    @Test
+    fun abroadOneSwitchSendsAiDirect() {
+        network("")
+        fakeVpnSession(VpnRuntimeSnapshot(state = VpnConnectionState.CONNECTED, activeProfileId = "sg", activeProfileName = "sg"))
+        org.robolectric.shadows.ShadowVpnService.setPrepareResult(null)
+        show(base.withPlace(VpnPlace.ABROAD))
+        reach("AI and Hong Kong sites and apps use a server. Everything else goes direct.")
+        startedServices()
+        tap("AI through a server")
+        assertEquals("DIRECT", prefs.loadVpnSettings().routeOf(com.opsdeck.app.vpn.TrafficKind.AI).target)
+        reach("Only Hong Kong sites and apps use a server. Everything else goes direct.")
+        assertEquals("a running VPN uses it at once", 1, startedServices().count { it.action == OpsDeckVpnService.ACTION_START })
+    }
+
+    @Test
+    fun inHongKongAiAlwaysNeedsAServerSoThereIsNoSwitch() {
+        network("")
+        show(base.withPlace(VpnPlace.HONG_KONG))
+        reach("Only AI uses a server. Everything else goes direct.")
+        composeRule.onNode(hasText("AI through a server")).assertDoesNotExist()
     }
 
     @Test

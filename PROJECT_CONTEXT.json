@@ -1,11 +1,11 @@
 {
   "project_name": "OpsDeck",
-  "version": "1.1.0-rc.9",
-  "version_code": 10100109,
+  "version": "1.1.0-rc.10",
+  "version_code": 10100110,
   "version_control": {
     "scheme": "MAJOR.MINOR.PATCH-(pre|rc).N; versionCode = major*10_000_000 + minor*100_000 + patch*1_000 + stage*100 + N (stage 0 = pre, 1 = rc, 2 = final)",
-    "current": "1.1.0-rc.9",
-    "next": "1.1.0 (versionCode 10_100_200), or 1.1.0-rc.10 for fixes found in testing; 1.0.1 (10_001_200) can still be released from 1.0.1-rc.2",
+    "current": "1.1.0-rc.10",
+    "next": "1.1.0 (versionCode 10_100_200), or 1.1.0-rc.11 for fixes found in testing; 1.0.1 (10_001_200) can still be released from 1.0.1-rc.2",
     "branching": "Commit straight to main; no feature branches or pull requests unless the owner asks.",
     "sync_files": [
       "app/build.gradle.kts",
@@ -140,7 +140,7 @@
       "No analytics, crash-reporting or telemetry SDK; allowBackup=false and data extraction excludes everything",
       "Exported components: launcher activity, QS tile (system permission), boot receiver, widget provider; the widget toggle receiver is not exported"
     ],
-    "release_status": "1.0.0 is the latest final release, 1.1.0-rc.9 is a candidate; the repository is public on GitHub.",
+    "release_status": "1.0.0 is the latest final release, 1.1.0-rc.10 is a candidate; the repository is public on GitHub.",
     "outstanding_issues": [
       "Confirm the OPSDECK_DENYLIST Actions secret is set; without it the exact-value deny-list scan is inactive in CI",
       "Legacy migrations kept on purpose for existing installs: plaintext PIN to PBKDF2 hash, EncryptedSharedPreferences to NonSecretSettingsStore, SharedPreferences CSV to SQLite metrics",

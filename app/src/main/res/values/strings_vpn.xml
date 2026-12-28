@@ -437,7 +437,7 @@
     <string name="vpn_place_hint">Choose a place to set the routes in one tap. Ads are blocked in every place.</string>
     <string name="vpn_place_mainland_hint">Chinese sites and apps go direct. Everything else uses a server.</string>
     <string name="vpn_place_hong_kong_hint">Only AI uses a server. Everything else goes direct.</string>
-    <string name="vpn_place_abroad_hint">Only Hong Kong sites and apps use a server. Everything else goes direct.</string>
+    <string name="vpn_place_abroad_hint">AI and Hong Kong sites and apps use a server. Everything else goes direct.</string>
     <string name="vpn_place_no_hk_server">There is no Hong Kong server yet, so Hong Kong goes like everything else.</string>
     <string name="vpn_place_own">Changed by you: %1$s</string>
     <string name="vpn_place_offer">Your mobile network is now here: %1$s</string>
@@ -468,4 +468,7 @@
     <string name="vpn_time_min">%1$d min</string>
     <string name="vpn_time_h_min">%1$d h %2$d min</string>
     <string name="vpn_time_d_h">%1$d d %2$d h</string>
+    <string name="vpn_place_abroad_ai_direct_hint">Only Hong Kong sites and apps use a server. Everything else goes direct.</string>
+    <string name="vpn_place_ai">AI through a server</string>
+    <string name="vpn_place_ai_hint">Some countries do not allow AI. Turn off to use AI directly.</string>
 </resources>
