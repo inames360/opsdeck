@@ -32,11 +32,24 @@ internal object AdBlockListSafety {
     val EMAIL_LINK_DOMAINS: List<String> = listOf(
         "awstrack.me", "pstmrk.it", "klclick.com", "klclick1.com", "klclick2.com", "klclick3.com",
         "hubspotlinks.com", "mlsend.com", "acemlnb.com",
-        "rs6.net", "e.customeriomail.com", "intercom-clicks.com", "click.icptrack.com"
+        "rs6.net", "e.customeriomail.com", "intercom-clicks.com", "click.icptrack.com",
+        // The senders' own hosts for the same: `category-ads-all` blocks them, and the links of banks, tickets and trips die
+        "click.uber.com", "clicks.eventbrite.com", "click.mailing.ticketmaster.com", "click.mail.hotels.com", "click.crm.ba.com",
+        "click.mkt.grab.com", "clicks.deliveroo.co.uk", "click.e.zoom.us", "click.mail.salesforce.com", "click.email.microsoftemail.com",
+        "click.em.blizzard.com", "click.ccg.nintendo.com", "click.nvgaming.nvidia.com", "email.mg1.substack.com", "link.sbstck.com",
+        "links.email.crunchbase.com", "link.axios.com", "link.theatlantic.com", "click.e.bbcmail.co.uk", "click.email.bbc.com",
+        "clicks.monzo.com", "clicks.natwest.com", "clicks.rbs.co.uk", "link.lloydsbank.com", "link.halifax.co.uk", "link.bankofscotland.co.uk"
     )
 
     /** Sends the login codes of apps that use MobTech's SMS service. anti-AD excepts it, but blocks all of mob.com. */
     const val SMS_CODE_DOMAIN = "sdkapi.sms.mob.com"
+
+    /** Chinese apps sign in "with this phone's number" through these hosts of China Telecom, Mobile and Unicom. */
+    val NUMBER_LOGIN_DOMAINS: List<String> =
+        listOf("id6.me", "config.cmpassport.com", "auth.wosms.cn", "enrichgw.10010.com", "opencloud.wostore.cn")
+
+    /** Hosts for signing in and for links in e-mails that the lists would block. */
+    val KEPT_DOMAINS: List<String> = EMAIL_LINK_DOMAINS + SMS_CODE_DOMAIN + NUMBER_LOGIN_DOMAINS
 
     /** A list this much smaller than its last good download is treated as broken, not as a real update. */
     private const val SHRINK_MIN_PREVIOUS_RULES = 1_000

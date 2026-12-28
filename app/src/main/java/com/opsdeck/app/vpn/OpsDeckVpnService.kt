@@ -206,7 +206,10 @@ class OpsDeckVpnService : VpnService() {
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context?, intent: Intent?) {
                 when (intent?.action) {
-                    Intent.ACTION_SCREEN_OFF -> screenInteractiveFlow.value = false
+                    Intent.ACTION_SCREEN_OFF -> {
+                        screenInteractiveFlow.value = false
+                        com.opsdeck.app.work.AdBlockRefreshWorker.applyWaiting(applicationContext)
+                    }
                     Intent.ACTION_SCREEN_ON -> {
                         screenInteractiveFlow.value = true
                         autoSwitchWakeSignal.trySend(Unit)
@@ -394,7 +397,7 @@ class OpsDeckVpnService : VpnService() {
                 hasGeoipDat = hasGeoipDat,
                 lanPorts = lanPorts,
                 localSocksPort = endpoints.localSocksPort,
-                blockedSitesLogPath = BlockedSiteLog.sessionLogPath(applicationContext, blocksAds = isAdBlockOnly || adBlockOn),
+                blockedSitesLogPath = BlockedSiteLog.sessionLogPath(applicationContext, blocksAds = isAdBlockOnly || adBlockOn, usesServers = !isAdBlockOnly),
                 trafficRoutes = routes
             )
             var config = configJson(abInputs ?: VpnServiceRuntimeSupport.AdBlockRuntimeInputs(emptyList(), false, false, 0))

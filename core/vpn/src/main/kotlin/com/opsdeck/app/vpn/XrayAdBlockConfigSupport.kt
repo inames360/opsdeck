@@ -62,7 +62,11 @@ internal object XrayAdBlockConfigSupport {
             })
         })
         add("streamSettings", JsonObject().apply {
-            add("sockopt", XrayOutboundBuilder.connectionSockopt().apply { addProperty("domainStrategy", "UseIPv4") })
+            add("sockopt", XrayOutboundBuilder.connectionSockopt().apply {
+                addProperty("domainStrategy", "UseIPv4")
+                // As without a VPN: the app itself decides whether an idle connection is worth a packet
+                addProperty("tcpKeepAliveIdle", -1)
+            })
         })
     }
 
@@ -189,6 +193,9 @@ internal object XrayAdBlockConfigSupport {
     private val VALID_ADBLOCK_DOMAIN_REGEX =
         Regex("""^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$""")
 
+    /** Resolvers this app itself asks by name. */
+    val OWN_RESOLVER_NAMES: Set<String> = setOf("dns.alidns.com", "dns.google", "cloudflare-dns.com")
+
     /**
      * Strict parents of every allowed domain. `dns.hosts` has no exceptions and `domain:x` also answers for every
      * subdomain, so sinkholing one of these would still break the allowed subdomain.
@@ -219,29 +226,32 @@ internal object XrayAdBlockConfigSupport {
 
     /**
      * Domains answered with `0.0.0.0`. Leaves out allowed domains and any blocked parent of an allowed domain; that
-     * parent stays blocked by the routing rule, which runs after the explicit allow rule.
+     * parent stays blocked by the routing rule, which runs after the explicit allow rule. The same goes for a rule that
+     * covers one of [ownNames]: the app looks those up here too.
      */
     fun collectDnsSinkholeDomains(
         customBlockedDomains: List<String>,
         baseDomains: List<String>,
         filterListDomains: List<String>,
         allowedSet: Set<String>,
-        maxDomains: Int = DNS_SINKHOLE_MAX_DOMAINS
+        maxDomains: Int = DNS_SINKHOLE_MAX_DOMAINS,
+        ownNames: Set<String> = OWN_RESOLVER_NAMES
     ): Set<String> {
         val cap = maxDomains.coerceAtLeast(0)
         if (cap == 0) return emptySet()
         val allowedParents = parentsOfAllowed(allowedSet)
+        val needed = ownNames + parentsOfAllowed(ownNames)
         return LinkedHashSet<String>(minOf(cap, 2_560)).apply {
             fun take(src: List<String>) {
                 for (i in src.indices) {
                     if (size >= cap) return
                     val clean = sanitizeAdBlockDomain(src[i]) ?: continue
                     if (allowedSet.isNotEmpty() && isDomainAllowed(clean, allowedSet)) continue
-                    if (clean in allowedParents) continue
+                    if (clean in allowedParents || clean in needed) continue
                     add(clean)
                 }
             }
-            addAll(ownBlocksBelowAllowed(customBlockedDomains, allowedSet).take(cap))
+            addAll((ownBlocksBelowAllowed(customBlockedDomains, allowedSet) - needed).take(cap))
             take(customBlockedDomains)
             take(baseDomains)
             take(filterListDomains)

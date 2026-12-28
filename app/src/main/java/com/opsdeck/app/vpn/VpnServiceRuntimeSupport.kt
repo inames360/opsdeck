@@ -238,14 +238,13 @@ object VpnServiceRuntimeSupport {
     ): Long {
         delay(VpnHealthPolicy.postConnectProbeDelayMs(rule))
         if (!isStillLive()) return -1L
-        val delayMs = probeLiveTunnelDelay(
+        return probeLiveTunnelDelay(
             primaryUrl = testUrl,
             coreGeneration = coreGeneration,
             extraRetryOnPrimary = false,
             retrySettleMs = 900L,
             isStillLive = isStillLive
         )
-        return if (delayMs <= 0L && XrayCoreBridge.hasRecentProxyDownlink()) 120L else delayMs
     }
 
     internal data class InitialProfileResolution(

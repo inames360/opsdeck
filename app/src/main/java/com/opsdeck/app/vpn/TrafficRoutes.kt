@@ -35,7 +35,7 @@ data class TrafficRoute(
         /** Anything but a known target counts as "like all other traffic". */
         internal fun cleanTarget(raw: String?): String {
             val target = raw?.trim()?.uppercase().orEmpty()
-            return if (target == DIRECT || (target.length in 2..3 && target.all { it in 'A'..'Z' })) target else ""
+            return if (target == DIRECT || (target.length in 2..3 && target.all { it in 'A'..'Z' })) VpnServerSwitchEngine.twoLetterCode(target) else ""
         }
     }
 }
@@ -159,6 +159,10 @@ internal class RunningRoutes(private val settings: VpnSettings, private val load
         val delays = results.associate { it.id to it.lastRealDelayMs }
         return settings.copy(profiles = settings.profiles.map { server -> delays[server.id]?.let { server.copy(lastRealDelayMs = it) } ?: server })
     }
+
+    /** The servers in the running core. */
+    val serverIds: Set<String>
+        get() = settings.profiles.filterTo(ArrayList()) { server -> loaded.values.any { TrafficRouteTags.serverTag(server.id) in it } }.mapTo(HashSet()) { it.id }
 
     fun serversOf(kind: TrafficKind): Set<String> = loaded[kind].orEmpty()
 }

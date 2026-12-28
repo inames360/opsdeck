@@ -143,7 +143,8 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
         val previousLowPowerBatteryMode = previousSettings.lowPowerBatteryMode
         val currentVpnState = OpsDeckVpnService.state.value.state
         val isActiveTunnel = currentVpnState == VpnConnectionState.CONNECTED || currentVpnState == VpnConnectionState.CONNECTING
-        val dirty = markDirtyIfConnected && isActiveTunnel
+        // A new server can bring a route with it, and the running core does not know that one
+        val dirty = isActiveTunnel && (markDirtyIfConnected || updated.trafficRoutes != changed.trafficRoutes)
         _uiState.update {
             it.copy(
                 settings = updated,
@@ -352,7 +353,9 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
         return merge.added.size + merge.updatedIds.size
     }
 
-    private fun isRunningServerIn(ids: Set<String>): Boolean = OpsDeckVpnService.state.value.activeProfileId in ids
+    /** The server in use or one that a route uses: the core keeps the old link until the next connection. */
+    private fun isRunningServerIn(ids: Set<String>): Boolean =
+        OpsDeckVpnService.state.value.activeProfileId in ids || OpsDeckVpnService.runningRoutes?.serverIds.orEmpty().any { it in ids }
 
     fun importSubscriptionUrl(
         url: String,

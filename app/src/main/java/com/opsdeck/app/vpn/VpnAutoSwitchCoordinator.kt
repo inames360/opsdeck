@@ -8,6 +8,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.atomic.AtomicBoolean
@@ -63,11 +64,18 @@ internal class VpnAutoSwitchCoordinator(
         val isScreenOn = { (context.getSystemService(Context.POWER_SERVICE) as? PowerManager)?.isInteractive ?: true }
         val learnLost: (String) -> Unit = { ServerMemory.learnLost(context, it, clock()) }
         val experience = { ServerMemory.experience(context, clock()) }
+        // Nothing is sampled with the screen off
+        val needsTest: (String) -> Boolean = { tag ->
+            !isScreenOn() || OutboundActivity.needsTest(tag, if (BlockedSiteLog.seesConnections) QUIET_ROUTE_CHECK_MS else BLIND_ROUTE_CHECK_MS)
+        }
         if (testOutbound == null) VpnRouteChecker(
             clock, isScreenOn, isUnderlyingNetworkAvailable, read, saveDelays, testServers, learnLost = learnLost, experience = experience,
-            runningRoutes = { OpsDeckVpnService.runningRoutes }
+            runningRoutes = { OpsDeckVpnService.runningRoutes }, needsTest = needsTest, onTested = OutboundActivity::onTested
         )
-        else VpnRouteChecker(clock, isScreenOn, isUnderlyingNetworkAvailable, read, saveDelays, testServers, testOutbound, learnLost = learnLost, experience = experience)
+        else VpnRouteChecker(
+            clock, isScreenOn, isUnderlyingNetworkAvailable, read, saveDelays, testServers, testOutbound, learnLost = learnLost, experience = experience,
+            needsTest = needsTest, onTested = OutboundActivity::onTested
+        )
     }
 
     private var shownRoutesDown: List<String> = emptyList()
@@ -201,6 +209,21 @@ internal class VpnAutoSwitchCoordinator(
             // When a failover-rule live check fails inside the post-switch cooldown, re-run FULL once cooldown ends.
             var deferredFailoverDueAtMs = 0L
             var lastLiveCheckAtMs = clock()
+            val isStallReported = AtomicBoolean(false)
+            val onStall: (String) -> Unit = { tag ->
+                if (tag == TrafficRouteTags.MAIN && !runsWithoutMainServer(readSettings())) {
+                    isStallReported.set(true)
+                    wakeSignal.trySend(Unit)
+                } else {
+                    routeRequests.trySend(false)
+                }
+            }
+            OutboundActivity.onStall = onStall
+            val stopWatchingApps = NewRouteApps.watch(context, readSettings)
+            coroutineContext.job.invokeOnCompletion {
+                if (OutboundActivity.onStall === onStall) OutboundActivity.onStall = null
+                stopWatchingApps()
+            }
 
             while (isActive && isLiveSession(sessionId)) {
                 // The wait is outside the probe tracker, so workers are not starved meanwhile
@@ -212,7 +235,7 @@ internal class VpnAutoSwitchCoordinator(
                 var pausedMs = 0L
                 val eventDueAtMs = minOf(if (deferredFailoverDueAtMs > 0L) deferredFailoverDueAtMs else Long.MAX_VALUE, retryDueAtMs())
                 val snapSettings = readSettings()
-                if (!forceCheckRequested.get() && !isNetworkDropDetected() && nowWait < eventDueAtMs && snapSettings.wish() == checkedWish) {
+                if (!forceCheckRequested.get() && !isStallReported.get() && !isNetworkDropDetected() && nowWait < eventDueAtMs && snapSettings.wish() == checkedWish) {
                     val snapMode = VpnAutoCheckInterval.fromMinutes(snapSettings.autoCheckIntervalMinutes)
                     val isInteractive = pm?.isInteractive ?: true
                     val isPowerSaveOrDoze = (pm?.isPowerSaveMode == true) || (pm?.isDeviceIdleMode == true)
@@ -244,8 +267,9 @@ internal class VpnAutoSwitchCoordinator(
                     // Nothing reports a server that stopped or a tunnel that broke while the phone slept, so look once
                     // when it is used again, whatever the interval is
                     pausedMs = clock() - lastLiveCheckAtMs
-                    isWakeCheck = wasWoken && (pm?.isInteractive ?: true) && pausedMs >= WAKE_CHECK_AFTER_MS
+                    isWakeCheck = wasWoken && !isStallReported.get() && (pm?.isInteractive ?: true) && pausedMs >= WAKE_CHECK_AFTER_MS
                 }
+                val isStalled = isStallReported.getAndSet(false)
                 val networkChanged = isNetworkDropDetected()
                 if (networkChanged) {
                     clearNetworkDropDetected()
@@ -308,7 +332,7 @@ internal class VpnAutoSwitchCoordinator(
                     rule = settings.switchRule,
                     mode = checkMode,
                     forced = forced,
-                    networkChanged = isNewSituation,
+                    networkChanged = isNewSituation || isStalled,
                     coreStopped = nativeCoreCrashed || (checkMode.isOnDisconnectOnly && !XrayCoreBridge.isRunning()),
                     nowMs = now,
                     lastCheckAtMs = lastCheckAtMs,
@@ -368,30 +392,35 @@ internal class VpnAutoSwitchCoordinator(
                     continue
                 }
 
+                // Traffic arrived although the test did not get through: the server works, but nobody measured its delay
+                var isDelayUnknown = false
+
                 fun noteResult(ms: Long) {
                     if (!isActive || !isLiveSession(sessionId)) return
                     // The regular tests are only worth a line when the result changes
                     if (why.isNotEmpty() || (ms > 0L) == hadNoTraffic) VpnEventTimeline.record(
                         kind = if (ms > 0L) VpnEventKind.CHECK else VpnEventKind.WATCHDOG,
                         profileName = settings.profiles.find { it.id == activeProfileId }?.name.orEmpty(),
-                        detail = why + if (ms > 0L) "the connection works ($ms ms)" else "no traffic"
+                        detail = why + if (isDelayUnknown) "the connection works" else if (ms > 0L) "the connection works ($ms ms)" else "no traffic"
                     )
                     hadNoTraffic = ms <= 0L
                 }
 
                 suspend fun testLive(): Long {
                     lastLiveCheckAtMs = clock()
-                    val ms = VpnServiceRuntimeSupport.probeLiveTunnelDelay(
-                        primaryUrl = testUrl,
-                        coreGeneration = coreGeneration,
-                        extraRetryOnPrimary = isNewSituation,
-                        isStillLive = { isActive && isLiveSession(sessionId) }
-                    )
-                    if (ms > 0L) return ms
-                    if (!isNewSituation && XrayCoreBridge.hasRecentProxyDownlink()) {
-                        return 120L
+                    val ms = OutboundActivity.testing(TrafficRouteTags.MAIN) {
+                        VpnServiceRuntimeSupport.probeLiveTunnelDelay(
+                            primaryUrl = testUrl,
+                            coreGeneration = coreGeneration,
+                            extraRetryOnPrimary = isNewSituation,
+                            isStillLive = { isActive && isLiveSession(sessionId) }
+                        )
                     }
-                    return -1L
+                    val answered = ms > 0L || (!isNewSituation && XrayCoreBridge.hasRecentProxyDownlink())
+                    OutboundActivity.onTested(TrafficRouteTags.MAIN, works = answered)
+                    isDelayUnknown = ms <= 0L && answered
+                    if (!isDelayUnknown) return if (ms > 0L) ms else -1L
+                    return settings.profiles.find { it.id == activeProfileId }?.lastRealDelayMs?.takeIf { it > 0L } ?: ASSUMED_DELAY_MS
                 }
 
                 suspend fun measureLiveResilient(): Long = testLive().also {
@@ -553,7 +582,7 @@ internal class VpnAutoSwitchCoordinator(
                         continue
                     }
                     if (!isActive || !isLiveSession(sessionId)) break
-                    val realDelays = measured.realDelays()
+                    val realDelays = measured.realDelays().filterKeys { !isDelayUnknown || it != activeProfileId }
                     VpnLatencyHistoryStore.recordBatch(context, realDelays, checkedAt)
                     val nextTarget = decision.targetProfile
                     if (decision.shouldSwitch && nextTarget != null && nextTarget.id != activeProfileId) {
@@ -634,13 +663,21 @@ internal class VpnAutoSwitchCoordinator(
         }
         trackProbeEnter()
         val delayMs = try {
-            VpnServiceRuntimeSupport.probePostConnectDelay(testUrl, rule, coreGeneration) {
-                isActive && isLiveSession(sessionId)
+            OutboundActivity.testing(TrafficRouteTags.MAIN) {
+                VpnServiceRuntimeSupport.probePostConnectDelay(testUrl, rule, coreGeneration) {
+                    isActive && isLiveSession(sessionId)
+                }
             }
         } finally {
             trackProbeExit()
         }
         if (!isActive || !isLiveSession(sessionId)) return@launch
+        if (delayMs <= 0L && XrayCoreBridge.hasRecentProxyDownlink()) {
+            // Works, but a full line kept the test out: nobody knows the delay, so none is saved
+            onTrafficVerified()
+            applySessionHealth(sessionId) { it.copy(lastAutoCheckMs = System.currentTimeMillis(), health = VpnHealth.OK) }
+            return@launch
+        }
         if (delayMs <= 0L && !isUnderlyingNetworkAvailable()) {
             // No physical network yet (boot / Always-on before Wi-Fi): the probe measured our own outage.
             // Stay up as DEGRADED; the network callback wakes the auto-switch loop when a transport appears.
@@ -701,7 +738,13 @@ internal class VpnAutoSwitchCoordinator(
         const val WAKE_RECHECK_MIN_MS = 5_000L
         /** Turning the screen on tests the tunnel when the last test is older than this. */
         const val WAKE_CHECK_AFTER_MS = 5 * 60_000L
+        /** A route that nobody uses is tested this often. The first app that gets no answer asks for a test at once. */
+        private const val QUIET_ROUTE_CHECK_MS = 10 * 60_000L
+        /** The same without the log of the core, which shows new connections. */
+        private const val BLIND_ROUTE_CHECK_MS = 90_000L
         private const val MAX_REFRESHES_WITHOUT_TRAFFIC = 2
+        /** Stands for the delay of a server that works and was never measured. */
+        private const val ASSUMED_DELAY_MS = 120L
         private const val EXTRA_REFRESH_INTERVAL_MS = 30 * 60_000L
     }
 }

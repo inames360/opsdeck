@@ -218,7 +218,7 @@ data class VpnSettings(
         get() = customAllowedDomains + keptEmailLinkDomains +
             if (keepPushServices) AdBlockListSafety.PUSH_SERVICE_DOMAINS else emptyList()
 
-    val keptEmailLinkDomains: List<String> get() = (AdBlockListSafety.EMAIL_LINK_DOMAINS + AdBlockListSafety.SMS_CODE_DOMAIN).filterNot { host ->
+    val keptEmailLinkDomains: List<String> get() = AdBlockListSafety.KEPT_DOMAINS.filterNot { host ->
         customBlockedDomains.any { it == host || it.endsWith(".$host") || host.endsWith(".$it") }
     }
 

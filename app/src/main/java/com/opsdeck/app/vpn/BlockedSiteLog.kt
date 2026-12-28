@@ -29,11 +29,13 @@ data class BlockedSites(val day: Long = 0L, val count: Int = 0, val sites: List<
  *
  * Xray reports blocks only in its info log, which also names every site that was not blocked. So the log goes through a
  * pipe that only this app reads: it never reaches the disk, blocked domains stay in memory, and only the number of the
- * day is saved. The reader sleeps until the core writes something.
+ * day is saved. The reader sleeps until the core writes something. It also tells [OutboundActivity] which server a new
+ * connection uses, so a server that stops answering is noticed at once.
  */
 object BlockedSiteLog {
     private const val MAX_SITES = 50
     private const val SAVE_AFTER_MS = 60_000L
+    private const val DETOUR = "taking detour ["
 
     /** An app asks for the IPv4 and IPv6 address of a domain together, and that is one block. */
     private const val SAME_REQUEST_MS = 1_000L
@@ -64,19 +66,34 @@ object BlockedSiteLog {
     /** Kept open as long as it is read: the core can then always open its end, and never gets an error for writing. */
     private var pipe: FileDescriptor? = null
 
-    /** Where the running core logs to, or null when it does not report blocks. */
+    /** Where the running core logs to, or null when nothing is read. */
     @Volatile
     internal var sessionPath: String? = null
         private set
 
-    /** The log target for the core session about to start, or null when nothing is blocked or a pipe is not possible. */
+    @Volatile
+    private var countsBlocks = true
+
+    /** Off while only ads are blocked: "default route" is then the phone's own connection, not a server. */
+    @Volatile
+    private var seesServers = false
+
+    /** Whether new connections are seen now. */
+    internal val seesConnections: Boolean get() = sessionPath != null && _counting.value != Counting.UNTIL_RECONNECT
+
+    /**
+     * The log target for the core session about to start, or null when there is nothing to read from it (no ad is
+     * blocked and no server used) or a pipe is not possible.
+     */
     @Synchronized
-    fun sessionLogPath(context: Context, blocksAds: Boolean): String? {
+    fun sessionLogPath(context: Context, blocksAds: Boolean, usesServers: Boolean = false): String? {
         // Written by versions before 1.1.0-rc.3
         File(context.cacheDir, "blocked_sites.log").delete()
         load(context)
         save()
-        sessionPath = if (blocksAds) openPipe(File(context.noBackupFilesDir, "blocked_sites.pipe")) else null
+        countsBlocks = blocksAds
+        seesServers = usesServers
+        sessionPath = if (blocksAds || usesServers) openPipe(File(context.noBackupFilesDir, "blocked_sites.pipe")) else null
         _counting.value = if (blocksAds && sessionPath == null) Counting.NOT_ON_THIS_PHONE else Counting.ON
         return sessionPath
     }
@@ -144,7 +161,10 @@ object BlockedSiteLog {
 
     internal fun read(input: InputStream) {
         runCatching {
-            input.bufferedReader().forEachLine { line -> blockedDomain(line)?.let { add(it) } }
+            input.bufferedReader().forEachLine { line ->
+                if (countsBlocks) blockedDomain(line)?.let { add(it) }
+                if (seesServers) serverOfConnection(line)?.let { OutboundActivity.onConnection(it, target = line.substringAfterLast(" for ")) }
+            }
         }.onFailure { SafeLog.w("BlockedSites", "Reading blocks ended: ${it.message}") }
     }
 
@@ -160,6 +180,16 @@ object BlockedSiteLog {
     }
 
     internal fun localDay(nowMs: Long): Long = (nowMs + TimeZone.getDefault().getOffset(nowMs)) / 86_400_000L
+
+    /** The outbound of the server that this Xray log line sends a new connection to, or null. */
+    internal fun serverOfConnection(line: String): String? {
+        val at = line.indexOf(DETOUR)
+        if (at < 0) return if (line.contains("app/dispatcher: default route for ")) TrafficRouteTags.MAIN else null
+        val start = at + DETOUR.length
+        return if (line.startsWith("${TrafficRouteTags.MAIN}]", start) || line.startsWith("${TrafficRouteTags.PREFIX}s-", start)) {
+            line.substring(start, line.indexOf(']', start).coerceAtLeast(start)).ifEmpty { null }
+        } else null
+    }
 
     /** Domain that this Xray log line reports as blocked, or null. */
     internal fun blockedDomain(line: String): String? {
@@ -183,6 +213,7 @@ object BlockedSiteLog {
         savedCount = 0
         savedDay = 0L
         _counting.value = Counting.ON
+        countsBlocks = true
         _state.value = BlockedSites()
     }
 }

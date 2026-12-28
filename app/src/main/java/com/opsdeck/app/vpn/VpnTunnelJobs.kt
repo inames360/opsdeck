@@ -27,8 +27,9 @@ internal class VpnTunnelJobs(
             if (isDestroyed() || !isStillWanted()) return
             val previous = listOfNotNull(userJob, automaticJob)
             automaticJob = null
+            // Here and not in the new job: a third request could cancel that one before it ran a single line
+            previous.forEach { it.cancel() }
             userJob = scope.launch {
-                previous.forEach { it.cancel() }
                 previous.forEach { it.join() }
                 if (!isActive || isDestroyed()) return@launch
                 block()

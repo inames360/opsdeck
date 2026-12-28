@@ -49,7 +49,10 @@ internal class VpnRouteChecker(
     /** The server failed while another way worked. */
     private val learnLost: (serverId: String) -> Unit = {},
     private val experience: () -> ServerExperience = { ServerExperience() },
-    private val runningRoutes: () -> RunningRoutes? = { null }
+    private val runningRoutes: () -> RunningRoutes? = { null },
+    /** False while the traffic of the apps already shows that this outbound works. */
+    private val needsTest: (tag: String) -> Boolean = { true },
+    private val onTested: (tag: String, works: Boolean) -> Unit = { _, _ -> }
 ) {
     private class Restarts(var count: Int = 0, var lastAtMs: Long = 0L)
 
@@ -72,7 +75,12 @@ internal class VpnRouteChecker(
 
     private var running: RunningRoutes? = null
 
-    private enum class Outcome { FINE, STANDING_IN, RECOVERING, DOWN, RESTARTING }
+    private enum class Outcome {
+        FINE, STANDING_IN, RECOVERING, DOWN, RESTARTING,
+
+        /** The phone lost its own network during the test. */
+        UNKNOWN
+    }
 
     /**
      * Runs until the session ends or [restart] was asked for. A request says that the main server was just tested; true
@@ -107,7 +115,8 @@ internal class VpnRouteChecker(
                 outcomes[each] = check(each, isNewSituation, onMoved, restart)
                 if (outcomes[each] == Outcome.RESTARTING) return
             }
-            show(statusOf(outcomes))
+            // A round without a network found out nothing, so what was shown before still stands
+            if (outcomes.size == ways.size && Outcome.UNKNOWN !in outcomes.values) show(statusOf(outcomes))
             val isDown = Outcome.DOWN in outcomes.values
             failedRounds = if (isDown) failedRounds + 1 else 0
             val waitMs = when {
@@ -147,13 +156,14 @@ internal class VpnRouteChecker(
     ): Outcome {
         applyChoice(ways)
         val current = currentOf(ways)
-        when (testTwice(tagOf(current))) {
+        val isKnownToWork = current != null && !isNewSituation && !needsTest(tagOf(current))
+        when (if (isKnownToWork) RouteAnswer.OK else testTwice(tagOf(current))) {
             RouteAnswer.NOT_IN_TUNNEL -> return Outcome.FINE
             RouteAnswer.OK -> {
                 restarts.remove(ways.kind)
                 return if (current != null && current.rank == 0) Outcome.FINE else tryToReturn(ways, current, onMoved)
             }
-            RouteAnswer.NONE -> if (!isNetworkAvailable()) return Outcome.FINE
+            RouteAnswer.NONE -> if (!isNetworkAvailable()) return Outcome.UNKNOWN
         }
         // The first way in the order that works. Direct comes last and shows that the phone itself is online.
         val others = ways.options.filter { it != current }
@@ -189,7 +199,8 @@ internal class VpnRouteChecker(
     }
 
     private suspend fun firstWorking(options: List<RouteOption>): RouteOption? = coroutineScope {
-        val answers = options.map { async { testOutbound(it.tag) } }.awaitAll()
+        val answers = options.map { async { OutboundActivity.testing(it.tag) { testOutbound(it.tag) } } }.awaitAll()
+        options.forEachIndexed { i, option -> if (answers[i] != RouteAnswer.NOT_IN_TUNNEL) onTested(option.tag, answers[i] == RouteAnswer.OK) }
         options.filterIndexed { i, _ -> answers[i] == RouteAnswer.OK }.firstOrNull()
     }
 
@@ -221,10 +232,14 @@ internal class VpnRouteChecker(
     private fun tagOf(option: RouteOption?): String = option?.tag ?: TrafficRouteTags.DIRECT
 
     private suspend fun testTwice(tag: String): RouteAnswer {
-        val first = testOutbound(tag)
-        if (first != RouteAnswer.NONE) return first
-        delay(SECOND_TEST_MS)
-        return testOutbound(tag)
+        val answer = OutboundActivity.testing(tag) {
+            val first = testOutbound(tag)
+            if (first != RouteAnswer.NONE) return@testing first
+            delay(SECOND_TEST_MS)
+            testOutbound(tag)
+        }
+        if (answer != RouteAnswer.NOT_IN_TUNNEL) onTested(tag, answer == RouteAnswer.OK)
+        return answer
     }
 
     /** A restart interrupts every app, so it is not repeated when it did not help. */

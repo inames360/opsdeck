@@ -49,13 +49,16 @@ class AdBlockRefreshWorker(
         }
         val bypassGates = outdatedIds.isNotEmpty() || brandNewMissing
         val pm = applicationContext.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
-        if (!bypassGates && pm?.isPowerSaveMode == true) {
+        val listsAgeMs = nowMs - settings.adBlockLastUpdatedMs
+        // A phone that is always in battery saver when this runs would otherwise never get new lists
+        if (!bypassGates && pm?.isPowerSaveMode == true && listsAgeMs in 0 until STALE_AFTER_MS) {
             return Result.success()
         }
         // A retry finishes the run that already passed this gate
         if (!bypassGates && runAttemptCount == 0 &&
             settings.adBlockLastUpdatedMs > 0L &&
-            (nowMs - settings.adBlockLastUpdatedMs) < AdBlockListManager.AUTO_REFRESH_MIN_AGE_MS
+            // A negative age means that the clock was set back
+            listsAgeMs in 0 until AdBlockListManager.AUTO_REFRESH_MIN_AGE_MS
         ) {
             return Result.success()
         }
@@ -103,10 +106,10 @@ class AdBlockRefreshWorker(
                 // Some lists failed: retry soon with backoff rather than marking everything fresh for 48h+.
                 SafeLog.w(TAG, "AdBlock auto-refresh partial ($succeeded/${remoteResults.size}); retrying")
                 // The new lists count now: one host that is always unreachable must not hold back the others
-                if (stamp != null) markFreshAndApply(prefs, stamp, pm)
+                if (stamp != null) markFreshAndApply(prefs, stamp)
                 Result.retry()
             } else if (succeeded > 0) {
-                if (stamp != null) markFreshAndApply(prefs, stamp, pm)
+                if (stamp != null) markFreshAndApply(prefs, stamp)
                 SafeLog.i(
                     TAG,
                     "Auto-refreshed $succeeded/${remoteResults.size} AdBlock list(s) (${summary.totalUniqueDomains} unique domains)"
@@ -126,31 +129,48 @@ class AdBlockRefreshWorker(
 
     private fun markFreshAndApply(
         prefs: com.opsdeck.app.model.SecurityPreferences,
-        updatedAtMs: Long,
-        pm: android.os.PowerManager?
+        updatedAtMs: Long
     ) {
         prefs.updateVpnSettings { it.copy(adBlockLastUpdatedMs = updatedAtMs) }
-        val latest = prefs.loadVpnSettings()
-        val snap = OpsDeckVpnService.state.value
-        if (shouldAutoApplyReload(
-                autoApplyEnabled = latest.adBlockAutoApplyRefresh,
-                isConnected = snap.state == VpnConnectionState.CONNECTED,
-                isAdBlockOn = snap.adBlockEnabled,
-                isScreenInteractive = pm?.isInteractive ?: true,
-                isProbeActive = OpsDeckVpnService.isProbeOrFailoverActive
-            )
-        ) {
-            runCatching {
-                OpsDeckVpnService.startVpn(applicationContext, snap.activeProfileId, honorSwitchRule = false, unattended = true)
-                SafeLog.i(TAG, "Auto-reloaded active tunnel quietly after idle AdBlock refresh")
-            }.onFailure { err ->
-                SafeLog.d(TAG, "Idle AdBlock auto-reload skipped: ${err.javaClass.simpleName}")
-            }
-        }
+        waitingSessionId = OpsDeckVpnService.state.value.sessionId
+        applyWaiting(applicationContext)
     }
 
     companion object {
         private const val TAG = "AdBlockRefreshWorker"
+
+        /** The connection that still runs with the old lists; 0 = none. A new one starts with the new lists anyway. */
+        @Volatile
+        internal var waitingSessionId = 0L
+
+        /** Connects again with the new lists while nobody uses the phone. Called after a refresh and when the screen goes off. */
+        fun applyWaiting(context: Context) {
+            val snap = OpsDeckVpnService.state.value
+            if (waitingSessionId == 0L || snap.sessionId != waitingSessionId) {
+                waitingSessionId = 0L
+                return
+            }
+            val latest = AppContainer.get(context).securityPreferences.loadVpnSettings()
+            val pm = context.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
+            if (shouldAutoApplyReload(
+                    autoApplyEnabled = latest.adBlockAutoApplyRefresh,
+                    isConnected = snap.state == VpnConnectionState.CONNECTED,
+                    isAdBlockOn = snap.adBlockEnabled,
+                    isScreenInteractive = pm?.isInteractive ?: true,
+                    isProbeActive = OpsDeckVpnService.isProbeOrFailoverActive
+                )
+            ) {
+                waitingSessionId = 0L
+                runCatching {
+                    OpsDeckVpnService.startVpn(context, snap.activeProfileId, honorSwitchRule = false, unattended = true)
+                    SafeLog.i(TAG, "Auto-reloaded active tunnel quietly after idle AdBlock refresh")
+                }.onFailure { err ->
+                    SafeLog.d(TAG, "Idle AdBlock auto-reload skipped: ${err.javaClass.simpleName}")
+                }
+            }
+        }
+
+        private const val STALE_AFTER_MS = 7 * 24 * 3_600_000L
         const val UNIQUE_WORK_NAME = "OpsDeckAdBlockRefreshWork"
         const val TAG_ADBLOCK_REFRESH = "adblock_refresh_work"
         /** One-time run that only fetches lists without a cache or with an old one (never all lists). */

@@ -612,7 +612,7 @@ class CoreVpnModuleTest {
     }
 
     @Test
-    fun `idle connections are checked every 4 minutes on every transport and on direct traffic`() {
+    fun `idle connections are checked every 4 minutes on every transport, but direct ones cost no packet`() {
         fun outbounds(json: String) = JsonParser.parseString(json).asJsonObject.getAsJsonArray("outbounds")
             .map { it.asJsonObject }.associateBy { it.get("tag").asString }
         fun idleSeconds(outbound: com.google.gson.JsonObject?) = outbound?.getAsJsonObject("streamSettings")
@@ -623,9 +623,9 @@ class CoreVpnModuleTest {
         links.forEach { link ->
             val out = outbounds(XrayConfigBuilder.buildXrayConfigJson(vlessUri = link, adBlockEnabled = false))
             assertEquals(link, 240, idleSeconds(out["proxy"]))
-            assertEquals(link, 240, idleSeconds(out["direct"]))
+            assertEquals(link, -1, idleSeconds(out["direct"]))
         }
-        assertEquals(240, idleSeconds(outbounds(XrayConfigBuilder.buildAdBlockOnlyConfigJson())["direct"]))
+        assertEquals(-1, idleSeconds(outbounds(XrayConfigBuilder.buildAdBlockOnlyConfigJson())["direct"]))
 
         fun reuse(query: String) = outbounds(XrayConfigBuilder.buildXrayConfigJson(vlessUri = vless(query), adBlockEnabled = false))["proxy"]
             ?.getAsJsonObject("streamSettings")?.getAsJsonObject("xhttpSettings")?.getAsJsonObject("xmux")

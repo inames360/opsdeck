@@ -40,13 +40,13 @@ val VpnSettings.activePlace: VpnPlace? get() = place.takeIf { trafficRoutesEnabl
 /** The usual routes of [place], as far as there are servers for them. */
 internal fun VpnSettings.usualRoutes(place: VpnPlace): PlaceRoutes {
     val countries = routeCountries()
-    val ai = AI_COUNTRIES.firstOrNull { it in countries }
+    val ai = AI_COUNTRIES.firstOrNull { it in countries } ?: countries.firstOrNull(::acceptsAi)
     val hongKong = if ("HK" in countries) "HK" else ""
     return when (place) {
         VpnPlace.MAINLAND -> PlaceRoutes(place, ai.orEmpty(), hongKong, TrafficRoute.DIRECT)
         VpnPlace.HONG_KONG -> PlaceRoutes(
             place = place,
-            ai = ai ?: countries.firstOrNull(::acceptsAi) ?: TrafficRoute.MAIN_SERVER,
+            ai = ai ?: TrafficRoute.MAIN_SERVER,
             hongKong = TrafficRoute.DIRECT,
             china = TrafficRoute.DIRECT,
             restDirect = true
