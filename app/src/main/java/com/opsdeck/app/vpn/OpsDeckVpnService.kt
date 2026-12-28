@@ -380,9 +380,8 @@ class OpsDeckVpnService : VpnService() {
             val localProxy = endpoints.localHttp.copy(restDirect = !isAdBlockOnly && settings.sendsRestDirect)
             activeLocalHttpProxy = localProxy
 
-            val resolvedAb = abInputs ?: VpnServiceRuntimeSupport.AdBlockRuntimeInputs(emptyList(), false, false, 0)
             val trafficRoutes = if (isAdBlockOnly) emptyList() else settings.trafficRouteRules(applicationContext, profile, hasTun = !isProxyOnly)
-            val configJson = VpnCoreLaunchSupport.buildCoreConfigJson(
+            fun configJson(adBlock: VpnServiceRuntimeSupport.AdBlockRuntimeInputs, routes: List<TrafficRouteRule> = trafficRoutes) = VpnCoreLaunchSupport.buildCoreConfigJson(
                 isAdBlockOnly = isAdBlockOnly,
                 isProxyOnly = isProxyOnly,
                 profile = profile,
@@ -390,14 +389,15 @@ class OpsDeckVpnService : VpnService() {
                 routingMode = routingMode,
                 adBlockOn = adBlockOn,
                 hasGeositeDat = hasGeositeDat,
-                adBlock = resolvedAb,
+                adBlock = adBlock,
                 localProxy = localProxy,
                 hasGeoipDat = hasGeoipDat,
                 lanPorts = lanPorts,
                 localSocksPort = endpoints.localSocksPort,
                 blockedSitesLogPath = BlockedSiteLog.sessionLogPath(applicationContext, blocksAds = isAdBlockOnly || adBlockOn),
-                trafficRoutes = trafficRoutes
+                trafficRoutes = routes
             )
+            var config = configJson(abInputs ?: VpnServiceRuntimeSupport.AdBlockRuntimeInputs(emptyList(), false, false, 0))
             // Release cached filter-list references before Go allocates its domain matcher.
             abInputs = null
 
@@ -415,42 +415,39 @@ class OpsDeckVpnService : VpnService() {
                 if (previousPfd != null && previousPfd !== pfd) {
                     runCatching { previousPfd.close() }
                 }
-                if (isServiceDestroyed || !currentCoroutineContext().isActive) {
-                    closeTunInterface(expected = pfd)
-                    return@withLock
-                }
+                if (isServiceDestroyed) closeTunInterface(expected = pfd)
+                // A newer request replaces the interface itself; without one until then, apps would use the normal network
+                if (isServiceDestroyed || !currentCoroutineContext().isActive) return@withLock
                 val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
                 val initialNets = VpnNetworkMonitor.resolveCurrentPrimaryNetworks(cm, prevNets)
                 runCatching { setUnderlyingNetworks(initialNets) }
                 pfd.fd
             }
 
-            promoteToForeground(profile.name, routingMode, adBlockOn, settings.lowPowerBatteryMode)
-
             XrayCoreBridge.initCoreEnv(filesDir.absolutePath)
-            val result = XrayCoreBridge.startWithTimeout(
-                configJson = configJson,
-                tunFd = tunFdValue,
-                timeoutMs = CORE_START_TIMEOUT_MS,
-                appFinder = ConnectionApps.finderFor(trafficRoutes, applicationContext),
-                onTimedOut = {
+            val (result, runningRules) = VpnCoreLaunchSupport.startWithoutRefusedServers(trafficRoutes, settings.profiles) { routes ->
+                // Only a second try has to read the lists again
+                if (routes !== trafficRoutes) config = configJson(VpnServiceRuntimeSupport.resolveAdBlockRuntimeInputs(applicationContext, settings, adBlockOn), routes)
+                XrayCoreBridge.startWithTimeout(
+                    configJson = config,
+                    tunFd = tunFdValue,
+                    timeoutMs = CORE_START_TIMEOUT_MS,
+                    appFinder = ConnectionApps.finderFor(routes, applicationContext),
                     // Close only the PFD created by this start attempt so a newer reconnect's TUN is never closed.
-                    closeTunInterface(expected = establishedPfd)
-                },
-                onStatus = { _, msg ->
-                    if (msg.isNotBlank()) {
-                        SafeLog.i(TAG, "Xray status: $msg")
-                    }
-                }
-            )
+                    onTimedOut = { closeTunInterface(expected = establishedPfd) },
+                    onStatus = { _, msg -> if (msg.isNotBlank()) SafeLog.i(TAG, "Xray status: $msg") }
+                )
+            }
 
             if (isServiceDestroyed || !currentCoroutineContext().isActive) {
                 // Destroyed/cancelled while the core was starting: never write CONNECTED for a dead service
-                stopCoreAndTunOnly()
+                if (isServiceDestroyed) stopCoreAndTunOnly() else stopCoreKeepTun()
                 return@withLock
             }
 
             if (result.isSuccess) {
+                runningRoutes = RunningRoutes(settings, runningRules)
+                promoteToForeground(profile.name, routingMode, adBlockOn, settings.lowPowerBatteryMode)
                 // Only an automatic switch starts the cooldown. After a normal start a dead server must fail over at once.
                 if (switchReason.isNotBlank()) {
                     autoSwitchCoordinator.lastAutoSwitchAtMs = System.currentTimeMillis()
@@ -692,11 +689,10 @@ class OpsDeckVpnService : VpnService() {
     override fun onRevoke() {
         VpnServiceRuntimeSupport.setUserWantsVpn(applicationContext, false)
         val revokeStartId = latestStartId
-        tunnelJobs.launch {
-            tunnelMutex.withLock {
-                stopTunnel("Disconnected (VPN permission revoked or another VPN such as Tailscale started)", revokeStartId)
-            }
-        }
+        val reason = "Disconnected (VPN permission revoked or another VPN such as Tailscale started)"
+        tunnelJobs.launch { tunnelMutex.withLock { stopTunnel(reason, revokeStartId) } }
+        // Now, because Android ends the service right away and the reason would be lost
+        publishState(VpnServiceRuntimeSupport.disconnectedSnapshot(reason))
         super.onRevoke()
     }
 
@@ -764,6 +760,15 @@ class OpsDeckVpnService : VpnService() {
         const val EXTRA_HONOR_SWITCH_RULE = "honor_switch_rule"
         const val EXTRA_UNATTENDED = "unattended"
         const val PROFILE_ID_ADBLOCK_ONLY = "__adblock_only__"
+
+        /** Already on or on the way, so nothing has to start it. */
+        val isOnOrStarting: Boolean
+            get() = pendingStart.get() || _state.value.state.let { it == VpnConnectionState.CONNECTING || it == VpnConnectionState.CONNECTED }
+
+        /** The routes of the tunnel that was started last. */
+        @Volatile
+        internal var runningRoutes: RunningRoutes? = null
+            private set
 
         @Volatile
         var activeLocalHttpProxy: LocalHttpProxyEndpoint = LocalHttpProxyEndpoint(10809)

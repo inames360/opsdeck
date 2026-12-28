@@ -75,8 +75,13 @@ fun VpnSettings.withTrafficRoutes(on: Boolean): VpnSettings {
 /** Countries the AI services accept, nearest to China and Hong Kong first. */
 internal val AI_COUNTRIES = listOf("JP", "SG", "TW", "KR", "US", "GB", "DE")
 
-/** Regions the AI services refuse, so a server there never stands in for AI. */
-private val NO_AI_COUNTRIES = setOf("HK", "CN", "MO", VpnServerSwitchEngine.COUNTRY_UNKNOWN)
+/** Regions the AI services refuse, in both spellings a server can have, so a server there is never picked for AI. */
+private val NO_AI_COUNTRIES = setOf(
+    "HK", "HKG", "CN", "CHN", "MO", "MAC", "RU", "RUS", "BY", "BLR", "IR", "IRN", "KP", "PRK", "SY", "SYR", "CU", "CUB",
+    VpnServerSwitchEngine.COUNTRY_UNKNOWN
+)
+
+internal fun acceptsAi(country: String): Boolean = country !in NO_AI_COUNTRIES
 
 /** Best first: the one in use, then the quickest steady one in [experience], ones that did not answer last time at the end. */
 private fun List<VpnProfile>.bestFirst(main: VpnProfile?, experience: ServerExperience): List<VpnProfile> = sortedWith(
@@ -110,7 +115,13 @@ private const val MAX_ROUTE_SERVERS = 6
  * The ways out for [kind], or null when it has no country. AI moves on to other countries that the AI services accept
  * and is never sent direct. Sites of Hong Kong and China use what all other traffic uses: the VPN server, or no server.
  */
-fun VpnSettings.routeWays(kind: TrafficKind, main: VpnProfile, experience: ServerExperience = ServerExperience()): RouteWays? {
+fun VpnSettings.routeWays(
+    kind: TrafficKind,
+    main: VpnProfile,
+    experience: ServerExperience = ServerExperience(),
+    /** Outbounds to choose from; null before the core has any. */
+    among: Set<String>? = null
+): RouteWays? {
     val country = routeOf(kind).country ?: return null
     val usable = profiles.filter { VpnServerSwitchEngine.isSyncedProfile(it) }.bestFirst(main, experience)
     fun countryOf(server: VpnProfile) = VpnServerSwitchEngine.inferCountryCode(server)
@@ -119,10 +130,11 @@ fun VpnSettings.routeWays(kind: TrafficKind, main: VpnProfile, experience: Serve
         onlyChosenCountries -> null
         kind != TrafficKind.AI -> 1.takeIf { server.id == main.id && !restDirect }
         countryOf(server) in AI_COUNTRIES -> 1
-        countryOf(server) !in NO_AI_COUNTRIES -> 2
+        acceptsAi(countryOf(server)) -> 2
         else -> null
     }
     val ranked = usable.mapNotNull { server -> rankOf(server)?.let { RouteOption(server, it, isMain = server.id == main.id) } }
+        .filter { among == null || it.tag in among }
     val (chosen, standIns) = ranked.partition { it.rank == 0 }
     return RouteWays(
         kind = kind,
@@ -130,6 +142,25 @@ fun VpnSettings.routeWays(kind: TrafficKind, main: VpnProfile, experience: Serve
         options = (chosen.take(MAX_CHOSEN_SERVERS) + standIns.sortedBy { it.rank }).take(MAX_ROUTE_SERVERS),
         mayGoDirect = kind != TrafficKind.AI && restDirect && !onlyChosenCountries
     )
+}
+
+/**
+ * What a tunnel was started with. The core knows only the servers it got then, and the order of the servers changes
+ * with every test, so the checks must not work out anew which ones there are: traffic sent to a server that is not in
+ * the core is dropped.
+ */
+internal class RunningRoutes(private val settings: VpnSettings, private val loaded: Map<TrafficKind, Set<String>>) {
+    constructor(settings: VpnSettings, rules: List<TrafficRouteRule>) : this(
+        settings, rules.associate { rule -> rule.kind to (rule.exit as? RouteExit.Servers)?.servers.orEmpty().map { it.tag }.toSet() }
+    )
+
+    /** The settings of the start with the newest [results] of the servers. */
+    fun settingsWith(results: List<VpnProfile>): VpnSettings {
+        val delays = results.associate { it.id to it.lastRealDelayMs }
+        return settings.copy(profiles = settings.profiles.map { server -> delays[server.id]?.let { server.copy(lastRealDelayMs = it) } ?: server })
+    }
+
+    fun serversOf(kind: TrafficKind): Set<String> = loaded[kind].orEmpty()
 }
 
 /** The apps of [kind] among [installed]. An app the user added to one kind leaves the others. */

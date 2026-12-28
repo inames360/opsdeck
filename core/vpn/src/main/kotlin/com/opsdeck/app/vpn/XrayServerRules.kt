@@ -1,7 +1,6 @@
 package com.opsdeck.app.vpn
 
-import com.google.gson.JsonElement
-import com.google.gson.JsonObject
+import com.google.gson.JsonParser
 import com.opsdeck.app.model.Base64Compat
 
 /**
@@ -15,6 +14,12 @@ internal object XrayServerRules {
         "lan", "localdomain", "example", "invalid", "localhost", "test", "local", "home.arpa", "internal"
     )
     private val DOTLESS_NAME = Regex("^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$")
+    private val SPIDER_PATH = Regex("^/(?!/).*$")
+    private val BAD_ESCAPE = Regex("%(?![0-9a-fA-F]{2})")
+    private val TCP_MASKS = setOf("filter", "header-custom", "proxy-protocol", "fragment", "sudoku", "xmc")
+    private val UDP_MASKS = setOf(
+        "filter", "header-custom", "mkcp-legacy", "noise", "salamander", "sudoku", "xdns", "xicmp", "realm", "udphop", "turn"
+    )
     private const val MLDSA65_KEY_BYTES = 1952
     private const val VLESS_SERVER_KEY_BYTES = 1184
 
@@ -34,8 +39,9 @@ internal object XrayServerRules {
         }
         if (cfg.network.trim().lowercase() in setOf("xhttp", "splithttp") && cfg.xhttpExtraJson.isNotBlank()) {
             val extra = XrayOutboundBuilder.xhttpExtra(cfg)
-            if (extra == null || !isAcceptedExtra(extra)) return "The XHTTP settings (extra) of the link are damaged or not supported by Xray"
+            if (extra == null || !XrayXhttpRules.isAccepted(extra, cfg.xhttpMode.trim().lowercase().ifEmpty { "auto" })) return "The XHTTP settings (extra) of the link are damaged or not supported by Xray"
         }
+        if (hasUnknownMask(cfg.finalMaskJson)) return "The disguise settings (fm) of the link are damaged or not supported by Xray"
         val isPlain = security == "none" && (proto == "trojan" || (proto == "vless" && encryption == "none"))
         if (isPlain && !isPrivateAddress(cfg.address)) {
             return "Xray no longer connects without TLS or REALITY to a server on the internet. Turn on TLS on the server and in this profile"
@@ -43,19 +49,21 @@ internal object XrayServerRules {
         return null
     }
 
-    private fun isAcceptedExtra(extra: JsonObject): Boolean {
-        fun section(parent: JsonObject?, key: String): JsonElement? = parent?.get(key)?.takeUnless { it.isJsonNull }
-        val sections = listOf("xmux", "headers", "downloadSettings").associateWith { section(extra, it) }
-        if (sections.values.any { it != null && !it.isJsonObject }) return false
-        // Xray takes the host from its own field only
-        if (sections["headers"]?.asJsonObject?.keySet().orEmpty().any { it.equals("host", ignoreCase = true) }) return false
-        val downloadTls = section(sections["downloadSettings"]?.asJsonObject, "tlsSettings")?.takeIf { it.isJsonObject }?.asJsonObject
-        if (section(downloadTls, "allowInsecure")?.let { it.toString() != "false" } == true) return false
-        val padding = section(extra, "xPaddingBytes") ?: return true
-        if (!padding.isJsonPrimitive) return false
-        if (padding.asString.isEmpty()) return true
-        val bounds = padding.asString.split('-', limit = 2).map { it.toIntOrNull() ?: return false }
-        return bounds.all { it > 0 } || bounds.all { it == 0 }
+    /** Xray does not check the result of reading the address, so a bad one ends the process instead of being refused. */
+    fun isSafeSpiderPath(path: String): Boolean =
+        SPIDER_PATH.matches(path) && path.none { it.isISOControl() } && BAD_ESCAPE.find(path) == null
+
+    private fun hasUnknownMask(json: String): Boolean {
+        if (json.isBlank()) return false
+        // Text that is no object is left out of the configuration
+        val root = runCatching { JsonParser.parseString(json.trim()) }.getOrNull()?.takeIf { it.isJsonObject }?.asJsonObject ?: return false
+        return listOf("tcp" to TCP_MASKS, "udp" to UDP_MASKS).any { (key, known) ->
+            val masks = root.get(key)?.takeUnless { it.isJsonNull } ?: return@any false
+            !masks.isJsonArray || masks.asJsonArray.any { mask ->
+                val type = mask.takeIf { it.isJsonObject }?.asJsonObject?.get("type")
+                type == null || !type.isJsonPrimitive || type.asString.lowercase() !in known
+            }
+        }
     }
 
     private fun realityReason(cfg: ParsedVlessConfig): String? {
@@ -121,7 +129,7 @@ internal object XrayServerRules {
         return DOTLESS_NAME.matches(name) || PRIVATE_DOMAINS.any { name == it || name.endsWith(".$it") }
     }
 
-    private fun isHex(c: Char): Boolean = c in '0'..'9' || c in 'a'..'f' || c in 'A'..'F'
+    internal fun isHex(c: Char): Boolean = c in '0'..'9' || c in 'a'..'f' || c in 'A'..'F'
 
     /** Xray wants Shadowsocks 2022 keys in standard Base64 with padding; links often leave the padding out. */
     fun shadowsocks2022Keys(raw: String): String = raw.trim().split(':').joinToString(":") { key ->
@@ -130,7 +138,7 @@ internal object XrayServerRules {
     }
 
     /** Like [base64Size], for values Xray reads only as URL-safe Base64 without padding. */
-    private fun urlBase64Size(text: String): Int = if (text.any { it in "+/=" }) -1 else base64Size(text)
+    internal fun urlBase64Size(text: String): Int = if (text.any { it in "+/=" }) -1 else base64Size(text)
 
     /** Decoded size of standard or URL-safe Base64, with or without padding; -1 when it is not Base64. */
     private fun base64Size(text: String): Int =

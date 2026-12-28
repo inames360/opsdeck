@@ -120,6 +120,7 @@
     <string name="adb_add">Add</string>
     <string name="adb_http_warning">http:// is not encrypted. The list is downloaded over https:// instead.</string>
     <string name="adb_domains">%1$s domains</string>
+    <string name="adb_old_copy">%1$s domains, older copy: the last update failed</string>
     <string name="adb_not_downloaded">Not downloaded yet</string>
     <string name="adb_remove_list">Remove list</string>
     <string name="adb_saved_reconnect">%1$s. Reconnect to apply.</string>

@@ -62,7 +62,7 @@ class Pre6HardeningTest {
     }
 
     @Test
-    fun `XrayCoreBridge startWithTimeout cleans up TUN and late starter when caller coroutine is cancelled`() = runBlocking {
+    fun `XrayCoreBridge startWithTimeout keeps the TUN and stops the late starter when caller coroutine is cancelled`() = runBlocking {
         val startedLatch = CountDownLatch(1)
         val releaseStartLatch = CountDownLatch(1)
         val lateStopCalled = CountDownLatch(1)
@@ -87,7 +87,7 @@ class Pre6HardeningTest {
             job.cancel()
             job.join()
 
-            assertTrue("Cancellation must trigger onTimedOut TUN cleanup", onTimedOutCalled.get())
+            assertFalse("The newer start replaces the TUN; without one apps would use the normal network", onTimedOutCalled.get())
             assertFalse("Core must not report running after cancellation", XrayCoreBridge.isRunning())
 
             releaseStartLatch.countDown()

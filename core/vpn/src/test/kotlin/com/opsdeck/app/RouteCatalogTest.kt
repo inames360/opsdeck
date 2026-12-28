@@ -37,6 +37,16 @@ class RouteCatalogTest {
     }
 
     @Test
+    fun `Hong Kong apps with names of other places are known`() {
+        val apps = listOf(
+            "com.hkjc.bet", "com.icbc.icbcasia", "com.citic.inmotion", "com.MobileTreeApp", "com.huasheng.stock.gg",
+            "global.longbridge.app.android", "com.smartone.valuegb", "hk.org.ha.hago", "hk.gov.ogcio.iamsmart"
+        )
+        assertEquals(emptyList<String>(), apps.filterNot { PerAppPresets.matches(PerAppPresets.HONG_KONG_APPS, it) })
+        assertTrue("the bank in the mainland", !PerAppPresets.matches(PerAppPresets.HONG_KONG_APPS, "com.icbc"))
+    }
+
+    @Test
     fun `packages of other publishers with a similar name are not listed`() {
         val wrong = listOf(
             "com.harborcity.app", "com.digitalmare.oceanpark", "pure.fitness",

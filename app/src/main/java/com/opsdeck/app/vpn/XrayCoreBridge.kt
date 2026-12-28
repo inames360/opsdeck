@@ -240,8 +240,9 @@ object XrayCoreBridge {
                 deferred.await()
             }
         } catch (e: CancellationException) {
+            // The interface stays: only a newer request cancels a start, and until that has its own interface apps would
+            // use the normal network
             startGeneration.compareAndSet(gen, gen + 1L)
-            runCatching { onTimedOut() }
             stopAsync()
             throw e
         }

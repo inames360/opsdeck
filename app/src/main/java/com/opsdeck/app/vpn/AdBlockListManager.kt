@@ -352,7 +352,8 @@ object AdBlockListManager {
             val body = line.substring(2)
             val caretIdx = body.indexOf('^')
             if (caretIdx <= 0) return
-            val afterCaret = body.substring(caretIdx + 1)
+            // AdGuard ends most of its exceptions with "^|"
+            val afterCaret = body.substring(caretIdx + 1).removePrefix("|")
             if (afterCaret.isNotEmpty()) {
                 if (!afterCaret.startsWith("$")) return
                 val rawOptions = afterCaret.substring(1).lowercase().split(',')
@@ -382,8 +383,8 @@ object AdBlockListManager {
         }
 
         // 3. Wildcard or plain domain list (e.g., OISD domainswild2: *.example.com or example.com)
-        if (!line.contains("/") && !line.contains("$") && !line.contains(" ") && !line.contains("\t")) {
-            val cleaned = line.removePrefix("*.").removePrefix(".").lowercase().trim().trimEnd('.')
+        if (parts.size == 1 && !noComment.contains("/") && !noComment.contains("$")) {
+            val cleaned = noComment.removePrefix("*.").removePrefix(".").lowercase().trim().trimEnd('.')
             if (cleaned.contains(".")) onCandidate(cleaned)
         }
     }

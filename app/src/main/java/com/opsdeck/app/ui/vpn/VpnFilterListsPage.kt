@@ -69,6 +69,7 @@ internal fun LazyListScope.vpnFilterListsPageItems(uiState: VpnUiState, inputs: 
                     cached = uiState.cachedCountsByListId[list.id] ?: 0,
                     eligible = uiState.cachedEligibleByListId[list.id] ?: 0,
                     error = uiState.adBlockListErrors[list.id],
+                    hasFailed = list.id in uiState.failedListIds,
                     onToggle = { actions.toggleList(list.id, it) }
                 )
             }
@@ -85,6 +86,7 @@ internal fun LazyListScope.vpnFilterListsPageItems(uiState: VpnUiState, inputs: 
                         title = url,
                         hint = when {
                             !error.isNullOrBlank() -> stringResource(R.string.adb_error, error)
+                            count > 0 && id in uiState.failedListIds -> stringResource(R.string.adb_old_copy, count)
                             count > 0 -> stringResource(R.string.adb_domains, count)
                             else -> stringResource(R.string.adb_not_downloaded)
                         },
@@ -153,7 +155,7 @@ private fun FilterListsStatus(uiState: VpnUiState, onUpdate: () -> Unit) {
 }
 
 @Composable
-private fun FilterListRow(list: AdBlockFilterList, isOn: Boolean, cached: Int, eligible: Int, error: String?, onToggle: (Boolean) -> Unit) {
+private fun FilterListRow(list: AdBlockFilterList, isOn: Boolean, cached: Int, eligible: Int, error: String?, hasFailed: Boolean, onToggle: (Boolean) -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -173,6 +175,8 @@ private fun FilterListRow(list: AdBlockFilterList, isOn: Boolean, cached: Int, e
             when {
                 !error.isNullOrBlank() ->
                     Text(stringResource(R.string.adb_error, error), style = MaterialTheme.typography.bodySmall, color = AppColors.danger, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                isOn && cached <= 0 -> Text(stringResource(R.string.adb_not_downloaded), style = MaterialTheme.typography.bodySmall, color = AppColors.warning)
+                isOn && hasFailed -> Text(stringResource(R.string.adb_old_copy, cached), style = MaterialTheme.typography.bodySmall, color = AppColors.warning)
                 cached > 0 -> Text(
                     text = if (eligible > cached) stringResource(R.string.adb_kept, cached, eligible) else stringResource(R.string.adb_domains, cached),
                     style = MaterialTheme.typography.bodySmall,

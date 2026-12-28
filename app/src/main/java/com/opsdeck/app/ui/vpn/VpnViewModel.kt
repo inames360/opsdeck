@@ -10,6 +10,7 @@ import com.opsdeck.app.model.FleetNode
 import com.opsdeck.app.model.SecurityPreferences
 import com.opsdeck.app.vpn.AdBlockDomainInspection
 import com.opsdeck.app.vpn.AdBlockDomainInspector
+import com.opsdeck.app.vpn.AdBlockListAttempts
 import com.opsdeck.app.vpn.AdBlockListManager
 import com.opsdeck.app.vpn.DEFAULT_FLEET_VPN_PROFILES
 import com.opsdeck.app.vpn.GeositeAdsReader
@@ -62,6 +63,8 @@ data class VpnUiState(
     val isImportingSubscription: Boolean = false,
     val hasPendingConfigChanges: Boolean = false,
     val adBlockListErrors: Map<String, String> = emptyMap(),
+    /** Lists whose last download failed, also one in the background. */
+    val failedListIds: Set<String> = emptySet(),
     val adBlockCapReached: Boolean = false,
     val geositeAdsCount: Int = 0,
     val domainInspection: AdBlockDomainInspection? = null,
@@ -211,11 +214,13 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
                 customUrls = cur.customAdBlockListUrls,
                 customAllowedDomains = cur.effectiveAllowedDomains
             ).capReached
+            val failed = AdBlockListAttempts.read(appContext).filterValues { it.failureCount > 0 }.keys
             val geositeCount = GeositeAdsReader.prepareAdsRuntime(appContext, AdBlockListManager.normalizedAllowedSet(cur)).count
             _uiState.update {
                 it.copy(
                     cachedCountsByListId = stats.mapValues { (_, pair) -> pair.first },
                     cachedEligibleByListId = stats.mapValues { (_, pair) -> pair.second },
+                    failedListIds = failed,
                     adBlockCapReached = capReached,
                     geositeAdsCount = geositeCount
                 )
@@ -287,11 +292,18 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
     fun saveProfile(saved: VpnProfile, isNew: Boolean, markDirtyIfConnected: Boolean = true) {
         val current = _uiState.value.settings
         val updated = if (isNew) {
-            current.copy(profiles = current.profiles + saved).withChosenServer(saved.id)
+            current.copy(profiles = current.profiles + saved).withNewServer(saved.id)
         } else {
             current.copy(profiles = current.profiles.map { if (it.id == saved.id) saved else it })
         }
-        persistSettings(updated, markDirtyIfConnected = markDirtyIfConnected)
+        // A server that was only added changes nothing for the connection
+        persistSettings(updated, markDirtyIfConnected = markDirtyIfConnected && !(isNew && updated.activeProfileId == current.activeProfileId))
+    }
+
+    /** Chosen at once, but not while another server is in use: that one would then look like a backup of this one. */
+    private fun VpnSettings.withNewServer(id: String): VpnSettings {
+        val running = OpsDeckVpnService.state.value.takeIf { it.state == VpnConnectionState.CONNECTED || it.state == VpnConnectionState.CONNECTING }?.activeProfileId
+        return if (running != null && running != id && profiles.any { it.id == running }) this else withChosenServer(id)
     }
 
     fun deleteProfile(profileId: String) {
@@ -318,7 +330,7 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
         val target = merge.added.firstOrNull()
             ?: merge.profiles.firstOrNull { VpnSubscriptionImporter.canonicalProfileKey(it.vlessUri) == firstKey }
             ?: return null
-        val chosen = current.copy(profiles = merge.profiles).withChosenServer(target.id)
+        val chosen = current.copy(profiles = merge.profiles).withNewServer(target.id)
         if (chosen != current) persistSettings(chosen)
         return target
     }
@@ -332,8 +344,8 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
         if (merge.added.isEmpty() && merge.updatedIds.isEmpty()) return 0
         val saved = current.copy(profiles = merge.profiles)
         persistSettings(
-            // A single newly pasted server becomes the selected one (same as the one-URI import path)
-            if (merge.added.size == 1) saved.withChosenServer(merge.added.first().id)
+            // The same as in the one-URI import path
+            if (merge.added.size == 1) saved.withNewServer(merge.added.first().id)
             else saved.copy(activeProfileId = current.activeProfileId ?: merge.profiles.first().id),
             markDirtyIfConnected = isRunningServerIn(merge.updatedIds)
         )

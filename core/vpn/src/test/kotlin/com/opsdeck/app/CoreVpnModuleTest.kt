@@ -684,7 +684,7 @@ class CoreVpnModuleTest {
         assertEquals(10809, lanHttp.get("port")?.asInt)
         assertFalse(lanHttp.has("settings"))
         val tunRules = tunLan.getAsJsonObject("routing").getAsJsonArray("rules").map { it.asJsonObject }
-        val guardDomains = listOf("localhost", "domain:localhost", "full:ip6-localhost", "full:ip6-loopback")
+        val guardDomains = listOf("localhost", "domain:localhost", "full:ip6-localhost", "full:ip6-loopback", "regexp:(^|\\.)([0-9]+|0[xX][0-9a-fA-F]*)\\.?$")
         val guardIps = listOf("127.0.0.0/8", "0.0.0.0/8", "::1/128", "::/128")
         val tunDomainGuard = tunRules.firstOrNull { r ->
             r.get("outboundTag")?.asString == "block" &&

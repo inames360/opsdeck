@@ -48,7 +48,8 @@ internal class VpnRouteChecker(
     private val useOutbound: suspend (balancerTag: String, tag: String) -> Boolean = XrayRouteControl::use,
     /** The server failed while another way worked. */
     private val learnLost: (serverId: String) -> Unit = {},
-    private val experience: () -> ServerExperience = { ServerExperience() }
+    private val experience: () -> ServerExperience = { ServerExperience() },
+    private val runningRoutes: () -> RunningRoutes? = { null }
 ) {
     private class Restarts(var count: Int = 0, var lastAtMs: Long = 0L)
 
@@ -69,6 +70,8 @@ internal class VpnRouteChecker(
 
     private val choices = HashMap<TrafficKind, Choice>()
 
+    private var running: RunningRoutes? = null
+
     private enum class Outcome { FINE, STANDING_IN, RECOVERING, DOWN, RESTARTING }
 
     /**
@@ -82,6 +85,10 @@ internal class VpnRouteChecker(
         onMoved: (RouteMove) -> Unit,
         restart: (server: VpnProfile, country: String, delayMs: Long) -> Unit
     ) {
+        running = runningRoutes() ?: readSettings().let { settings ->
+            val main = settings.profiles.find { it.id == activeProfileId }
+            RunningRoutes(settings, if (main == null) emptyList() else settings.trafficRouteRules(main, emptyMap(), "", experience()))
+        }
         choices.values.forEach {
             it.isApplied = false
             // The connections were cut anyway, so one good test is enough to go back
@@ -119,9 +126,10 @@ internal class VpnRouteChecker(
     suspend fun testDirect(): RouteAnswer = testTwice(TrafficRouteTags.DIRECT)
 
     private fun waysOf(activeProfileId: String): List<RouteWays> {
-        val settings = readSettings()
+        val started = running ?: return emptyList()
+        val settings = started.settingsWith(readSettings().profiles)
         val main = settings.profiles.find { it.id == activeProfileId } ?: return emptyList()
-        return settings.checkedWays(main, experience())
+        return settings.checkedWays(main, experience(), started::serversOf)
     }
 
     private fun statusOf(outcomes: Map<RouteWays, Outcome>) = RouteStatus(
@@ -257,9 +265,13 @@ internal class VpnRouteChecker(
         }
 
         /** The routes to check. One that has only the main server is already checked with the tunnel. */
-        internal fun VpnSettings.checkedWays(main: VpnProfile, experience: ServerExperience = ServerExperience()): List<RouteWays> =
+        internal fun VpnSettings.checkedWays(
+            main: VpnProfile,
+            experience: ServerExperience = ServerExperience(),
+            loaded: (TrafficKind) -> Set<String>? = { null }
+        ): List<RouteWays> =
             if (!usesTrafficRoutes) emptyList()
-            else TrafficKind.entries.mapNotNull { routeWays(it, main, experience) }
+            else TrafficKind.entries.mapNotNull { routeWays(it, main, experience, loaded(it)) }
                 .filter { it.options.isNotEmpty() && (it.hasChoice || !it.options[0].isMain || !usesMainServer) }
 
         /** Opens a page through the running core, on the login that takes the outbound [tag]. */
@@ -286,8 +298,8 @@ internal class VpnRouteChecker(
                 val status = socket.getInputStream().bufferedReader(Charsets.US_ASCII).readLine().orEmpty().split(' ').getOrNull(1)?.toIntOrNull()
                 when {
                     status == 407 -> RouteAnswer.NOT_IN_TUNNEL
-                    // Xray itself answers 503 when it cannot reach the server
-                    status != null && status < 500 -> RouteAnswer.OK
+                    // The pages answer with exactly this. Anything else comes from Xray (503) or a Wi-Fi login page.
+                    status == 204 -> RouteAnswer.OK
                     else -> RouteAnswer.NONE
                 }
             }

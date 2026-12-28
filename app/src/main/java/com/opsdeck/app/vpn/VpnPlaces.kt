@@ -46,7 +46,7 @@ internal fun VpnSettings.usualRoutes(place: VpnPlace): PlaceRoutes {
         VpnPlace.MAINLAND -> PlaceRoutes(place, ai.orEmpty(), hongKong, TrafficRoute.DIRECT)
         VpnPlace.HONG_KONG -> PlaceRoutes(
             place = place,
-            ai = ai ?: countries.firstOrNull { it != "HK" && it != "CN" } ?: TrafficRoute.MAIN_SERVER,
+            ai = ai ?: countries.firstOrNull(::acceptsAi) ?: TrafficRoute.MAIN_SERVER,
             hongKong = TrafficRoute.DIRECT,
             china = TrafficRoute.DIRECT,
             restDirect = true

@@ -184,7 +184,7 @@ object XrayConfigBuilder {
 
         // Direct (freedom) is first -> default outbound for ALL non-ad traffic (no remote VPN proxy).
         root.add("outbounds", JsonArray().apply {
-            add(XrayAdBlockConfigSupport.buildDirectOutbound())
+            add(XrayAdBlockConfigSupport.buildDirectOutbound(guardsThisPhone = allowLanProxy))
             add(XrayAdBlockConfigSupport.buildBlockOutbound())
             add(XrayConfigSections.dnsOutbound())
         })
@@ -199,6 +199,8 @@ object XrayConfigBuilder {
         ).takeIf { it != EMPTY_ARRAY }
         val rules = JsonArray().apply {
             add(XrayConfigSections.tunDnsRule())
+            // Before the ad rules: lists against private DNS also name the resolvers of this app
+            add(XrayConfigSections.rule("direct", inboundTag = "dns-internal"))
             if (allowLanProxy) {
                 XrayAdBlockConfigSupport.buildLanLoopbackGuardRules(listOf("lan-socks-in", "lan-http-in")).forEach { add(it) }
             }
@@ -331,7 +333,7 @@ object XrayConfigBuilder {
 
         root.add("outbounds", JsonArray().apply {
             add(buildProxyOutbound(parsed))
-            add(XrayAdBlockConfigSupport.buildDirectOutbound())
+            add(XrayAdBlockConfigSupport.buildDirectOutbound(guardsThisPhone = allowLanProxy))
             add(XrayAdBlockConfigSupport.buildBlockOutbound())
             if (enableTunInbound) add(XrayConfigSections.dnsOutbound())
             routes.addOutbounds(this)
@@ -354,6 +356,11 @@ object XrayConfigBuilder {
 
         return finalizeConfigJson(root, blockedDomains)
     }
+
+    /** True when "Stop apps from going around it" refuses [domain]: a resolver that would hide names from the ad block. */
+    fun isRefusedByDnsGuard(domain: String): Boolean =
+        (XrayAdBlockConfigSupport.STRICT_DOH_BYPASS_DOMAINS + XrayAdBlockConfigSupport.STRICT_HTTPDNS_BYPASS_DOMAINS)
+            .any { domain == it || domain.endsWith(".$it") }
 
     private fun isIpLiteral(host: String): Boolean = XrayOutboundBuilder.isIpLiteral(host)
 

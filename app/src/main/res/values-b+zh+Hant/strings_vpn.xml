@@ -120,6 +120,7 @@
     <string name="adb_add">新增</string>
     <string name="adb_http_warning">http:// 沒有加密，會改用 https:// 下載</string>
     <string name="adb_domains">%1$s 個網域</string>
+    <string name="adb_old_copy">%1$s 個網域（舊版本，上次更新失敗）</string>
     <string name="adb_not_downloaded">尚未下載</string>
     <string name="adb_remove_list">移除清單</string>
     <string name="adb_saved_reconnect">%1$s，重新連接後生效</string>

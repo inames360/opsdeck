@@ -5,6 +5,24 @@ All notable changes to OpsDeck are documented here. Versions follow `MAJOR.MINOR
 stage*100 + N` (stage 0 = pre, 1 = rc, 2 = final). Pre-releases up to 1.0.0-pre.99 used
 `major*1_000_000 + minor*10_000 + patch*100 + N`, which had no room after pre.99.
 
+## 1.1.0-rc.7 (versionCode 10100107) — 2026-12-28 — RELEASE CANDIDATE
+Only fixes, from an audit of the VPN and the ad block. Checked in tests and with the same Xray version, not on a physical device.
+- VPN: AI, Hong Kong and China traffic is only moved to servers the running connection knows. Before, with more than three servers for a route, new test results could send it to one the connection did not have, and those sites stopped loading until the next connection.
+- VPN: connecting again while it still connects no longer opens a moment in which apps use the normal network.
+- VPN: a server with damaged settings no longer stops the whole VPN. It is not used, and if Xray refuses a server of a route, the VPN connects without it and the timeline names it. A link with a damaged REALITY page address no longer ends the app.
+- VPN over Wi-Fi: a name that leads to this phone is refused for other devices too when that is only known after looking it up.
+- VPN: gemini.google.com and similar sites keep the AI route when google.com is in your allowed sites.
+- VPN: servers in Russia, Belarus, Iran, North Korea, Syria and Cuba are never picked for AI.
+- VPN: a Wi-Fi login page no longer counts as a working route. Without direct traffic after a change of the network, the test runs again soon.
+- VPN: when the phone does not start the process for server tests, the time to open a connection is no longer saved as the delay of a server.
+- VPN: the notification says "Connected" only when it is. When another VPN app takes over, the page keeps saying so. Starting with the phone leaves a connection alone that Android made already.
+- VPN: a server you add while connected no longer makes the one in use look like a backup.
+- VPN: more apps use the Hong Kong route by themselves: ICBC (Asia), inMotion of CNCBI, Dah Sing Bank, VBrokers, Longbridge, ValueGB of SmarTone and the betting app of the Jockey Club.
+- AdBlock: sites that lists only block inside other sites open again, such as simplyhired.com, jango.com and ahrefs.com, and links in mails from Constant Contact, Customer.io, Intercom and iContact work.
+- AdBlock: a list against private DNS no longer cuts the name lookups of the VPN.
+- AdBlock: each filter list says when it is not downloaded or when its last update failed. AdGuard exceptions and names with a comment behind them are read.
+- AdBlock: the site check says when "Stop apps from going around it" is what blocks a site.
+
 ## 1.1.0-rc.6 (versionCode 10100106) — 2026-12-28 — RELEASE CANDIDATE
 Two fixes for what a log from a phone with rc.5 showed.
 - Settings: hiding the server tools also ends a refresh that is running. Before, it went on to the next servers and left their SSH sessions open.

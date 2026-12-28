@@ -3,8 +3,17 @@ package com.opsdeck.app.vpn
 /** Guards against remote filter lists that would block far more than ads. Never applied to the user's own blocklist. */
 internal object AdBlockListSafety {
 
-    /** Link shorteners listed as trackers (Peter Lowe): blocking them breaks every link shared from the app. */
-    private val NEVER_BLOCK_FROM_LISTS = setOf("t.co")
+    /**
+     * Never blocked as a whole; rules for hosts below them stay. `t.co` is in Peter Lowe's list, and without it no link
+     * shared from the app opens. The others are sites people open that EasyList and EasyPrivacy only block inside other
+     * sites (`$third-party`), which a VPN cannot tell apart. `urldefense.com` carries the links in company mail.
+     */
+    private val NEVER_BLOCK_FROM_LISTS = setOf(
+        "t.co",
+        "simplyhired.com", "smartasset.com", "jango.com", "ip-adress.com", "supplyframe.com", "tollfreeforwarding.com", "ziffdavis.com",
+        "exchange4media.com", "whatfinger.com", "flaviar.com", "blossoms.com", "bigpulpit.com", "grabo.bg", "advcash.com",
+        "urldefense.com", "ahrefs.com", "newrelic.com", "customer.io", "sendpulse.com", "db-ip.com"
+    )
 
     /** Country second-level suffixes such as `com.cn` or `co.uk`; `||com.cn^` would block every site under it. */
     private val COUNTRY_SUFFIX_REGEX = Regex("""^(?:com|co|net|org|gov|edu|ac|gob|mil)\.[a-z]{2}$""")
@@ -22,7 +31,8 @@ internal object AdBlockListSafety {
      */
     val EMAIL_LINK_DOMAINS: List<String> = listOf(
         "awstrack.me", "pstmrk.it", "klclick.com", "klclick1.com", "klclick2.com", "klclick3.com",
-        "hubspotlinks.com", "mlsend.com", "acemlnb.com"
+        "hubspotlinks.com", "mlsend.com", "acemlnb.com",
+        "rs6.net", "e.customeriomail.com", "intercom-clicks.com", "click.icptrack.com"
     )
 
     /** Sends the login codes of apps that use MobTech's SMS service. anti-AD excepts it, but blocks all of mob.com. */
