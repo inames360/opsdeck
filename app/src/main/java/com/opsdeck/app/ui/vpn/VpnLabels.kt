@@ -3,6 +3,7 @@ package com.opsdeck.app.ui.vpn
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import com.opsdeck.app.R
 import com.opsdeck.app.vpn.AdBlockListManager
@@ -189,6 +190,6 @@ internal fun adBlockFreshnessText(lastUpdatedMs: Long, nowMs: Long = System.curr
         AdBlockListManager.isStale(lastUpdatedMs, nowMs) -> stringResource(R.string.adb_stale, days)
         hours < 1L -> stringResource(R.string.adb_fresh_now)
         days < 1L -> stringResource(R.string.adb_fresh_h, hours)
-        else -> stringResource(R.string.adb_fresh_d, days)
+        else -> pluralStringResource(R.plurals.adb_fresh_d, days.toInt(), days.toInt())
     }
 }

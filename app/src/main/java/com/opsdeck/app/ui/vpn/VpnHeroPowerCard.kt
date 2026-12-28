@@ -26,9 +26,11 @@ import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -80,6 +82,7 @@ fun VpnHeroPowerCard(
     settings: VpnSettings,
     onToggleConnect: (currentlyActive: Boolean) -> Unit,
     onOpenRecovery: () -> Unit = {},
+    onOpenServers: () -> Unit = {},
     onSelectAdBlockOnly: (Boolean) -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -223,12 +226,13 @@ fun VpnHeroPowerCard(
                 StatusChip(text = stringResource(R.string.vpn_lan_open_chip, runtime.lanHttpPort), level = StatusLevel.WARNING)
             }
 
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            if (runtime.state == VpnConnectionState.ERROR || isDegraded) {
+                HeroWaysOut(hasOtherServer = !isAdBlockOnly && settings.profiles.size > 1, onOpenRecovery = onOpenRecovery, onOpenServers = onOpenServers)
+            } else Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 TextButton(onClick = onOpenRecovery, contentPadding = PaddingValues(horizontal = Spacing.xs)) {
-                    val needsHelp = runtime.state == VpnConnectionState.ERROR || isDegraded
-                    Icon(if (needsHelp) Icons.Default.Build else Icons.Default.History, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Default.History, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text(stringResource(if (needsHelp) R.string.vpn_recover else R.string.vpn_events))
+                    Text(stringResource(R.string.vpn_events))
                 }
                 if (isConnected && !isAdBlockOnly) {
                     TextButton(
@@ -259,6 +263,20 @@ fun VpnHeroPowerCard(
                 }
             }
         }
+    }
+}
+
+/** What helps while nothing gets through. The repair sheet holds the connection test too. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun HeroWaysOut(hasOtherServer: Boolean, onOpenRecovery: () -> Unit, onOpenServers: () -> Unit) {
+    FlowRow(modifier = Modifier.fillMaxWidth().padding(bottom = Spacing.xs), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+        Button(onClick = onOpenRecovery) {
+            Icon(Icons.Default.Build, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(stringResource(R.string.vpn_recover))
+        }
+        if (hasOtherServer) OutlinedButton(onClick = onOpenServers) { Text(stringResource(R.string.vpn_other_server)) }
     }
 }
 
@@ -293,7 +311,7 @@ private fun VpnTrafficNumbers(runtime: VpnRuntimeSnapshot, isAdBlockOnly: Boolea
             Text("↓ ${OpsDeckVpnService.formatRate(rx)}", style = AppTextStyles.metricMedium, color = AppColors.textPrimary)
             Text("↑ ${OpsDeckVpnService.formatRate(tx)}", style = AppTextStyles.metricMedium, color = AppColors.textPrimary)
             Text(
-                stringResource(R.string.vpn_total, OpsDeckVpnService.formatBytes(total)),
+                sessionTotal(OpsDeckVpnService.formatBytes(total), System.currentTimeMillis() - runtime.connectedSinceMs, isTimed = runtime.connectedSinceMs > 0L),
                 style = MaterialTheme.typography.bodySmall,
                 color = AppColors.textSecondary
             )
@@ -311,6 +329,19 @@ private fun VpnTrafficNumbers(runtime: VpnRuntimeSnapshot, isAdBlockOnly: Boolea
             )
         }
     }
+}
+
+/** "297 MB in 3 h 12 min": a short time after a night shows that the VPN had to start again. */
+@Composable
+internal fun sessionTotal(amount: String, runningMs: Long, isTimed: Boolean): String {
+    val minutes = runningMs / 60_000L
+    if (!isTimed || minutes < 1L) return stringResource(R.string.vpn_total, amount)
+    val time = when {
+        minutes < 60L -> stringResource(R.string.vpn_time_min, minutes)
+        minutes < 24L * 60L -> stringResource(R.string.vpn_time_h_min, minutes / 60L, minutes % 60L)
+        else -> stringResource(R.string.vpn_time_d_h, minutes / (24L * 60L), minutes / 60L % 24L)
+    }
+    return stringResource(R.string.vpn_total_in, amount, time)
 }
 
 /** Real delay of the running tunnel, saved for the server that was measured; 0 or less when nothing came back. */

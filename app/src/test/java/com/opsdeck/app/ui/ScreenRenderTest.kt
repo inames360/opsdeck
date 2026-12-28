@@ -565,7 +565,7 @@ class ScreenRenderTest {
 
     private fun session(state: VpnConnectionState, health: VpnHealth = VpnHealth.UNKNOWN, message: String = "") =
         VpnRuntimeSnapshot(state = state, health = health, activeProfileId = "p0", activeProfileName = "Tokyo WS", statusMessage = message,
-            lastDelayMs = if (health == VpnHealth.OK) 48L else -1L, adBlockEnabled = true, adBlockDomainCount = 214_000,
+            lastDelayMs = if (health == VpnHealth.OK) 48L else -1L, connectedSinceMs = System.currentTimeMillis() - 11_580_000L, adBlockEnabled = true, adBlockDomainCount = 214_000,
             proxyRxBytesPerSec = 1_250_000L, proxyTxBytesPerSec = 84_000L, proxyTotalRxBytes = 312_000_000L, directRxBytesPerSec = 9_000L, directTotalRxBytes = 41_000_000L)
 
     @Test fun vpnConnecting() = renderVpn("vpn_state_connecting", ThemeMode.DARK, session = session(VpnConnectionState.CONNECTING))

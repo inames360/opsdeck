@@ -11,24 +11,18 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Shield
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Switch
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -45,7 +39,6 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -54,7 +47,9 @@ import com.opsdeck.app.R
 import com.opsdeck.app.model.FleetNode
 import com.opsdeck.app.ui.theme.AppColors
 import com.opsdeck.app.ui.theme.Spacing
+import com.opsdeck.app.ui.vpn.AdBlockStart
 import com.opsdeck.app.ui.vpn.VpnAdBlockActions
+import com.opsdeck.app.ui.vpn.VpnApplyButton
 import com.opsdeck.app.ui.vpn.VpnAdBlockInputs
 import com.opsdeck.app.ui.vpn.VpnAddField
 import com.opsdeck.app.ui.vpn.VpnAddNotice
@@ -465,6 +460,13 @@ internal fun VpnControlPanel(
 
     val adBlockActions = VpnAdBlockActions(settings, adBlockInputs, vpnViewModel, context, messenger, isTunnelActive, ::applyPendingChanges)
 
+    val adBlockStart = when {
+        isTunnelActive || !settings.usesAdBlockLists() -> null
+        // Without a server only Ads only can block
+        settings.adBlockOnlyMode || settings.profiles.isEmpty() -> AdBlockStart(R.string.vpn_start_adblock) { requestBlockAdOnly(true) }
+        else -> AdBlockStart(R.string.vpn_connect) { requestConnect(settings.activeProfile?.id, honorSwitchRule = true) }
+    }
+
     val haptics = LocalHapticFeedback.current
     Column(
         modifier = Modifier.fillMaxSize(),
@@ -491,17 +493,9 @@ internal fun VpnControlPanel(
         }
 
         if (isConnected && uiState.hasPendingConfigChanges) {
-            Button(
-                onClick = {
-                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    applyPendingChanges()
-                },
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp)
-            ) {
-                Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(6.dp))
-                Text(stringResource(R.string.vpn_apply_reconnect), fontWeight = FontWeight.SemiBold)
+            VpnApplyButton {
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                applyPendingChanges()
             }
         }
 
@@ -540,6 +534,7 @@ internal fun VpnControlPanel(
                                 else requestConnect(settings.activeProfile?.id, honorSwitchRule = true)
                             },
                             onOpenRecovery = { showRecoverySheet = true },
+                            onOpenServers = { pages.open(VpnPage.SERVER) },
                             onSelectAdBlockOnly = { adOnly ->
                                 vpnViewModel.persistSettings(settings.copy(adBlockOnlyMode = adOnly), markDirtyIfConnected = false)
                             }
@@ -591,6 +586,7 @@ internal fun VpnControlPanel(
                     isBlocking = isConnected && runtime.adBlockEnabled,
                     geositeRuleCount = uiState.geositeAdsCount,
                     isAdsOnlyRunning = isTunnelActive && runtime.activeProfileId == OpsDeckVpnService.PROFILE_ID_ADBLOCK_ONLY,
+                    start = adBlockStart,
                     actions = adBlockActions,
                     onToggleAdsOnly = { enable ->
                         // Leaving a VPN sends traffic direct, so that needs a yes
@@ -603,7 +599,7 @@ internal fun VpnControlPanel(
                 VpnPage.FILTER_LISTS -> vpnFilterListsPageItems(uiState, adBlockInputs, adBlockActions)
 
                 VpnPage.BROKEN_SITE -> vpnBrokenSitePageItems(
-                    uiState, adBlockInputs, isBlocking = isConnected && runtime.adBlockEnabled, actions = adBlockActions
+                    uiState, adBlockInputs, isBlocking = isConnected && runtime.adBlockEnabled, start = adBlockStart, actions = adBlockActions
                 )
 
                 VpnPage.APPS -> vpnAppsPageItems(uiState, appsPage, isAdBlockOnlyMode, { vpnViewModel.persistSettings(it) }, context, messenger)

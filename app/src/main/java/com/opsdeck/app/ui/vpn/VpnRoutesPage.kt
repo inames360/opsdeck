@@ -81,17 +81,24 @@ private fun targetName(target: String): String = when (target) {
     else -> countryName(target)
 }
 
-/** "AI → Japan · China → Direct", or Off. While something stands in, only that: "AI → Singapore (for now)". */
+/**
+ * "AI → Japan", then "Hong Kong / China → Direct", or Off: what leaves the same way shares one line.
+ * While something stands in, only that: "AI → Singapore (for now)".
+ */
 @Composable
-internal fun routesValue(settings: VpnSettings, standIns: List<RouteStandIn> = emptyList()): String {
+internal fun routesValue(settings: VpnSettings, standIns: List<RouteStandIn> = emptyList(), separator: String = "\n"): String {
     if (!settings.usesTrafficRoutes) return stringResource(R.string.vpn_off)
     if (standIns.isNotEmpty()) {
-        return standIns.map { "${stringResource(it.kind.titleRes)} → ${stringResource(R.string.vpn_route_for_now, targetName(it.via))}" }.joinToString(" · ")
+        return standIns.map { "${stringResource(it.kind.titleRes)} → ${stringResource(R.string.vpn_route_for_now, targetName(it.via))}" }.joinToString(separator)
     }
-    val own = TrafficKind.entries.map { settings.routeOf(it) }.filter { it.target.isNotEmpty() }
-        .map { "${stringResource(it.kind.titleRes)} → ${targetName(it.target)}" }
-    val rest = if (settings.sendsRestDirect) listOf("${stringResource(R.string.vpn_route_rest)} → ${stringResource(R.string.vpn_route_direct)}") else emptyList()
-    return (own + rest).joinToString(" · ")
+    // "Everything else → Direct" already says it for a kind that goes direct too
+    val own = TrafficKind.entries.map { settings.routeOf(it) }
+        .filter { it.target.isNotEmpty() && !(settings.sendsRestDirect && it.target == TrafficRoute.DIRECT) }
+        .map { it.target to stringResource(it.kind.titleRes) }
+    val rest = if (settings.sendsRestDirect) listOf(TrafficRoute.DIRECT to stringResource(R.string.vpn_route_rest)) else emptyList()
+    return (own + rest).groupBy({ it.first }, { it.second })
+        .map { (target, names) -> "${names.joinToString(" / ")} → ${targetName(target)}" }
+        .joinToString(separator)
 }
 
 @Composable

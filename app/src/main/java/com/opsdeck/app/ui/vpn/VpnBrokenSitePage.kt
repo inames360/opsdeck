@@ -40,10 +40,11 @@ internal fun LazyListScope.vpnBrokenSitePageItems(
     uiState: VpnUiState,
     inputs: VpnAdBlockInputs,
     isBlocking: Boolean,
+    start: AdBlockStart?,
     actions: VpnAdBlockActions
 ) {
     val settings = uiState.settings
-    item(key = "site_blocked") { VpnBlockedSitesCard(settings, isBlocking, onAllow = actions::allow) }
+    item(key = "site_blocked") { VpnBlockedSitesCard(settings, isBlocking, start, onAllow = actions::allow) }
     item(key = "site_check") {
         AppCard {
             CardTitle(stringResource(R.string.adb_test_domain), stringResource(R.string.adb_test_hint))

@@ -193,7 +193,10 @@
     <string name="adb_stale">Updated %1$s days ago</string>
     <string name="adb_fresh_now">Updated just now</string>
     <string name="adb_fresh_h">Updated %1$s h ago</string>
-    <string name="adb_fresh_d">Updated %1$s days ago</string>
+    <plurals name="adb_fresh_d">
+        <item quantity="one">Updated %1$d day ago</item>
+        <item quantity="other">Updated %1$d days ago</item>
+    </plurals>
     <string name="adb_desc_awavenue">Community mobile app ad-blocking filter for Chinese apps (AWAvenue)</string>
     <string name="adb_desc_easylist">Primary international web ad-blocking filter list</string>
     <string name="adb_desc_easylist_cn">Chinese sites ad-blocking list (github.com/easylist/easylistchina)</string>
@@ -228,8 +231,8 @@
     <string name="vpn_choose_me_hint">Tap a server below</string>
     <string name="vpn_choose_fastest">Fastest</string>
     <string name="vpn_choose_fastest_hint">Tests all servers and uses the best</string>
-    <string name="vpn_choose_country">Fastest in one country</string>
-    <string name="vpn_choose_country_hint">Uses the best server in that country</string>
+    <string name="vpn_choose_country">One country</string>
+    <string name="vpn_choose_country_hint">Uses the fastest server of the country you choose</string>
     <string name="vpn_switch_backup">Switch to a backup if it fails</string>
     <string name="vpn_switch_backup_hint">Off: always stays on your server</string>
     <string name="vpn_switch_steady">Avoid small switches</string>
@@ -459,4 +462,10 @@
     <string name="vpn_setup_connect">Connect</string>
     <string name="adb_today_rules">Rules: %1$s</string>
     <string name="adb_today_only_new">Sites blocked from now on are listed here.</string>
+    <string name="vpn_other_server">Other server</string>
+    <string name="adb_not_connected">Not connected, so no ads are blocked now</string>
+    <string name="vpn_total_in">%1$s in %2$s</string>
+    <string name="vpn_time_min">%1$d min</string>
+    <string name="vpn_time_h_min">%1$d h %2$d min</string>
+    <string name="vpn_time_d_h">%1$d d %2$d h</string>
 </resources>
