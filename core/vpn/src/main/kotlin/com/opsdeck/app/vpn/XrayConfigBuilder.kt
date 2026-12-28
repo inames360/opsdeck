@@ -312,14 +312,15 @@ object XrayConfigBuilder {
         plan.addResolverHosts(hosts)
         if (adBlockEnabled) {
             XrayConfigSections.addDnsSinkhole(
-                hosts, plan.allowedSet, geositeSinkholeRule.takeIf { sinkholeGeositeAds }, customBlockedDomains, baseDomains, filterListDomains, blockedRegexPatterns
+                hosts, plan.allowedSet, geositeSinkholeRule.takeIf { sinkholeGeositeAds }, customBlockedDomains, baseDomains, filterListDomains, blockedRegexPatterns,
+                ownNames = plan.ownNames
             )
         }
         root.add("dns", XrayConfigSections.dnsSection(hosts, plan.dnsServers()))
 
         val proxyListen = if (allowLanProxy && !enableTunInbound) "0.0.0.0" else "127.0.0.1"
         root.add("inbounds", JsonArray().apply {
-            if (enableTunInbound) add(XrayConfigSections.tunInbound(tunMtu, keepLanAddresses = routingMode.bypassesLan || restDirect))
+            if (enableTunInbound) add(XrayConfigSections.tunInbound(tunMtu, keepLanAddresses = plan.sendsLanDirect))
             if (!enableTunInbound || !lowPowerMode) {
                 add(XrayConfigSections.socksInbound(localSocksProxyPort, proxyListen, localHttpProxyUser, localHttpProxyPassword))
             }
@@ -356,6 +357,9 @@ object XrayConfigBuilder {
 
         return finalizeConfigJson(root, blockedDomains)
     }
+
+    /** The user's blocks that win over an allowed site above them. */
+    fun ownBlocksBelowAllowed(blocked: List<String>, allowed: Set<String>): Set<String> = XrayAdBlockConfigSupport.ownBlocksBelowAllowed(blocked, allowed)
 
     /** True when "Stop apps from going around it" refuses [domain]: a resolver that would hide names from the ad block. */
     fun isRefusedByDnsGuard(domain: String): Boolean =

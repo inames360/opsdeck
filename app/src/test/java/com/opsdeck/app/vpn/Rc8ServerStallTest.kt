@@ -61,18 +61,18 @@ class Rc8ServerStallTest {
         OutboundActivity.onSample(request, 21_000L)
         OutboundActivity.onSample(request, 60_000L)
         assertEquals("not again for a while", 1, stalls.size)
-        OutboundActivity.onConnection("route-s-0000000a", 60_000L)
+        OutboundActivity.onConnection("route-s-0000000a", nowMs = 60_000L)
         OutboundActivity.onSample(emptyMap(), 70_000L)
         assertEquals("a server that cannot be reached moves no byte", "route-s-0000000a", stalls.last())
     }
 
     @Test
     fun `answers, closed connections and a pause are no failure`() {
-        OutboundActivity.onConnection("proxy", 1_000L)
+        OutboundActivity.onConnection("proxy", nowMs = 1_000L)
         OutboundActivity.onSample(answer, 5_000L)
         OutboundActivity.onSample(mapOf("proxy" to OutboundBytes(sent = 300L)), 10_000L)
         OutboundActivity.onSample(emptyMap(), 60_000L)
-        OutboundActivity.onConnection("proxy", 61_000L)
+        OutboundActivity.onConnection("proxy", nowMs = 61_000L)
         OutboundActivity.onSamplesPaused()
         OutboundActivity.onSample(emptyMap(), 900_000L)
         assertTrue(stalls.isEmpty())
@@ -81,10 +81,10 @@ class Rc8ServerStallTest {
 
     @Test
     fun `a site that never answers makes the alarms rarer until a server really fails`() {
-        fun alarmsIn(minutes: Int, works: Boolean, from: Long): Int {
+        fun alarmsIn(minutes: Int, works: Boolean, from: Long, sites: Int = 1): Int {
             stalls.clear()
             for (at in from until from + minutes * 60_000L step 5_000L) {
-                OutboundActivity.onConnection("proxy", at)
+                repeat(sites) { OutboundActivity.onConnection("proxy", "tcp:site$it.example.net:443", at) }
                 val before = stalls.size
                 OutboundActivity.onSample(emptyMap(), at)
                 if (stalls.size > before) OutboundActivity.onTested("proxy", works, at)
@@ -92,16 +92,57 @@ class Rc8ServerStallTest {
             return stalls.size
         }
         assertTrue("${stalls.size}", alarmsIn(60, works = true, from = 10_000L) <= 6)
-        assertTrue("${stalls.size}", alarmsIn(60, works = false, from = 4_000_000L) >= 20)
+        val gaps = alarmsIn(16, works = true, from = 4_000_000L, sites = 5)
+        assertTrue("several silent sites are not the one that is always silent: $gaps", gaps >= 5)
+        assertTrue("whoever found the server down tests it again anyway", alarmsIn(60, works = false, from = 8_000_000L) <= 1)
+        OutboundActivity.onSample(answer, 12_000_000L)
+        assertEquals("it came back and stopped again", 1, alarmsIn(1, works = false, from = 12_100_000L))
+    }
+
+    @Test
+    fun `a test of the app is no app that waits`() = runTest {
+        OutboundActivity.testing("proxy") {
+            OutboundActivity.onConnection("proxy", nowMs = 1_000L)
+            OutboundActivity.onSample(emptyMap(), 30_000L)
+        }
+        OutboundActivity.onSample(emptyMap(), 60_000L)
+        assertTrue(stalls.isEmpty())
+        OutboundActivity.onConnection("proxy", nowMs = 61_000L)
+        OutboundActivity.onSample(emptyMap(), 70_000L)
+        assertEquals(listOf("proxy"), stalls)
+    }
+
+    @Test
+    fun `an old connection that goes on does not hide a dead server for ever`() {
+        OutboundActivity.onTested("proxy", works = true, nowMs = 1_000L)
+        for (at in 5_000L until 600_000L step 5_000L) {
+            OutboundActivity.onConnection("proxy", nowMs = at)
+            OutboundActivity.onSample(answer, at)
+            assertFalse(OutboundActivity.needsTest("proxy", 600_000L, at))
+        }
+        assertTrue(OutboundActivity.needsTest("proxy", 600_000L, 601_000L))
+    }
+
+    @Test
+    fun `without servers the log says nothing about servers`() {
+        val line = "2026/12/28 15:43:07 [Info] [1] app/dispatcher: default route for tcp:example.net:443\n"
+        BlockedSiteLog.sessionLogPath(ctx, blocksAds = true, usesServers = false)
+        BlockedSiteLog.read(line.byteInputStream())
+        assertFalse(OutboundActivity.isAnyWaiting())
+        BlockedSiteLog.sessionLogPath(ctx, blocksAds = true, usesServers = true)
+        BlockedSiteLog.read(line.byteInputStream())
+        assertTrue(OutboundActivity.isAnyWaiting())
     }
 
     @Test
     fun `a server needs no test while its traffic answers or nobody uses it`() {
         assertTrue("never seen", OutboundActivity.needsTest("proxy", 600_000L, 1_000L))
-        OutboundActivity.onSample(answer, 1_000L)
+        OutboundActivity.onSample(answer, 500L)
+        assertTrue("never tested", OutboundActivity.needsTest("proxy", 600_000L, 1_000L))
+        OutboundActivity.onTested("proxy", works = true, nowMs = 1_000L)
         assertFalse(OutboundActivity.needsTest("proxy", 600_000L, 500_000L))
         assertTrue("too long ago", OutboundActivity.needsTest("proxy", 600_000L, 601_000L))
-        OutboundActivity.onConnection("proxy", 2_000L)
+        OutboundActivity.onConnection("proxy", nowMs = 2_000L)
         assertTrue("an app waits", OutboundActivity.needsTest("proxy", 600_000L, 3_000L))
         OutboundActivity.onTested("proxy", works = true, nowMs = 4_000L)
         assertFalse(OutboundActivity.needsTest("proxy", 600_000L, 5_000L))
@@ -131,7 +172,7 @@ class Rc8ServerStallTest {
     fun `routes that work cost no test, a silent one is tested`() = runTest {
         fun server(id: String, country: String) = VpnProfile(
             id = id, name = id, countryCode = country,
-            vlessUri = "vless://11111111-2222-4333-8444-555555555555@$id.example.net:443?security=tls&type=ws&sni=$id.example.net"
+            vlessUri = "vless://11111111-2222-3333-4444-555555555555@$id.example.net:443?security=tls&type=ws&sni=$id.example.net"
         )
         val settings = VpnSettings(
             profiles = listOf(server("main", "FR"), server("jp1", "JP"), server("jp2", "JP"), server("hk1", "HK")), activeProfileId = "main", trafficRoutesEnabled = true,
@@ -143,13 +184,15 @@ class Rc8ServerStallTest {
         val unknown = mutableSetOf<String>()
         val requests = Channel<Boolean>(Channel.CONFLATED)
         val moves = mutableListOf<String?>()
+        val shown = mutableListOf<RouteStatus>()
+        var isOnline = true
         val checker = VpnRouteChecker(
-            clock = { 1_700_000_000_000L + testScheduler.currentTime }, isScreenOn = { true }, isNetworkAvailable = { true },
+            clock = { 1_700_000_000_000L + testScheduler.currentTime }, isScreenOn = { true }, isNetworkAvailable = { isOnline },
             readSettings = { settings }, saveDelays = {}, testServers = { list -> list.associate { it.id to 50L } },
             testOutbound = { tested += it; if (it in dead) RouteAnswer.NONE else RouteAnswer.OK }, useOutbound = { _, _ -> true },
             needsTest = { it in unknown }
         )
-        backgroundScope.launch { checker.run("main", requests, {}, { moves += it.to?.server?.id }, { _, _, _ -> }) }
+        backgroundScope.launch { checker.run("main", requests, { shown += it }, { moves += it.to?.server?.id }, { _, _, _ -> }) }
         advanceTimeBy(3_600_000L)
         assertEquals(emptyList<String>(), tested)
         requests.trySend(true)
@@ -160,6 +203,16 @@ class Rc8ServerStallTest {
         requests.trySend(false)
         advanceTimeBy(5_000L)
         assertEquals(listOf<String?>("jp2"), moves)
+        dead += TrafficRouteTags.serverTag("jp2")
+        unknown += TrafficRouteTags.serverTag("jp2")
+        requests.trySend(false)
+        advanceTimeBy(5_000L)
+        assertEquals("another country stands in", listOf("jp2", "main") to 1, moves to shown.last().standIns.size)
+        val rounds = shown.size
+        isOnline = false
+        requests.trySend(false)
+        advanceTimeBy(5_000L)
+        assertEquals("without a network nothing works again", rounds, shown.size)
     }
 
     private val switches = mutableListOf<String>()
@@ -171,7 +224,7 @@ class Rc8ServerStallTest {
         assertTrue(XrayCoreBridge.start("{}", 0).isSuccess)
         XrayCoreBridge.liveDelayProbeOverride = { _, _ -> liveTests++; liveMs }
         val settings = VpnSettings(
-            profiles = listOf("a", "b").map { VpnProfile(id = it, name = it, vlessUri = "vless://11111111-2222-4333-8444-555555555555@$it.example.net:443?security=tls&type=ws&sni=$it.example.net") },
+            profiles = listOf("a", "b").map { VpnProfile(id = it, name = it, vlessUri = "vless://11111111-2222-3333-4444-555555555555@$it.example.net:443?security=tls&type=ws&sni=$it.example.net") },
             activeProfileId = "a", switchRule = VpnServerSwitchRule.MANUAL_FAILOVER, autoCheckIntervalMinutes = interval.minutes
         )
         AppContainer.get(ctx).securityPreferences.saveVpnSettings(settings)

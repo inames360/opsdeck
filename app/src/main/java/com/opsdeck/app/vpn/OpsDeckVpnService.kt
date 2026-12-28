@@ -206,7 +206,10 @@ class OpsDeckVpnService : VpnService() {
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context?, intent: Intent?) {
                 when (intent?.action) {
-                    Intent.ACTION_SCREEN_OFF -> screenInteractiveFlow.value = false
+                    Intent.ACTION_SCREEN_OFF -> {
+                        screenInteractiveFlow.value = false
+                        com.opsdeck.app.work.AdBlockRefreshWorker.applyWaiting(applicationContext)
+                    }
                     Intent.ACTION_SCREEN_ON -> {
                         screenInteractiveFlow.value = true
                         autoSwitchWakeSignal.trySend(Unit)

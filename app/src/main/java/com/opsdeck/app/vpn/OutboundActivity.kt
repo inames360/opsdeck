@@ -17,12 +17,22 @@ internal object OutboundActivity {
         var waitingSinceMs = 0L
         var unanswered = 0L
         var lastAnswerMs = 0L
+        var lastTestedMs = 0L
         var lastAlarmMs = 0L
         var isAlarmOpen = false
         var falseAlarms = 0
+
+        /** The last test failed and nothing came back since, so whoever tested it already tries again. */
+        var isKnownDown = false
+
+        /** What the waiting connections want to reach, up to [MANY_TARGETS]. */
+        val targets = HashSet<Int>()
     }
 
     private val tracks = HashMap<String, Track>()
+
+    /** Tests of the app itself that run now. Their connections look like those of an app that waits. */
+    private val testing = HashMap<String, Int>()
 
     /** Called with the outbound that leaves the apps without an answer, on the thread of the sample. */
     @Volatile
@@ -34,11 +44,26 @@ internal object OutboundActivity {
     @Synchronized
     fun clear() = tracks.clear()
 
-    /** An app opened a connection through [tag]. */
+    /** An app opened a connection to [target] through [tag]. */
     @Synchronized
-    fun onConnection(tag: String, nowMs: Long = nowMs()) {
+    fun onConnection(tag: String, target: String = "", nowMs: Long = nowMs()) {
         val track = tracks.getOrPut(tag) { Track() }
         if (track.waitingSinceMs == 0L) track.waitingSinceMs = nowMs
+        if (track.targets.size < MANY_TARGETS) track.targets += target.hashCode()
+    }
+
+    /** Runs a test through [tag], which must not count as an app that waits. */
+    suspend fun <T> testing(tag: String, test: suspend () -> T): T {
+        synchronized(this) { testing[tag] = (testing[tag] ?: 0) + 1 }
+        try {
+            return test()
+        } finally {
+            synchronized(this) {
+                val others = (testing[tag] ?: 1) - 1
+                if (others > 0) testing[tag] = others else testing -= tag
+                tracks[tag]?.let { stopWaiting(it) }
+            }
+        }
     }
 
     /** [bytes] of a few seconds. Outbounds that are missing had none. */
@@ -55,7 +80,7 @@ internal object OutboundActivity {
                     if (track.unanswered >= MIN_REQUEST_BYTES && track.waitingSinceMs == 0L) track.waitingSinceMs = nowMs
                 }
             }
-            tracks.filterValues { isStalled(it, nowMs) }.onEach { (_, track) ->
+            tracks.filter { (tag, track) -> tag !in testing && isStalled(track, nowMs) }.onEach { (_, track) ->
                 track.lastAlarmMs = nowMs
                 track.isAlarmOpen = true
                 forget(track)
@@ -74,15 +99,23 @@ internal object OutboundActivity {
         val track = tracks.getOrPut(tag) { Track() }
         if (track.isAlarmOpen) track.falseAlarms = if (works) track.falseAlarms + 1 else 0
         track.isAlarmOpen = false
-        // The test itself was an open connection, so a failed one must not count as an app that waits
-        if (works) answered(track, nowMs) else forget(track)
+        if (works) {
+            answered(track, nowMs)
+            track.lastTestedMs = nowMs
+        } else {
+            forget(track)
+            track.isKnownDown = true
+        }
     }
 
-    /** False while the traffic itself shows that [tag] works, or nobody used it since it last did. */
+    /**
+     * False while the traffic itself shows that [tag] works, or nobody used it since it last did. An old connection can
+     * go on while no new one gets through, so a real test must not be older than [maxAgeMs] either.
+     */
     @Synchronized
     fun needsTest(tag: String, maxAgeMs: Long, nowMs: Long = nowMs()): Boolean {
         val track = tracks[tag] ?: return true
-        return track.lastAnswerMs == 0L || track.waitingSinceMs > 0L || nowMs - track.lastAnswerMs >= maxAgeMs
+        return track.lastAnswerMs == 0L || track.waitingSinceMs > 0L || track.lastTestedMs == 0L || nowMs - track.lastTestedMs >= maxAgeMs
     }
 
     /** True while an app waits, so the samples do not slow down although no byte moves. */
@@ -90,23 +123,35 @@ internal object OutboundActivity {
     fun isAnyWaiting(): Boolean = tracks.values.any { it.waitingSinceMs > 0L }
 
     private fun answered(track: Track, nowMs: Long) {
-        forget(track)
+        stopWaiting(track)
         track.lastAnswerMs = nowMs
+        track.isKnownDown = false
     }
 
     private fun forget(track: Track) {
-        track.waitingSinceMs = 0L
-        track.unanswered = 0L
+        stopWaiting(track)
         track.lastAnswerMs = 0L
     }
 
-    /** A site that never answers looks like a server that does not, so false alarms make the next one wait longer. */
-    private fun isStalled(track: Track, nowMs: Long): Boolean =
-        track.waitingSinceMs > 0L && nowMs - track.waitingSinceMs >= STALL_MS &&
-            (track.lastAlarmMs == 0L || nowMs - track.lastAlarmMs >= (ALARM_GAP_MS shl track.falseAlarms.coerceAtMost(MAX_GAP_DOUBLINGS)))
+    private fun stopWaiting(track: Track) {
+        track.waitingSinceMs = 0L
+        track.unanswered = 0L
+        track.targets.clear()
+    }
+
+    /**
+     * A site that never answers looks like a server that does not, so false alarms make the next one wait longer.
+     * Several sites at once are no longer that one site.
+     */
+    private fun isStalled(track: Track, nowMs: Long): Boolean {
+        if (track.isKnownDown || track.waitingSinceMs == 0L || nowMs - track.waitingSinceMs < STALL_MS) return false
+        val doublings = if (track.targets.size >= MANY_TARGETS) 0 else track.falseAlarms.coerceAtMost(MAX_GAP_DOUBLINGS)
+        return track.lastAlarmMs == 0L || nowMs - track.lastAlarmMs >= (ALARM_GAP_MS shl doublings)
+    }
 
     internal const val STALL_MS = 8_000L
     internal const val ALARM_GAP_MS = 2 * 60_000L
     private const val MAX_GAP_DOUBLINGS = 3
+    private const val MANY_TARGETS = 3
     internal const val MIN_REQUEST_BYTES = 1_000L
 }

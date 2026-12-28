@@ -74,6 +74,10 @@ object BlockedSiteLog {
     @Volatile
     private var countsBlocks = true
 
+    /** Off while only ads are blocked: "default route" is then the phone's own connection, not a server. */
+    @Volatile
+    private var seesServers = false
+
     /** Whether new connections are seen now. */
     internal val seesConnections: Boolean get() = sessionPath != null && _counting.value != Counting.UNTIL_RECONNECT
 
@@ -88,6 +92,7 @@ object BlockedSiteLog {
         load(context)
         save()
         countsBlocks = blocksAds
+        seesServers = usesServers
         sessionPath = if (blocksAds || usesServers) openPipe(File(context.noBackupFilesDir, "blocked_sites.pipe")) else null
         _counting.value = if (blocksAds && sessionPath == null) Counting.NOT_ON_THIS_PHONE else Counting.ON
         return sessionPath
@@ -158,7 +163,7 @@ object BlockedSiteLog {
         runCatching {
             input.bufferedReader().forEachLine { line ->
                 if (countsBlocks) blockedDomain(line)?.let { add(it) }
-                serverOfConnection(line)?.let { OutboundActivity.onConnection(it) }
+                if (seesServers) serverOfConnection(line)?.let { OutboundActivity.onConnection(it, target = line.substringAfterLast(" for ")) }
             }
         }.onFailure { SafeLog.w("BlockedSites", "Reading blocks ended: ${it.message}") }
     }

@@ -220,6 +220,8 @@ object AdBlockListManager {
     private const val MAX_PERSISTED_ALLOWLIST_PER_LIST = 2_000
     private const val MAX_IN_MEMORY_SNAPSHOT_DOMAINS = 2_000
     private val DOMAIN_REGEX = Regex("""^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:[a-z]{2,}|xn--[a-z0-9-]{2,})$""")
+    /** `##`, `#@#`, `#?#` and the `#$#`, `#%#` … of AdGuard: these change a page and do not block the site. */
+    private val COSMETIC_REGEX = Regex("""#[@$%?]*#""")
     private val WHITESPACE_REGEX = Regex("\\s+")
     private val SAFE_LIST_ID_REGEX = Regex("[^a-zA-Z0-9_-]")
     private val ALLOWED_GLOBAL_OPTIONS = setOf("important", "all", "document", "doc", "empty", "third-party", "3p")
@@ -265,7 +267,7 @@ object AdBlockListManager {
         for (rawLine in rawText.lineSequence()) {
             val line = rawLine.trim()
             if (line.isEmpty() || line.startsWith("!") || line.startsWith("#") || line.startsWith("[")) continue
-            if (line.contains("##") || line.contains("#@#") || line.contains("#?#")) continue // Cosmetic filter
+            if (line.contains('#') && COSMETIC_REGEX.containsMatchIn(line)) continue
             if (line.startsWith("@@")) {
                 // Honor global domain allowlist exceptions (e.g. @@||example.com^) so upstream unblocks take effect
                 val inner = line.substring(2).trim()

@@ -5,6 +5,26 @@ All notable changes to OpsDeck are documented here. Versions follow `MAJOR.MINOR
 stage*100 + N` (stage 0 = pre, 1 = rc, 2 = final). Pre-releases up to 1.0.0-pre.99 used
 `major*1_000_000 + minor*10_000 + patch*100 + N`, which had no room after pre.99.
 
+## 1.1.0-rc.8 (versionCode 10100108) — 2026-12-28 — RELEASE CANDIDATE
+Less battery for the VPN, and fixes from an audit of the VPN, the ad block and the routes. Checked in tests and with the same Xray version, not on a physical device.
+- VPN: a server that stops while you use the phone is noticed from the traffic after about 8 seconds and tested at once, with every check interval, "Never" included.
+- VPN: a route that works is tested every 10 minutes instead of every 2. Direct connections send no packets of their own to stay open, and changes of the signal alone wake nothing.
+- VPN: during an outage the app waits between its tries as planned.
+- VPN: AI sites opened inside a Chinese or Hong Kong app, such as WeChat, take the AI route.
+- VPN: in the mainland, AI uses any server in a country that AI accepts, instead of going out through Hong Kong when there is none in Japan, Singapore or the other usual ones.
+- VPN: in the mainland, the router, printer or NAS at home opens too.
+- VPN: the page offers to connect again when the link of a server of a route changed, when a new server brought a route with it, or when you installed an app that has a route.
+- VPN: losing the network no longer writes "All routes work again". A server that works but could not be measured no longer gets a made-up delay of 120 ms.
+- VPN: a second tap on the tile or the widget right after the first one cancels the connection.
+- VPN: a server with a country of three letters, such as HKG or JPN, is found by the routes.
+- AdBlock: links in mails from banks, airlines, ticket shops and others open, such as Uber, Eventbrite, Ticketmaster, British Airways, Zoom, Monzo and Lloyds.
+- AdBlock: the hosts with which Chinese apps sign in by phone number (China Telecom, Mobile and Unicom) are no longer blocked.
+- AdBlock: rules of AdGuard that only change a page no longer block the whole site when you add such a list.
+- AdBlock: a list that names your server or a resolver of this app cannot stop the VPN.
+- AdBlock: new lists that arrive while you use the phone are applied when the screen goes off, not only at the next connection.
+- AdBlock: lists older than a week are renewed in battery saver too, and after the clock was set back.
+- AdBlock: the site check gives the same answer as the VPN for a site below both an allowed and a blocked one.
+
 ## 1.1.0-rc.7 (versionCode 10100107) — 2026-12-28 — RELEASE CANDIDATE
 Only fixes, from an audit of the VPN and the ad block. Checked in tests and with the same Xray version, not on a physical device.
 - VPN: AI, Hong Kong and China traffic is only moved to servers the running connection knows. Before, with more than three servers for a route, new test results could send it to one the connection did not have, and those sites stopped loading until the next connection.

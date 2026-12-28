@@ -98,7 +98,9 @@ internal object XrayConfigSections {
         customBlockedDomains: List<String>,
         baseDomains: List<String>,
         filterListDomains: List<String>,
-        blockedRegexPatterns: List<String>
+        blockedRegexPatterns: List<String>,
+        /** Names of the resolvers and servers of this app. */
+        ownNames: Set<String> = XrayAdBlockConfigSupport.OWN_RESOLVER_NAMES
     ) {
         // Firefox/browser DoH canary: tells supporting browsers to use system/VPN DNS instead of bypassing AdBlock.
         if (!XrayAdBlockConfigSupport.isDomainAllowed(XrayAdBlockConfigSupport.DOH_CANARY_DOMAIN, allowedSet)) {
@@ -110,7 +112,8 @@ internal object XrayConfigSections {
             customBlockedDomains = customBlockedDomains,
             baseDomains = baseDomains,
             filterListDomains = filterListDomains,
-            allowedSet = allowedSet
+            allowedSet = allowedSet,
+            ownNames = ownNames
         ).forEach { hosts.addProperty("domain:$it", "0.0.0.0") }
         XrayAdBlockConfigSupport.collectDnsSinkholeRegexPatterns(
             blockedRegexPatterns = blockedRegexPatterns,

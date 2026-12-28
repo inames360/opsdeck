@@ -42,9 +42,8 @@ object AdBlockDomainInspector {
             .toSet()
         val suffixes = buildDomainSuffixes(domain)
         val allowedEntries = settings.effectiveAllowedDomains.mapNotNull { AdBlockListManager.normalizeCustomDomain(it) }.toSet()
-        // The more exact of the user's entries wins, as in the tunnel
-        val exactBlock = suffixes.filter { it in customBlocked }.maxOfOrNull { it.length } ?: 0
-        val ownBlockWins = exactBlock > (suffixes.filter { it in allowedEntries }.maxOfOrNull { it.length } ?: 0)
+        // The more exact of the user's entries wins, by the same rule as in the tunnel
+        val ownBlockWins = XrayConfigBuilder.ownBlocksBelowAllowed(settings.customBlockedDomains, allowedEntries).any { it in suffixes }
 
         if (!ownBlockWins && settings.keepPushServices &&
             AdBlockListManager.isDomainMatchedBySubtree(domain, AdBlockListSafety.PUSH_SERVICE_DOMAINS.toSet())
@@ -64,7 +63,11 @@ object AdBlockDomainInspector {
         }
 
         if (AdBlockListManager.isDomainMatchedBySubtree(domain, settings.keptEmailLinkDomains.toSet())) {
-            val reason = if (AdBlockListSafety.SMS_CODE_DOMAIN in suffixes) "Sends SMS login codes" else "Keeps links in e-mails working"
+            val reason = when {
+                AdBlockListSafety.SMS_CODE_DOMAIN in suffixes -> "Sends SMS login codes"
+                AdBlockListSafety.NUMBER_LOGIN_DOMAINS.any { it in suffixes } -> "Signs in with the phone number"
+                else -> "Keeps links in e-mails working"
+            }
             return AdBlockDomainInspection(domain, AdBlockDomainVerdict.NOT_BLOCKED, listOf(reason))
         }
 

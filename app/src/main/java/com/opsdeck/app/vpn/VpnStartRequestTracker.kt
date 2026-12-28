@@ -61,7 +61,8 @@ internal class VpnStartRequestTracker(
 
     /** Xray core refused to start: terminal failure, so release the start request and stop the sticky restart loop. */
     fun coreStartFailed(startId: Int, snapshot: VpnRuntimeSnapshot) {
-        setUserWantsVpn(false)
+        // The refusal of an old start must not cancel the wish behind a newer one
+        if (startId == latestStartId) setUserWantsVpn(false)
         fail(startId, snapshot)
     }
 }

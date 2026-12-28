@@ -1,5 +1,6 @@
 package com.opsdeck.app.vpn
 
+import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -42,15 +43,22 @@ object VpnServerSwitchEngine {
     )
 
     /**
-     * Normalized country code of a profile: the explicit `profile.countryCode` field, else the first flag emoji
+     * Two-letter country code of a profile: the explicit `profile.countryCode` field ("JPN" counts as "JP"), else the first flag emoji
      * (regional-indicator pair) in `profile.name`, else "OTHER". Hostnames are never used to guess a country.
      */
     @Suppress("USELESS_ELVIS")
     fun inferCountryCode(profile: VpnProfile): String {
         val explicit = (profile.countryCode ?: "").trim().uppercase()
-        if (explicit.length in 2..3 && explicit.all { it.isLetter() }) return explicit
+        if (explicit.length in 2..3 && explicit.all { it.isLetter() }) return twoLetterCode(explicit)
         return flagEmojiCountry(profile.name ?: "") ?: COUNTRY_UNKNOWN
     }
+
+    private val twoLetterCodes: Map<String, String> by lazy {
+        Locale.getISOCountries().mapNotNull { code -> runCatching { Locale("", code).isO3Country.uppercase() to code }.getOrNull() }.toMap()
+    }
+
+    /** "HKG" -> "HK", so that a route to Hong Kong finds the server in both spellings. Unknown codes stay. */
+    internal fun twoLetterCode(code: String): String = if (code.length == 3) twoLetterCodes[code] ?: code else code
 
     /** Country code of a server whose country is not known. */
     const val COUNTRY_UNKNOWN = "OTHER"
