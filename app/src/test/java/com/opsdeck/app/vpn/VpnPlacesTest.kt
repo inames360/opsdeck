@@ -101,7 +101,8 @@ class VpnPlacesTest {
         listOf("geosite:google" to "direct", "domain:hk" to "direct", "geosite:cn" to "direct")
             .forEach { (name, exit) -> assertEquals(name, exit, config.exitOf("domain", name)) }
         // The AI app keeps its way out on an allowed site, all others go direct
-        assertEquals("direct", rules.first { it.has("domain", "domain:allowed.example.org") && !it.has("process", "10101") }.exit())
+        assertEquals("allowed-again", rules.first { it.has("domain", "domain:allowed.example.org") && !it.has("process", "10101") }.exit())
+        assertEquals("direct", rules.last { it.has("inboundTag", "allowed-in") }.exit())
         assertEquals("direct", rules.last().exit())
         assertTrue(rules.last().has("ip", "0.0.0.0/0"))
         // Names are asked where the traffic leaves
@@ -241,8 +242,8 @@ class VpnPlacesTest {
     }
 
     @Test
-    fun `without rules for addresses an allowed site needs no second pass`() {
-        listOf(config(base, allowed = listOf("a.example.org"), mode = VpnRoutingMode.GLOBAL_NO_ROUTING), config(base.withPlace(VpnPlace.MAINLAND), allowed = listOf("a.example.org"), geoIp = false)).forEach { config ->
+    fun `an allowed site needs no second pass when nothing leaves another way`() {
+        listOf(config(base, allowed = listOf("a.example.org"), mode = VpnRoutingMode.GLOBAL_NO_ROUTING), config(base, allowed = listOf("a.example.org"), mode = VpnRoutingMode.BYPASS_LAN_AND_CN, geoIp = false)).forEach { config ->
             assertTrue(config.rules().none { it.exit() == "allowed-again" })
             assertTrue(config.getAsJsonArray("outbounds").none { it.asJsonObject.get("protocol").asString == "loopback" })
         }
@@ -262,7 +263,7 @@ class VpnPlacesTest {
             assertTrue("no filter and no loop", second.none { it.exit().startsWith("allowed-") || it.has("domain", "geosite:category-ads-all") })
             assertEquals("direct", second.first { it.has("ip", "geoip:cn") }.exit())
         }
-        assertTrue(config(base.withPlace(VpnPlace.HONG_KONG), allowed = listOf("a.example.org")).rules().none { it.exit().startsWith("allowed-") })
+        assertTrue("AI below an allowed name", config(base.withPlace(VpnPlace.HONG_KONG), allowed = listOf("a.example.org")).rules().any { it.exit().startsWith("allowed-") })
     }
 
     @Test

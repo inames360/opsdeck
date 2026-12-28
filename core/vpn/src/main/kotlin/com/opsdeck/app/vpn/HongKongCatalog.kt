@@ -18,13 +18,14 @@ internal object HongKongCatalog {
         "com.octopuscards.nfc_reader", "com.octopuscards.oepay.mportal", "com.hktpayment.tapngo",
         "com.americanexpress.android.acctsvcs.hk", "com.primecredit.local", "com.primecredit.projectPCL", "com.primecredit.dh",
         "zero.finance.instantcash", "com.westernunion.moneytransferr3app.hk", "com.transunion.hkmobile", "me.lulucard.app",
-        "com.oslmobile",
+        "com.oslmobile", "com.icbc.icbcasia", "com.citic.inmotion", "com.MobileTreeApp",
         // Stocks
         "com.brightsmart.android.etnet", "com.megahub.brightsmart.mtrader.activity", "com.app.chief", "com.ftl.hktrader",
         "com.usmart.stock", "cn.futu.trader", "com.zhuorui.securities", "eddid.international", "com.cathaysec.mobilex", "com.tsci.ecg",
         "com.tsci.cis", "com.tsci.css", "com.cmschina.cmschina_hk_app", "com.firstsechk.tc.trade", "com.fuqiang.sec.hk",
         "vip.winbull.invest.app", "com.aastocks.dzh", "com.aastocks.tradinggame", "com.etnet.android.iq", "com.etnet.android.tq",
         "com.gravitas.etnet", "com.etnet.calendar", "com.money.on", "com.pccw.finance", "com.hkex.soma",
+        "com.huasheng.stock.gg",
         // Insurance and MPF
         "com.aiahk.idirect", "com.axa.hk.emma", "com.axa.hk.huma", "com.prudential.prumobile", "com.manulife.mpf",
         "com.manulife.move", "com.sunlife.hk.mysunlife", "com.sun_life_hong_kong.group_insurance", "com.taiping.hk.customer",
@@ -74,7 +75,7 @@ internal object HongKongCatalog {
         // Phone, internet and energy
         "com.pccw.myhkt", "com.one2free.cs", "com.IOIO.cs", "com.pccw.mobile.sip02", "com.hkt.clubsim.postpaid",
         "com.hktstarhomecall.android.app", "com.smartone.smartonecare", "com.smartone.smartoneprepaid", "com.smartone.home5gbb",
-        "com.smartone.mysimaccount", "com.hthk.SUPREME", "com.ChinaMobile", "com.chinamobile.callmanager", "com.cmhk.smarthome",
+        "com.smartone.mysimaccount", "com.smartone.valuegb", "com.hthk.SUPREME", "com.ChinaMobile", "com.chinamobile.callmanager", "com.cmhk.smarthome",
         "com.niust.hongkong", "com.hkbn.myaccount", "com.hkbn.smarthome", "com.hkbn.infinitehome", "com.hkbn.voiceapp",
         "net.hkbn.ih", "net.hkbn.wificonhomesecurity", "com.hgc.myhgc", "com.cherrypicks.clp", "com.hkelectric.cma",
         "com.TownGas", "com.towngas.towngasfun",
@@ -91,11 +92,12 @@ internal object HongKongCatalog {
         "com.broadlearning.dkiparent", "com.pccw.hktedu.parentapp", "net.hkedcity.apps.edcityteacher", "com.cardapp.hkust.cic",
         "com.ombiel.campusm.hkul", "edu.eduhk.emobileapp", "com.polyulife", "com.polyu.hostel", "com.hkstp.parksapp",
         "com.wayfind",
-        // Racing
-        "com.hkjc.member",
+        // Racing. The betting app comes from the site of the Jockey Club, not from Google Play.
+        "com.hkjc.member", "com.hkjc.bet",
         // Used in several places, but with a Hong Kong service
         "com.sankuai.sailor.afooddelivery", "com.global.foodpanda.android", "com.thecarousell.Carousell", "com.jobsdb",
-        "com.offerToday", "com.klook", "com.kkday.member", "com.pinkoi", "com.sf.hmto", "com.mcdonalds.mobileapp"
+        "com.offerToday", "com.klook", "com.kkday.member", "com.pinkoi", "com.sf.hmto", "com.mcdonalds.mobileapp",
+        "global.longbridge.app.android", "com.syfe", "com.eatigo", "com.ichiran.android", "ctrip.english"
     )
 
     /** Hong Kong sites that neither end in .hk nor always answer from a Hong Kong address. */

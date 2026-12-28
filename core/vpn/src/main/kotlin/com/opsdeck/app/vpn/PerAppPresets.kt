@@ -221,8 +221,36 @@ object PerAppPresets {
         "com.MobileTicket",
         "com.tencent.qqlive",
         "com.qiyi.video",
+        // Shopping. Many of these are only in the stores of Chinese phone makers, not on Google Play.
+        "com.taobao.idlefish",                            // Xianyu
+        "com.tmall.wireless",                             // Tmall
+        "com.alibaba.wireless",                           // 1688
+        "com.jd.jxj",                                     // Jingxi
+        "com.thestore.main",                              // Yihaodian
+        "com.smzdm.client.android",                       // SMZDM
+        "com.dianping.v1",                                // Dianping
+        "com.oppo.store",
+        // Reading, files and input
+        "com.dragon.read",                                // Fanqie novels
+        "com.phoenix.read",                               // Hongguo short dramas
+        "com.heytap.reader",
+        "com.quark.browser",
+        "com.baidu.netdisk",
+        "com.baidu.input_oppo",
+        // Bank, phone, traffic police and trains. ICBC (Asia) is a Hong Kong app of its own.
+        "com.icbc",
+        "com.unionpay.tsmservice",
+        "com.sinovatech.unicom.ui",                       // China Unicom
+        "com.tmri.app.main",                              // 12123
+        "com.yipiao",                                     // Zhixing
+        // Home
+        "com.xiaomi.smarthome",
+        "com.midea.ai.appliances",
+        "com.tcl.tclplus",
+        "com.videogo",                                    // EZVIZ
         // Chinese AI services, which work without a VPN
         "com.larus.nova",
+        "com.aliyun.tongyi",                              // Qwen
         "com.bytedance.android.doubaoime",
         "com.moonshot.kimichat",
         "com.deepseek.chat"

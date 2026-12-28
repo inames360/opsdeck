@@ -131,6 +131,15 @@ object XrayOutboundBuilder {
         return if (trimmed.startsWith("/")) trimmed else "/$trimmed"
     }
 
+    /**
+     * The page REALITY pretends to visit. Xray crashes the whole app on one that is no valid address ("/%zz"), and any
+     * page will do, so such a one becomes "/".
+     */
+    private fun spiderPath(raw: String): String = when {
+        raw.isBlank() -> ""
+        else -> normalizePath(raw).takeIf(XrayServerRules::isSafeSpiderPath) ?: "/"
+    }
+
     fun isIpLiteral(host: String): Boolean {
         val h = host.trim()
         if (h.contains(":")) return true // IPv6 literal
@@ -399,7 +408,7 @@ object XrayOutboundBuilder {
                         addProperty("publicKey", cfg.publicKey.trim().trimEnd('=').replace('+', '-').replace('/', '_'))
                     }
                     addProperty("shortId", cfg.shortId.trim())
-                    addProperty("spiderX", cfg.spiderX.trim().let { if (it.isEmpty()) it else normalizePath(it) })
+                    addProperty("spiderX", spiderPath(cfg.spiderX))
                     if (cfg.mldsa65Verify.isNotBlank()) {
                         addProperty("mldsa65Verify", cfg.mldsa65Verify.trim())
                     }

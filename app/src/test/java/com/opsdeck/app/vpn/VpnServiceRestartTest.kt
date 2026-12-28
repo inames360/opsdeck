@@ -193,4 +193,69 @@ class VpnServiceRestartTest {
             XrayCoreBridge.liveDelayProbeOverride = null
         }
     }
+
+    @Test
+    fun `a server of a route that Xray refuses is left out and the VPN connects`() {
+        val prefs = AppContainer.get(ctx).securityPreferences
+        prefs.updateVpnSettings { s ->
+            s.copy(
+                profiles = s.profiles.map { if (it.id == "beta" || it.id == "gamma") it.copy(countryCode = "JP") else it.copy(countryCode = "FR") },
+                trafficRoutesEnabled = true, trafficRoutes = listOf(TrafficRoute(TrafficKind.AI, "JP"))
+            )
+        }
+        val refused = TrafficRouteTags.serverTag("beta")
+        val configs = java.util.Collections.synchronizedList(mutableListOf<String>())
+        XrayCoreBridge.coreStarterOverride = { json, _, _ ->
+            configs += json
+            if (refused in json) Result.failure(IllegalStateException("infra/conf: failed to build outbound config with tag $refused > infra/conf: failed to build stream settings"))
+            else Result.success({})
+        }
+        VpnEventTimeline.clear()
+        tap("alpha")
+        assertTrue("${OpsDeckVpnService.state.value}", await { connectedTo("alpha") })
+        assertEquals(2, configs.size)
+        assertTrue(TrafficRouteTags.serverTag("gamma") in configs.last())
+        assertEquals("the checks must not send AI to it either", setOf(TrafficRouteTags.serverTag("gamma"), "proxy"), OpsDeckVpnService.runningRoutes?.serversOf(TrafficKind.AI))
+        assertTrue(VpnEventTimeline.events.value.any { it.kind == VpnEventKind.ERROR && it.profileName == "beta" })
+        VpnEventTimeline.clear()
+    }
+
+    @Test
+    fun `a VPN that another VPN app replaced says so after the service ended`() {
+        tap("alpha")
+        assertTrue(await { connectedTo("alpha") })
+        controller!!.get().onRevoke()
+        controller!!.destroy()
+        controller = null
+        Thread.sleep(200)
+        val end = OpsDeckVpnService.state.value
+        assertEquals(VpnConnectionState.DISCONNECTED, end.state)
+        assertTrue(end.statusMessage, "another VPN" in end.statusMessage)
+    }
+
+    @Test
+    fun `starting at boot leaves a connection alone that is already there`() {
+        assertEquals(false, OpsDeckVpnService.isOnOrStarting)
+        tap("alpha")
+        assertEquals("while it connects", true, OpsDeckVpnService.isOnOrStarting)
+        assertTrue(await { connectedTo("alpha") })
+        assertEquals(true, OpsDeckVpnService.isOnOrStarting)
+    }
+
+    @Test
+    fun `a server added while connected does not turn the running one into a backup`() {
+        androidx.work.testing.WorkManagerTestInitHelper.initializeTestWorkManager(ctx)
+        val vm = com.opsdeck.app.ui.vpn.VpnViewModel(ctx as android.app.Application)
+        fun chosen() = AppContainer.get(ctx).securityPreferences.loadVpnSettings().activeProfileId
+        tap("alpha")
+        assertTrue(await { connectedTo("alpha") })
+        val link = { host: String -> server(host).vlessUri }
+        assertTrue(vm.quickImportVless(link("one")) != null)
+        assertEquals("alpha", chosen())
+        assertEquals(1, vm.quickImportBulk(link("two")))
+        assertEquals("alpha", chosen())
+        OpsDeckVpnService.resetStateForTests()
+        val third = vm.quickImportVless(link("three"))
+        assertEquals("nothing is connected, so it is chosen", third?.id, chosen())
+    }
 }

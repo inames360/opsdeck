@@ -157,12 +157,19 @@ object VpnServerSwitchEngine {
         results
     }
 
+    /** Servers whose last test could only open a connection, because the phone did not start the test process. */
+    internal val onlyConnected: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+    /** False when the last result of a server is the time its port took to open, which says nothing about its traffic. */
+    fun isRealDelay(profileId: String): Boolean = profileId !in onlyConnected
+
     fun defaultOutboundProbe(
         profile: VpnProfile,
         testUrl: String = DEFAULT_PROBE_URL,
         activeConnectedProfileId: String? = null
     ): Long {
         val primaryUrl = testUrl.ifBlank { DEFAULT_PROBE_URL }
+        onlyConnected -= profile.id
         // If this profile is currently connected, measure directly over the active CoreController without spawning a second core
         if (activeConnectedProfileId != null && profile.id == activeConnectedProfileId && XrayCoreBridge.isRunning()) {
             val coreGen = XrayCoreBridge.currentGeneration()
@@ -203,7 +210,10 @@ object VpnServerSwitchEngine {
         if (err == XrayCoreBridge.NO_TEST_PROCESS) {
             // Better than no failover at all: a server that accepts connections is worth a try, and the check after
             // connecting finds out whether it carries traffic
-            if (!usesOnlyHttp3) return connectMs
+            if (!usesOnlyHttp3) {
+                onlyConnected += profile.id
+                return connectMs
+            }
             lastProbeError = err
             return DELAY_UNREACHABLE
         }

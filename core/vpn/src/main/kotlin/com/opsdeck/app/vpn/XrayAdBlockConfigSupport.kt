@@ -45,10 +45,22 @@ internal object XrayAdBlockConfigSupport {
         }
     )
 
-    /** Sends traffic straight to the internet, over IPv4 only. */
-    fun buildDirectOutbound(): JsonObject = JsonObject().apply {
+    /**
+     * Sends traffic straight to the internet, over IPv4 only. [guardsThisPhone]: other devices use this proxy, and a
+     * name that a rule sends direct is looked up only here, too late for [buildLanLoopbackGuardRules] to see its address.
+     */
+    fun buildDirectOutbound(guardsThisPhone: Boolean = false): JsonObject = JsonObject().apply {
         addProperty("tag", "direct")
         addProperty("protocol", "freedom")
+        if (guardsThisPhone) add("settings", JsonObject().apply {
+            add("firewall", JsonArray().apply {
+                add(JsonObject().apply {
+                    addProperty("action", "block")
+                    add("ip", XrayConfigSections.strings(THIS_PHONE_RANGES))
+                    addProperty("delay", 0)
+                })
+            })
+        })
         add("streamSettings", JsonObject().apply {
             add("sockopt", XrayOutboundBuilder.connectionSockopt().apply { addProperty("domainStrategy", "UseIPv4") })
         })
@@ -91,23 +103,27 @@ internal object XrayAdBlockConfigSupport {
                 add("domain:localhost")
                 add("full:ip6-localhost")
                 add("full:ip6-loopback")
+                // 127.1, 2130706433 and 0x7f000001 are names to Xray, but the phone's resolver reads them as 127.0.0.1
+                add(NUMERIC_NAME_RULE)
             })
             addProperty("outboundTag", "block")
         },
         JsonObject().apply {
             addProperty("type", "field")
             add("inboundTag", JsonArray().apply { inboundTags.forEach { add(it) } })
-            // 0.0.0.0/8 and ::/128 also hit local services on Linux. IPv4-mapped forms (::ffff:127.0.0.1) match the
-            // IPv4 ranges; Xray refuses to start when such a range is listed itself.
-            add("ip", JsonArray().apply {
-                add("127.0.0.0/8")
-                add("0.0.0.0/8")
-                add("::1/128")
-                add("::/128")
-            })
+            add("ip", XrayConfigSections.strings(THIS_PHONE_RANGES))
             addProperty("outboundTag", "block")
         }
     )
+
+    /**
+     * 0.0.0.0/8 and ::/128 also hit local services on Linux. IPv4-mapped forms (::ffff:127.0.0.1) match the IPv4
+     * ranges; Xray refuses to start when such a range is listed itself.
+     */
+    private val THIS_PHONE_RANGES = listOf("127.0.0.0/8", "0.0.0.0/8", "::1/128", "::/128")
+
+    /** Names whose last part is a number. No real site has one. */
+    private const val NUMERIC_NAME_RULE = "regexp:(^|\\.)([0-9]+|0[xX][0-9a-fA-F]*)\\.?$"
 
     val STRICT_DOH_BYPASS_DOMAINS: List<String> = listOf(
         "dns.google",

@@ -130,15 +130,16 @@ internal class VpnRoutePlan(
     }
 
     /**
-     * Allowed sites that no list of a country names. Only their address tells whether they go direct, and a rule for the
-     * name would decide before anybody looks at it. They go through the rules a second time, without the filters.
+     * Allowed sites that no list of a country names. Only their address tells whether they go direct, and sites below
+     * them can have a route of their own (gemini.google.com below google.com). A rule for the name would decide before
+     * anybody looks at that, so they go through the rules a second time, without the filters.
      */
     private val lookedUpAllowed: Set<String> by lazy {
-        val byAddress = listOfNotNull(hongKongRoute, chinaRoute).map { it.exit }
-        val hasAddressRules = hasGeoIpData && if (restDirect) byAddress.any { it != RouteExit.Direct } else bypassCountries.isNotEmpty() || byAddress.isNotEmpty()
+        val restExit = if (restDirect) RouteExit.Direct else RouteExit.MainServer
+        val hasOtherWays = routes.rules.any { it.exit != restExit } || (hasGeoIpData && bypassCountries.isNotEmpty())
         // Straight to its address, a site could lead a device in the LAN to this phone
         val needsLanGuard = allowLanProxy && restDirect
-        if (hasAddressRules || needsLanGuard) allowedSet - directAllowed - allowedSet.filter { allowedRouteOf(it) != null }.toSet() else emptySet()
+        if (hasOtherWays || needsLanGuard) allowedSet - directAllowed - allowedSet.filter { allowedRouteOf(it) != null }.toSet() else emptySet()
     }
 
     /** Inbounds that other devices can reach. Without the TUN those are the ones of the phone itself. */
@@ -170,13 +171,14 @@ internal class VpnRoutePlan(
             val guarded = if (lookedUpAllowed.isEmpty()) lanInbounds else lanInbounds + ALLOWED_LAN_INBOUND
             XrayAdBlockConfigSupport.buildLanLoopbackGuardRules(guarded).forEach { add(it) }
         }
+        // Before the ad rules: lists against private DNS also name the resolvers of this app
+        addResolverRules(this)
         if (adBlockEnabled) {
             addAdBlockRules(this, hasBlockedDomains)
         } else if (tunInbound && domainStrategy == "IPIfNonMatch") {
             // Automatic Private DNS would skip Xray's DNS, and with it the Chinese resolver of Chinese names
             add(XrayConfigSections.adBlockDotFallbackRule(XrayConfigBuilder.tunDnsServers(adBlockOn = false, useAdBlockDns = useAdBlockDns)))
         }
-        addResolverRules(this)
         if (routingMode.bypassesLan || restDirect) add(XrayConfigSections.lanDirectRule())
         if (adBlockEnabled && tunInbound && strictAdBlockDnsGuard) {
             XrayAdBlockConfigSupport.buildStrictDnsGuardRules().forEach { add(it) }

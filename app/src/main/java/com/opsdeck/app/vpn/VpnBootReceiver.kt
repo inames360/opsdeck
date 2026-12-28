@@ -37,6 +37,8 @@ class VpnBootReceiver : BroadcastReceiver() {
                 } else if (!settings.autoConnectOnBoot) {
                     return@launch
                 }
+                // Always-on VPN starts it by itself; a second start would cut every connection again
+                if (OpsDeckVpnService.isOnOrStarting) return@launch
                 val startRequest = TunnelRouter.startRequest(settings)
                 val needsTun = startRequest.needsTun
                 val hasVpnPermission = !needsTun || runCatching { VpnService.prepare(appCtx) == null }.getOrDefault(false)

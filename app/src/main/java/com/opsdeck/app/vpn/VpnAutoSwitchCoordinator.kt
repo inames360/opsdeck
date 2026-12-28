@@ -49,8 +49,9 @@ internal class VpnAutoSwitchCoordinator(
     private val routeChecker: VpnRouteChecker = run {
         val prefs by lazy { com.opsdeck.app.model.AppContainer.get(context).securityPreferences }
         val read = loadSettings ?: { prefs.loadVpnSettings() }
-        val saveDelays: (Map<String, Long>) -> Unit = { measured ->
+        val saveDelays: (Map<String, Long>) -> Unit = { answers ->
             val at = clock()
+            val measured = answers.realDelays()
             prefs.updateVpnSettings { cur ->
                 cur.copy(profiles = cur.profiles.map { p -> measured[p.id]?.let { p.copy(lastRealDelayMs = it, lastDelayCheckedAtMs = at) } ?: p })
             }
@@ -63,7 +64,8 @@ internal class VpnAutoSwitchCoordinator(
         val learnLost: (String) -> Unit = { ServerMemory.learnLost(context, it, clock()) }
         val experience = { ServerMemory.experience(context, clock()) }
         if (testOutbound == null) VpnRouteChecker(
-            clock, isScreenOn, isUnderlyingNetworkAvailable, read, saveDelays, testServers, learnLost = learnLost, experience = experience
+            clock, isScreenOn, isUnderlyingNetworkAvailable, read, saveDelays, testServers, learnLost = learnLost, experience = experience,
+            runningRoutes = { OpsDeckVpnService.runningRoutes }
         )
         else VpnRouteChecker(clock, isScreenOn, isUnderlyingNetworkAvailable, read, saveDelays, testServers, testOutbound, learnLost = learnLost, experience = experience)
     }
@@ -103,6 +105,9 @@ internal class VpnAutoSwitchCoordinator(
             onSwitchToProfile(sessionId, activeProfileId, "")
         }
     )
+
+    /** Without the times that only say how fast a port opened. */
+    private fun Map<String, Long>.realDelays() = filterKeys(VpnServerSwitchEngine::isRealDelay)
 
     @Volatile
     internal var lastAutoSwitchAtMs: Long = 0L
@@ -340,6 +345,7 @@ internal class VpnAutoSwitchCoordinator(
                     // the traffic that goes direct
                     lastCheckAtMs = now
                     lastLiveCheckAtMs = now
+                    val failedBefore = failedRounds
                     trafficVerified(isNewSituation)
                     applySessionHealth(sessionId) { it.copy(lastAutoCheckMs = now, switchRule = settings.switchRule, health = VpnHealth.OK) }
                     // Only for the timeline, which otherwise says nothing after "Underlying transport lost". A route
@@ -354,6 +360,10 @@ internal class VpnAutoSwitchCoordinator(
                             detail = why + if (works) "direct traffic works" else "no direct traffic"
                         )
                         hadNoTraffic = !works
+                        if (!works) {
+                            failedRounds = failedBefore
+                            scheduleRetry()
+                        }
                     }
                     continue
                 }
@@ -469,14 +479,17 @@ internal class VpnAutoSwitchCoordinator(
                         val freshActiveMs = probeProfiles(listOf(activeProfile), testUrl)[activeProfile.id]
                             ?: VpnServerSwitchEngine.DELAY_UNREACHABLE
                         if (freshActiveMs > 0L) {
-                            effectiveActiveDelay = freshActiveMs
+                            // A port that opens does not outweigh a tunnel without traffic: once a restart did not help, a
+                            // backup takes over
+                            val isRealDelay = VpnServerSwitchEngine.isRealDelay(activeProfile.id)
+                            if (isRealDelay) effectiveActiveDelay = freshActiveMs
                             if ((gate == VpnHealthPolicy.AutoCheckGate.QUICK_THEN_FULL ||
                                     settings.switchRule == VpnServerSwitchRule.MANUAL_FAILOVER) &&
                                 mayRefreshTunnel(activeProfile.id, now, isNewSituation)
                             ) {
                                 val refreshAt = clock()
                                 if (!isActive || !isLiveSession(sessionId)) break
-                                prefs.updateVpnSettings { cur ->
+                                if (isRealDelay) prefs.updateVpnSettings { cur ->
                                     cur.copy(
                                         profiles = cur.profiles.map { p ->
                                             if (p.id == activeProfile.id) {
@@ -540,13 +553,14 @@ internal class VpnAutoSwitchCoordinator(
                         continue
                     }
                     if (!isActive || !isLiveSession(sessionId)) break
-                    VpnLatencyHistoryStore.recordBatch(context, measured, checkedAt)
+                    val realDelays = measured.realDelays()
+                    VpnLatencyHistoryStore.recordBatch(context, realDelays, checkedAt)
                     val nextTarget = decision.targetProfile
                     if (decision.shouldSwitch && nextTarget != null && nextTarget.id != activeProfileId) {
                         prefs.updateVpnSettings { cur ->
                             val withDelays = cur.copy(
                                 profiles = cur.profiles.map { p ->
-                                    val d = measured[p.id]
+                                    val d = realDelays[p.id]
                                     if (d != null) p.copy(lastRealDelayMs = d, lastDelayCheckedAtMs = checkedAt) else p
                                 }
                             )
@@ -567,7 +581,7 @@ internal class VpnAutoSwitchCoordinator(
                         prefs.updateVpnSettings { cur ->
                             cur.copy(
                                 profiles = cur.profiles.map { p ->
-                                    val d = measured[p.id]
+                                    val d = realDelays[p.id]
                                     if (d != null) p.copy(lastRealDelayMs = d, lastDelayCheckedAtMs = checkedAt) else p
                                 }
                             )

@@ -244,4 +244,49 @@ class Rc33WakeUpTest {
             VpnEventTimeline.clear()
         }
     }
+
+    @Test
+    fun `an open port does not hide that the tunnel carries nothing`() = runTest {
+        answers = mapOf("a" to 60L, "b" to 50L)
+        liveMs = -1L
+        VpnServerSwitchEngine.onlyConnected += "a"
+        try {
+            val coordinator = coordinator(VpnServerSwitchRule.MANUAL_FAILOVER, VpnAutoCheckInterval.THIRTY_MIN)
+            repeat(5) {
+                val job = coordinator.launchAutoSwitchLoop("a", 1L, XrayCoreBridge.currentGeneration())
+                runCurrent()
+                advanceTimeBy(35 * 60_000L)
+                runCurrent()
+                job.cancel()
+                runCurrent()
+            }
+            assertEquals("made again first, then the backup", listOf("a", "b"), switches.distinct())
+            assertTrue("the time to open the port is no delay of the server", AppContainer.get(ctx).securityPreferences.loadVpnSettings().profiles.first { it.id == "a" }.lastRealDelayMs <= 0L)
+        } finally {
+            VpnServerSwitchEngine.onlyConnected.clear()
+        }
+    }
+
+    @Test
+    fun `without direct traffic after a change of the network it is tested again soon`() = runTest {
+        VpnEventTimeline.clear()
+        routes = { copy(trafficRoutesEnabled = true, restDirect = true, trafficRoutes = listOf(TrafficRoute(TrafficKind.AI, "JP"))) }
+        try {
+            OpsDeckVpnService.activeLocalHttpProxy = OpsDeckVpnService.LocalHttpProxyEndpoint(10809, restDirect = true)
+            coordinator(VpnServerSwitchRule.MANUAL_FAILOVER, VpnAutoCheckInterval.THIRTY_MIN).launchAutoSwitchLoop("a", 1L, XrayCoreBridge.currentGeneration())
+            runCurrent()
+            direct = RouteAnswer.NONE
+            networkChanged = true
+            wake.trySend(Unit)
+            advanceTimeBy(10_000L)
+            runCurrent()
+            direct = RouteAnswer.OK
+            advanceTimeBy(5 * 60_000L)
+            runCurrent()
+            assertEquals("direct traffic works", VpnEventTimeline.events.value.first().detail)
+        } finally {
+            OpsDeckVpnService.activeLocalHttpProxy = OpsDeckVpnService.LocalHttpProxyEndpoint(10809)
+            VpnEventTimeline.clear()
+        }
+    }
 }

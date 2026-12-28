@@ -72,6 +72,8 @@ object AdBlockDomainInspector {
         val blockedCustom = AdBlockListManager.isDomainMatchedBySubtree(domain, customBlocked)
         if (blockedCustom) sources += "Custom Blocklist"
 
+        if (settings.strictAdBlockDnsGuard && XrayConfigBuilder.isRefusedByDnsGuard(domain)) sources += "Stop apps from going around it"
+
         val appCtx = context.applicationContext ?: context
         if (settings.effectiveGeositeAdsEnabled) {
             val geositeAds = runCatching { GeositeAdsReader.loadOrBuildAdsSet(appCtx) }.getOrDefault(GeositeAdsSet.EMPTY)
