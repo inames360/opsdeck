@@ -115,6 +115,9 @@ internal class VpnRouteChecker(
         }
     }
 
+    /** Whether traffic that uses no server gets through the running core. */
+    suspend fun testDirect(): RouteAnswer = testTwice(TrafficRouteTags.DIRECT)
+
     private fun waysOf(activeProfileId: String): List<RouteWays> {
         val settings = readSettings()
         val main = settings.profiles.find { it.id == activeProfileId } ?: return emptyList()

@@ -329,6 +329,12 @@ internal class VpnAutoSwitchCoordinator(
                     continue
                 }
 
+                val why = when {
+                    networkChanged -> "Network changed: "
+                    isWakeCheck -> "Phone used again after ${pausedMs / 60_000L} min: "
+                    else -> ""
+                }
+
                 if (runsWithoutMainServer(settings)) {
                     // Nothing depends on this server: the routes are checked on their own, and switching would only cut
                     // the traffic that goes direct
@@ -336,16 +342,24 @@ internal class VpnAutoSwitchCoordinator(
                     lastLiveCheckAtMs = now
                     trafficVerified(isNewSituation)
                     applySessionHealth(sessionId) { it.copy(lastAutoCheckMs = now, switchRule = settings.switchRule, health = VpnHealth.OK) }
+                    // Only for the timeline, which otherwise says nothing after "Underlying transport lost". A route
+                    // that fails has its own line.
+                    if (isNewSituation || hadNoTraffic) {
+                        val answer = routeChecker.testDirect()
+                        // The network changed again meanwhile: the next round tests the new one
+                        if (answer == RouteAnswer.NOT_IN_TUNNEL || isNetworkDropDetected() || !isActive || !isLiveSession(sessionId)) continue
+                        val works = answer == RouteAnswer.OK
+                        if (why.isNotEmpty() || works == hadNoTraffic) VpnEventTimeline.record(
+                            kind = if (works) VpnEventKind.CHECK else VpnEventKind.WATCHDOG,
+                            detail = why + if (works) "direct traffic works" else "no direct traffic"
+                        )
+                        hadNoTraffic = !works
+                    }
                     continue
                 }
 
                 fun noteResult(ms: Long) {
                     if (!isActive || !isLiveSession(sessionId)) return
-                    val why = when {
-                        networkChanged -> "Network changed: "
-                        isWakeCheck -> "Phone used again after ${pausedMs / 60_000L} min: "
-                        else -> ""
-                    }
                     // The regular tests are only worth a line when the result changes
                     if (why.isNotEmpty() || (ms > 0L) == hadNoTraffic) VpnEventTimeline.record(
                         kind = if (ms > 0L) VpnEventKind.CHECK else VpnEventKind.WATCHDOG,

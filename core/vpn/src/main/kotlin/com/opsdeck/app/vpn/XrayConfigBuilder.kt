@@ -280,7 +280,7 @@ object XrayConfigBuilder {
             throw IllegalArgumentException(reason)
         }
 
-        val routes = TrafficRouteSections(trafficRoutes, isControlled = localHttpProxyUser.isNotEmpty())
+        val routes = TrafficRouteSections(trafficRoutes, isControlled = localHttpProxyUser.isNotEmpty(), restDirect = restDirect)
         val plan = VpnRoutePlan(
             serverAddresses = XrayOutboundBuilder.serverAddresses(parsed),
             routingMode = routingMode,

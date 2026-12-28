@@ -5,6 +5,11 @@ All notable changes to OpsDeck are documented here. Versions follow `MAJOR.MINOR
 stage*100 + N` (stage 0 = pre, 1 = rc, 2 = final). Pre-releases up to 1.0.0-pre.99 used
 `major*1_000_000 + minor*10_000 + patch*100 + N`, which had no room after pre.99.
 
+## 1.1.0-rc.6 (versionCode 10100106) — 2026-12-28 — RELEASE CANDIDATE
+Two fixes for what a log from a phone with rc.5 showed.
+- Settings: hiding the server tools also ends a refresh that is running. Before, it went on to the next servers and left their SSH sessions open.
+- VPN: when other traffic goes direct and no route uses the main server, the timeline now says how the check after a network change or a long pause went.
+
 ## 1.1.0-rc.5 (versionCode 10100105) — 2026-12-27 — RELEASE CANDIDATE
 Only fixes, from an audit of rc.3 and rc.4. Checked in tests and with the same Xray version, not on a physical device.
 - VPN: a slow phone could still run a server test inside the VPN, and direct sites then lost the DNS of the VPN until it restarted. This never happens now. The test process gets more time to start, and if it does not, the app compares how fast the servers accept a connection.
