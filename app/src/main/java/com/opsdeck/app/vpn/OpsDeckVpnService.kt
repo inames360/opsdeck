@@ -394,7 +394,7 @@ class OpsDeckVpnService : VpnService() {
                 hasGeoipDat = hasGeoipDat,
                 lanPorts = lanPorts,
                 localSocksPort = endpoints.localSocksPort,
-                blockedSitesLogPath = BlockedSiteLog.sessionLogPath(applicationContext, blocksAds = isAdBlockOnly || adBlockOn),
+                blockedSitesLogPath = BlockedSiteLog.sessionLogPath(applicationContext, blocksAds = isAdBlockOnly || adBlockOn, usesServers = !isAdBlockOnly),
                 trafficRoutes = routes
             )
             var config = configJson(abInputs ?: VpnServiceRuntimeSupport.AdBlockRuntimeInputs(emptyList(), false, false, 0))

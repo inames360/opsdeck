@@ -164,7 +164,8 @@ internal class VpnTrafficMonitor(
 
             val hasTraffic = sample.proxyRxBytesPerSec > 0L || sample.proxyTxBytesPerSec > 0L ||
                 sample.directRxBytesPerSec > 0L || sample.directTxBytesPerSec > 0L
-            if (hasTraffic) {
+            // An app that waits for a server moves no bytes, and that is when the next sample must not be late
+            if (hasTraffic || OutboundActivity.isAnyWaiting()) {
                 consecutiveIdleTicks = 0
             } else {
                 consecutiveIdleTicks = (consecutiveIdleTicks + 1).coerceAtMost(100)

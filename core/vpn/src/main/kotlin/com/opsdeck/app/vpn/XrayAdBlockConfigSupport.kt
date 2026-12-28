@@ -62,7 +62,11 @@ internal object XrayAdBlockConfigSupport {
             })
         })
         add("streamSettings", JsonObject().apply {
-            add("sockopt", XrayOutboundBuilder.connectionSockopt().apply { addProperty("domainStrategy", "UseIPv4") })
+            add("sockopt", XrayOutboundBuilder.connectionSockopt().apply {
+                addProperty("domainStrategy", "UseIPv4")
+                // As without a VPN: the app itself decides whether an idle connection is worth a packet
+                addProperty("tcpKeepAliveIdle", -1)
+            })
         })
     }
 

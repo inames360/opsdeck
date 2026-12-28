@@ -109,12 +109,18 @@ internal class VpnNetworkMonitor(
         }
         if (registered) {
             val defaultCb = object : ConnectivityManager.NetworkCallback() {
+                private var seen: Pair<Network, Boolean>? = null
+
                 override fun onAvailable(network: Network) {
                     applyIfChanged(cm, cb)
                 }
 
                 override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
                     if (networkCapabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return
+                    // Comes with every change of the signal strength too
+                    val now = network to networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                    if (now == seen) return
+                    seen = now
                     applyIfChanged(cm, cb)
                 }
 

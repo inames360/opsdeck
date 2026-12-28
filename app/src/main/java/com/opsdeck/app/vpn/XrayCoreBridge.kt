@@ -66,6 +66,7 @@ object XrayCoreBridge {
 
     fun clearRecentProxyActivity() {
         hasProxyRxSample.set(false)
+        OutboundActivity.clear()
     }
 
     internal fun recordProxyDownlinkActivity(nowMonoMs: Long = monotonicNowMs()) {
@@ -441,7 +442,9 @@ object XrayCoreBridge {
         val directRxBytes: Long = 0L,
         val directTxBytes: Long = 0L,
         /** Part of [proxyRxBytes] that came through the server of a route, not the main one. */
-        val routedRxBytes: Long = 0L
+        val routedRxBytes: Long = 0L,
+        /** The bytes of each server by its outbound. */
+        val servers: Map<String, OutboundBytes> = emptyMap()
     )
 
     /**
@@ -464,6 +467,7 @@ object XrayCoreBridge {
         if (isRecent && delta.proxyRxBytes > delta.routedRxBytes) {
             recordProxyDownlinkActivity()
         }
+        if (isRecent) OutboundActivity.onSample(delta.servers) else OutboundActivity.onSamplesPaused()
         return delta
     }
 
@@ -474,6 +478,7 @@ object XrayCoreBridge {
         var directRx = 0L
         var directTx = 0L
         var routedRx = 0L
+        val servers = HashMap<String, OutboundBytes>()
         raw.split(';').forEach { entry ->
             val parts = entry.trim().split(',')
             if (parts.size == 3) {
@@ -482,6 +487,10 @@ object XrayCoreBridge {
                 val value = parts[2].trim().toLongOrNull()?.coerceAtLeast(0L) ?: 0L
                 val isRouted = tag.startsWith(TrafficRouteTags.PREFIX)
                 if (isRouted && dir == "downlink") routedRx += value
+                if (isRouted || tag == TrafficRouteTags.MAIN) {
+                    val before = servers[tag] ?: OutboundBytes()
+                    servers[tag] = if (dir == "downlink") before.copy(received = before.received + value) else before.copy(sent = before.sent + value)
+                }
                 when (if (isRouted) "proxy" else tag) {
                     "proxy" -> if (dir == "downlink") proxyRx += value else if (dir == "uplink") proxyTx += value
                     "direct" -> if (dir == "downlink") directRx += value else if (dir == "uplink") directTx += value
@@ -493,7 +502,8 @@ object XrayCoreBridge {
             proxyTxBytes = proxyTx,
             directRxBytes = directRx,
             directTxBytes = directTx,
-            routedRxBytes = routedRx
+            routedRxBytes = routedRx,
+            servers = servers
         )
     }
 }

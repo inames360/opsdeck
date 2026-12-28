@@ -49,7 +49,10 @@ internal class VpnRouteChecker(
     /** The server failed while another way worked. */
     private val learnLost: (serverId: String) -> Unit = {},
     private val experience: () -> ServerExperience = { ServerExperience() },
-    private val runningRoutes: () -> RunningRoutes? = { null }
+    private val runningRoutes: () -> RunningRoutes? = { null },
+    /** False while the traffic of the apps already shows that this outbound works. */
+    private val needsTest: (tag: String) -> Boolean = { true },
+    private val onTested: (tag: String, works: Boolean) -> Unit = { _, _ -> }
 ) {
     private class Restarts(var count: Int = 0, var lastAtMs: Long = 0L)
 
@@ -147,7 +150,8 @@ internal class VpnRouteChecker(
     ): Outcome {
         applyChoice(ways)
         val current = currentOf(ways)
-        when (testTwice(tagOf(current))) {
+        val isKnownToWork = current != null && !isNewSituation && !needsTest(tagOf(current))
+        when (if (isKnownToWork) RouteAnswer.OK else testTwice(tagOf(current))) {
             RouteAnswer.NOT_IN_TUNNEL -> return Outcome.FINE
             RouteAnswer.OK -> {
                 restarts.remove(ways.kind)
@@ -190,6 +194,7 @@ internal class VpnRouteChecker(
 
     private suspend fun firstWorking(options: List<RouteOption>): RouteOption? = coroutineScope {
         val answers = options.map { async { testOutbound(it.tag) } }.awaitAll()
+        options.forEachIndexed { i, option -> if (answers[i] != RouteAnswer.NOT_IN_TUNNEL) onTested(option.tag, answers[i] == RouteAnswer.OK) }
         options.filterIndexed { i, _ -> answers[i] == RouteAnswer.OK }.firstOrNull()
     }
 
@@ -221,10 +226,13 @@ internal class VpnRouteChecker(
     private fun tagOf(option: RouteOption?): String = option?.tag ?: TrafficRouteTags.DIRECT
 
     private suspend fun testTwice(tag: String): RouteAnswer {
-        val first = testOutbound(tag)
-        if (first != RouteAnswer.NONE) return first
-        delay(SECOND_TEST_MS)
-        return testOutbound(tag)
+        var answer = testOutbound(tag)
+        if (answer == RouteAnswer.NONE) {
+            delay(SECOND_TEST_MS)
+            answer = testOutbound(tag)
+        }
+        if (answer != RouteAnswer.NOT_IN_TUNNEL) onTested(tag, answer == RouteAnswer.OK)
+        return answer
     }
 
     /** A restart interrupts every app, so it is not repeated when it did not help. */
