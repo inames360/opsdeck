@@ -14,6 +14,8 @@ import com.opsdeck.app.model.FleetBenchmarkRunner
 import com.opsdeck.app.model.FleetMetricsHistory
 import com.opsdeck.app.model.NodeBenchmarkResult
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -24,6 +26,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.job
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -171,6 +175,10 @@ class FleetViewModel(
 
     private var benchmarkJob: Job? = null
 
+    /** The checks that connect to servers. They end when the server tools are hidden. */
+    private val serverChecks = SupervisorJob(viewModelScope.coroutineContext.job)
+    private val serverCheckScope = CoroutineScope(viewModelScope.coroutineContext + serverChecks)
+
     // Single lane: saves are applied in call order, so an older snapshot can never overwrite a newer one
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     private val persistDispatcher = Dispatchers.IO.limitedParallelism(1)
@@ -234,7 +242,7 @@ class FleetViewModel(
     fun probeAiGateway() {
         if (_isRefreshingAi.value) return
         _isRefreshingAi.value = true
-        viewModelScope.launch {
+        serverCheckScope.launch {
             try {
                 val status = AiGatewayProbeEngine.probeAiGatewayHealth(_fleetState.value.nodes, appContext)
                 withContext(Dispatchers.IO) {
@@ -289,7 +297,7 @@ class FleetViewModel(
     fun probeSslCertificates() {
         if (_isRefreshingSsl.value) return
         _isRefreshingSsl.value = true
-        viewModelScope.launch {
+        serverCheckScope.launch {
             try {
                 val customDomains = _fleetState.value.nodes.mapNotNull { n ->
                     n.cloudflareDns.record.takeIf { it.isNotBlank() && it.contains(".") && !it.all { c -> c.isDigit() || c == '.' } }
@@ -313,7 +321,7 @@ class FleetViewModel(
     fun refreshFleetLive() {
         if (_isRefreshingFleet.value) return
         _isRefreshingFleet.value = true
-        viewModelScope.launch {
+        serverCheckScope.launch {
             try {
                 sshSession.clearAllNetworkBackoffs()
                 val refreshed = fleetRepo.refreshAllNodesLive(_fleetState.value.nodes)
@@ -426,12 +434,25 @@ class FleetViewModel(
         }
     }
 
-    /** After the server tools were shown or hidden: starts the periodic checks, or ends them and every open session. */
+    /** After the server tools were shown or hidden: starts the periodic checks, or ends every check and open session. */
     fun applyServerToolsChange() {
-        if (!container.securityPreferences.showServerTools && _isBenchmarking.value) cancelBenchmark()
+        val ending = mutableListOf<Job>()
+        if (!container.securityPreferences.showServerTools) {
+            benchmarkJob?.let { ending += it }
+            if (_isBenchmarking.value) cancelBenchmark()
+            ending += serverChecks.children
+            ending.forEach { it.cancel() }
+        }
+        fun closeSessionsIfHidden() {
+            if (!container.securityPreferences.showServerTools) sshSession.disconnectConnectedSessions("server_tools_hidden")
+        }
         viewModelScope.launch(Dispatchers.IO) {
             com.opsdeck.app.work.FleetWorkScheduler.applyServerChecks(appContext)
-            if (!container.securityPreferences.showServerTools) sshSession.disconnectConnectedSessions("server_tools_hidden")
+            closeSessionsIfHidden()
+            if (ending.isEmpty()) return@launch
+            // A login cannot be interrupted, so one that was under way still opens its session
+            ending.joinAll()
+            closeSessionsIfHidden()
         }
     }
 

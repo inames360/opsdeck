@@ -63,6 +63,8 @@ class Rc33WakeUpTest {
 
     private var health: VpnHealth? = null
     private var routes: VpnSettings.() -> VpnSettings = { this }
+    private var networkChanged = false
+    private var direct = RouteAnswer.OK
 
     private fun TestScope.coordinator(rule: VpnServerSwitchRule, interval: VpnAutoCheckInterval): VpnAutoSwitchCoordinator {
         val settings = VpnSettings(
@@ -71,12 +73,13 @@ class Rc33WakeUpTest {
         AppContainer.get(ctx).securityPreferences.saveVpnSettings(settings)
         return VpnAutoSwitchCoordinator(
             context = ctx, scope = backgroundScope, wakeSignal = wake, forceCheckRequested = AtomicBoolean(false),
-            isNetworkDropDetected = { false }, clearNetworkDropDetected = {}, isUnderlyingNetworkAvailable = { true },
+            isNetworkDropDetected = { networkChanged }, clearNetworkDropDetected = { networkChanged = false }, isUnderlyingNetworkAvailable = { true },
             currentSwitchRule = { rule }, isLiveSession = { true }, updateSessionState = { _, _ -> true },
             applySessionHealth = { _, change -> health = change(VpnRuntimeSnapshot()).health }, trackProbeEnter = {}, trackProbeExit = {}, onRequestImmediateCheck = {},
             onSwitchToProfile = { _, id, _ -> switches += id },
             clock = { base + slept + testScheduler.currentTime }, loadSettings = { settings },
-            probeProfiles = { list, _ -> list.associate { it.id to (answers[it.id] ?: VpnServerSwitchEngine.DELAY_UNREACHABLE) } }
+            probeProfiles = { list, _ -> list.associate { it.id to (answers[it.id] ?: VpnServerSwitchEngine.DELAY_UNREACHABLE) } },
+            testOutbound = { if (it == TrafficRouteTags.DIRECT) direct else RouteAnswer.OK }
         )
     }
 
@@ -200,5 +203,45 @@ class Rc33WakeUpTest {
         val details = VpnEventTimeline.events.value.map { it.detail }
         assertTrue("$details", details.any { it.endsWith("min: no traffic") } && details.any { it.contains("connecting again") })
         VpnEventTimeline.clear()
+    }
+
+    @Test
+    fun `the timeline says how a new network works while only the routes use servers`() = runTest {
+        VpnEventTimeline.clear()
+        routes = { copy(trafficRoutesEnabled = true, restDirect = true, trafficRoutes = listOf(TrafficRoute(TrafficKind.AI, "JP"))) }
+        fun details() = VpnEventTimeline.events.value.map { it.detail }.reversed()
+        fun changeNetwork() {
+            networkChanged = true
+            wake.trySend(Unit)
+            advanceTimeBy(10_000L)
+            runCurrent()
+        }
+        try {
+            OpsDeckVpnService.activeLocalHttpProxy = OpsDeckVpnService.LocalHttpProxyEndpoint(10809, restDirect = true)
+            coordinator(VpnServerSwitchRule.MANUAL_FAILOVER, VpnAutoCheckInterval.THIRTY_MIN).launchAutoSwitchLoop("a", 1L, XrayCoreBridge.currentGeneration())
+            runCurrent()
+            changeNetwork()
+            val expected = mutableListOf("Network changed: direct traffic works")
+            assertEquals(expected, details())
+
+            direct = RouteAnswer.NONE
+            changeNetwork()
+            expected += "Network changed: no direct traffic"
+            assertEquals(expected, details())
+
+            direct = RouteAnswer.OK
+            advanceTimeBy(65 * 60_000L)
+            runCurrent()
+            expected += "direct traffic works"
+            assertEquals("the regular checks only say that it came back", expected, details())
+
+            direct = RouteAnswer.NOT_IN_TUNNEL
+            changeNetwork()
+            assertEquals("nothing was tested", expected, details())
+            assertEquals(emptyList<String>(), switches)
+        } finally {
+            OpsDeckVpnService.activeLocalHttpProxy = OpsDeckVpnService.LocalHttpProxyEndpoint(10809)
+            VpnEventTimeline.clear()
+        }
     }
 }

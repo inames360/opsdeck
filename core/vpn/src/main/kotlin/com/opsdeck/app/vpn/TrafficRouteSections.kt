@@ -64,7 +64,12 @@ object TrafficRouteTags {
  * The outbounds, switches and test logins that the [rules] need. [isControlled]: the app can reach the running core. If
  * not, the core itself falls back to the second server.
  */
-internal class TrafficRouteSections(val rules: List<TrafficRouteRule>, private val isControlled: Boolean = true) {
+internal class TrafficRouteSections(
+    val rules: List<TrafficRouteRule>,
+    private val isControlled: Boolean = true,
+    /** All other traffic goes direct, so the app tests that way too. */
+    private val restDirect: Boolean = false
+) {
     private class ExitServer(val tag: String, val config: ParsedVlessConfig?)
 
     private val serversOf: Map<TrafficKind, List<ExitServer>> = rules.mapNotNull { rule ->
@@ -87,10 +92,10 @@ internal class TrafficRouteSections(val rules: List<TrafficRouteRule>, private v
 
     private val hasControl = isControlled && switched.isNotEmpty()
 
-    /** Outbounds the app tests one by one. Direct is one of them where it stands in, to see that the phone is online. */
+    /** Outbounds the app tests one by one. Direct is one of them where it is in use or stands in, to see that the phone is online. */
     private val checkedTags: List<String> = when {
         !isControlled -> emptyList()
-        switched.any { (it.exit as RouteExit.Servers).mayGoDirect } -> allServers.map { it.tag } + TrafficRouteTags.DIRECT
+        restDirect || switched.any { (it.exit as RouteExit.Servers).mayGoDirect } -> allServers.map { it.tag } + TrafficRouteTags.DIRECT
         else -> allServers.map { it.tag }
     }
 

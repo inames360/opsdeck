@@ -264,4 +264,19 @@ class VpnPlacesTest {
         }
         assertTrue(config(base.withPlace(VpnPlace.HONG_KONG), allowed = listOf("a.example.org")).rules().none { it.exit().startsWith("allowed-") })
     }
+
+    @Test
+    fun `where other traffic goes direct the app can test that way, also when no route may use it`() {
+        for (place in listOf(VpnPlace.HONG_KONG, VpnPlace.ABROAD)) {
+            val config = config(base.withPlace(place))
+            val login = TrafficRouteTags.loginFor(TrafficRouteTags.DIRECT)
+            val accounts = config.getAsJsonArray("inbounds").map { it.asJsonObject }.first { it.get("tag").asString == "http-in" }
+                .getAsJsonObject("settings").getAsJsonArray("accounts").map { it.asJsonObject.get("user").asString }
+            assertEquals("$place", 1, accounts.count { it == login })
+            val rules = config.rules()
+            val rule = rules.indexOfFirst { it.has("user") && it.getAsJsonArray("user")[0].asString == login }
+            assertTrue("$place: before the ad rules", rule >= 0 && rule < rules.indexOfFirst { it.has("domain") })
+            assertEquals("direct", rules[rule].exit())
+        }
+    }
 }
