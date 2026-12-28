@@ -40,10 +40,17 @@ class RouteCatalogTest {
     fun `Hong Kong apps with names of other places are known`() {
         val apps = listOf(
             "com.hkjc.bet", "com.icbc.icbcasia", "com.citic.inmotion", "com.MobileTreeApp", "com.huasheng.stock.gg",
-            "global.longbridge.app.android", "com.smartone.valuegb", "hk.org.ha.hago", "hk.gov.ogcio.iamsmart"
+            "global.longbridge.app.android", "com.smartone.valuegb", "com.syfe", "com.eatigo", "com.ichiran.android", "ctrip.english", "hk.org.ha.hago", "hk.gov.ogcio.iamsmart"
         )
         assertEquals(emptyList<String>(), apps.filterNot { PerAppPresets.matches(PerAppPresets.HONG_KONG_APPS, it) })
-        assertTrue("the bank in the mainland", !PerAppPresets.matches(PerAppPresets.HONG_KONG_APPS, "com.icbc"))
+    }
+
+    @Test
+    fun `the two ICBC apps go their own ways and Luckin Coffee is in no list`() {
+        assertTrue("com.icbc" in chinese && "com.icbc" !in HongKongCatalog.APPS)
+        assertTrue("com.icbc.icbcasia" in HongKongCatalog.APPS && "com.icbc.icbcasia" !in chinese)
+        // It is used in Hong Kong and in the mainland, so the address decides
+        assertTrue("com.lucky.luckyclient" !in HongKongCatalog.APPS + chinese)
     }
 
     @Test

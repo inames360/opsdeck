@@ -17,7 +17,8 @@ Only fixes, from an audit of the VPN and the ad block. Checked in tests and with
 - VPN: when the phone does not start the process for server tests, the time to open a connection is no longer saved as the delay of a server.
 - VPN: the notification says "Connected" only when it is. When another VPN app takes over, the page keeps saying so. Starting with the phone leaves a connection alone that Android made already.
 - VPN: a server you add while connected no longer makes the one in use look like a backup.
-- VPN: more apps use the Hong Kong route by themselves: ICBC (Asia), inMotion of CNCBI, Dah Sing Bank, VBrokers, Longbridge, ValueGB of SmarTone and the betting app of the Jockey Club.
+- VPN: more apps use the Hong Kong route by themselves: ICBC (Asia), inMotion of CNCBI, Dah Sing Bank, VBrokers, Longbridge, ValueGB of SmarTone, Syfe, Eatigo, Ichiran, Trip.com and the betting app of the Jockey Club.
+- VPN: 24 more Chinese apps go direct by themselves, such as Xianyu, Tmall, Quark, Fanqie, Hongguo, China Unicom, Mi Home and the ICBC app of the mainland.
 - AdBlock: sites that lists only block inside other sites open again, such as simplyhired.com, jango.com and ahrefs.com, and links in mails from Constant Contact, Customer.io, Intercom and iContact work.
 - AdBlock: a list against private DNS no longer cuts the name lookups of the VPN.
 - AdBlock: each filter list says when it is not downloaded or when its last update failed. AdGuard exceptions and names with a comment behind them are read.

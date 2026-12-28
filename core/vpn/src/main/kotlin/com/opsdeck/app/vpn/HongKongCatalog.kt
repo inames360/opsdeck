@@ -97,7 +97,7 @@ internal object HongKongCatalog {
         // Used in several places, but with a Hong Kong service
         "com.sankuai.sailor.afooddelivery", "com.global.foodpanda.android", "com.thecarousell.Carousell", "com.jobsdb",
         "com.offerToday", "com.klook", "com.kkday.member", "com.pinkoi", "com.sf.hmto", "com.mcdonalds.mobileapp",
-        "global.longbridge.app.android"
+        "global.longbridge.app.android", "com.syfe", "com.eatigo", "com.ichiran.android", "ctrip.english"
     )
 
     /** Hong Kong sites that neither end in .hk nor always answer from a Hong Kong address. */
