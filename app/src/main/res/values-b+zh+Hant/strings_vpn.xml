@@ -436,7 +436,7 @@
     <string name="vpn_place_hint">選擇地點就會設定好線路，每個地點都會封鎖廣告。</string>
     <string name="vpn_place_mainland_hint">中國網站和 App 直接連線，其他都經過伺服器。</string>
     <string name="vpn_place_hong_kong_hint">只有 AI 經過伺服器，其他都直接連線。</string>
-    <string name="vpn_place_abroad_hint">只有香港網站和 App 經過伺服器，其他都直接連線。</string>
+    <string name="vpn_place_abroad_hint">AI、香港網站和 App 經過伺服器，其他都直接連線。</string>
     <string name="vpn_place_no_hk_server">目前沒有香港伺服器，所以香港網站和 App 跟其他流量一樣。</string>
     <string name="vpn_place_own">你更改過：%1$s</string>
     <string name="vpn_place_offer">手機網絡現在位於：%1$s</string>
@@ -467,4 +467,7 @@
     <string name="vpn_time_min">%1$d 分鐘</string>
     <string name="vpn_time_h_min">%1$d 小時 %2$d 分鐘</string>
     <string name="vpn_time_d_h">%1$d 天 %2$d 小時</string>
+    <string name="vpn_place_abroad_ai_direct_hint">只有香港網站和 App 經過伺服器，其他都直接連線。</string>
+    <string name="vpn_place_ai">AI 經過伺服器</string>
+    <string name="vpn_place_ai_hint">有些國家不能使用 AI。關閉後 AI 直接連線。</string>
 </resources>

@@ -92,6 +92,7 @@ import com.opsdeck.app.vpn.VpnTunnelMode
 import com.opsdeck.app.vpn.XrayConfigBuilder
 import com.opsdeck.app.vpn.appsOf
 import com.opsdeck.app.vpn.withPickedServer
+import com.opsdeck.app.vpn.withAiThroughServer
 import com.opsdeck.app.vpn.withPlace
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -387,6 +388,11 @@ internal fun VpnControlPanel(
         }
     }
 
+    fun changeNow(updated: com.opsdeck.app.vpn.VpnSettings) {
+        vpnViewModel.persistSettings(updated)
+        applyPendingChanges()
+    }
+
     LaunchedEffect(pages.current) {
         if (pages.current == VpnPage.APPS) {
             appsPage.onTop = settings.selectedAppPackages.toSet()
@@ -552,11 +558,9 @@ internal fun VpnControlPanel(
                             onOpenTraffic = { showTrafficSheet = true },
                             onOpen = { target -> if (target == VpnPage.ADBLOCK && onOpenAdBlock != null) onOpenAdBlock() else pages.open(target) },
                             onToggleAdBlock = { vpnViewModel.persistSettings(settings.copy(adBlockEnabled = it)) },
-                            onChoosePlace = { place ->
-                                vpnViewModel.persistSettings(settings.withPlace(place))
-                                applyPendingChanges()
-                            },
-                            onKeepPlace = { vpnViewModel.persistSettings(settings.copy(placeKept = it), markDirtyIfConnected = false) }
+                            onChoosePlace = { changeNow(settings.withPlace(it)) },
+                            onKeepPlace = { vpnViewModel.persistSettings(settings.copy(placeKept = it), markDirtyIfConnected = false) },
+                            onAiThroughServer = { changeNow(settings.withAiThroughServer(it)) }
                         )
                     }
                 }

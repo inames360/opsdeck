@@ -53,12 +53,13 @@ internal fun VpnHomeCard(
     onOpen: (VpnPage) -> Unit,
     onToggleAdBlock: (Boolean) -> Unit,
     onChoosePlace: (VpnPlace) -> Unit,
-    onKeepPlace: (VpnPlace?) -> Unit
+    onKeepPlace: (VpnPlace?) -> Unit,
+    onAiThroughServer: (Boolean) -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         VpnBackgroundNotice()
         // Ads only sends everything direct, wherever the user is
-        if (!isAdsOnly) VpnPlaceCard(settings, onChoosePlace, onKeepPlace)
+        if (!isAdsOnly) VpnPlaceCard(settings, onChoosePlace, onKeepPlace, onAiThroughServer)
         AppCard(contentPadding = PaddingValues(vertical = 4.dp)) {
             NavRow(
                 title = stringResource(R.string.vpn_page_server),

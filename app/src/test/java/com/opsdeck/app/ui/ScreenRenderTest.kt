@@ -477,6 +477,7 @@ class ScreenRenderTest {
 
     @Test fun vpnDark() = renderVpn("vpn_home", ThemeMode.DARK)
     @Test fun vpnLight() = renderVpn("vpn_home", ThemeMode.LIGHT)
+    @Test fun vpnPlaceAbroad() = renderVpn("vpn_place_abroad", ThemeMode.DARK, place = com.opsdeck.app.vpn.VpnPlace.ABROAD)
     @Test fun vpnPlaceHongKong() = renderVpn("vpn_place_hk", ThemeMode.DARK, place = com.opsdeck.app.vpn.VpnPlace.HONG_KONG)
     @Test @Config(qualifiers = "b+zh+Hant-w400dp-h860dp-xhdpi")
     fun vpnPlaceOfferChinese() = renderVpn("vpn_place_offer_zh", ThemeMode.DARK, place = com.opsdeck.app.vpn.VpnPlace.ABROAD, network = "cn")
