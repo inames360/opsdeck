@@ -1,10 +1,13 @@
 package com.opsdeck.app.ui.vpn
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -33,19 +36,22 @@ import kotlinx.coroutines.withContext
 
 private const val VISIBLE_SITES = 5
 
+/** Starts the blocking while nothing is connected; [labelRes] says whether that is the VPN or Ads only. */
+internal class AdBlockStart(@param:StringRes val labelRes: Int, val onStart: () -> Unit)
+
 /** How much was blocked today and what came last. A site that is needed is allowed with one tap. */
 @Composable
-internal fun VpnBlockedSitesCard(settings: VpnSettings, isBlocking: Boolean, onAllow: (String) -> Unit) {
+internal fun VpnBlockedSitesCard(settings: VpnSettings, isBlocking: Boolean, start: AdBlockStart?, onAllow: (String) -> Unit) {
     val context = LocalContext.current
     LaunchedEffect(context) { withContext(Dispatchers.IO) { BlockedSiteLog.load(context) } }
     // Collected here, so a block redraws this card and not the page
     val blocked by BlockedSiteLog.state.collectAsStateWithLifecycle()
     val counting by BlockedSiteLog.counting.collectAsStateWithLifecycle()
-    BlockedSitesContent(blocked, settings, isBlocking, counting, onAllow)
+    BlockedSitesContent(blocked, settings, isBlocking, counting, onAllow, start)
 }
 
 @Composable
-internal fun BlockedSitesContent(blocked: BlockedSites, settings: VpnSettings, isBlocking: Boolean, counting: BlockedSiteLog.Counting, onAllow: (String) -> Unit) {
+internal fun BlockedSitesContent(blocked: BlockedSites, settings: VpnSettings, isBlocking: Boolean, counting: BlockedSiteLog.Counting, onAllow: (String) -> Unit, start: AdBlockStart? = null) {
     var showAll by remember { mutableStateOf(false) }
     val today = BlockedSiteLog.localDay(System.currentTimeMillis())
     val count = blocked.countOn(today)
@@ -67,7 +73,7 @@ internal fun BlockedSitesContent(blocked: BlockedSites, settings: VpnSettings, i
             }
             Text(
                 text = when {
-                    !isBlocking -> stringResource(R.string.adb_rec_needs_vpn)
+                    !isBlocking -> stringResource(if (start != null) R.string.adb_not_connected else R.string.adb_rec_needs_vpn)
                     counting == BlockedSiteLog.Counting.UNTIL_RECONNECT -> stringResource(R.string.adb_today_until_reconnect)
                     counting == BlockedSiteLog.Counting.NOT_ON_THIS_PHONE -> stringResource(R.string.adb_today_unavailable)
                     count == 0 -> stringResource(R.string.adb_today_none)
@@ -78,6 +84,7 @@ internal fun BlockedSitesContent(blocked: BlockedSites, settings: VpnSettings, i
                 color = if (isBlocking) AppColors.textSecondary else AppColors.warning
             )
         }
+        if (!isBlocking && start != null) Button(onClick = start.onStart, modifier = Modifier.padding(vertical = 8.dp)) { Text(stringResource(start.labelRes)) }
         val shown = if (showAll) sites else sites.take(VISIBLE_SITES)
         shown.forEach { site ->
             key(site.domain) {

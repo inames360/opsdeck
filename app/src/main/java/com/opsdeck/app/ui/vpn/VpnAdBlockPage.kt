@@ -36,6 +36,8 @@ internal fun LazyListScope.vpnAdBlockPageItems(
     isBlocking: Boolean,
     geositeRuleCount: Int,
     isAdsOnlyRunning: Boolean,
+    /** Null while the tunnel runs or Block ads is off. */
+    start: AdBlockStart?,
     actions: VpnAdBlockActions,
     onToggleAdsOnly: (Boolean) -> Unit,
     onOpen: (VpnPage) -> Unit
@@ -47,7 +49,7 @@ internal fun LazyListScope.vpnAdBlockPageItems(
             }
         }
     }
-    item(key = "ads_today") { VpnBlockedSitesCard(settings, isBlocking, onAllow = actions::allow) }
+    item(key = "ads_today") { VpnBlockedSitesCard(settings, isBlocking, start, onAllow = actions::allow) }
     if (settings.usesAdBlockLists()) {
         item(key = "ads_broken_site") {
             AppCard(contentPadding = PaddingValues(0.dp)) {

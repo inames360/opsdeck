@@ -12,9 +12,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -33,6 +37,7 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.opsdeck.app.R
@@ -94,6 +99,16 @@ internal fun VpnPageHeader(title: String, onBack: () -> Unit, actions: @Composab
             modifier = Modifier.weight(1f).semantics { heading() }
         )
         actions()
+    }
+}
+
+/** The settings changed while the tunnel runs; they work after a new start. */
+@Composable
+internal fun VpnApplyButton(onApply: () -> Unit) {
+    Button(onClick = onApply, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
+        Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(stringResource(R.string.vpn_apply_reconnect), fontWeight = FontWeight.SemiBold)
     }
 }
 

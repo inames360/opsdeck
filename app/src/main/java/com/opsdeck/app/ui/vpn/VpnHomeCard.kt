@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.dp
 import com.opsdeck.app.R
 import com.opsdeck.app.ui.components.AppCard
 import com.opsdeck.app.ui.components.NavRow
+import com.opsdeck.app.ui.theme.AppColors
 import com.opsdeck.app.vpn.AdBlockDomainInspector
 import com.opsdeck.app.vpn.PerAppProxyMode
 import com.opsdeck.app.vpn.RouteStandIn
@@ -79,6 +80,9 @@ internal fun VpnHomeCard(
                     else -> routesValue(settings, if (isConnected) standIns else emptyList())
                 },
                 icon = Icons.AutoMirrored.Filled.CallSplit,
+                // Each way out has its own line, and one that does not work as chosen must not look like the others
+                valueMaxLines = 4,
+                valueColor = if (!isAdsOnly && isConnected && (routesDown.isNotEmpty() || standIns.isNotEmpty())) AppColors.warning else AppColors.textPrimary,
                 onClick = { onOpen(VpnPage.ROUTES) }
             )
             NavRow(

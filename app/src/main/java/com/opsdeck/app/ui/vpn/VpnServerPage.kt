@@ -63,6 +63,7 @@ import com.opsdeck.app.model.FleetNode
 import com.opsdeck.app.ui.components.AppCard
 import com.opsdeck.app.ui.components.CappedFontScale
 import com.opsdeck.app.ui.components.ChoiceRow
+import com.opsdeck.app.ui.components.SegmentedChoice
 import com.opsdeck.app.ui.components.SwitchRow
 import com.opsdeck.app.ui.theme.AppColors
 import com.opsdeck.app.vpn.ParsedVlessConfig
@@ -162,18 +163,17 @@ internal fun LazyListScope.vpnServerPageItems(
 internal fun VpnServerChooserCard(settings: VpnSettings, lastSwitchReason: String, onChange: (VpnSettings) -> Unit) {
     val chooser = VpnServerChooser.of(settings.switchRule)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        SectionTitle(stringResource(R.string.vpn_chooser_title))
-        AppCard(contentPadding = PaddingValues(0.dp)) {
-            Column(Modifier.selectableGroup()) {
-                VpnServerChooser.entries.forEach { option ->
-                    ChoiceRow(
-                        title = stringResource(option.titleRes),
-                        subtitle = stringResource(option.hintRes),
-                        selected = option == chooser,
-                        onSelect = { onChange(settings.withChooser(option)) }
-                    )
-                }
-            }
+        // One row, so the servers themselves are on the first screen
+        AppCard {
+            Text(stringResource(R.string.vpn_chooser_title), style = MaterialTheme.typography.titleSmall, color = AppColors.textPrimary)
+            SegmentedChoice(
+                options = VpnServerChooser.entries,
+                selected = chooser,
+                label = { stringResource(it.titleRes) },
+                onSelect = { onChange(settings.withChooser(it)) },
+                modifier = Modifier.fillMaxWidth()
+            )
+            Text(stringResource(chooser.hintRes), style = MaterialTheme.typography.bodySmall, color = AppColors.textSecondary)
         }
         if (chooser == VpnServerChooser.COUNTRY) {
             val countries = remember(settings.profiles) {

@@ -193,7 +193,9 @@
     <string name="adb_stale">%1$s 天前更新</string>
     <string name="adb_fresh_now">剛剛更新</string>
     <string name="adb_fresh_h">%1$s 小時前更新</string>
-    <string name="adb_fresh_d">%1$s 天前更新</string>
+    <plurals name="adb_fresh_d">
+        <item quantity="other">%1$d 天前更新</item>
+    </plurals>
     <string name="adb_desc_awavenue">社群維護的中國 App 廣告過濾清單 (AWAvenue)</string>
     <string name="adb_desc_easylist">主要的國際網頁廣告過濾清單</string>
     <string name="adb_desc_easylist_cn">中文網站廣告過濾清單 (github.com/easylist/easylistchina)</string>
@@ -228,8 +230,8 @@
     <string name="vpn_choose_me_hint">點下面的伺服器</string>
     <string name="vpn_choose_fastest">最快</string>
     <string name="vpn_choose_fastest_hint">測試所有伺服器，使用最好的一台</string>
-    <string name="vpn_choose_country">指定國家中最快</string>
-    <string name="vpn_choose_country_hint">使用該國家中最好的一台</string>
+    <string name="vpn_choose_country">指定國家</string>
+    <string name="vpn_choose_country_hint">使用所選國家中最快的一台</string>
     <string name="vpn_switch_backup">連不上時換用備用伺服器</string>
     <string name="vpn_switch_backup_hint">關閉：永遠留在你選的伺服器</string>
     <string name="vpn_switch_steady">避免頻繁切換</string>
@@ -459,4 +461,10 @@
     <string name="vpn_setup_connect">連接</string>
     <string name="adb_today_rules">規則：%1$s</string>
     <string name="adb_today_only_new">之後封鎖的網站會列在這裡。</string>
+    <string name="vpn_other_server">換伺服器</string>
+    <string name="adb_not_connected">目前未連接，所以沒有封鎖廣告</string>
+    <string name="vpn_total_in">%2$s內共 %1$s</string>
+    <string name="vpn_time_min">%1$d 分鐘</string>
+    <string name="vpn_time_h_min">%1$d 小時 %2$d 分鐘</string>
+    <string name="vpn_time_d_h">%1$d 天 %2$d 小時</string>
 </resources>

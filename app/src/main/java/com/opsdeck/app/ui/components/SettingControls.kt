@@ -148,6 +148,8 @@ fun NavRow(
     showChevron: Boolean = true,
     enabled: Boolean = true,
     titleColor: Color = AppColors.textPrimary,
+    valueColor: Color = AppColors.textPrimary,
+    valueMaxLines: Int = 2,
     leading: (@Composable () -> Unit)? = null,
     trailing: @Composable () -> Unit = {}
 ) {
@@ -167,7 +169,7 @@ fun NavRow(
         } else {
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                 Text(title, style = MaterialTheme.typography.bodySmall, color = AppColors.textSecondary)
-                Text(value, style = MaterialTheme.typography.titleSmall, color = AppColors.textPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(value, style = MaterialTheme.typography.titleSmall, color = valueColor, maxLines = valueMaxLines, overflow = TextOverflow.Ellipsis)
             }
         }
         trailing()

@@ -5,6 +5,15 @@ All notable changes to OpsDeck are documented here. Versions follow `MAJOR.MINOR
 stage*100 + N` (stage 0 = pre, 1 = rc, 2 = final). Pre-releases up to 1.0.0-pre.99 used
 `major*1_000_000 + minor*10_000 + patch*100 + N`, which had no room after pre.99.
 
+## 1.1.0-rc.9 (versionCode 10100109) — 2026-12-28 — RELEASE CANDIDATE
+Easier VPN pages. Nothing changes in how the VPN or the ad block works. Checked in tests and on rendered pages, not on a physical device.
+- VPN: while no traffic gets through or after an error, "Fix it" is a real button and "Other server" next to it opens the server page.
+- VPN: the servers are on the first screen of the server page. Who chooses the server is now one row: I choose, Fastest or One country.
+- VPN: "Different routes" shows one way out per line, and turns yellow while another server stands in or a route has no connection.
+- VPN: the total of a connection shows how long it has been running, such as "297 MB in 3 h 12 min".
+- AdBlock: while nothing is connected, the page says that no ads are blocked and has the button to connect. Without a server it starts Ads only.
+- AdBlock: lists from yesterday say "1 day ago".
+
 ## 1.1.0-rc.8 (versionCode 10100108) — 2026-12-28 — RELEASE CANDIDATE
 Less battery for the VPN, and fixes from an audit of the VPN, the ad block and the routes. Checked in tests and with the same Xray version, not on a physical device.
 - VPN: a server that stops while you use the phone is noticed from the traffic after about 8 seconds and tested at once, with every check interval, "Never" included.
