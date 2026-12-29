@@ -260,7 +260,9 @@ object ConnectionApps {
     /** The app ID of every installed package; empty where Android cannot tell apps apart. */
     fun installedAppIds(context: Context): Map<String, Int> {
         if (!isSupported) return emptyMap()
-        return context.packageManager.getInstalledApplications(0).associate { it.packageName to it.uid % IDS_PER_USER }
+        return runCatching {
+            context.packageManager.getInstalledApplications(0).associate { it.packageName to it.uid % IDS_PER_USER }
+        }.getOrDefault(emptyMap())
     }
 
     /** Null when no route has apps, so connections are not looked up for nothing. */

@@ -19,7 +19,7 @@ internal object HongKongCatalog {
         "com.americanexpress.android.acctsvcs.hk", "com.primecredit.local", "com.primecredit.projectPCL", "com.primecredit.dh",
         "zero.finance.instantcash", "com.westernunion.moneytransferr3app.hk", "com.transunion.hkmobile", "me.lulucard.app",
         "com.oslmobile", "com.icbc.icbcasia", "com.citic.inmotion", "com.MobileTreeApp",
-        "hk.alipay.wallet", "com.hsbc.payme",
+        "hk.alipay.wallet",
         // Stocks
         "com.brightsmart.android.etnet", "com.megahub.brightsmart.mtrader.activity", "com.app.chief", "com.ftl.hktrader",
         "com.usmart.stock", "cn.futu.trader", "com.zhuorui.securities", "eddid.international", "com.cathaysec.mobilex", "com.tsci.ecg",
@@ -96,10 +96,9 @@ internal object HongKongCatalog {
         // Racing. The betting app comes from the site of the Jockey Club, not from Google Play.
         "com.hkjc.member", "com.hkjc.bet",
         // Used in several places, but with a Hong Kong service
-        "com.sankuai.sailor.afooddelivery", "com.global.foodpanda.android", "com.thecarousell.Carousell", "com.jobsdb",
+        "com.sankuai.sailor.afooddelivery", "com.sankuai.sailor.courier", "com.global.foodpanda.android", "com.thecarousell.Carousell", "com.jobsdb",
         "com.offerToday", "com.klook", "com.kkday.member", "com.pinkoi", "com.sf.hmto", "com.mcdonalds.mobileapp",
-        "global.longbridge.app.android", "com.syfe", "com.eatigo", "com.ichiran.android", "ctrip.english",
-        "com.lalamove.hkg", "com.lalamove.driver.hkg", "com.gogox.consumer", "com.gogox.driver"
+        "global.longbridge.app.android", "com.syfe", "com.eatigo", "com.ichiran.android", "ctrip.english"
     )
 
     /** Hong Kong sites that neither end in .hk nor always answer from a Hong Kong address. */
@@ -122,6 +121,6 @@ internal object HongKongCatalog {
         "tvb.com", "union.org", "utvhk.com", "uwants.com", "viu.com", "viu.tv", "weekendhk.com", "welab.bank", "wenweipo.com",
         "wewacard.com", "wilsonparking.com", "wingontravel.com", "yohohongkong.com", "za.group",
         "hk.centanet.com", "oir.centanet.com", "elebank.com", "klub-11.com", "hkbnes.com", "hk.chinamobile.com",
-        "hk.bankcomm.com", "hk.cntaiping.com", "lalamove.com"
+        "hk.bankcomm.com", "hk.cntaiping.com"
     )
 }

@@ -273,7 +273,23 @@ object PerAppPresets {
         "com.ximalaya.ting.android",                      // Ximalaya
         "com.kugou.android",                              // Kugou Music
         "com.hunantv.imgo.activity",                      // MangoTV CN
-        "com.youku.phone"                                 // Youku
+        "com.youku.phone",                                // Youku
+        // Verified additions (1.1.0-rc.12, Tencent MyApp sj.qq.com)
+        "com.chinamworld.main",                           // CCB CN (HK uses com.ccb.InternationalMobileBanking)
+        "com.chinamworld.bocmbci",                        // BOC CN (HK uses com.bochk.app.aos)
+        "com.android.bankabc",                            // Agricultural Bank of China
+        "com.bankcomm.Bankcomm",                          // BOCOM CN (HK uses com.bankcomm.hkmb)
+        "com.pingan.paces.ccms",                          // Ping An Pocket Bank
+        "com.yitong.mbank.psbc",                          // Postal Savings Bank of China
+        "com.Qunar",                                      // Qunar
+        "com.taobao.trip",                                // Fliggy
+        "com.wudaokou.hippo",                             // Freshippo (Hema)
+        "com.douban.frodo",                               // Douban
+        "com.baidu.tieba",                                // Baidu Tieba
+        "com.umetrip.android.msky.app",                   // Umetrip
+        "com.csair.mbp",                                  // China Southern Airlines
+        "com.rytong.ceair",                               // China Eastern Airlines
+        "cn.caocaokeji.user"                              // CaoCao Mobility
     ).distinct()
 
     val AI_APPS = PerAppPreset(
