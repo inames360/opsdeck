@@ -68,13 +68,18 @@ internal class VpnAutoSwitchCoordinator(
         val needsTest: (String) -> Boolean = { tag ->
             !isScreenOn() || OutboundActivity.needsTest(tag, if (BlockedSiteLog.seesConnections) QUIET_ROUTE_CHECK_MS else BLIND_ROUTE_CHECK_MS)
         }
+        val screenOnCheckMs: () -> Long = {
+            if (BlockedSiteLog.seesConnections) QUIET_ROUTE_CHECK_MS else VpnRouteChecker.SCREEN_ON_CHECK_MS
+        }
         if (testOutbound == null) VpnRouteChecker(
             clock, isScreenOn, isUnderlyingNetworkAvailable, read, saveDelays, testServers, learnLost = learnLost, experience = experience,
-            runningRoutes = { OpsDeckVpnService.runningRoutes }, needsTest = needsTest, onTested = OutboundActivity::onTested
+            runningRoutes = { OpsDeckVpnService.runningRoutes }, needsTest = needsTest, onTested = OutboundActivity::onTested,
+            screenOnCheckMs = screenOnCheckMs
         )
         else VpnRouteChecker(
             clock, isScreenOn, isUnderlyingNetworkAvailable, read, saveDelays, testServers, testOutbound, learnLost = learnLost, experience = experience,
-            needsTest = needsTest, onTested = OutboundActivity::onTested
+            needsTest = needsTest, onTested = OutboundActivity::onTested,
+            screenOnCheckMs = screenOnCheckMs
         )
     }
 
@@ -371,7 +376,6 @@ internal class VpnAutoSwitchCoordinator(
                     lastLiveCheckAtMs = now
                     val failedBefore = failedRounds
                     trafficVerified(isNewSituation)
-                    applySessionHealth(sessionId) { it.copy(lastAutoCheckMs = now, switchRule = settings.switchRule, health = VpnHealth.OK) }
                     // Only for the timeline, which otherwise says nothing after "Underlying transport lost". A route
                     // that fails has its own line.
                     if (isNewSituation || hadNoTraffic) {
@@ -384,10 +388,19 @@ internal class VpnAutoSwitchCoordinator(
                             detail = why + if (works) "direct traffic works" else "no direct traffic"
                         )
                         hadNoTraffic = !works
+                        applySessionHealth(sessionId) {
+                            it.copy(
+                                lastAutoCheckMs = clock(),
+                                switchRule = settings.switchRule,
+                                health = if (works) VpnHealth.OK else VpnHealth.DEGRADED
+                            )
+                        }
                         if (!works) {
                             failedRounds = failedBefore
                             scheduleRetry()
                         }
+                    } else {
+                        applySessionHealth(sessionId) { it.copy(lastAutoCheckMs = now, switchRule = settings.switchRule, health = VpnHealth.OK) }
                     }
                     continue
                 }

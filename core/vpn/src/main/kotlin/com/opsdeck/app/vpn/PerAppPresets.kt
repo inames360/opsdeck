@@ -253,7 +253,27 @@ object PerAppPresets {
         "com.aliyun.tongyi",                              // Qwen
         "com.bytedance.android.doubaoime",
         "com.moonshot.kimichat",
-        "com.deepseek.chat"
+        "com.deepseek.chat",
+        // Verified additions (1.1.0-rc.11)
+        "cmb.pb",                                         // China Merchants Bank
+        "cn.gov.pbc.dcep",                                // Digital RMB (e-CNY)
+        "com.greenpoint.android.mc10086.activity",        // China Mobile
+        "com.ct.client",                                  // China Telecom
+        "com.sf.activity",                                // SF Express CN (HK uses com.sf.hmto)
+        "com.cainiao.wireless",                           // Cainiao
+        "com.starbucks.cn",                               // Starbucks China (HK uses com.starbucks.hk)
+        "com.mcdonalds.gma.cn",                           // McDonald's China (HK uses com.mcdonalds.mobileapp)
+        "com.tencent.wemeet.app",                         // Tencent Meeting
+        "com.tencent.wework",                             // WeCom
+        "com.tencent.androidqqmail",                      // QQ Mail
+        "com.smile.gifmaker",                             // Kuaishou
+        "com.zhihu.android",                              // Zhihu
+        "com.baidu.searchbox",                            // Baidu App
+        "com.ss.android.article.news",                    // Toutiao
+        "com.ximalaya.ting.android",                      // Ximalaya
+        "com.kugou.android",                              // Kugou Music
+        "com.hunantv.imgo.activity",                      // MangoTV CN
+        "com.youku.phone"                                 // Youku
     ).distinct()
 
     val AI_APPS = PerAppPreset(

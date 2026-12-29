@@ -52,7 +52,9 @@ internal class VpnRouteChecker(
     private val runningRoutes: () -> RunningRoutes? = { null },
     /** False while the traffic of the apps already shows that this outbound works. */
     private val needsTest: (tag: String) -> Boolean = { true },
-    private val onTested: (tag: String, works: Boolean) -> Unit = { _, _ -> }
+    private val onTested: (tag: String, works: Boolean) -> Unit = { _, _ -> },
+    /** Interval between screen-on route checks; widens to 10 min while the log pipe tracks new connections. */
+    private val screenOnCheckMs: () -> Long = { SCREEN_ON_CHECK_MS }
 ) {
     private class Restarts(var count: Int = 0, var lastAtMs: Long = 0L)
 
@@ -124,7 +126,7 @@ internal class VpnRouteChecker(
                 Outcome.RECOVERING in outcomes.values -> RECOVERING_CHECK_MS
                 // Nothing to change to, so the checks that others ask for are enough
                 ways.none { it.hasChoice } -> null
-                isScreenOn() -> SCREEN_ON_CHECK_MS
+                isScreenOn() -> screenOnCheckMs()
                 else -> SCREEN_OFF_CHECK_MS
             }
             isNewSituation = if (waitMs == null) requests.receive() else withTimeoutOrNull(waitMs) { requests.receive() } ?: false
@@ -225,9 +227,9 @@ internal class VpnRouteChecker(
         }
     }
 
-    /** The server that carries the traffic now, null when it goes direct. */
+    /** The server that carries the traffic now, null when it goes direct or was removed from [ways]. */
     private fun currentOf(ways: RouteWays): RouteOption? =
-        choices.getValue(ways.kind).serverId?.let { id -> ways.options.first { it.server.id == id } }
+        choices[ways.kind]?.serverId?.let { id -> ways.options.firstOrNull { it.server.id == id } }
 
     private fun tagOf(option: RouteOption?): String = option?.tag ?: TrafficRouteTags.DIRECT
 
@@ -263,7 +265,7 @@ internal class VpnRouteChecker(
         private const val TAG = "VpnRouteChecker"
         private const val FIRST_CHECK_MS = 8_000L
         private const val SECOND_TEST_MS = 2_000L
-        private const val SCREEN_ON_CHECK_MS = 2 * 60_000L
+        internal const val SCREEN_ON_CHECK_MS = 2 * 60_000L
         private const val SCREEN_OFF_CHECK_MS = 15 * 60_000L
         private const val RECOVERING_CHECK_MS = 60_000L
         private const val ROUNDS_TO_RETURN = 3
