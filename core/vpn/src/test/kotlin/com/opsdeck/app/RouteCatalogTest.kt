@@ -54,6 +54,17 @@ class RouteCatalogTest {
     }
 
     @Test
+    fun `rc11 regional splits and verified additions are in the right list`() {
+        assertTrue("com.sf.activity" in chinese && "com.sf.hmto" in HongKongCatalog.APPS)
+        assertTrue("com.starbucks.cn" in chinese && "com.starbucks.hk" in HongKongCatalog.APPS)
+        assertTrue("com.mcdonalds.gma.cn" in chinese && "com.mcdonalds.mobileapp" in HongKongCatalog.APPS)
+        assertTrue("hk.alipay.wallet" in HongKongCatalog.APPS)
+        assertTrue("com.hsbc.payme" in HongKongCatalog.APPS)
+        assertTrue("com.lalamove.hkg" in HongKongCatalog.APPS && "lalamove.com" in HongKongCatalog.SITES)
+        assertTrue("cmb.pb" in chinese && "cn.gov.pbc.dcep" in chinese)
+    }
+
+    @Test
     fun `packages of other publishers with a similar name are not listed`() {
         val wrong = listOf(
             "com.harborcity.app", "com.digitalmare.oceanpark", "pure.fitness",

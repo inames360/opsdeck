@@ -59,7 +59,7 @@ internal object AdBlockListAttempts {
     /** Never tried yet (fresh install, newly ticked, new custom URL). */
     fun isNeverAttempted(attempt: Attempt?): Boolean = attempt == null || attempt.lastAttemptMs <= 0L
 
-    /** Recently failed: inside the quiet window (a clock set backwards also counts as recent). */
+    /** Recently failed: inside the quiet window. A clock set backwards does not hold back retries for months. */
     fun failedRecently(attempt: Attempt?, nowMs: Long): Boolean =
-        attempt != null && attempt.failureCount > 0 && nowMs - attempt.lastAttemptMs < FAILURE_QUIET_MS
+        attempt != null && attempt.failureCount > 0 && (nowMs - attempt.lastAttemptMs) in 0L until FAILURE_QUIET_MS
 }

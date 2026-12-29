@@ -5,6 +5,15 @@ All notable changes to OpsDeck are documented here. Versions follow `MAJOR.MINOR
 stage*100 + N` (stage 0 = pre, 1 = rc, 2 = final). Pre-releases up to 1.0.0-pre.99 used
 `major*1_000_000 + minor*10_000 + patch*100 + N`, which had no room after pre.99.
 
+## 1.1.0-rc.11 (versionCode 10100111) — 2026-12-29 — RELEASE CANDIDATE
+VPN, AdBlock, app preset and battery audit fixes. Checked with the real Xray binary (26.11.9) and unit tests in CI, not on a physical device.
+- VPN: in Hong Kong and Abroad (where other traffic goes direct), a failed direct-traffic check now marks the tunnel "No traffic" instead of leaving it shown as "Protected".
+- VPN: guarded route-choice lookup (`currentOf`) against a server removed mid-session.
+- AdBlock: removed `umengacs.m.taobao.com` and `umengjmacs.m.taobao.com` from the built-in CN ad list so they no longer conflict with the Umeng push-service allowlist.
+- AdBlock: a phone clock set backwards no longer blocks filter-list retries until the clock catches up.
+- Battery: while the screen is on and the core log pipe tracks new connections, the route checker sleeps 10 minutes instead of 2 minutes (6 wakeups/hour instead of 30; stalled connections still trigger a check immediately).
+- App presets: added 6 verified Hong Kong apps (`hk.alipay.wallet`, `com.hsbc.payme`, `com.lalamove.hkg`, `com.lalamove.driver.hkg`, `com.gogox.consumer`, `com.gogox.driver`), `lalamove.com`, and 19 verified mainland China apps (separating `com.sf.activity` vs `com.sf.hmto`, `com.starbucks.cn` vs `com.starbucks.hk`, and `com.mcdonalds.gma.cn` vs `com.mcdonalds.mobileapp`).
+
 ## 1.1.0-rc.10 (versionCode 10100110) — 2026-12-28 — RELEASE CANDIDATE
 AI abroad. Checked in tests, not on a physical device.
 - VPN: with the place "Abroad", AI uses a server like in Hong Kong, because some countries do not allow it. Without a fitting server it goes direct until you add one.

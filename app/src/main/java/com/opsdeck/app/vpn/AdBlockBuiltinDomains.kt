@@ -293,13 +293,11 @@ internal object AdBlockBuiltinDomains {
         "dxp.baidu.com",
         "fclog.baidu.com",
         "sofire.bdstatic.com",
-        // Alibaba / Taobao / Tanx / Youku Ads (safe: preserves core MTOP acs.m.taobao.com)
+        // Alibaba / Taobao / Tanx / Youku Ads (safe: preserves core MTOP acs.m.taobao.com and Umeng push hosts)
         "adashx.m.taobao.com",
         "adashxgc.ut.taobao.com",
         "h-adashx.ut.taobao.com",
         "adashbc.ut.taobao.com",
-        "umengacs.m.taobao.com",
-        "umengjmacs.m.taobao.com",
         "atanx.alicdn.com",
         "afpmm.alicdn.com",
         "strip.taobaocdn.com",
