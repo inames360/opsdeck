@@ -126,8 +126,9 @@ internal class VpnRouteChecker(
                 Outcome.RECOVERING in outcomes.values -> RECOVERING_CHECK_MS
                 // Nothing to change to, so the checks that others ask for are enough
                 ways.none { it.hasChoice } -> null
-                isScreenOn() -> screenOnCheckMs()
-                else -> SCREEN_OFF_CHECK_MS
+                !isScreenOn() -> SCREEN_OFF_CHECK_MS
+                Outcome.STANDING_IN in outcomes.values -> SCREEN_ON_CHECK_MS
+                else -> screenOnCheckMs()
             }
             isNewSituation = if (waitMs == null) requests.receive() else withTimeoutOrNull(waitMs) { requests.receive() } ?: false
         }

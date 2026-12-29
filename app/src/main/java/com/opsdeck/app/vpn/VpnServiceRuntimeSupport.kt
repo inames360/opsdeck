@@ -308,7 +308,7 @@ object VpnServiceRuntimeSupport {
                     if (settings.activeProfileId != chosen.id) persistId = chosen.id
                 }
             } else if (settings.switchRule.usesCountry) {
-                val targetCountry = settings.preferredCountryCode.trim().uppercase()
+                val targetCountry = VpnServerSwitchEngine.normalizedPreferredCountry(settings)
                 val countryMatch = syncedProfiles.firstOrNull {
                     VpnServerSwitchEngine.inferCountryCode(it) == targetCountry
                 }
@@ -321,7 +321,9 @@ object VpnServiceRuntimeSupport {
         }
         if (honorSwitchRule &&
             settings.switchRule != VpnServerSwitchRule.MANUAL_STRICT &&
-            (profile == null || !VpnServerSwitchEngine.isSyncedProfile(profile))
+            !keepManualSelection &&
+            (profile == null || !VpnServerSwitchEngine.isSyncedProfile(profile) ||
+                (settings.switchRule != VpnServerSwitchRule.COUNTRY_BEST && VpnServerSwitchEngine.isSkippedByAutoSwitch(settings, profile)))
         ) {
             val fallback = settings.profiles.firstOrNull {
                 VpnServerSwitchEngine.isSyncedProfile(it) && !VpnServerSwitchEngine.isSkippedByAutoSwitch(settings, it)

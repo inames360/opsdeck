@@ -113,9 +113,14 @@ internal class VpnRoutePlan(
     }
 
     private fun proxiedNamesInChinaList(): List<String> = buildList {
-        routes.rules.filter { it.exit is RouteExit.Servers }.forEach { route -> route.sites.forEach { add("domain:$it") } }
+        routes.rules.filter { it.exit != RouteExit.Direct }.forEach { route -> route.sites.forEach { add("domain:$it") } }
         addAll(googleSites)
-        if (hongKongRoute?.exit is RouteExit.Servers) HongKongCatalog.SITES.forEach { add("domain:$it") }
+        val aiUsesServer = routes.ruleFor(TrafficKind.AI)?.let { it.exit != RouteExit.Direct } ?: !restDirect
+        if (aiUsesServer) addAll(aiSites)
+        if (hongKongRoute?.let { it.exit != RouteExit.Direct } == true) {
+            add("domain:hk")
+            HongKongCatalog.SITES.forEach { add("domain:$it") }
+        }
     }
 
     /** Rules in the order Xray tries them. [hasBlockedDomains]: the ad domain list is not empty. */

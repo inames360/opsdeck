@@ -38,7 +38,8 @@ internal object AdBlockListSafety {
         "click.mkt.grab.com", "clicks.deliveroo.co.uk", "click.e.zoom.us", "click.mail.salesforce.com", "click.email.microsoftemail.com",
         "click.em.blizzard.com", "click.ccg.nintendo.com", "click.nvgaming.nvidia.com", "email.mg1.substack.com", "link.sbstck.com",
         "links.email.crunchbase.com", "link.axios.com", "link.theatlantic.com", "click.e.bbcmail.co.uk", "click.email.bbc.com",
-        "clicks.monzo.com", "clicks.natwest.com", "clicks.rbs.co.uk", "link.lloydsbank.com", "link.halifax.co.uk", "link.bankofscotland.co.uk"
+        "clicks.monzo.com", "clicks.natwest.com", "clicks.rbs.co.uk", "link.lloydsbank.com", "link.halifax.co.uk", "link.bankofscotland.co.uk",
+        "r.openai.com", "links.emails.international.lloydsbank.com", "email.alerts.deutsche-bank.de"
     )
 
     /** Sends the login codes of apps that use MobTech's SMS service. anti-AD excepts it, but blocks all of mob.com. */

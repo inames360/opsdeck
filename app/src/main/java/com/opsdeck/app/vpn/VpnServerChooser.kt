@@ -30,7 +30,8 @@ fun VpnSettings.withChooser(chooser: VpnServerChooser): VpnSettings {
     val updated = copy(switchRule = chooser.rule(chooser.name !in switchesOff), chooserSwitchesOff = switchesOff.ifEmpty { null })
     if (chooser != VpnServerChooser.COUNTRY) return updated
     val known = VpnServerSwitchEngine.availableCountries(profiles).filter { it != VpnServerSwitchEngine.COUNTRY_UNKNOWN }
-    if (known.any { it.equals(preferredCountryCode.trim(), ignoreCase = true) }) return updated
+    val preferred = VpnServerSwitchEngine.normalizedPreferredCountry(updated)
+    if (preferred in known) return updated
     val here = activeProfile?.let { VpnServerSwitchEngine.inferCountryCode(it) }
     return updated.copy(preferredCountryCode = here?.takeIf { it in known } ?: known.firstOrNull().orEmpty())
 }

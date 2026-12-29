@@ -133,7 +133,7 @@ internal class VpnAutoSwitchCoordinator(
         OpsDeckVpnService.activeLocalHttpProxy.restDirect && !settings.usesMainServer
 
     private fun VpnSettings.wish() = Wish(
-        switchRule, if (switchRule.usesCountry) preferredCountryCode.trim().uppercase() else "", autoSwitchSkipHkCn
+        switchRule, if (switchRule.usesCountry) VpnServerSwitchEngine.normalizedPreferredCountry(this) else "", autoSwitchSkipHkCn
     )
 
     /** Wish behind a switch this loop started: a change made while the tunnel restarts is seen by the next loop. */
@@ -380,8 +380,19 @@ internal class VpnAutoSwitchCoordinator(
                     // that fails has its own line.
                     if (isNewSituation || hadNoTraffic) {
                         val answer = routeChecker.testDirect()
+                        if (!isActive || !isLiveSession(sessionId)) break
                         // The network changed again meanwhile: the next round tests the new one
-                        if (answer == RouteAnswer.NOT_IN_TUNNEL || isNetworkDropDetected() || !isActive || !isLiveSession(sessionId)) continue
+                        if (isNetworkDropDetected()) {
+                            if (hadNoTraffic) failedRounds = failedBefore
+                            continue
+                        }
+                        if (answer == RouteAnswer.NOT_IN_TUNNEL) {
+                            hadNoTraffic = false
+                            applySessionHealth(sessionId) {
+                                it.copy(lastAutoCheckMs = clock(), switchRule = settings.switchRule, health = VpnHealth.OK)
+                            }
+                            continue
+                        }
                         val works = answer == RouteAnswer.OK
                         if (why.isNotEmpty() || works == hadNoTraffic) VpnEventTimeline.record(
                             kind = if (works) VpnEventKind.CHECK else VpnEventKind.WATCHDOG,
@@ -553,7 +564,7 @@ internal class VpnAutoSwitchCoordinator(
                             else synced.filter { it.id != activeProfileId }
                         }
                         VpnServerSwitchRule.COUNTRY_BEST -> {
-                            val c = settings.preferredCountryCode.trim().uppercase()
+                            val c = VpnServerSwitchEngine.normalizedPreferredCountry(settings)
                             synced.filter { it.id != activeProfileId && VpnServerSwitchEngine.inferCountryCode(it) == c }
                         }
                         else -> synced.filter { it.id != activeProfileId }
@@ -561,7 +572,7 @@ internal class VpnAutoSwitchCoordinator(
 
                     if (settings.switchRule == VpnServerSwitchRule.COUNTRY_FALLBACK_GLOBAL) {
                         // Other countries count only when no server in the chosen one answers, so test them only then
-                        val country = settings.preferredCountryCode.trim().uppercase()
+                        val country = VpnServerSwitchEngine.normalizedPreferredCountry(settings)
                         val (inCountry, elsewhere) = candidatesToProbe.partition { VpnServerSwitchEngine.inferCountryCode(it) == country }
                         if (inCountry.isNotEmpty()) measured.putAll(probeProfiles(inCountry, testUrl))
                         val countryAnswers = synced.any { (measured[it.id] ?: 0L) > 0L && VpnServerSwitchEngine.inferCountryCode(it) == country }

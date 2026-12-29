@@ -209,7 +209,9 @@ object GeositeAdsReader {
                             out.write(d)
                         }
                     }
-                    check(tmp.renameTo(trimmed)) { "rename failed" }
+                    if (!tmp.renameTo(trimmed)) {
+                        tmp.copyTo(trimmed, overwrite = true)
+                    }
                 } finally {
                     if (tmp.exists()) tmp.delete()
                 }

@@ -160,9 +160,9 @@ class AdBlockRefreshWorker(
                     isProbeActive = OpsDeckVpnService.isProbeOrFailoverActive
                 )
             ) {
-                waitingSessionId = 0L
                 runCatching {
                     OpsDeckVpnService.startVpn(context, snap.activeProfileId, honorSwitchRule = false, unattended = true)
+                    waitingSessionId = 0L
                     SafeLog.i(TAG, "Auto-reloaded active tunnel quietly after idle AdBlock refresh")
                 }.onFailure { err ->
                     SafeLog.d(TAG, "Idle AdBlock auto-reload skipped: ${err.javaClass.simpleName}")

@@ -54,13 +54,31 @@ class RouteCatalogTest {
     }
 
     @Test
-    fun `rc11 regional splits and verified additions are in the right list`() {
+    fun `rc12 verified regional splits and Hong Kong apps match the right list`() {
+        val realHk = listOf(
+            "hk.com.hsbc.paymefromhsbc",
+            "hk.easyvan.app.client",
+            "hk.gogovan.GoGoVanClient2",
+            "hk.gogovan.GoGoDriver",
+            "hk.hkott.app",
+            "tv.htv.app",
+            "hk.alipay.wallet",
+            "com.sankuai.sailor.courier"
+        )
+        assertEquals(emptyList<String>(), realHk.filterNot { PerAppPresets.matches(PerAppPresets.HONG_KONG_APPS, it) })
+
+        val removedWrong = listOf(
+            "com.hsbc.payme", "com.lalamove.hkg", "com.lalamove.driver.hkg", "com.gogox.consumer", "com.gogox.driver"
+        )
+        assertEquals(emptyList<String>(), removedWrong.filter { it in HongKongCatalog.APPS })
+        assertTrue("lalamove.com" !in HongKongCatalog.SITES)
+
         assertTrue("com.sf.activity" in chinese && "com.sf.hmto" in HongKongCatalog.APPS)
         assertTrue("com.starbucks.cn" in chinese && "com.starbucks.hk" in HongKongCatalog.APPS)
         assertTrue("com.mcdonalds.gma.cn" in chinese && "com.mcdonalds.mobileapp" in HongKongCatalog.APPS)
-        assertTrue("hk.alipay.wallet" in HongKongCatalog.APPS)
-        assertTrue("com.hsbc.payme" in HongKongCatalog.APPS)
-        assertTrue("com.lalamove.hkg" in HongKongCatalog.APPS && "lalamove.com" in HongKongCatalog.SITES)
+        assertTrue("com.chinamworld.main" in chinese && "com.ccb.InternationalMobileBanking" in HongKongCatalog.APPS)
+        assertTrue("com.chinamworld.bocmbci" in chinese && "com.bochk.app.aos" in HongKongCatalog.APPS)
+        assertTrue("com.bankcomm.Bankcomm" in chinese && "com.bankcomm.hkmb" in HongKongCatalog.APPS)
         assertTrue("cmb.pb" in chinese && "cn.gov.pbc.dcep" in chinese)
     }
 

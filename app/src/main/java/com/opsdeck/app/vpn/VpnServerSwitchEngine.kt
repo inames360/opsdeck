@@ -90,11 +90,15 @@ object VpnServerSwitchEngine {
 
     private val HK_CN_CODES = setOf("HK", "HKG", "CN", "CHN")
 
+    /** Normalizes [VpnSettings.preferredCountryCode] to the same 2-letter ISO code form used by [inferCountryCode]. */
+    internal fun normalizedPreferredCountry(settings: VpnSettings): String =
+        twoLetterCode(settings.preferredCountryCode.trim().uppercase())
+
     /** True when automatic switching must not pick [profile]. A country the user chose as preferred is always allowed. */
     fun isSkippedByAutoSwitch(settings: VpnSettings, profile: VpnProfile): Boolean {
         if (!settings.autoSwitchSkipHkCn) return false
         val code = inferCountryCode(profile)
-        val chosen = settings.switchRule.usesCountry && settings.preferredCountryCode.trim().uppercase() == code
+        val chosen = settings.switchRule.usesCountry && normalizedPreferredCountry(settings) == code
         return code in HK_CN_CODES && !chosen
     }
 
@@ -291,7 +295,7 @@ object VpnServerSwitchEngine {
         fun gainOf(other: Pair<VpnProfile, Long>): Long =
             currentDelay + (current?.let { experience.penaltyMs(it.id) } ?: 0L) - other.second - experience.penaltyMs(other.first.id)
 
-        val targetCountry = settings.preferredCountryCode.trim().uppercase()
+        val targetCountry = normalizedPreferredCountry(settings)
         val countryProfiles = synced.filter { inferCountryCode(it) == targetCountry }
 
         return when (settings.switchRule) {
