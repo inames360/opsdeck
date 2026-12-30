@@ -59,7 +59,7 @@ internal fun NodeListFileGroup(onFleetChanged: () -> Unit) {
             val res = withContext(Dispatchers.IO) {
                 runCatching {
                     val raw = context.contentResolver.openInputStream(uri)?.use { input ->
-                        input.bufferedReader(Charsets.UTF_8).readText()
+                        com.opsdeck.app.config.ConfigParser.readBoundedUtf8(input)
                     } ?: throw IllegalStateException("Could not read JSON file")
                     val imported = FleetInventory.importFleetJson(raw).getOrThrow()
                     val importedByKey = imported.associateBy { it.hostname.lowercase() }

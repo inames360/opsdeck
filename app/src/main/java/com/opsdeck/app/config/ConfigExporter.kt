@@ -72,6 +72,26 @@ object ConfigExporter {
         return base.copy(secrets = secrets, checksum = checksum)
     }
 
+    /**
+     * What the file of the last export lacks, because the secure storage did not answer for it. Empty when all could be
+     * read. Ask right after the export: it goes by the reads of that export.
+     */
+    fun unreadableKinds(context: Context, withSecrets: Boolean): List<String> {
+        val prefs = com.opsdeck.app.model.AppContainer.get(context).securityPreferences.rawPrefs()
+        return missingKinds((prefs as? com.opsdeck.app.model.KeystoreEncryptedPrefs)?.unreadableKeys().orEmpty(), withSecrets)
+    }
+
+    /** Keys that only the encrypted part of a file holds are not missed in a file without it. */
+    internal fun missingKinds(unreadableKeys: Set<String>, withSecrets: Boolean): List<String> = unreadableKeys.mapNotNull { key ->
+        when (key) {
+            "ssh_private_key", "ssh_password", "ssh_key_passphrase" -> "SSH sign-in".takeIf { withSecrets }
+            "user_pin_hash_v2", "user_pin_salt_v2", "user_pin_len_v2" -> "PIN".takeIf { withSecrets }
+            "cloudflare_api_token" -> ConfigSection.FLEET_DNS.title.takeIf { withSecrets }
+            ConfigDeviceBridge.VPN_PRESETS_SEEDED_KEY -> null
+            else -> PersistedStoreRegistry.entry(PersistedStoreRegistry.SECURE, key)?.section?.title
+        }
+    }.distinct().sorted()
+
     /** Section data as a JSON tree with nulls kept, so known-but-null fields are never mistaken for unknown ones. */
     internal fun sectionTree(data: Any): JsonElement = NULL_SAFE.toJsonTree(data)
 

@@ -57,12 +57,39 @@ object LogRedactor {
 
     private val IPV4_REGEX = Regex("""(?<![\d.])(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?![\d.])""")
 
+    /** Groups of letters and digits between colons. The caller decides which of them are an address. */
+    private val COLON_GROUPS_REGEX = Regex("""(?:[0-9A-Za-z]{0,20}:){2,20}[0-9A-Za-z]{0,20}""")
+
     /**
-     * Masks IPv4 addresses down to their first octet (`198.x.x.x`), so app logs and diagnostic exports never carry a
-     * server, LAN or tailnet address. Loopback and `0.0.0.0` stay readable because they identify nothing.
+     * Masks IPv4 addresses down to their first octet (`198.x.x.x`) and IPv6 addresses down to their first group
+     * (`2001::x`), so app logs and diagnostic exports never carry a server, LAN or tailnet address. Loopback, `0.0.0.0`
+     * and `::` stay readable because they identify nothing.
      */
     fun maskIpAddresses(input: String): String {
         if (input.isEmpty()) return input
+        return maskIpv6Addresses(maskIpv4Addresses(input))
+    }
+
+    private fun maskIpv6Addresses(input: String): String = COLON_GROUPS_REGEX.replace(input) { m ->
+        // "2001:db8::1: refused" ends with a colon of the sentence, and "to:2001:db8::1" starts with a label
+        val end = if (m.value.endsWith(":") && !m.value.endsWith("::")) ":" else ""
+        val text = m.value.removeSuffix(end)
+        val address = listOf(text, text.substringAfter(':')).firstOrNull(::isIpv6Address)
+        if (address == null || address == "::" || address == "::1") {
+            m.value
+        } else {
+            text.removeSuffix(address) + address.substringBefore(':') + "::x" + end
+        }
+    }
+
+    private fun isIpv6Address(text: String): Boolean {
+        val groups = text.split(':')
+        if (text != "::" && groups.all { it.isEmpty() }) return false
+        if (groups.any { it.length > 4 || !it.all { c -> c in '0'..'9' || c in 'a'..'f' || c in 'A'..'F' } }) return false
+        return if (text.contains("::")) groups.count { it.isNotEmpty() } <= 7 else groups.size == 8
+    }
+
+    private fun maskIpv4Addresses(input: String): String {
         return IPV4_REGEX.replace(input) { m ->
             val octets = m.groupValues.drop(1).map { it.toIntOrNull() ?: 999 }
             when {
@@ -73,9 +100,12 @@ object LogRedactor {
         }
     }
 
+    /** Endings that are also file types or names in code (.sh, .py, .so, .md, .id, .to, .run, .name) are left out. */
     private const val HOST_TLDS =
         "com|net|org|io|dev|app|cloud|me|co|xyz|info|biz|top|site|online|tech|host|server|link|club|vip|" +
-            "us|uk|de|fr|nl|jp|kr|hk|sg|tw|cn|ru|in|eu|ca|au|ch|se|lan|local|internal|home|arpa"
+            "us|uk|de|fr|nl|jp|kr|hk|sg|tw|cn|ru|in|eu|ca|au|ch|se|lan|local|internal|home|arpa|" +
+            "cc|tv|ai|gg|la|fm|ly|im|pw|tk|ml|ga|cf|gq|su|asia|pro|one|fun|icu|website|shop|mobi|edu|gov|" +
+            "it|es|be|at|dk|fi|no|pl|pt|cz|ro|gr|tr|ua|il|ir|ae|br|mx|ar|za|nz|ie|my|th|vn|ph|kz"
     private val HOSTNAME_REGEX = Regex(
         "(?i)(?<![\\w.-])((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+)($HOST_TLDS)(?![\\w-]|\\.[\\w-])"
     )

@@ -330,7 +330,7 @@ object HttpTransport {
             prepared.newCall(prepared.client).execute()
         } catch (proxyErr: IOException) {
             if (!prepared.useVpnProxy || !shouldFallbackDirect(method, proxyErr, allowDirectFallback)) throw proxyErr
-            SafeLog.w("HttpTransport", "Local VPN proxy failed for $url (${proxyErr.message}); falling back to direct")
+            SafeLog.w("HttpTransport", "Local VPN proxy failed for ${prepared.request.url.host} (${proxyErr.message}); falling back to direct")
             prepared.newCall(prepared.directClient()).execute()
         }
         return readResponse(callResp, maxResponseBytes)
@@ -356,7 +356,7 @@ object HttpTransport {
             prepared.newCall(prepared.client).await()
         } catch (proxyErr: IOException) {
             if (!prepared.useVpnProxy || !shouldFallbackDirect(method, proxyErr, allowDirectFallback)) throw proxyErr
-            SafeLog.w("HttpTransport", "Local VPN proxy failed for $url (${proxyErr.message}); falling back to direct")
+            SafeLog.w("HttpTransport", "Local VPN proxy failed for ${prepared.request.url.host} (${proxyErr.message}); falling back to direct")
             prepared.newCall(prepared.directClient()).await()
         }
         return try {

@@ -266,8 +266,6 @@ class NonSecretSettingsStore(
         get() = store.getBoolean("vpn_setup_done", true)
         set(value) = store.putBoolean("vpn_setup_done", value)
 
-    fun removeStrictHostKeyChecking() = store.remove("strict_host_key_checking")
-
     fun invalidateCaches() {
         synchronized(knownHostsLock) {
             cachedKnownHosts = null

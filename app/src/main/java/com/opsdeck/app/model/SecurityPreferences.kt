@@ -591,14 +591,13 @@ class SecurityPreferences(context: Context) {
             (d.sshPrivateKey.isNotBlank() && sshPrivateKey == d.sshPrivateKey) || (d.sshPassword.isNotEmpty() && sshPassword == d.sshPassword)
         }
 
+    /** Only the sign-in: the switch for known hosts is a safety setting of its own and stays as it is. */
     fun clearCredentials() {
         prefs.edit()
             .remove("ssh_private_key")
             .remove("ssh_password")
             .remove("ssh_key_passphrase")
-            .remove("strict_host_key_checking")
             .apply()
-        nonSecretStore.removeStrictHostKeyChecking()
     }
 
     var lastCriticalAlertFingerprint: String

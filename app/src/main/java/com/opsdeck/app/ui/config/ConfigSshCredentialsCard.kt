@@ -99,6 +99,31 @@ internal fun SshSignInPage(
     var sshPassphraseInput by remember { mutableStateOf(securityPrefs.sshKeyPassphrase) }
     var saved by remember { mutableStateOf(Triple(sshKeyInput, sshPasswordInput, sshPassphraseInput)) }
     val hasUnsaved = saved != Triple(sshKeyInput, sshPasswordInput, sshPassphraseInput)
+    val hasStoredSignIn = saved.toList().any { it.isNotBlank() }
+    var confirmRemoveSignIn by remember { mutableStateOf(false) }
+    if (confirmRemoveSignIn) {
+        ConfirmActionDialog(
+            title = "Remove the saved SSH sign-in?",
+            message = "The key and the password are deleted from this phone, and open SSH sessions close. Nodes with a sign-in of their own keep it.",
+            confirmLabel = "Remove",
+            onConfirm = {
+                try {
+                    securityPrefs.clearCredentials()
+                    sshKeyInput = ""
+                    sshPasswordInput = ""
+                    sshPassphraseInput = ""
+                    saved = Triple("", "", "")
+                    sshSession.loadIdentity(context)
+                    errorBoundary.clear()
+                    messenger.notify(context, "Sign-in removed", FeedbackLevel.SUCCESS)
+                    onCredentialsSaved()
+                } catch (e: Exception) {
+                    errorBoundary.reportError(e)
+                }
+            },
+            onDismiss = { confirmRemoveSignIn = false }
+        )
+    }
     LaunchedEffect(hasUnsaved) { onUnsavedChange(hasUnsaved) }
     LaunchedEffect(restoreVersion) {
         if (restoreVersion > 0) {
@@ -132,8 +157,12 @@ internal fun SshSignInPage(
                 SecretField("Password (if you use no key)", sshPasswordInput, { sshPasswordInput = it })
                 Button(
                     onClick = {
-                        if (SecurityPreferences.isSecretWriteBlocked && (sshKeyInput.isNotBlank() || sshPasswordInput.isNotBlank())) {
+                        if (SecurityPreferences.isSecretWriteBlocked) {
                             messenger.notify(context, KEYSTORE_BLOCKED_MESSAGE, FeedbackLevel.ERROR)
+                            return@Button
+                        }
+                        if (sshKeyInput.isBlank() && sshPasswordInput.isBlank()) {
+                            confirmRemoveSignIn = true
                             return@Button
                         }
                         try {
@@ -147,7 +176,7 @@ internal fun SshSignInPage(
                             messenger.notify(context, e.localizedMessage ?: "This is not a valid SSH key", FeedbackLevel.ERROR)
                         }
                     },
-                    enabled = sshKeyInput.isNotBlank() || sshPasswordInput.isNotBlank(),
+                    enabled = sshKeyInput.isNotBlank() || sshPasswordInput.isNotBlank() || hasStoredSignIn,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                 ) { Text("Save") }
             }
@@ -371,9 +400,14 @@ internal fun CloudflarePage(
                             messenger.notify(context, KEYSTORE_BLOCKED_MESSAGE, FeedbackLevel.ERROR)
                             return@Button
                         }
-                        securityPrefs.cloudflareApiToken = token
-                        securityPrefs.cloudflareZoneId = zoneId
-                        saved = token to zoneId
+                        // The store trims, so the fields show the same: a pasted space is no unsaved change
+                        val cleanToken = token.trim()
+                        val cleanZoneId = zoneId.trim()
+                        securityPrefs.cloudflareApiToken = cleanToken
+                        securityPrefs.cloudflareZoneId = cleanZoneId
+                        onTokenChange(cleanToken)
+                        onZoneIdChange(cleanZoneId)
+                        saved = cleanToken to cleanZoneId
                         if (token.isBlank() != zoneId.isBlank()) {
                             messenger.notify(context, if (zoneId.isBlank()) "Saved. The Zone ID is still missing" else "Saved. The API token is still missing", FeedbackLevel.WARNING)
                         } else {

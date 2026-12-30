@@ -112,10 +112,15 @@ internal fun ExportImportPage(onImported: () -> Unit = {}) {
     }
 
     /** Without the password step the file cannot restore a server: say so while the user can still export again. */
-    fun notifyExported() {
-        if (includeSecrets) {
+    fun notifyExported(missingKinds: List<String>) {
+        val isEncrypted = includeSecrets
+        if (isEncrypted) {
             password = ""
             repeatPassword = ""
+        }
+        if (missingKinds.isNotEmpty()) {
+            messenger.notify(context, incompleteExportText(missingKinds, isEncrypted), FeedbackLevel.WARNING)
+        } else if (isEncrypted) {
             messenger.notify(context, "Configuration exported. Without the password its servers and keys cannot be restored", FeedbackLevel.SUCCESS)
         } else {
             messenger.notify(context, "Exported without VPN servers, keys and passwords. Turn on the switch to include them", FeedbackLevel.WARNING)
@@ -138,9 +143,12 @@ internal fun ExportImportPage(onImported: () -> Unit = {}) {
         if (uri == null) return@rememberLauncherForActivityResult
         runBusy {
             val res = withContext(Dispatchers.IO) {
-                runCatching { writeExportDocument(context, uri) { ConfigExporter.export(context, exportOptions()) } }
+                runCatching {
+                    writeExportDocument(context, uri) { ConfigExporter.export(context, exportOptions()) }
+                    ConfigExporter.unreadableKinds(context, withSecrets = includeSecrets)
+                }
             }
-            res.onSuccess { notifyExported() }.onFailure { messenger.notify(context, it.message ?: "Export failed", FeedbackLevel.ERROR) }
+            res.onSuccess { notifyExported(it) }.onFailure { messenger.notify(context, it.message ?: "Export failed", FeedbackLevel.ERROR) }
         }
     }
 
@@ -242,10 +250,15 @@ internal fun ExportImportPage(onImported: () -> Unit = {}) {
                 showChevron = false,
                 onClick = {
                     if (secretsPasswordOk()) runBusy {
-                        val res = withContext(Dispatchers.IO) { runCatching { writeShareFile(context, ConfigExporter.export(context, exportOptions())) } }
-                        res.onSuccess { file ->
+                        val res = withContext(Dispatchers.IO) {
+                            runCatching {
+                                val file = writeShareFile(context, ConfigExporter.export(context, exportOptions()))
+                                file to ConfigExporter.unreadableKinds(context, withSecrets = includeSecrets)
+                            }
+                        }
+                        res.onSuccess { (file, missingKinds) ->
                             if (shareFile(context, file)) {
-                                notifyExported()
+                                notifyExported(missingKinds)
                             } else {
                                 messenger.notify(context, "No app available to share configuration", FeedbackLevel.WARNING)
                             }
@@ -253,6 +266,12 @@ internal fun ExportImportPage(onImported: () -> Unit = {}) {
                             .onFailure { messenger.notify(context, it.message ?: "Share failed", FeedbackLevel.ERROR) }
                     }
                 }
+            )
+            Text(
+                text = "Muted alerts are not in the file. Mute them again on the other phone.",
+                style = MaterialTheme.typography.bodySmall,
+                color = AppColors.textSecondary,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
             )
         }
         SettingsGroup(title = "Import") {
@@ -472,6 +491,11 @@ internal fun ExportImportPage(onImported: () -> Unit = {}) {
             dismissButton = { TextButton(enabled = !busy, onClick = { plan = null; preview = null }) { Text("Cancel") } }
         )
     }
+}
+
+internal fun incompleteExportText(missingKinds: List<String>, isEncrypted: Boolean): String {
+    val without = if (isEncrypted) "" else " VPN servers, keys and passwords are left out as well."
+    return "The file is not complete. Could not be read: ${missingKinds.joinToString()}. Export again in a moment.$without"
 }
 
 private fun exportFileName(): String =

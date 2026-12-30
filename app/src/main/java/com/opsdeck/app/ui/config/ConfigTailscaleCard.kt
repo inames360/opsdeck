@@ -37,6 +37,7 @@ import com.opsdeck.app.model.AppContainer
 import com.opsdeck.app.model.TailscaleAclClient
 import com.opsdeck.app.model.TailscaleApiSettings
 import com.opsdeck.app.ui.components.AppCard
+import com.opsdeck.app.ui.components.ConfirmActionDialog
 import com.opsdeck.app.ui.components.FeedbackLevel
 import com.opsdeck.app.ui.components.LocalAppMessenger
 import com.opsdeck.app.ui.components.TailscaleAclSheet
@@ -87,6 +88,30 @@ fun ConfigTailscaleCard(reloadKey: Int = 0, onUnsavedChange: (Boolean) -> Unit =
             oauthClientId = if (hasApi) "" else clientIdInput.trim(),
             oauthClientSecret = if (hasApi) "" else clientSecretInput.trim(),
             apiKey = apiKeyInput.trim()
+        )
+    }
+
+    fun save(updated: TailscaleApiSettings) {
+        TailscaleAclClient.clearTokenCache()
+        prefs.saveTailscaleApiSettings(updated)
+        settings = updated
+        testStatus = null
+        messenger.notify(context, "Tailscale API settings saved", FeedbackLevel.SUCCESS)
+    }
+
+    var pendingReplacement by remember(reloadKey) { mutableStateOf<TailscaleApiSettings?>(null) }
+    pendingReplacement?.let { updated ->
+        val isTokenRemoved = settings.isApiKeyConfigured && !updated.isApiKeyConfigured
+        ConfirmActionDialog(
+            title = if (isTokenRemoved) "Replace the saved API token?" else "Replace the saved OAuth client?",
+            message = if (isTokenRemoved) {
+                "Only one kind of sign-in is kept. Saving the OAuth client removes the API token from this phone."
+            } else {
+                "Only one kind of sign-in is kept. Saving the API token removes the client ID and secret from this phone. Tailscale does not show a client secret again."
+            },
+            confirmLabel = "Replace",
+            onConfirm = { save(updated) },
+            onDismiss = { pendingReplacement = null }
         )
     }
 
@@ -204,11 +229,7 @@ fun ConfigTailscaleCard(reloadKey: Int = 0, onUnsavedChange: (Boolean) -> Unit =
                         messenger.notify(context, validationError, FeedbackLevel.WARNING)
                         return@Button
                     }
-                    TailscaleAclClient.clearTokenCache()
-                    prefs.saveTailscaleApiSettings(updated)
-                    settings = updated
-                    testStatus = null
-                    messenger.notify(context, "Tailscale API settings saved", FeedbackLevel.SUCCESS)
+                    if (removesOtherTailscaleSignIn(settings, updated, useOAuthTab)) pendingReplacement = updated else save(updated)
                 },
                 modifier = Modifier.weight(1f)
             ) {
@@ -222,6 +243,8 @@ fun ConfigTailscaleCard(reloadKey: Int = 0, onUnsavedChange: (Boolean) -> Unit =
                         testStatus = false to "Enter a client ID and secret, or a token."
                         return@OutlinedButton
                     }
+                    // A test only looks: the typed values are stored by Save
+                    val saveHint = if (hasUnsaved) " Tap Save to keep this sign-in." else ""
                     TailscaleAclClient.clearTokenCache()
                     isTesting = true
                     testStatus = null
@@ -229,9 +252,7 @@ fun ConfigTailscaleCard(reloadKey: Int = 0, onUnsavedChange: (Boolean) -> Unit =
                         try {
                             val res = TailscaleAclClient.fetchPolicy(candidate)
                             res.onSuccess { doc ->
-                                prefs.saveTailscaleApiSettings(candidate)
-                                settings = candidate
-                                testStatus = true to "Connected. The rules have ${doc.hujson.lines().size} lines and ${doc.derpEntries.size} relays of your own."
+                                testStatus = true to "Connected. The rules have ${doc.hujson.lines().size} lines and ${doc.derpEntries.size} relays of your own.$saveHint"
                             }.onFailure { err ->
                                 testStatus = false to (err.localizedMessage ?: "Connection test failed.")
                             }
@@ -274,6 +295,17 @@ fun ConfigTailscaleCard(reloadKey: Int = 0, onUnsavedChange: (Boolean) -> Unit =
     if (showAclEditor) {
         TailscaleAclSheet(onDismiss = { showAclEditor = false })
     }
+}
+
+/** Saving one kind of sign-in drops the other. True when that one is stored, so the user has to be asked. */
+internal fun removesOtherTailscaleSignIn(
+    saved: TailscaleApiSettings,
+    updated: TailscaleApiSettings,
+    useOAuthTab: Boolean
+): Boolean = if (useOAuthTab) {
+    saved.isApiKeyConfigured && !updated.isApiKeyConfigured
+} else {
+    saved.isOAuthConfigured && !updated.isOAuthConfigured
 }
 
 internal fun validateTailscaleSettingsInput(

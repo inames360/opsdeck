@@ -14,8 +14,11 @@ object FleetInventory {
 
     fun importFleetJson(rawJson: String): Result<List<FleetNode>> = runCatching {
         val type = object : com.google.gson.reflect.TypeToken<List<FleetNode>>() {}.type
-        val parsed: List<FleetNode> = FleetDataRepository.gson.fromJson(rawJson, type)
-            ?: throw IllegalArgumentException("Fleet JSON was empty")
+        val parsed: List<FleetNode> = try {
+            FleetDataRepository.gson.fromJson<List<FleetNode>?>(rawJson, type)
+        } catch (e: com.google.gson.JsonParseException) {
+            throw IllegalArgumentException("This is not a node list. For a full OpsDeck export use \"Import from a file\"", e)
+        } ?: throw IllegalArgumentException("Fleet JSON was empty")
         val valid = parsed.mapNotNull { raw ->
             @Suppress("USELESS_ELVIS", "SENSELESS_COMPARISON")
             if (raw == null || raw.hostname.isNullOrBlank()) null
