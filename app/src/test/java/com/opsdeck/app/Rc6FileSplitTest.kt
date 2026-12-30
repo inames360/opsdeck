@@ -133,12 +133,13 @@ class Rc6FileSplitTest {
         slot.state = SshConnectionManager.State.AUTH_LOCKED
         slot.authFailures = 2
         slot.lastFailureKind = SshConnectionManager.FailureKind.AUTH
-        slot.loginStartsNanos.addLast(1L)
+        repeat(5) { slot.loginBudget.loginStarts(isPtyRecovery = false, nowNanos = 1L) }
+        assertNotNull(slot.loginBudget.refusal(isPtyRecovery = false, nowNanos = 2L))
         slot.resetLockout()
         assertEquals(SshConnectionManager.State.IDLE, slot.state)
         assertEquals(0, slot.authFailures)
         assertNull(slot.lastFailureKind)
-        assertTrue(slot.loginStartsNanos.isEmpty())
+        assertNull(slot.loginBudget.refusal(isPtyRecovery = false, nowNanos = 2L))
 
         slot.lastError = "x"
         slot.markConnected()
