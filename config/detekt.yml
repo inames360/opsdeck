@@ -1,0 +1,48 @@
+# Only the rules named here are on. No rules about formatting.
+complexity:
+  active: true
+  LongMethod:
+    active: true
+    allowedLines: 120
+  LongParameterList:
+    active: true
+    allowedFunctionParameters: 10
+    allowedConstructorParameters: 14
+    ignoreDefaultParameters: true
+    ignoreDataClassParameters: true
+
+coroutines:
+  active: true
+  GlobalCoroutineUsage:
+    active: true
+
+empty-blocks:
+  active: true
+  EmptyCatchBlock:
+    active: true
+    allowedExceptionNameRegex: '_|(ignore|expected).*'
+  EmptyIfBlock:
+    active: true
+  EmptyElseBlock:
+    active: true
+
+exceptions:
+  active: true
+  ReturnFromFinally:
+    active: true
+
+style:
+  active: true
+  UnusedImport:
+    active: true
+  UnusedParameter:
+    active: true
+    allowedNames: 'ignored|expected|_.*'
+  UnusedPrivateClass:
+    active: true
+  UnusedPrivateFunction:
+    active: true
+  UnusedPrivateProperty:
+    active: true
+  UnusedVariable:
+    active: true
