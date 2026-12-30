@@ -253,7 +253,7 @@ internal object SftpTransfers {
         private suspend fun send(output: OutputStream, watch: DataWatch): Long {
             onProgress(0L, total)
             return onPhone("read") { source.open() }.use { input ->
-                SshStreamExecutor.runWithCancelCleanup(onCancel = { input.close() }) {
+                runWithCancelCleanup(onCancel = { input.close() }) {
                     pump(0L, total, { buffer -> onPhone("read") { input.read(buffer) } }, { buffer, count -> output.write(buffer, 0, count) }) { sum, all ->
                         watch.onData()
                         SshConnectionManager.recordActivity(node)
@@ -348,7 +348,7 @@ internal object SftpTransfers {
 
     private suspend fun <T> Channel.untilCancelled(block: suspend () -> T): T {
         val channel = this
-        return SshStreamExecutor.runWithCancelCleanup(
+        return runWithCancelCleanup(
             onCancel = { SshEngine.ioCleanupScope.launch { runCatching { channel.disconnect() } } }
         ) { block() }
     }

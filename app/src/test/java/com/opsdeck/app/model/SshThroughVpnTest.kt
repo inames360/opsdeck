@@ -100,17 +100,18 @@ class SshThroughVpnTest {
         sshServer.stop(true)
     }
 
-    private fun login(password: String = "p") = SshSessionPolicyHelper.connectPreparedSession(
+    private fun login(password: String = "p") = SshJsch.connect(
         session = JSch().getSession("u", host, 22),
         credentials = SshCredentials("", password, ""),
-        tcpConnectTimeoutMs = 3_000,
-        sessionConnectTimeoutMs = 10_000
+        sockets = SshSocketFactory(3_000),
+        timeoutMs = 10_000,
+        keepAliveMs = 45_000
     )
 
     private fun loginAnyHost(password: String = "p") = JSch().getSession("u", host, 22).let { session ->
         session.setConfig("StrictHostKeyChecking", "no")
         session.setPassword(password)
-        val sockets = SshSessionPolicyHelper.TcpSocketFactory(3_000)
+        val sockets = SshSocketFactory(3_000)
         session.setSocketFactory(sockets)
         session.connect(10_000)
         session to sockets

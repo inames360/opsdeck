@@ -101,7 +101,7 @@ class SshTransportHardeningTest {
         var cleanups = 0
         val started = System.nanoTime()
         val result = withTimeoutOrNull(200) {
-            SshStreamExecutor.runWithCancelCleanup(onCancel = {
+            runWithCancelCleanup(onCancel = {
                 cleanups++
                 writer.close()
             }) {
@@ -117,12 +117,12 @@ class SshTransportHardeningTest {
     @Test
     fun `successful completion does not run the cancel cleanup`() = runBlocking {
         var cleanups = 0
-        val value = SshStreamExecutor.runWithCancelCleanup(onCancel = { cleanups++ }) { 42 }
+        val value = runWithCancelCleanup(onCancel = { cleanups++ }) { 42 }
         assertEquals(42, value)
         assertEquals(0, cleanups)
 
         val failure = runCatching {
-            SshStreamExecutor.runWithCancelCleanup<Int>(onCancel = { cleanups++ }) { throw IOException("sftp: permission denied") }
+            runWithCancelCleanup<Int>(onCancel = { cleanups++ }) { throw IOException("sftp: permission denied") }
         }.exceptionOrNull()
         assertTrue(failure is IOException)
         assertEquals("a genuine failure leaves cleanup to the caller", 0, cleanups)

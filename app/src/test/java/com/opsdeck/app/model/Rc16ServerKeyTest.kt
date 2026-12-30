@@ -63,7 +63,7 @@ class Rc16ServerKeyTest {
             other.repo.onLoggedIn()
             assertTrue("a refused address is not one of the server", other.loggedIn.isEmpty())
             val session = JSch().apply { hostKeyRepository = other.repo }.getSession("root", "192.0.2.2", 22)
-            val reason = SshSessionPolicyHelper.failureReason(session, IllegalStateException("HostKey has been changed: 192.0.2.2"))
+            val reason = SshJsch.failureReason(session, IllegalStateException("HostKey has been changed: 192.0.2.2"))
             assertTrue(reason, "remove the key of 192.0.2.1 in Settings > SSH sign-in" in reason)
         }
     }

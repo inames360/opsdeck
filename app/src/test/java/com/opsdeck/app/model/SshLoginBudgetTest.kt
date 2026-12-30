@@ -72,7 +72,7 @@ class SshLoginBudgetTest {
             val read = CountDownLatch(1)
             val readers = Dispatchers.IO.limitedParallelism(4)
             val result = withTimeoutOrNull(300) {
-                SshStreamExecutor.runWithCancelCleanup(onCancel = { read.countDown() }) {
+                runWithCancelCleanup(onCancel = { read.countDown() }) {
                     withContext(readers) { read.await() }
                 }
             }

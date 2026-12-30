@@ -282,7 +282,7 @@ class SftpTransfersIntegrationTest {
         val release = CountDownLatch(1)
         val failure = runCatching {
             SftpTransfers.withDataWatch(200L) { watch ->
-                SshStreamExecutor.runWithCancelCleanup(onCancel = { release.countDown() }) {
+                runWithCancelCleanup(onCancel = { release.countDown() }) {
                     // Data comes slowly at first, and all of it takes longer than the limit
                     repeat(4) { delay(100); watch.onData() }
                     release.await(20, TimeUnit.SECONDS)

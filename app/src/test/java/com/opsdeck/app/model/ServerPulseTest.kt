@@ -41,7 +41,7 @@ class ServerPulseTest {
     @Test
     fun `the socket of a session counts what it reads`() {
         ServerSocket(0).use { server ->
-            val sockets = SshSessionPolicyHelper.TcpSocketFactory(3_000)
+            val sockets = SshSocketFactory(3_000)
             val socket: Socket = sockets.createSocket("127.0.0.1", server.localPort)
             server.accept().use { remote ->
                 remote.getOutputStream().apply {

@@ -10,7 +10,8 @@ import com.opsdeck.app.model.SshConnectionManager
 import com.opsdeck.app.model.SshConnectionState
 import com.opsdeck.app.model.SshCredentials
 import com.opsdeck.app.model.SshEndpoint
-import com.opsdeck.app.model.SshSessionPolicyHelper
+import com.opsdeck.app.model.SshJsch
+import com.opsdeck.app.model.SshTarget
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 import kotlinx.coroutines.runBlocking
@@ -54,13 +55,15 @@ class Pre32FunctionalRegressionTest {
         var threw = false
         try {
             SshConnectionManager.acquire(
-                node = node,
-                endpoints = listOf(
-                    SshEndpoint("100.64.0.55", 22),
-                    SshEndpoint("203.0.113.55", 22)
-                ),
-                credentials = badCreds,
-                credentialGeneration = 0L
+                SshTarget(
+                    node = node,
+                    user = "ops",
+                    endpoints = listOf(
+                        SshEndpoint("100.64.0.55", 22),
+                        SshEndpoint("203.0.113.55", 22)
+                    ),
+                    credentials = badCreds
+                )
             )
         } catch (_: Exception) {
             threw = true
@@ -103,7 +106,7 @@ class Pre32FunctionalRegressionTest {
     fun sshSessionPolicyHelper_createSession_rejectsMalformedKeyDirectly() {
         var threw = false
         try {
-            SshSessionPolicyHelper.createSession(
+            SshJsch.createSession(
                 user = "ops",
                 host = "203.0.113.55",
                 port = 22,

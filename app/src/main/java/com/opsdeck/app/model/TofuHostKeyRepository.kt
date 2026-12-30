@@ -32,6 +32,9 @@ internal class TofuHostKeyRepository(
     var differsFrom: String? = null
         private set
 
+    /** Hears about keys that were saved or refused. */
+    var onEvent: (event: String, detail: String) -> Unit = { _, _ -> }
+
     private var acceptedHost: String? = null
 
     /** The key was fine and so was the login: from now on this is an address of the server. */
@@ -86,7 +89,7 @@ internal class TofuHostKeyRepository(
         val line = "${pinned.host} ${pinned.type} ${pinned.key}"
         onTrustNewHost?.invoke(line)
         SafeLog.i("TofuHostKeyRepo", "Pinned host key for ${pinned.host} (${pinned.type})")
-        SshConnectionManager.log(event, "host=${pinned.host} type=${pinned.type}")
+        onEvent(event, "host=${pinned.host} type=${pinned.type}")
         true
     }.getOrElse {
         SafeLog.w("TofuHostKeyRepo", "Failed to pin host key for $host", it)
@@ -102,7 +105,7 @@ internal class TofuHostKeyRepository(
         if (hasAnyKey(host)) {
             // Same-type mismatch (CHANGED) or a pin with a different key type (NOT_INCLUDED): never silently re-pin
             SafeLog.w("TofuHostKeyRepo", "SSH host key CHANGED for $host; blocking possible MITM")
-            SshConnectionManager.log("HOST_KEY_MISMATCH", "host=$host")
+            onEvent("HOST_KEY_MISMATCH", "host=$host")
             return HostKeyRepository.CHANGED
         }
 
@@ -111,7 +114,7 @@ internal class TofuHostKeyRepository(
         val previous = previousHostOf(host)
         if (previous != null && delegate.check(previous, key) != HostKeyRepository.OK) {
             SafeLog.w("TofuHostKeyRepo", "The server at $host does not have the SSH key saved for $previous; blocking possible MITM")
-            SshConnectionManager.log("HOST_KEY_MISMATCH", "host=$host saved_for=$previous")
+            onEvent("HOST_KEY_MISMATCH", "host=$host saved_for=$previous")
             differsFrom = previous
             return HostKeyRepository.CHANGED
         }

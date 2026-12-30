@@ -2,6 +2,7 @@ package com.opsdeck.app.model
 
 import com.jcraft.jsch.Session
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.sync.Mutex
 
 /**
@@ -25,6 +26,12 @@ internal class SshPoolSlot {
     val activeChannels = AtomicInteger(0)
     val loginBudget = SshLoginBudget()
 
+    @Volatile var sockets: SshSocketFactory? = null
+
+    /** The login that runs now. It holds [mutex] and is of use only while somebody is [waiting] for it. */
+    @Volatile var login: Job? = null
+    val waiting = AtomicInteger(0)
+
     /** When the server last sent or took data. Unlike [lastActivityNanos] it does not move when a channel is only opened. */
     @Volatile var lastTrafficNanos: Long? = null
 
@@ -38,6 +45,12 @@ internal class SshPoolSlot {
     fun touch(nowNanos: Long = System.nanoTime(), nowEpochMs: Long = System.currentTimeMillis()) {
         lastActivityNanos = nowNanos
         lastActivityEpochMs = nowEpochMs
+    }
+
+    fun store(link: SshLink) {
+        session = link.session
+        endpoint = link.endpoint
+        sockets = link.sockets
     }
 
     /** Drops the cached session and route and returns the slot to IDLE; open channels are left counted. */

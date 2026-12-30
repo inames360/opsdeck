@@ -4,8 +4,8 @@ import com.opsdeck.app.model.FleetCacheAndHistoryStore
 import com.opsdeck.app.model.HealthStatus
 import com.opsdeck.app.model.SshCredentials
 import com.opsdeck.app.model.SshFailureKind
+import com.opsdeck.app.model.SshJsch
 import com.opsdeck.app.model.SshPolicy
-import com.opsdeck.app.model.SshSessionPolicyHelper
 import com.opsdeck.app.model.SslCertificateInfo
 import com.opsdeck.app.vpn.ParsedVlessConfig
 import com.opsdeck.app.vpn.XrayOutboundBuilder
@@ -19,7 +19,7 @@ import org.junit.Test
 
 /**
  * Pure-JVM unit tests for the helpers extracted in 1.0.0-pre.26:
- * [XrayOutboundBuilder], [SshSessionPolicyHelper], and [FleetCacheAndHistoryStore].
+ * [XrayOutboundBuilder], [SshJsch], and [FleetCacheAndHistoryStore].
  */
 class Pre26LargeFileDecompositionTest {
 
@@ -73,7 +73,7 @@ class Pre26LargeFileDecompositionTest {
         assertEquals(4_000L, SshPolicy.exponential(1_000L, 3, 60_000L))
         assertEquals(60_000L, SshPolicy.exponential(1_000L, 10, 60_000L))
 
-        val keyOnlyProps = SshSessionPolicyHelper.sessionConfig(
+        val keyOnlyProps = SshJsch.sessionConfig(
             SshCredentials(
                 privateKey = "-----BEGIN OPENSSH PRIVATE KEY-----",
                 passphrase = "",

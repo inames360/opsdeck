@@ -25,7 +25,7 @@ internal object PrivateHttpProbe {
         val hostHeader = if (':' in address) "[$address]:$port" else "$address:$port"
         val socket = Socket()
         return socket.use {
-            SshStreamExecutor.runWithCancelCleanup(onCancel = { socket.close() }) {
+            runWithCancelCleanup(onCancel = { socket.close() }) {
                 socket.connect(InetSocketAddress(address, port), timeoutMs)
                 socket.soTimeout = timeoutMs
                 val request = "GET $path HTTP/1.1\r\nHost: $hostHeader\r\nAccept: application/json\r\nConnection: close\r\n\r\n"

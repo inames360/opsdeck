@@ -68,12 +68,13 @@ internal object SshVpnDialer {
 
     fun routeFor(host: String): VpnRoute? = if (canUseVpn(host)) routeProvider() else null
 
-    fun dial(host: String, port: Int, timeoutMs: Int): Dialed {
-        val route = routeFor(host) ?: return direct(host, port, timeoutMs)
+    /** [onSocket] gets each socket before it connects, so that another thread can close it. */
+    fun dial(host: String, port: Int, timeoutMs: Int, onSocket: (Socket) -> Unit = {}): Dialed {
+        val route = routeFor(host) ?: return direct(host, port, timeoutMs, onSocket)
         val key = keyOf(host, port)
         val directFirst = betterWays[key]?.takeIf { it.sessionId == route.sessionId }?.isDirect ?: route.prefersDirect
-        val first = if (directFirst) ({ direct(host, port, timeoutMs) }) else ({ throughVpn(route, host, port, timeoutMs) })
-        val second = if (directFirst) ({ throughVpn(route, host, port, timeoutMs) }) else ({ direct(host, port, timeoutMs) })
+        val first = if (directFirst) ({ direct(host, port, timeoutMs, onSocket) }) else ({ throughVpn(route, host, port, timeoutMs, onSocket) })
+        val second = if (directFirst) ({ throughVpn(route, host, port, timeoutMs, onSocket) }) else ({ direct(host, port, timeoutMs, onSocket) })
         val firstError = try {
             return first()
         } catch (e: IOException) {
@@ -105,7 +106,7 @@ internal object SshVpnDialer {
 
     private fun keyOf(host: String, port: Int) = "${host.trim().lowercase()}:$port"
 
-    private fun direct(host: String, port: Int, timeoutMs: Int): Dialed = open { socket ->
+    private fun direct(host: String, port: Int, timeoutMs: Int, onSocket: (Socket) -> Unit): Dialed = open(onSocket) { socket ->
         connectDirect(socket, InetSocketAddress(host, port), timeoutMs)
         Dialed(socket, socket.getInputStream(), viaVpn = false)
     }
@@ -114,7 +115,7 @@ internal object SshVpnDialer {
      * Xray answers "200" before it has reached the server, so only the server's own greeting shows that the way works.
      * An SSH server always speaks first.
      */
-    fun throughVpn(route: VpnRoute, host: String, port: Int, timeoutMs: Int): Dialed = open { socket ->
+    fun throughVpn(route: VpnRoute, host: String, port: Int, timeoutMs: Int, onSocket: (Socket) -> Unit = {}): Dialed = open(onSocket) { socket ->
         val limitMs = timeoutMs.coerceIn(MIN_VPN_TIMEOUT_MS, MAX_VPN_TIMEOUT_MS)
         val deadline = System.nanoTime() + limitMs * 1_000_000L
         socket.connect(InetSocketAddress("127.0.0.1", route.port), limitMs)
@@ -157,9 +158,10 @@ internal object SshVpnDialer {
         Dialed(socket, input, viaVpn = true)
     }
 
-    private inline fun open(block: (Socket) -> Dialed): Dialed {
+    private inline fun open(onSocket: (Socket) -> Unit, block: (Socket) -> Dialed): Dialed {
         val socket = Socket()
         try {
+            onSocket(socket)
             socket.keepAlive = true
             socket.tcpNoDelay = true
             return block(socket)

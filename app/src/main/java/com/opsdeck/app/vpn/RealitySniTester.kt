@@ -1,7 +1,6 @@
 package com.opsdeck.app.vpn
 
 import android.os.Build
-import com.opsdeck.app.model.SshStreamExecutor
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -18,6 +17,7 @@ import javax.net.ssl.SNIHostName
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
 import kotlin.math.roundToLong
+import com.opsdeck.app.model.runWithCancelCleanup
 
 data class RealitySniProbeResult(
     val domain: String,
@@ -85,7 +85,7 @@ object RealitySniTester {
                 ?: throw IllegalStateException("SSLSocket creation unavailable")
             sslSocket = raw
             // Closing the socket is the only thing that ends a connect or handshake which waits for an answer
-            SshStreamExecutor.runWithCancelCleanup(onCancel = { raw.close() }) {
+            runWithCancelCleanup(onCancel = { raw.close() }) {
                 raw.soTimeout = timeoutMs
                 raw.connect(InetSocketAddress(domain, port), timeoutMs)
                 runCatching {

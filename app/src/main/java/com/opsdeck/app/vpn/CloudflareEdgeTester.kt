@@ -1,7 +1,6 @@
 package com.opsdeck.app.vpn
 
 import com.opsdeck.app.model.SafeLog
-import com.opsdeck.app.model.SshStreamExecutor
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -18,6 +17,7 @@ import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
 import kotlin.math.roundToLong
 import kotlin.random.Random
+import com.opsdeck.app.model.runWithCancelCleanup
 
 data class CloudflareEdgeResult(
     val ip: String,
@@ -115,7 +115,7 @@ object CloudflareEdgeTester {
                 ?: return CloudflareEdgeResult(ip = ip, port = port, rttMs = -1L, reachable = false)
             sslSocket = raw
             // Closing the socket is the only thing that ends a connect or handshake which waits for an answer
-            SshStreamExecutor.runWithCancelCleanup(onCancel = { raw.close() }) {
+            runWithCancelCleanup(onCancel = { raw.close() }) {
                 raw.soTimeout = timeoutMs
                 raw.connect(InetSocketAddress(ip, port), timeoutMs)
                 runCatching {

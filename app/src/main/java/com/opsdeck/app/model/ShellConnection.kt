@@ -238,7 +238,7 @@ internal class ShellConnection(
      */
     private fun whyNotAlive(shell: OpenShell): String? {
         val nowMs = SshInteractiveShellController.monotonicNowMs()
-        val received = SshSessionPolicyHelper.receivedBytes(shell.session)
+        val received = SshConnectionManager.receivedBytes(node, shell.session)
         when (shell.pulse.look(nowMs, received ?: 0L)) {
             ServerPulse.State.ANSWERED -> isAlive(shell)
             ServerPulse.State.LOST -> return isLost(shell, shell.questionReason)
@@ -256,7 +256,7 @@ internal class ShellConnection(
             if (host.isNotEmpty() && hosts.isNotEmpty() && host !in hosts) return isLost(shell, "network_route_changed(${slot.lastNetworkChangeDesc})")
         }
         shell.questionReason = if (isNetworkNew) "transport_handoff(${slot.lastNetworkChangeDesc})" else HEARTBEAT_TIMEOUT
-        if (!shell.session.isConnected || !SshSessionPolicyHelper.takesKeepAlive(shell.session)) return isLost(shell, shell.questionReason)
+        if (!shell.session.isConnected || !SshJsch.takesKeepAlive(shell.session)) return isLost(shell, shell.questionReason)
         if (received == null) isAlive(shell) else shell.pulse.asked(nowMs, received)
         return null
     }

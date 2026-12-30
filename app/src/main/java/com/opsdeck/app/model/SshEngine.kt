@@ -293,7 +293,18 @@ object SshEngine {
         if (endpoints.isEmpty()) {
             throw IllegalStateException("No candidate host IP configured for ${node.hostname}")
         }
-        SshConnectionManager.acquire(node, endpoints, saved, generation, replacing, isPtyRecovery)
+        val prefs = appContext?.let { AppContainer.get(it).securityPreferences }
+        val target = SshTarget(
+            node = node,
+            user = SshConnectionManager.userFor(node),
+            endpoints = endpoints,
+            credentials = saved,
+            generation = generation,
+            isStrict = prefs?.strictHostKeyChecking == true,
+            knownServer = { SshServerAddresses.knownServer(node, it.host, it.port) },
+            onTrustNewHost = ::recordTrustedHostKey
+        )
+        SshConnectionManager.acquire(target, replacing, isPtyRecovery)
     }
 
     internal suspend fun <T> withSessionRetry(
@@ -332,7 +343,7 @@ object SshEngine {
     /**
      * Like [withSessionRetry], but [timeoutMs] bounds only the work in [block], never the SSH login: logins have their
      * own connect timeouts, so a cold connect can no longer eat the transfer budget. Returns null if [block] timed out.
-     * [block] must react to cancellation (e.g. via [SshStreamExecutor.runWithCancelCleanup]) for the timeout to bite.
+     * [block] must react to cancellation (e.g. via [runWithCancelCleanup]) for the timeout to bite.
      */
     internal suspend fun <T : Any> withSessionRetryTimeout(
         node: FleetNode,

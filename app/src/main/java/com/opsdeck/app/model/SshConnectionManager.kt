@@ -1,20 +1,19 @@
 package com.opsdeck.app.model
 
-import com.jcraft.jsch.JSchChangedHostKeyException
 import com.jcraft.jsch.Session
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
-import kotlin.coroutines.coroutineContext
 import kotlin.random.Random
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
 
 /**
  * The only code in the app that opens SSH connections. Screens, sheets and WorkManager workers all share one
@@ -29,9 +28,6 @@ object SshConnectionManager {
 
     const val DEFAULT_IDLE_TIMEOUT_MINUTES = 30
     private const val TAG = "SshConn"
-    private const val CONNECT_TIMEOUT_MS = 10_000
-    /** Bounds only the TCP connect of a route that has a fallback; the SSH handshake always gets [CONNECT_TIMEOUT_MS]. */
-    private const val FALLBACK_TCP_TIMEOUT_MS = 3_000
     private const val NETWORK_BACKOFF_BASE_MS = 5_000L
     private const val NETWORK_BACKOFF_MAX_MS = 2 * 60_000L
     private const val AUTH_BACKOFF_BASE_MS = 10 * 60_000L
@@ -69,6 +65,7 @@ object SshConnectionManager {
         return (st.state == SshConnectionState.BACKOFF || st.state == SshConnectionState.AUTH_LOCKED) && st.retryInMs > 0L
     }
 
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val slots = ConcurrentHashMap<String, SshPoolSlot>()
 
     /** PTY leases per server key. Only the PTY loop changes them, so no session detach or [disconnectAll] can reset them. */
@@ -104,6 +101,10 @@ object SshConnectionManager {
         slot.lastTrafficNanos = System.nanoTime()
         slot.touch()
     }
+
+    /** Bytes [session] has got from its server, or null when it is not the one of [node] any more. */
+    internal fun receivedBytes(node: FleetNode, session: Session): Long? =
+        slots[keyFor(node)]?.takeIf { it.session === session }?.sockets?.receivedBytes
 
     /** While something else uses the line, the answer to a new channel waits behind its data. */
     fun channelOpenTimeoutMs(node: FleetNode): Long =
@@ -205,7 +206,7 @@ object SshConnectionManager {
                         val effectiveIdleMs = maxOf(idleNanos / 1_000_000L, wallIdleMs)
                         val reason = if (!existing.isConnected) "connection_lost" else "idle_timeout"
                         log("SSH_DISCONNECT", "$key reason=$reason idle_ms=$effectiveIdleMs")
-                        SshSessionPolicyHelper.disconnectSessionSafely(existing)
+                        closeSession(existing)
                     }
                 }
             } finally {
@@ -239,216 +240,178 @@ object SshConnectionManager {
     }
 
     /**
-     * Returns the live session for [node], logging in only when there is none. [replacing] is the session a caller just
-     * saw fail: it is dropped only if it is still the cached one, so callers that hit the same dead session together
-     * trigger one reconnect between them, not one each.
+     * Returns the live session for the server of [target], logging in only when there is none. [replacing] is the session
+     * a caller just saw fail: it is dropped only if it is still the cached one, so callers that hit the same dead session
+     * together trigger one reconnect between them, not one each.
+     *
+     * Callers that come while a login runs wait for it. It is cancelled as soon as none of them waits any more.
      */
-    internal suspend fun acquire(
-        node: FleetNode,
-        endpoints: List<SshEndpoint>,
-        credentials: SshCredentials,
-        credentialGeneration: Long,
-        replacing: Session? = null,
-        isPtyRecovery: Boolean = false
-    ): Session = withContext(Dispatchers.IO) {
+    internal suspend fun acquire(target: SshTarget, replacing: Session? = null, isPtyRecovery: Boolean = false): Session {
         acquireCallCounter.incrementAndGet()
-        testAcquireInterceptor?.let { interceptor ->
-            return@withContext interceptor(node, endpoints)
-        }
-        require(endpoints.isNotEmpty()) { "No candidate host IP configured for ${node.hostname}" }
-        val key = keyFor(node)
-        log("SSH_ACQUIRE", "$key endpoints=${endpoints.joinToString(",")}")
+        testAcquireInterceptor?.let { return it(target.node, target.endpoints) }
+        require(target.endpoints.isNotEmpty()) { "No candidate host IP configured for ${target.node.hostname}" }
+        val key = keyFor(target.node)
+        log("SSH_ACQUIRE", "$key endpoints=${target.endpoints.joinToString(",")}")
         val slot = slots.getOrPut(key) { SshPoolSlot() }
-        slot.mutex.withLock {
-            val now = System.nanoTime()
-            val existing = slot.session
-            if (existing != null) {
-                val connectedVia = slot.endpoint
-                val maxIdleNanos = idleTimeoutMs * 1_000_000L
-                val nowEpochMs = System.currentTimeMillis()
-                val wallIdleExpired = idleTimeoutMs > 0L && slot.lastActivityEpochMs > 0L &&
-                    (nowEpochMs - slot.lastActivityEpochMs) >= idleTimeoutMs
-                // Never expire a session for idle timeout while a PTY shell or channel is actively open
-                val isIdleExpired = idleTimeoutMs > 0L && !isBusy(key, slot) &&
-                    ((now - slot.lastActivityNanos) >= maxIdleNanos || wallIdleExpired)
-
-                // If a background/telemetry caller reports `replacing = existing` while an interactive PTY shell is open,
-                // verify whether the underlying SSH transport is actually dead before tearing down the user's PTY session.
-                // A download or a tunnel gets the same care: a slow line answers late, and that is no reason to end it.
-                val isReportedButAlive = existing === replacing && !isPtyRecovery && existing.isConnected &&
-                    (ptyCount(key) > 0 || slot.carriesTraffic(now)) && SshSessionPolicyHelper.takesKeepAlive(existing)
-
-                val dropReason = when {
-                    isReportedButAlive -> null
-                    existing === replacing -> "reported_failed"
-                    !existing.isConnected -> "connection_lost"
-                    isIdleExpired -> "idle_timeout"
-                    connectedVia == null || (!isBusy(key, slot) && connectedVia !in endpoints) -> "route_changed"
-                    else -> null
-                }
-                if (dropReason == null) {
-                    slot.reuseCount++
-                    slot.touch(now)
-                    log("SSH_REUSE_EXISTING_SESSION", "$key via ${slot.endpoint} reuse_count=${slot.reuseCount}")
-                    bumpRevision()
-                    return@withLock existing
-                }
-                slot.forgetSession(endedWell = dropReason == "idle_timeout" || dropReason == "route_changed")
-                log("SSH_DISCONNECT", "$key reason=$dropReason")
-                bumpRevision()
-                try { existing.disconnect() } catch (e: Exception) { com.opsdeck.app.model.SafeLog.w("SshConnectionManager", "catch", e) }
+        slot.waiting.incrementAndGet()
+        try {
+            slot.mutex.lock()
+            var isLoginRunning = false
+            val login = try {
+                reusableSession(slot, key, target, replacing, isPtyRecovery)?.let { return it }
+                val now = System.nanoTime()
+                refuseIfPaused(target.node, key, slot, isPtyRecovery, now)
+                slot.loginBudget.loginStarts(isPtyRecovery, now)
+                startLogin(slot, key, target).also { isLoginRunning = true }
+            } finally {
+                if (!isLoginRunning) slot.mutex.unlock()
             }
-
-            if (isPtyRecovery && slot.lastFailureKind != SshFailureKind.AUTH) {
-                slot.retryAtNanos = null
-                if (slot.state == SshConnectionState.BACKOFF) {
-                    slot.state = SshConnectionState.IDLE
-                }
-            }
-
-            val retryAt = slot.retryAtNanos
-            if (retryAt != null && retryAt - now > 0) {
-                val waitMs = (retryAt - now) / 1_000_000
-                log("SSH_BACKOFF_ACTIVE", "$key kind=${slot.lastFailureKind} retry_in=${waitMs}ms (no network attempt)")
-                throw SshLoginException(SshResult.LoginPaused(backoffMessage(node, slot, waitMs), waitMs, slot.wasRefused))
-            }
-            // PTY recovery has its own small budget, so a flapping link cannot turn reconnects into a login storm.
-            slot.loginBudget.refusal(isPtyRecovery, now)?.let { refusal ->
-                if (!isPtyRecovery) {
-                    slot.retryAtNanos = now + refusal.waitMs * 1_000_000
-                    slot.state = SshConnectionState.BACKOFF
-                }
-                log("SSH_THROTTLED", "$key logins_in_window=${refusal.limit} pty_recovery=$isPtyRecovery retry_in=${refusal.waitMs}ms")
-                val text = "SSH to ${userFor(node)}@${node.hostname} paused: ${refusal.limit} logins in " +
-                    "${SshLoginBudget.WINDOW_MS / 60_000} min. Retrying in ${SshPolicy.seconds(refusal.waitMs)}."
-                throw SshLoginException(SshResult.LoginPaused(text, refusal.waitMs, slot.wasRefused))
-            }
-            slot.loginBudget.loginStarts(isPtyRecovery, now)
-            try {
-                login(node, key, slot, endpoints, credentials, credentialGeneration)
-            } catch (e: CancellationException) {
-                if (slot.session == null) slot.state = SshConnectionState.IDLE
-                throw e
-            }
+            return login.await().getOrThrow()
+        } finally {
+            if (slot.waiting.decrementAndGet() == 0) slot.login?.cancel()
         }
     }
 
-    private suspend fun login(
-        node: FleetNode,
-        key: String,
-        slot: SshPoolSlot,
-        endpoints: List<SshEndpoint>,
-        credentials: SshCredentials,
-        credentialGeneration: Long
-    ): Session {
-        val user = userFor(node)
-        slot.state = SshConnectionState.CONNECTING
-        log("SSH_CONNECT_REQUEST", "$key routes=${endpoints.joinToString(",")} prior_failures=${slot.consecutiveFailures}")
-        val failures = mutableListOf<String>()
-        var authFailed = false
-        var allNetwork = true
-        var isReached = false
-        var isKeyChanged = false
-        for ((index, endpoint) in endpoints.withIndex()) {
-            coroutineContext.ensureActive()
-            if (index == 0) {
-                log("SSH_ROUTE_PRIMARY", "$key attempting primary endpoint $endpoint")
-            } else {
-                log("SSH_ROUTE_FALLBACK", "$key falling back to endpoint $endpoint")
-            }
-            val hasFallback = index < endpoints.lastIndex
-            val startedNanos = System.nanoTime()
-            val isStrict = SshRuntimeContext.appContext?.let {
-                AppContainer.get(it).securityPreferences.strictHostKeyChecking
-            } == true
-            val prepared = try {
-                SshSessionPolicyHelper.createSession(user, endpoint.host, endpoint.port, credentials, isStrict, SshServerAddresses.knownServer(node, endpoint.host, endpoint.port)) { SshEngine.recordTrustedHostKey(it) }
-            } catch (e: Exception) {
-                slot.state = SshConnectionState.IDLE
-                slot.lastError = e.message
-                throw e
-            }
-            val session = try {
-                SshSessionPolicyHelper.connectPreparedSession(
-                    prepared, credentials, if (hasFallback) FALLBACK_TCP_TIMEOUT_MS else CONNECT_TIMEOUT_MS, CONNECT_TIMEOUT_MS
-                )
-            } catch (e: CancellationException) {
-                slot.state = SshConnectionState.IDLE
-                throw e
-            } catch (e: Exception) {
-                val kind = classify(e)
-                val reason = SshSessionPolicyHelper.failureReason(prepared, e)
-                failures += "$endpoint: $reason"
-                log("SSH_CONNECT_FAILED", "$key via $endpoint kind=$kind after ${SshPolicy.elapsedMs(startedNanos)}ms: $reason")
-                if (kind == SshFailureKind.AUTH) {
-                    // Every route reaches the same sshd with the same credentials; trying the next would be one more failed login
-                    authFailed = true
-                    break
-                }
-                if (kind != SshFailureKind.NETWORK) allNetwork = false
-                if (generateSequence<Throwable>(e) { it.cause }.any { it is JSchChangedHostKeyException }) isKeyChanged = true
-                if (!SshPolicy.neverReachedServer(e)) isReached = true
-                continue
-            }
+    /** The session that is there, or null after a dead or unwanted one was dropped. */
+    private fun reusableSession(slot: SshPoolSlot, key: String, target: SshTarget, replacing: Session?, isPtyRecovery: Boolean): Session? {
+        val existing = slot.session ?: return null
+        val now = System.nanoTime()
+        val connectedVia = slot.endpoint
+        val wallIdleExpired = idleTimeoutMs > 0L && slot.lastActivityEpochMs > 0L &&
+            (System.currentTimeMillis() - slot.lastActivityEpochMs) >= idleTimeoutMs
+        // Never expire a session for idle timeout while a PTY shell or channel is actively open
+        val isIdleExpired = idleTimeoutMs > 0L && !isBusy(key, slot) &&
+            ((now - slot.lastActivityNanos) >= idleTimeoutMs * 1_000_000L || wallIdleExpired)
 
-            // A login that finished after its caller was cancelled is still a good session: keep it for the next caller
-            val current = synchronized(this) {
-                if (generation == credentialGeneration) {
-                    slot.session = session
-                    slot.endpoint = endpoint
-                    true
-                } else {
-                    false
-                }
-            }
-            if (!current) {
-                session.disconnect()
-                slot.state = SshConnectionState.IDLE
-                log("SSH_DISCONNECT", "$key reason=credentials_changed_while_connecting")
-                throw IllegalStateException("SSH credentials changed while connecting. Retry the connection.")
-            }
-            slot.markConnected()
-            log("SSH_CONNECT_SUCCESS", "$key via $endpoint in ${SshPolicy.elapsedMs(startedNanos)}ms")
-            bumpRevision()
-            return session
+        // If a background/telemetry caller reports `replacing = existing` while an interactive PTY shell is open,
+        // verify whether the underlying SSH transport is actually dead before tearing down the user's PTY session.
+        // A download or a tunnel gets the same care: a slow line answers late, and that is no reason to end it.
+        val isReportedButAlive = existing === replacing && !isPtyRecovery && existing.isConnected &&
+            (ptyCount(key) > 0 || slot.carriesTraffic(now)) && SshJsch.takesKeepAlive(existing)
+
+        val dropReason = when {
+            isReportedButAlive -> null
+            existing === replacing -> "reported_failed"
+            !existing.isConnected -> "connection_lost"
+            isIdleExpired -> "idle_timeout"
+            connectedVia == null || (!isBusy(key, slot) && connectedVia !in target.endpoints) -> "route_changed"
+            else -> null
         }
+        if (dropReason == null) {
+            slot.reuseCount++
+            slot.touch(now)
+            log("SSH_REUSE_EXISTING_SESSION", "$key via ${slot.endpoint} reuse_count=${slot.reuseCount}")
+            bumpRevision()
+            return existing
+        }
+        slot.forgetSession(endedWell = dropReason == "idle_timeout" || dropReason == "route_changed")
+        log("SSH_DISCONNECT", "$key reason=$dropReason")
+        bumpRevision()
+        SshJsch.disconnect(existing)
+        return null
+    }
 
-        // Credentials were changed (e.g. the user fixed the password) while this login used the old ones:
-        // don't turn that stale failure into a new lockout
-        if (synchronized(this) { generation != credentialGeneration }) {
+    /** Throws while the server is cooling down or has used up its logins. No network traffic either way. */
+    private fun refuseIfPaused(node: FleetNode, key: String, slot: SshPoolSlot, isPtyRecovery: Boolean, now: Long) {
+        if (isPtyRecovery && !slot.wasRefused) {
+            slot.retryAtNanos = null
+            if (slot.state == SshConnectionState.BACKOFF) slot.state = SshConnectionState.IDLE
+        }
+        val retryAt = slot.retryAtNanos
+        if (retryAt != null && retryAt - now > 0) {
+            val waitMs = (retryAt - now) / 1_000_000
+            log("SSH_BACKOFF_ACTIVE", "$key kind=${slot.lastFailureKind} retry_in=${waitMs}ms (no network attempt)")
+            throw SshLoginException(SshResult.LoginPaused(backoffMessage(node, slot, waitMs), waitMs, slot.wasRefused))
+        }
+        // PTY recovery has its own small budget, so a flapping link cannot turn reconnects into a login storm.
+        val refusal = slot.loginBudget.refusal(isPtyRecovery, now) ?: return
+        if (!isPtyRecovery) {
+            slot.retryAtNanos = now + refusal.waitMs * 1_000_000
+            slot.state = SshConnectionState.BACKOFF
+        }
+        log("SSH_THROTTLED", "$key logins_in_window=${refusal.limit} pty_recovery=$isPtyRecovery retry_in=${refusal.waitMs}ms")
+        val text = "SSH to ${userFor(node)}@${node.hostname} paused: ${refusal.limit} logins in " +
+            "${SshLoginBudget.WINDOW_MS / 60_000} min. Retrying in ${SshPolicy.seconds(refusal.waitMs)}."
+        throw SshLoginException(SshResult.LoginPaused(text, refusal.waitMs, slot.wasRefused))
+    }
+
+    /** Starts a login on a thread of its own and gives the lock of [slot] back when it has ended. */
+    private fun startLogin(slot: SshPoolSlot, key: String, target: SshTarget): CompletableDeferred<Result<Session>> {
+        val login = SshLogin(target, key, SshPolicy.keepAliveIntervalMs(SshEngine.isAppInForeground), ::log)
+        val result = CompletableDeferred<Result<Session>>()
+        slot.state = SshConnectionState.CONNECTING
+        val job = scope.launch {
+            result.complete(
+                try {
+                    Result.success(finishLogin(slot, key, target, login))
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
+                    Result.failure(e)
+                }
+            )
+        }
+        slot.login = job
+        job.invokeOnCompletion { cause ->
+            if (cause != null) result.completeExceptionally(cause)
+            // The cancel can also come when the login has just ended, and then its outcome stands
+            if (slot.state == SshConnectionState.CONNECTING) {
+                slot.state = SshConnectionState.IDLE
+                if (!login.hasReachedServer) slot.loginBudget.serverNotReached()
+                log("SSH_LOGIN_CANCELLED", key)
+                bumpRevision()
+            }
+            slot.mutex.unlock()
+        }
+        return result
+    }
+
+    private suspend fun finishLogin(slot: SshPoolSlot, key: String, target: SshTarget, login: SshLogin): Session {
+        log("SSH_CONNECT_REQUEST", "$key routes=${target.endpoints.joinToString(",")} prior_failures=${slot.consecutiveFailures}")
+        val link = try {
+            login.run()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            slot.state = SshConnectionState.IDLE
+            slot.lastError = e.message
+            throw e
+        }
+        val isCurrent = synchronized(this) {
+            if (link != null && generation == target.generation) slot.store(link)
+            generation == target.generation
+        }
+        // Credentials were changed (e.g. the user fixed the password) while this login used the old ones: neither keep
+        // its session nor turn its failure into a new lockout
+        if (!isCurrent) {
+            link?.let { SshJsch.disconnect(it.session) }
             slot.state = SshConnectionState.IDLE
             log("SSH_DISCONNECT", "$key reason=credentials_changed_while_connecting")
             throw IllegalStateException("SSH credentials changed while connecting. Retry the connection.")
         }
-        val kind = when {
-            authFailed -> SshFailureKind.AUTH
-            allNetwork -> SshFailureKind.NETWORK
-            else -> SshFailureKind.OTHER
-        }
-        if (!authFailed && !isReached) slot.loginBudget.serverNotReached()
+        if (link == null) throw SshLoginException(rememberFailure(slot, key, login))
+        slot.markConnected()
+        bumpRevision()
+        return link.session
+    }
+
+    private fun rememberFailure(slot: SshPoolSlot, key: String, login: SshLogin): SshResult.Failure {
+        val kind = login.failureKind
+        if (!login.hasReachedServer) slot.loginBudget.serverNotReached()
         val retryInMs = scheduleRetry(slot, kind)
-        slot.lastError = failures.joinToString("; ")
+        slot.lastError = login.problems
         log("SSH_RETRY", "$key kind=$kind consecutive_failures=${slot.consecutiveFailures} next_attempt_in=${retryInMs}ms")
         bumpRevision()
-        val text = "SSH login failed for $user@${node.hostname}. ${failures.joinToString("; ")}. " +
-            "Next attempt allowed in ${SshPolicy.seconds(retryInMs)}."
-        throw SshLoginException(
-            when {
-                authFailed -> SshResult.LoginRefused(text)
-                isKeyChanged -> SshResult.HostKeyChanged(text)
-                allNetwork -> SshResult.NoRoute(text)
-                else -> SshResult.Failed(text)
-            }
-        )
+        return login.failure(retryInMs)
     }
 
     private fun scheduleRetry(slot: SshPoolSlot, kind: SshFailureKind): Long {
         slot.consecutiveFailures++
         val baseMs = if (kind == SshFailureKind.AUTH) {
             slot.authFailures++
-            exponential(AUTH_BACKOFF_BASE_MS, slot.authFailures, AUTH_BACKOFF_MAX_MS)
+            SshPolicy.exponential(AUTH_BACKOFF_BASE_MS, slot.authFailures, AUTH_BACKOFF_MAX_MS)
         } else {
-            exponential(NETWORK_BACKOFF_BASE_MS, slot.consecutiveFailures, NETWORK_BACKOFF_MAX_MS)
+            SshPolicy.exponential(NETWORK_BACKOFF_BASE_MS, slot.consecutiveFailures, NETWORK_BACKOFF_MAX_MS)
         }
         // Up to +20% jitter so a fleet of failing servers does not retry in lockstep
         val delayMs = baseMs + Random.nextLong(baseMs / 5 + 1)
@@ -457,9 +420,6 @@ object SshConnectionManager {
         slot.state = if (kind == SshFailureKind.AUTH) SshConnectionState.AUTH_LOCKED else SshConnectionState.BACKOFF
         return delayMs
     }
-
-    private fun exponential(baseMs: Long, failures: Int, maxMs: Long): Long =
-        SshPolicy.exponential(baseMs, failures, maxMs)
 
     private fun backoffMessage(node: FleetNode, slot: SshPoolSlot, waitMs: Long): String =
         SshPolicy.backoffMessage(
@@ -470,7 +430,8 @@ object SshConnectionManager {
             waitMs = waitMs
         )
 
-    internal fun classify(e: Throwable): SshFailureKind = SshPolicy.classify(e)
+    /** Closing talks to the server, which the main thread may not do. */
+    private fun closeSession(session: Session) = scope.runOffMain { SshJsch.disconnect(session) }
 
     /**
      * Disconnects a single [node]'s pooled SSH session on user demand while preserving
@@ -500,7 +461,7 @@ object SshConnectionManager {
             log("SSH_DISCONNECT", "$key reason=$reason")
             runCatching { SshEngine.closeShellForNode(node, reason) }
             runCatching { SshPortForwardManager.stopForHost(node.hostname) }
-            SshSessionPolicyHelper.disconnectSessionSafely(session)
+            closeSession(session)
             bumpRevision()
             return true
         } finally {
@@ -537,7 +498,7 @@ object SshConnectionManager {
                 }
                 if (session != null) {
                     log("SSH_DISCONNECT", "$key reason=$reason")
-                    SshSessionPolicyHelper.disconnectSessionSafely(session)
+                    closeSession(session)
                 } else if (resetAuthLockout) {
                     log("SSH_LOCKOUT_RESET", "$key reason=$reason")
                 }
@@ -585,7 +546,7 @@ object SshConnectionManager {
         }
         toClose.forEach { (key, session) ->
             log("SSH_DISCONNECT", "$key reason=$reason")
-            SshSessionPolicyHelper.disconnectSessionSafely(session)
+            closeSession(session)
         }
         if (toClose.isNotEmpty()) bumpRevision()
         return toClose.size
@@ -605,7 +566,7 @@ object SshConnectionManager {
                 val session = slot.detach() ?: return@forEach
                 count++
                 log("SSH_DISCONNECT", "$key reason=$reason")
-                SshSessionPolicyHelper.disconnectSessionSafely(session)
+                closeSession(session)
             } finally {
                 if (locked) slot.mutex.unlock()
             }
@@ -671,7 +632,7 @@ object SshConnectionManager {
             val session = slot.session ?: return@forEach
             slot.forgetSession()
             log("SSH_DISCONNECT", "$key reason=$reason")
-            SshSessionPolicyHelper.disconnectSessionSafely(session)
+            closeSession(session)
         }
         bumpRevision()
     }
@@ -731,7 +692,7 @@ object SshConnectionManager {
                     slot.forgetSession()
                     dropped++
                     log("SSH_DISCONNECT", "$key reason=transport_handoff($transitionDesc)")
-                    SshSessionPolicyHelper.disconnectSessionSafely(existing)
+                    closeSession(existing)
                 }
             } finally {
                 slot.mutex.unlock()
@@ -785,7 +746,10 @@ object SshConnectionManager {
             events.addLast("${System.currentTimeMillis()} $line")
             while (events.size > MAX_EVENTS) events.removeFirst()
         }
-        SshSessionPolicyHelper.logEvent(TAG, event, line)
+        when (event) {
+            "SSH_CONNECT_FAILED", "SSH_RETRY", "SSH_THROTTLED", "SSH_BACKOFF_ACTIVE" -> SafeLog.w(TAG, line)
+            else -> SafeLog.i(TAG, line)
+        }
     }
 
 }

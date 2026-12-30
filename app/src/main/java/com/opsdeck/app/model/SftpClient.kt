@@ -43,7 +43,7 @@ object SftpClient {
      */
     private suspend fun <T> ChannelSftp.cancellable(block: suspend CoroutineScope.() -> T): T {
         val ch = this
-        return SshStreamExecutor.runWithCancelCleanup(
+        return runWithCancelCleanup(
             onCancel = { SshEngine.ioCleanupScope.launch { runCatching { ch.disconnect() } } },
             block = block
         )
