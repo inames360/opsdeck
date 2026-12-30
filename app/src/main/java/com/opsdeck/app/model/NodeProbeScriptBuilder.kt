@@ -148,7 +148,7 @@ internal object NodeProbeScriptBuilder {
                 fi
             fi
             if command -v ufw >/dev/null 2>&1; then
-                UFW_RAW=$(sudo -n ufw status 2>/dev/null | grep -E "Status:|ALLOW|DENY|REJECT|LIMIT" | tr '\n' ';' | tr -s ' ')
+                UFW_RAW=$({ sudo -n ufw status 2>/dev/null || ufw status 2>/dev/null; } | grep -E "Status:|ALLOW|DENY|REJECT|LIMIT" | tr '\n' ';' | tr -s ' ')
                 [ -n "${'$'}UFW_RAW" ] && echo "UFW|${'$'}UFW_RAW"
             fi
             $ociProbeSnippet

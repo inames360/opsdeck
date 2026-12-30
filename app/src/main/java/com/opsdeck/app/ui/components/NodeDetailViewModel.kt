@@ -1,5 +1,6 @@
 package com.opsdeck.app.ui.components
 
+import com.opsdeck.app.model.SshCommandCatalog
 import com.opsdeck.app.model.SshCommands
 import android.app.Application
 import androidx.compose.runtime.Immutable
@@ -58,8 +59,12 @@ class NodeDetailViewModel(
     }
 
     /** Certbot asks its servers about every certificate. Stopping it halfway looks like a failure and can leave a lock. */
-    internal fun maintenanceTimeoutMs(command: String): Long =
-        if (command == com.opsdeck.app.model.SshCommandCatalog.RENEW_CERTS) 180_000L else 8_000L
+    internal fun maintenanceTimeoutMs(command: String): Long = when (command) {
+        SshCommandCatalog.RENEW_CERTS -> 180_000L
+        // Docker gives a container 10 seconds to stop before it ends it
+        SshCommandCatalog.RESTART_XRAY, SshCommandCatalog.RESTART_LITELLM, SshCommandCatalog.RESTART_OLLAMA -> 45_000L
+        else -> 8_000L
+    }
 
     fun executeMaintenanceAction(
         node: FleetNode,

@@ -77,7 +77,7 @@ internal object IncidentQuickFixRunner {
                 }
             }
             "Disk Usage" -> {
-                val duOut = gateways.sshTransportGateway.execute(target, SshCommandCatalog.DISK_USAGE, 10_000L, context).toLegacyString()
+                val duOut = gateways.sshTransportGateway.execute(target, SshCommandCatalog.DISK_USAGE, 45_000L, context).toLegacyString()
                 "Disk usage on ${target.hostname}:\n$duOut"
             }
             "Reboot Node" -> {

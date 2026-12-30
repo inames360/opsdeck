@@ -223,53 +223,112 @@ object SshCommandCatalog {
         """.trimIndent()
     }
 
-    const val XRAY_LOGS: String =
-        "CN=$( (sudo -n docker ps -q --filter name=xray 2>/dev/null || docker ps -q --filter name=xray 2>/dev/null) | head -n1); if [ -n \"\$CN\" ]; then sudo -n docker logs --tail 60 \"\$CN\" 2>&1 || docker logs --tail 60 \"\$CN\" 2>&1; else sudo -n journalctl -u xray -n 60 --no-pager 2>&1; fi"
+    /** Many small systems have only root and no sudo. There `sudo -n x` runs x itself. */
+    private const val ROOT_WITHOUT_SUDO =
+        "[ \"\$(id -u)\" = 0 ] && ! command -v sudo >/dev/null 2>&1 && sudo() { shift; \"\$@\"; }; "
 
-    const val RESTART_XRAY: String =
-        "CN=$( (sudo -n docker ps -q --filter name=xray 2>/dev/null || docker ps -q --filter name=xray 2>/dev/null) | head -n1); if [ -n \"\$CN\" ]; then sudo -n docker restart \"\$CN\" 2>&1 || docker restart \"\$CN\" 2>&1; else sudo -n systemctl restart xray 2>&1 && sudo -n systemctl is-active xray; fi"
+    /**
+     * Finds the container of the service `NAME` into `CN`, by its name or image, because Compose calls it
+     * for example `litellm-litellm-1`. A running one comes first, a database, an exporter or a web page beside it never counts
+     * (`open-webui:ollama` has Ollama inside).
+     * `CN` stays empty when the service is a system service instead. `ASKED` is empty when Docker did not answer.
+     */
+    private const val FIND_SERVICE =
+        ROOT_WITHOUT_SUDO +
+            "dk() { if [ -n \"\$AS\" ]; then sudo -n docker \"\$@\"; else docker \"\$@\"; fi; }; " +
+            "AS=; ASKED=; if sudo -n docker ps -q >/dev/null 2>&1; then AS=1; ASKED=1; elif docker ps -q >/dev/null 2>&1; then ASKED=1; fi; " +
+            "CN=\$(dk ps -a --format '{{.Names}}|{{.Image}}|{{.Status}}' 2>/dev/null | awk -F'|' -v n=\"\$NAME\" '{ " +
+            "split(\$1, a, \",\"); c = tolower(a[1]); i = tolower(\$2); b = index(i, \":\" n) > 0; " +
+            "if (!b && (c \" \" i) ~ /exporter|postgres|mysql|mariadb|mongo|redis|webui|[-_]db([-_ ]|\$)/) next; " +
+            "sub(/^.*\\//, \"\", i); sub(/[:@].*\$/, \"\", i); " +
+            "same = (b || c == n || c ~ (\"[-_]\" n \"[-_][0-9]+\$\") || index(i, n) > 0); if (!same && index(c, n) == 0) next; " +
+            "s = 1 + (same ? 10 : 0) + (\$3 ~ /^Up/ ? 4 : 0) + (c == n ? 1 : 0); " +
+            "if (s > best) { best = s; r = (s > 14 ? \"+\" : \"\") a[1] } } END { print r }'); " +
+            "UNIT=\$(systemctl is-active \"\$NAME\" 2>/dev/null); " +
+            "case \"\$CN\" in +*) CN=\${CN#+};; ?*) case \"\$UNIT\" in active|activating|reloading|failed) CN=;; esac;; esac; "
 
-    const val RESTART_LITELLM: String =
-        "sudo -n docker restart litellm 2>/dev/null || sudo -n systemctl restart litellm 2>/dev/null || docker restart litellm 2>/dev/null || systemctl restart litellm"
+    private const val DOCKER_NOTE =
+        "[ -n \"\$ASKED\" ] || [ \"\$UNIT\" = active ] || ! command -v docker >/dev/null 2>&1 || echo 'Docker did not answer. This login may not be allowed to use it.'; "
 
-    const val RESTART_OLLAMA: String =
-        "sudo -n systemctl restart ollama 2>/dev/null || sudo -n docker restart ollama 2>/dev/null || systemctl restart ollama 2>/dev/null || docker restart ollama"
+    private const val SERVICE_LOGS =
+        FIND_SERVICE +
+            "if [ -n \"\$CN\" ]; then dk logs --tail \"\$N\" \"\$CN\" 2>&1; else " + DOCKER_NOTE +
+            "sudo -n journalctl -u \"\$NAME\" -n \"\$N\" --no-pager 2>/dev/null || journalctl -u \"\$NAME\" -n \"\$N\" --no-pager 2>&1; fi"
+
+    private const val RESTART_SERVICE =
+        FIND_SERVICE +
+            "if [ -n \"\$CN\" ]; then dk restart \"\$CN\" 2>&1; else " + DOCKER_NOTE +
+            "{ sudo -n systemctl restart \"\$NAME\" 2>&1 || { [ \"\$(id -u)\" != 0 ] && systemctl restart \"\$NAME\" 2>&1; }; } && systemctl is-active \"\$NAME\"; fi"
+
+    /** Sets `ST`. "unknown" when neither Docker nor systemd could say it. */
+    private const val SERVICE_STATE =
+        FIND_SERVICE +
+            "if [ \"\$UNIT\" = active ]; then ST=active; " +
+            "elif [ -n \"\$CN\" ]; then ST=\$(dk inspect -f '{{.State.Status}}' \"\$CN\" 2>/dev/null); ST=\${ST:-unknown}; " +
+            "elif [ \"\$UNIT\" = failed ] || [ -n \"\$ASKED\" ]; then ST=stopped; " +
+            "elif [ -z \"\$UNIT\" ] || command -v docker >/dev/null 2>&1; then ST=unknown; else ST=stopped; fi; "
+
+    const val XRAY_LOGS: String = "NAME=xray; N=60; " + SERVICE_LOGS
+
+    const val RESTART_XRAY: String = "NAME=xray; " + RESTART_SERVICE
+
+    const val RESTART_LITELLM: String = "NAME=litellm; " + RESTART_SERVICE
+
+    const val RESTART_OLLAMA: String = "NAME=ollama; " + RESTART_SERVICE
+
+    /** Prints `AI_STATUS|<service>|<state>` for LiteLLM and Ollama. */
+    const val AI_STATUS: String =
+        "NAME=litellm; " + SERVICE_STATE + "echo \"AI_STATUS|LiteLLM|\$ST\"; " +
+            "NAME=ollama; " + SERVICE_STATE + "echo \"AI_STATUS|Ollama|\$ST\""
 
     const val CERT_STATUS: String =
-        "sudo -n certbot certificates 2>&1 || certbot certificates 2>&1 || echo 'certbot not available'"
+        ROOT_WITHOUT_SUDO + "sudo -n certbot certificates 2>&1 || certbot certificates 2>&1 || echo 'certbot not available'"
 
     const val RENEW_CERTS: String =
-        "sudo -n certbot renew --no-random-sleep-on-renew 2>&1 || { echo 'certbot renew failed (needs passwordless sudo)'; false; }"
+        ROOT_WITHOUT_SUDO + "sudo -n certbot renew --no-random-sleep-on-renew 2>&1 || { " +
+            "if sudo -n true 2>/dev/null; then echo 'certbot renew failed'; else echo 'certbot renew failed (needs passwordless sudo)'; fi; false; }"
 
     const val CLEAR_KERNEL_CACHE: String =
         "sudo -n sync && sudo -n sysctl -w vm.drop_caches=3 || (sync && sysctl -w vm.drop_caches=3)"
 
+    /** `du` stops after 35 seconds, before the task runs into its own time limit and loses everything it printed. */
     const val DISK_USAGE: String =
-        "df -h / 2>/dev/null; echo; (sudo -n du -xh / --max-depth=1 2>/dev/null || du -xh ~ --max-depth=1 2>/dev/null) | sort -rh | head -n 8"
+        ROOT_WITHOUT_SUDO +
+            "df -h / 2>/dev/null; echo; " +
+            "S='if command -v timeout >/dev/null 2>&1; then exec timeout 35 du -xh -d 1 \"\$1\"; else exec du -xh -d 1 \"\$1\"; fi'; " +
+            "if sudo -n true 2>/dev/null; then OUT=\$(sudo -n sh -c \"\$S\" _ / 2>/dev/null); else OUT=\$(sh -c \"\$S\" _ ~ 2>/dev/null); fi; RC=\$?; " +
+            "printf '%s\\n' \"\$OUT\" | sort -rh | head -n 8; " +
+            "case \"\$RC\" in 124|143) echo 'Stopped after 35 seconds, so this list is not complete.';; esac"
 
     /** `ufw reload` also succeeds when ufw is off and nothing was loaded, so its text decides. */
     const val RELOAD_UFW: String =
-        "OUT=$(LC_ALL=C sudo -n ufw reload 2>&1); RC=$?; echo \"\$OUT\"; case \"\$OUT\" in *'not enabled'*) RC=1;; esac; [ \"\$RC\" -eq 0 ]"
+        ROOT_WITHOUT_SUDO +
+            "OUT=\$(export LC_ALL=C; sudo -n ufw reload 2>&1); RC=\$?; echo \"\$OUT\"; case \"\$OUT\" in *'not enabled'*) RC=1;; esac; [ \"\$RC\" -eq 0 ]"
+
+    /** The `ps` of small systems (busybox) cannot sort, their `top` does. */
+    private const val BUSY_PROCESSES =
+        "if OUT=\$(ps -eo pid,pcpu,pmem,comm --sort=-pcpu 2>/dev/null); then printf '%s\\n' \"\$OUT\" | head -n 6; else top -b -n 1 | head -n 12; fi"
 
     fun processesOrFailedUnits(isFailedServiceAlert: Boolean): String =
         if (isFailedServiceAlert) {
-            "systemctl --failed --no-pager 2>/dev/null | head -n 10 || ps -eo pid,pcpu,pmem,comm --sort=-pcpu | head -n 6"
+            "if OUT=\$(systemctl --failed --no-pager 2>/dev/null); then printf '%s\\n' \"\$OUT\" | head -n 10; " +
+                "else echo 'This system does not use systemd, so failed services cannot be listed. The busiest processes:'; $BUSY_PROCESSES; fi"
         } else {
-            "ps -eo pid,pcpu,pmem,comm --sort=-pcpu | head -n 6"
+            BUSY_PROCESSES
         }
 
     const val TAILSCALE_STATUS: String =
-        "tailscale status 2>/dev/null || sudo -n tailscale status 2>&1"
+        ROOT_WITHOUT_SUDO + "tailscale status 2>/dev/null || sudo -n tailscale status 2>&1"
 
     const val TAILSCALE_RELAY_STATUS: String =
-        "echo '=== TAILSCALE ==='; (tailscale status 2>/dev/null || sudo -n tailscale status 2>&1 | head -n 25); echo '=== DERP / EXIT ==='; (sudo -n docker ps --filter name=derp --format '{{.Names}} {{.Status}}' 2>/dev/null || true); tailscale netcheck 2>/dev/null | head -n 15 || true"
+        ROOT_WITHOUT_SUDO + "echo '=== TAILSCALE ==='; (tailscale status 2>/dev/null || sudo -n tailscale status 2>&1 | head -n 25); echo '=== DERP / EXIT ==='; (sudo -n docker ps --filter name=derp --format '{{.Names}} {{.Status}}' 2>/dev/null || true); tailscale netcheck 2>/dev/null | head -n 15 || true"
 
     const val UFW_STATUS: String =
-        "sudo -n ufw status verbose 2>/dev/null || sudo -n iptables -L -n --line-numbers 2>&1 | head -n 40"
+        ROOT_WITHOUT_SUDO +
+            "sudo -n ufw status verbose 2>/dev/null || { OUT=\$(sudo -n iptables -L -n --line-numbers 2>&1); RC=\$?; printf '%s\\n' \"\$OUT\" | head -n 40; [ \"\$RC\" -eq 0 ]; }"
 
     const val OLLAMA_MODELS: String =
-        "ollama list 2>/dev/null || sudo -n docker exec ollama ollama list 2>&1 || docker exec ollama ollama list 2>&1"
+        "ollama list 2>/dev/null || { NAME=ollama; " + FIND_SERVICE + "if [ -n \"\$CN\" ]; then dk exec \"\$CN\" ollama list 2>&1; else " + DOCKER_NOTE + "ollama list 2>&1; fi; }"
 
-    const val LITELLM_LOGS: String =
-        "sudo -n docker logs --tail 50 litellm 2>&1 || docker logs --tail 50 litellm 2>&1 || sudo -n journalctl -u litellm -n 50 --no-pager 2>&1"
+    const val LITELLM_LOGS: String = "NAME=litellm; N=50; " + SERVICE_LOGS
 }

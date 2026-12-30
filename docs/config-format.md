@@ -52,7 +52,7 @@ Every section is `{ "version": <int>, "data": <payload> }` and can be imported o
 | `portForwardPresets` | 1 | `rules[]`: `label`, `remoteHost`, `remotePort`, `scheme`, `hostnames[]`, `roleKeywords[]`, `fallbackOnly` | – |
 | `regionRules` | 1 | `detect[]{region, ipPrefixes[], nameContains[]}`, `defaultRegion`, `regions[]{code, displayName, shortCode, ociRegion}`, `triageOrder[]`, `triagePrefixes[]{prefix, shortCode}`, `triageDefaultShortCode`, `domainHostAliases{}` | – |
 | `ssh.settings` | 1 | `routingMode` (`dual`/`public`/`tailscale`), `idleTimeoutMinutes`, `hasGlobalPrivateKey`*, `hasGlobalPassword`* | `ssh.credentials{privateKey, password, keyPassphrase}` |
-| `ssh.snippets` | 1 | `items[]`: `uuid`, `id`, `name`, `command`, `description`, `isDestructive` (custom snippets only) | – |
+| `ssh.snippets` | 1 | `items[]`: `uuid`, `id`, `name`, `command`, `description`, `isDestructive` (custom snippets only; an import ignores it, the app judges the command itself) | – |
 | `ssh.bookmarks` | 1 | `items[]`: `uuid`, `user`, `host`, `port` | – |
 | `ssh.startupCommands` | 1 | `commands{host: cmd}` (per-host command run when a terminal opens) | – |
 | `ssh.hostOverrides` | 1 | `items[]`: `hostname`, `authMode` | `ssh.hostOverrides{host: {privateKey, password, keyPassphrase}}` |
