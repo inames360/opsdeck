@@ -104,10 +104,10 @@ class SavedDataSafetyTest {
 
     @Test
     fun oneBrokenLoginDoesNotCostTheOthers() {
-        val text = """{"alpha":{"authMode":"PASSWORD","password":"one"},"bravo":["not a login"]}"""
+        val text = """{"alpha":{"authMode":"PASSWORD_ONLY","password":"one"},"bravo":["not a login"]}"""
         store("host_ssh_overrides_json", text)
         assertEquals(setOf("alpha"), prefs.loadHostSshOverrides().keys)
-        assertTrue(prefs.saveHostSshOverride("charlie", HostSshOverride(HostSshAuthMode.PASSWORD, password = "three")))
+        assertTrue(prefs.saveHostSshOverride("charlie", HostSshOverride(HostSshAuthMode.PASSWORD_ONLY, password = "three")))
         prefs.invalidateCaches()
         assertEquals("one", prefs.getHostSshOverride("alpha")?.password)
         assertEquals("three", prefs.getHostSshOverride("charlie")?.password)
