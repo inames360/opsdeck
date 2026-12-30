@@ -18,8 +18,6 @@ import java.util.concurrent.atomic.AtomicReference
  */
 object CloudflareDnsClient {
 
-    private val IPV4_REGEX = Regex("""^\d{1,3}(\.\d{1,3}){3}$""")
-
     private fun credentials(): Pair<String, String> {
         val ctx = SshRuntimeContext.appContext ?: return Pair("", "")
         val prefs = com.opsdeck.app.model.AppContainer.get(ctx).securityPreferences

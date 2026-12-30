@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Text
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -42,7 +41,6 @@ import androidx.compose.ui.unit.dp
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import com.opsdeck.app.ui.screens.ServerToolsSettings
-import com.opsdeck.app.model.SecurityPreferences
 import com.opsdeck.app.model.LockScope
 import com.opsdeck.app.model.AlertSeverity
 import com.opsdeck.app.model.FleetAlert
@@ -74,7 +72,6 @@ import com.opsdeck.app.work.FleetSyncWorker
 import com.opsdeck.app.work.FleetWorkScheduler
 import com.opsdeck.app.work.FleetWorkUiState
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private val PROCESS_TOKEN: String = java.util.UUID.randomUUID().toString()
@@ -284,7 +281,6 @@ fun MainScreen(
     }
 
     val consoleState = rememberFleetConsoleStateHolder(securityPrefs)
-    val dismissedAlertIds = consoleState.dismissedAlertIds
     fun persistDismissedAlerts() = consoleState.persistDismissedAlerts()
     val quickFixState = remember { QuickFixState() }
     fun snoozeIncidentForFourHours(id: String) = consoleState.snoozeIncidentForFourHours(id)
@@ -638,7 +634,6 @@ fun MainScreen(
                             if (!hidesLockedPages) MainScreenSettingsContent(
                                 context = context,
                                 scope = scope,
-                                securityPrefs = securityPrefs,
                                 isLockEnabled = isLockEnabled,
                                 themeMode = themeMode,
                                 liveRefreshSeconds = liveRefreshSeconds,

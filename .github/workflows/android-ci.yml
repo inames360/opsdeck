@@ -89,6 +89,10 @@ jobs:
       - name: Quality gate (0 !!, 0 GlobalScope/runBlocking, <=900 LOC)
         run: ./gradlew :app:verifyQualityGate --no-daemon --stacktrace
 
+      - name: No new unused code, no new functions that are far too long
+        if: ${{ !cancelled() }}
+        run: ./gradlew :app:detektPublicDebug :core:common:detektDebug :core:ssh:detektDebug :core:vpn:detektDebug --no-daemon --continue
+
       - name: Android Lint (public flavor)
         run: ./gradlew :app:lintPublicDebug --no-daemon --stacktrace
 
@@ -191,6 +195,11 @@ jobs:
 
       - name: Device tests (API 35 emulator)
         run: ./gradlew :app:ciEmulatorPublicDebugAndroidTest -Pandroid.testoptions.manageddevices.emulator.gpu=swiftshader_indirect --no-daemon --stacktrace
+
+      - name: Say which device test failed
+        if: failure()
+        run: |
+          find app/build/outputs/androidTest-results -name 'TEST-*.xml' -print0 | xargs -0 -r grep -h -B1 -A15 '<failure' | cut -c1-400 | head -200
 
       - name: Upload device test report
         if: failure()

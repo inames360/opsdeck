@@ -46,7 +46,6 @@ import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Widgets
 import androidx.compose.ui.graphics.vector.ImageVector
-import com.opsdeck.app.model.SecurityPreferences
 import com.opsdeck.app.ui.screens.ConfigScreen
 import com.opsdeck.app.ui.screens.ServerToolsSettings
 import com.opsdeck.app.ui.vpn.VpnPage
@@ -256,7 +255,6 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
 internal fun MainScreenSettingsContent(
     context: Context,
     scope: CoroutineScope,
-    securityPrefs: SecurityPreferences,
     isLockEnabled: Boolean,
     themeMode: ThemeMode,
     liveRefreshSeconds: Int,

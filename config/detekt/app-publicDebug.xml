@@ -1,0 +1,74 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>LongMethod:ActionsScreen.kt:@OptIn(ExperimentalMaterial3Api::class) @Composable fun ActionsScreen</ID>
+    <ID>LongMethod:AiHealthAndSslWorker.kt:AiHealthAndSslWorker$override suspend fun doWork: Result</ID>
+    <ID>LongMethod:Charts.kt:@Composable fun TimeSeriesChart</ID>
+    <ID>LongMethod:ConfigCloudReIpCard.kt:@Composable fun ConfigCloudReIpCard</ID>
+    <ID>LongMethod:ConfigDeviceBridge.kt:ConfigDeviceBridge$@Suppress("USELESS_ELVIS", "SENSELESS_COMPARISON") fun applySection: ApplyNote</ID>
+    <ID>LongMethod:ConfigExportImportCard.kt:@Composable internal fun ExportImportPage</ID>
+    <ID>LongMethod:ConfigScreen.kt:@Composable fun ConfigScreen</ID>
+    <ID>LongMethod:ConfigSshCredentialsCard.kt:@Composable internal fun SshSignInPage</ID>
+    <ID>LongMethod:ConfigTailscaleCard.kt:@Composable fun ConfigTailscaleCard</ID>
+    <ID>LongMethod:ConfigWorkManagerCard.kt:@Composable internal fun BackgroundCheckPage</ID>
+    <ID>LongMethod:ContainerLogsSheet.kt:@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class) @Composable fun LiveLogSheet</ID>
+    <ID>LongMethod:DashboardScreen.kt:@OptIn(ExperimentalMaterial3Api::class) @Composable fun DashboardScreen</ID>
+    <ID>LongMethod:DockerComposeCard.kt:@Composable fun DockerComposeCard</ID>
+    <ID>LongMethod:FleetDataRepository.kt:FleetDataRepository$suspend fun probeAndDetectHost: FleetNode</ID>
+    <ID>LongMethod:FleetDataRepository.kt:FleetDataRepository$suspend fun refreshNodeTelemetry: FleetNode</ID>
+    <ID>LongMethod:FleetHealthMonitor.kt:FleetHealthMonitor$fun generateAlerts: List&lt;FleetAlert&gt;</ID>
+    <ID>LongMethod:FleetScreen.kt:@Composable fun AddHostDialog</ID>
+    <ID>LongMethod:FleetScreen.kt:@OptIn(ExperimentalMaterial3Api::class) @Composable fun FleetScreen</ID>
+    <ID>LongMethod:FleetSyncWorker.kt:FleetSyncWorker$private suspend fun doWorkLocked: Result</ID>
+    <ID>LongMethod:GcpIpRotator.kt:GcpIpRotator$suspend fun rotateEphemeralPublicIp: Result&lt;CloudIpRotationResult&gt;</ID>
+    <ID>LongMethod:HealthAlertsSheet.kt:@Composable fun HealthAlertsSheet</ID>
+    <ID>LongMethod:HomeFastVpnCard.kt:@Composable fun HomeFastVpnCard</ID>
+    <ID>LongMethod:IncidentTriageEngine.kt:IncidentTriageEngine$fun rank: List&lt;TriageIncident&gt;</ID>
+    <ID>LongMethod:MainModalSheetsHost.kt:@Composable internal fun MainModalSheetsHost</ID>
+    <ID>LongMethod:MainScreen.kt:@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class) @Composable fun MainScreen</ID>
+    <ID>LongMethod:MetricsScreen.kt:@Composable fun MetricsScreen</ID>
+    <ID>LongMethod:MigrateIpDialog.kt:@Composable fun MigrateIpDialog</ID>
+    <ID>LongMethod:NetworkDiagnosticsSheet.kt:@Composable fun NetworkDiagnosticsSheet</ID>
+    <ID>LongMethod:NocConsoleDialog.kt:@Composable fun NocConsoleDialog</ID>
+    <ID>LongMethod:NocConsoleDialog.kt:@Composable private fun NocNodeRowCard</ID>
+    <ID>LongMethod:NodeDetailSheet.kt:@OptIn(ExperimentalMaterial3Api::class) @Composable fun NodeDetailSheet</ID>
+    <ID>LongMethod:NodeIpMigrationUseCase.kt:NodeIpMigrationUseCase$suspend fun execute: NodeMigrationResult</ID>
+    <ID>LongMethod:OpsDeckVpnService.kt:OpsDeckVpnService$private suspend fun startTunnel: Unit</ID>
+    <ID>LongMethod:QuickMaintenanceScreen.kt:@Composable fun QuickMaintenanceScreen</ID>
+    <ID>LongMethod:QuickMaintenanceScreen.kt:internal fun buildMaintenanceCatalog: List&lt;MaintenanceAction&gt;</ID>
+    <ID>LongMethod:RealitySniTesterDialog.kt:@Composable fun RealitySniTesterDialog</ID>
+    <ID>LongMethod:SafeLogWarningsCard.kt:@OptIn(ExperimentalLayoutApi::class) @Composable fun SafeLogWarningsCard</ID>
+    <ID>LongMethod:SecurityLockScreen.kt:@Composable fun SecurityLockScreen</ID>
+    <ID>LongMethod:ServiceHealthCard.kt:@Composable fun ServiceHealthCard</ID>
+    <ID>LongMethod:ServicesScreen.kt:@Composable fun ServicesScreen</ID>
+    <ID>LongMethod:SftpClient.kt:SftpClient$private suspend fun writeBytesInternal: SftpResult</ID>
+    <ID>LongMethod:SftpExplorerSheet.kt:@OptIn(ExperimentalMaterial3Api::class) @Composable fun SftpExplorerSheet</ID>
+    <ID>LongMethod:SshInteractiveShellController.kt:SshInteractiveShellController$suspend fun startInteractiveShell</ID>
+    <ID>LongMethod:TailscaleAclSheet.kt:@OptIn(ExperimentalMaterial3Api::class) @Composable fun TailscaleAclSheet</ID>
+    <ID>LongMethod:TerminalQuickConnectAndMux.kt:@Composable internal fun FreeSshQuickConnectDialog</ID>
+    <ID>LongMethod:VpnAutoSwitchCoordinator.kt:VpnAutoSwitchCoordinator$fun launchAutoSwitchLoop: Job</ID>
+    <ID>LongMethod:VpnHeroPowerCard.kt:@Composable fun VpnHeroPowerCard</ID>
+    <ID>LongMethod:VpnProfileEditorDialog.kt:@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class) @Composable fun VpnProfileEditorDialog</ID>
+    <ID>LongMethod:VpnRecoverySheet.kt:@Composable fun VpnRecoverySheet</ID>
+    <ID>LongMethod:VpnServerSwitchEngine.kt:VpnServerSwitchEngine$fun evaluateSwitchRule: SwitchDecision</ID>
+    <ID>LongMethod:VpnServerTestsCard.kt:@OptIn(ExperimentalLayoutApi::class) @Composable internal fun VpnServerTestsCard</ID>
+    <ID>LongMethod:VpnTrafficMonitor.kt:VpnTrafficMonitor$fun start: Job</ID>
+    <ID>LongMethod:VpnTunnelDialogs.kt:@Composable internal fun VpnTunnelOverlayDialogs</ID>
+    <ID>LongMethod:VpnTunnelSheet.kt:@Composable internal fun VpnControlPanel</ID>
+    <ID>LongParameterList:ActionsHostPickerBar.kt:@OptIn(ExperimentalMaterial3Api::class) @Composable internal fun ActionsHostPickerBar</ID>
+    <ID>LongParameterList:ConfigWorkManagerCard.kt:@Composable internal fun BackgroundCheckPage</ID>
+    <ID>LongParameterList:MainLockLifecycleEffect.kt:@Composable internal fun MainLockLifecycleEffect</ID>
+    <ID>LongParameterList:MainModalSheetsHost.kt:@Composable internal fun MainModalSheetsHost</ID>
+    <ID>LongParameterList:MainScreenChrome.kt:@OptIn(ExperimentalMaterial3Api::class) @Composable internal fun MainScreenTopBar</ID>
+    <ID>LongParameterList:MainScreenTabContent.kt:@Composable internal fun MainScreenSettingsContent</ID>
+    <ID>LongParameterList:MainScreenTabContent.kt:@Composable internal fun MainScreenTabContent</ID>
+    <ID>LongParameterList:MetricsScreenParts.kt:@Composable internal fun NodeSpeedCard</ID>
+    <ID>LongParameterList:NocConsoleDialog.kt:@Composable fun NocConsoleDialog</ID>
+    <ID>LongParameterList:VpnAddServerSheet.kt:@Composable internal fun VpnAddServerSheet</ID>
+    <ID>LongParameterList:VpnAutoSwitchCoordinator.kt:VpnAutoSwitchCoordinator</ID>
+    <ID>LongParameterList:VpnHomeCard.kt:@Composable internal fun VpnHomeCard</ID>
+    <ID>LongParameterList:VpnProfileEditorCdnCard.kt:@OptIn(ExperimentalLayoutApi::class) @Composable internal fun VpnProfileEditorCdnOverrideCard</ID>
+    <ID>LongParameterList:VpnTunnelDialogs.kt:@Composable internal fun VpnTunnelOverlayDialogs</ID>
+  </CurrentIssues>
+</SmellBaseline>

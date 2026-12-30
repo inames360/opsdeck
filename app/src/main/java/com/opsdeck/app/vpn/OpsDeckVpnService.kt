@@ -24,7 +24,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -492,7 +491,6 @@ class OpsDeckVpnService : VpnService() {
                     val verifyUrl = settings.probeTestUrl.ifBlank { VpnServerSwitchEngine.DEFAULT_PROBE_URL }
                     startPostConnectHealthCheck(
                         sessionId = sessionId,
-                        startId = startId,
                         profileId = profile.id,
                         profileName = profile.name,
                         testUrl = verifyUrl,
@@ -600,7 +598,6 @@ class OpsDeckVpnService : VpnService() {
 
     private fun startPostConnectHealthCheck(
         sessionId: Long,
-        startId: Int,
         profileId: String,
         profileName: String,
         testUrl: String,
@@ -610,7 +607,6 @@ class OpsDeckVpnService : VpnService() {
         reachabilityVerifyJob?.cancel()
         reachabilityVerifyJob = autoSwitchCoordinator.launchPostConnectHealthCheck(
             sessionId = sessionId,
-            startId = startId,
             profileId = profileId,
             profileName = profileName,
             testUrl = testUrl,

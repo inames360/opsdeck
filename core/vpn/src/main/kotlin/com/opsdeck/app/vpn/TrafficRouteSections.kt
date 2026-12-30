@@ -71,7 +71,7 @@ internal class TrafficRouteSections(
     val rules: List<TrafficRouteRule>,
     private val isControlled: Boolean = true,
     /** All other traffic goes direct, so the app tests that way too. */
-    private val restDirect: Boolean = false
+    restDirect: Boolean = false
 ) {
     private class ExitServer(val tag: String, val config: ParsedVlessConfig?)
 

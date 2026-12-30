@@ -35,8 +35,8 @@ internal fun FleetNode.isSameSshTarget(other: FleetNode): Boolean =
  */
 class PersistentTerminalSession(
     val sessionId: String = SshEngine.DEFAULT_SHELL_SESSION_ID,
-    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
-    private val mainDispatcher: CoroutineDispatcher = Dispatchers.Main.immediate
+    ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    mainDispatcher: CoroutineDispatcher = Dispatchers.Main.immediate
 ) {
     private val scope = CoroutineScope(SupervisorJob() + ioDispatcher)
     private val uiScope = CoroutineScope(SupervisorJob() + mainDispatcher)

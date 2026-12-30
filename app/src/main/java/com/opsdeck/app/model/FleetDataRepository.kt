@@ -1,6 +1,5 @@
 package com.opsdeck.app.model
 
-import com.google.gson.Gson
 import com.opsdeck.app.domain.HostStartupCommandPolicy
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
@@ -31,7 +30,6 @@ object FleetDataRepository {
     private val foregroundProbeSemaphore = Semaphore(MAX_CONCURRENT_FOREGROUND_PROBES)
 
     // Pre-compiled Regex patterns reused across telemetry and DNS probes
-    private val IPV4_REGEX = Regex("""\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}""")
     private val STRICT_IPV4_REGEX = Regex("""\d+\.\d+\.\d+\.\d+""")
     private val WHITESPACE_REGEX = Regex("\\s+")
     private val SERVER_NAME_REGEX = Regex("""[A-Za-z0-9]([A-Za-z0-9._-]*[A-Za-z0-9])?""")
@@ -649,8 +647,6 @@ object FleetDataRepository {
 
     internal fun sanitizeDecodedNode(raw: FleetNode?): FleetNode? =
         FleetTelemetryMerger.sanitizeDecodedNode(raw)
-
-    private fun <T : Any> T?.orDefault(default: T): T = this ?: default
 
     private val persistLock = ReentrantLock()
     private val persistMutex = Mutex()

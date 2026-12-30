@@ -155,7 +155,7 @@ object VpnServiceRuntimeSupport {
         isProxyOnly: Boolean,
         ownPorts: Set<Int> = emptySet()
     ): SessionProxyEndpoints {
-        val lanPorts = selectLanProxyPorts(allowLanProxy, isProxyOnly, ownPorts)
+        val lanPorts = selectLanProxyPorts(allowLanProxy, ownPorts)
         return when {
             isAdBlockOnly -> SessionProxyEndpoints(lanPorts, OpsDeckVpnService.LocalHttpProxyEndpoint(10809), 10808)
             isProxyOnly && lanPorts.isActive -> SessionProxyEndpoints(
@@ -177,7 +177,7 @@ object VpnServiceRuntimeSupport {
     }
 
     /** Allocates LAN-exposed SOCKS5/HTTP ports when sharing VPN to hotspot/LAN devices. */
-    internal fun selectLanProxyPorts(allowLanProxy: Boolean, isProxyOnly: Boolean, ownPorts: Set<Int> = emptySet()): LanProxyPorts {
+    internal fun selectLanProxyPorts(allowLanProxy: Boolean, ownPorts: Set<Int> = emptySet()): LanProxyPorts {
         if (!allowLanProxy) return LanProxyPorts()
         val wildcard = InetAddress.getByName("0.0.0.0")
         val socksPort = if (10808 in ownPorts || canBindPort(wildcard, 10808)) 10808 else pickFreePort(wildcard, emptySet(), 10818)

@@ -76,7 +76,6 @@ class Rc4VpnBatteryLoopTest {
             trackProbeExit = { probes.decrementAndGet() },
             onRequestImmediateCheck = {},
             onSwitchToProfile = { _, _, _ -> },
-            onManualLockUnreachable = { _, _, _, _ -> },
             clock = { base + testScheduler.currentTime },
             loadSettings = { settings }
         )

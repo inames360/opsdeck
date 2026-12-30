@@ -112,8 +112,7 @@ internal fun MainModalSheetsHost(
             onCopyText = { onCopyText(it, "Node Detail") },
             onNodeUpdated = onUpdateNode,
             onOpenSshTerminal = onLaunchTerminal,
-            onRemoveCustomNode = onRemoveCustomHost,
-            actionScope = scope
+            onRemoveCustomNode = onRemoveCustomHost
         )
     }
 

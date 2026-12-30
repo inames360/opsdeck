@@ -67,9 +67,6 @@ object SshEngine {
 
     internal const val CONNECT_TIMEOUT_MS = 10_000
 
-    /** Pre-compiled OSC window-title regex so interactive PTY output never recompiles Regex per chunk. */
-    private val OSC_SEQUENCE_REGEX = Regex("\\x1B\\][^\\x07\\x1B]*(?:\\x07|\\x1B\\\\)")
-
     /** Shared read-only zeroed 128 KB payload buffer for upload speed tests to avoid per-test heap allocation. */
 
     internal const val MAX_RTT_ENTRIES = 64
@@ -294,7 +291,6 @@ object SshEngine {
         channelRoundTripMs[key] = ms
     }
 
-    private const val PTY_OPEN_TIMEOUT_MS = 8_000
     internal const val PTY_HEARTBEAT_INTERVAL_MS = 45_000L
     internal const val MAX_PTY_RECONNECT_ATTEMPTS = 5
 

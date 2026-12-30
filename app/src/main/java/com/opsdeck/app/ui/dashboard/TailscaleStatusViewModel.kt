@@ -19,6 +19,7 @@ import com.opsdeck.app.vpn.OpsDeckVpnService
 import com.opsdeck.app.vpn.VpnConnectionState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.consumeEach
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
@@ -100,7 +101,7 @@ class TailscaleStatusViewModel(
         var peersNote = ""
         var peersFetchedAtMs = 0L
         try {
-            for (tick in ticks) {
+            ticks.consumeEach {
                 val runtimeState = OpsDeckVpnService.state.value.state
                 val opsDeckActive = runtimeState == VpnConnectionState.CONNECTED || runtimeState == VpnConnectionState.CONNECTING
                 val local = withContext(Dispatchers.IO) { TailscaleLocalDetector.read(app, opsDeckActive) }

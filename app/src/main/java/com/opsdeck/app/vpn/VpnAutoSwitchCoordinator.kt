@@ -37,7 +37,6 @@ internal class VpnAutoSwitchCoordinator(
     private val trackProbeExit: () -> Unit,
     private val onRequestImmediateCheck: () -> Unit,
     private val onSwitchToProfile: (sessionId: Long, targetProfileId: String, reason: String) -> Unit,
-    private val onManualLockUnreachable: suspend (sessionId: Long, startId: Int, profileName: String, checkedAt: Long) -> Unit = { _, _, _, _ -> },
     /** Wall clock for interval bookkeeping (injectable so the loop can run on virtual time in tests). */
     private val clock: () -> Long = System::currentTimeMillis,
     /** Settings source; defaults to the app's SecurityPreferences. */
@@ -726,7 +725,6 @@ internal class VpnAutoSwitchCoordinator(
      */
     fun launchPostConnectHealthCheck(
         sessionId: Long,
-        startId: Int,
         profileId: String,
         profileName: String,
         testUrl: String,

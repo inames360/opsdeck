@@ -11,7 +11,7 @@ import com.google.gson.JsonPrimitive
  */
 internal class VpnRoutePlan(
     serverAddresses: List<String>,
-    private val routingMode: VpnRoutingMode,
+    routingMode: VpnRoutingMode,
     bypassGeoIpCountries: List<String>,
     private val hasGeoData: Boolean,
     private val hasGeoIpData: Boolean,

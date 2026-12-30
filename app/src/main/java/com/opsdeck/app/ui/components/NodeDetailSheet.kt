@@ -21,7 +21,6 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.PublishedWithChanges
 import androidx.compose.material.icons.filled.QrCode2
@@ -44,7 +43,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -67,7 +65,6 @@ import com.opsdeck.app.vpn.RealitySniServerUpdater
 import com.opsdeck.app.ui.theme.AppColors
 import com.opsdeck.app.ui.theme.AppTextStyles
 import com.opsdeck.app.ui.theme.Spacing
-import kotlinx.coroutines.CoroutineScope
 
 private data class PendingMaintenance(val label: String, val command: String, val successMessage: String, val warning: String)
 
@@ -81,15 +78,11 @@ fun NodeDetailSheet(
     onOpenSshTerminal: ((FleetNode) -> Unit)? = null,
     history: List<MetricSample> = emptyList(),
     onRemoveCustomNode: ((FleetNode) -> Unit)? = null,
-    // Long-lived scope from the caller so refreshes and maintenance actions survive the sheet closing
-    actionScope: CoroutineScope? = null,
     nodeDetailViewModel: NodeDetailViewModel = viewModel()
 ) {
     if (node == null) return
 
     val context = LocalContext.current
-    val sheetScope = rememberCoroutineScope()
-    val scope = actionScope ?: sheetScope
     val banner = rememberErrorBoundary()
     val messenger = LocalAppMessenger.current
     val scrollState = rememberScrollState()
