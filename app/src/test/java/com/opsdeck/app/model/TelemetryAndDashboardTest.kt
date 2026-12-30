@@ -1,5 +1,6 @@
 package com.opsdeck.app.model
 
+import com.opsdeck.app.ops.AlertSeverity
 import com.opsdeck.app.ui.components.StatusLevel
 import com.opsdeck.app.ui.components.compactUptime
 import com.opsdeck.app.ui.components.formatAxisValue
