@@ -12,8 +12,14 @@ internal class ConnectionInfo(
     val settings: VpnSettings,
     val adBlockOn: Boolean,
     val hasTun: Boolean,
-    val isAdBlockOnly: Boolean
-)
+    val isAdBlockOnly: Boolean,
+    /** What is shown about it at the start. */
+    val shown: VpnRuntimeSnapshot
+) {
+    /** The same core with another main server. */
+    fun movedTo(next: VpnProfile, now: VpnSettings, snapshot: VpnRuntimeSnapshot) =
+        ConnectionInfo(snapshot.sessionId, next, now, adBlockOn, hasTun, isAdBlockOnly, snapshot)
+}
 
 /** The interface and the core of the connection, and everything that runs beside them. */
 internal class TunnelConnection(
@@ -29,7 +35,8 @@ internal class TunnelConnection(
     var ports: Set<Int> = emptySet()
 
     @Volatile
-    private var info: ConnectionInfo? = null
+    var info: ConnectionInfo? = null
+        private set
 
     @Volatile
     private var metricsJob: Job? = null
@@ -40,10 +47,10 @@ internal class TunnelConnection(
     @Volatile
     private var firstTestJob: Job? = null
 
-    /** The core of [started] runs: watches its traffic, its network and its server. */
-    fun startChecks(started: ConnectionInfo) {
+    /** The core of [started] runs: watches its traffic, its network and its server. [isNewCore] false: only the server changed. */
+    fun startChecks(started: ConnectionInfo, isNewCore: Boolean = true) {
         info = started
-        network.start()
+        if (isNewCore) network.start()
         startMetrics(started)
         if (started.isAdBlockOnly) return
         startCheckLoop(started)
@@ -113,6 +120,7 @@ internal class TunnelConnection(
         metricsJob = null
         if (async) XrayCoreBridge.stopAsync() else XrayCoreBridge.stop()
         OpsDeckVpnService.activeLocalHttpProxy = OpsDeckVpnService.LocalHttpProxyEndpoint(10809)
+        MainServerSwitch.loaded = null
     }
 
     fun end(async: Boolean = false) {

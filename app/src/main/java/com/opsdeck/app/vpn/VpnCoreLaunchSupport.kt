@@ -91,12 +91,12 @@ internal object VpnCoreLaunchSupport {
     private val REFUSED_ROUTE_SERVER = Regex("outbound config with tag (${TrafficRouteTags.PREFIX}s-[0-9a-f]{8})")
 
     /**
-     * The outbound of the route server that [error] of the core names, or null when it is about something else. The core
-     * refuses the whole configuration for one server, so such a one is left out, or a bad backup would keep the VPN off.
+     * The outbound of the server that [error] of the core names, or null when it is about something else. The core refuses
+     * the whole configuration for one server, so such a one is left out, or a bad backup would keep the VPN off.
      */
-    fun refusedRouteServer(routes: List<TrafficRouteRule>, error: Throwable?): String? =
+    fun refusedRouteServer(routes: List<TrafficRouteRule>, error: Throwable?, standby: List<RouteServer> = emptyList()): String? =
         REFUSED_ROUTE_SERVER.find(error?.message.orEmpty())?.groupValues?.get(1)
-            ?.takeIf { tag -> routes.any { route -> (route.exit as? RouteExit.Servers)?.servers.orEmpty().any { it.tag == tag } } }
+            ?.takeIf { tag -> (standby + routes.flatMap { (it.exit as? RouteExit.Servers)?.servers.orEmpty() }).any { it.tag == tag } }
 
     fun withoutServer(routes: List<TrafficRouteRule>, tag: String): List<TrafficRouteRule> = routes.map { route ->
         val exit = route.exit
@@ -104,21 +104,21 @@ internal object VpnCoreLaunchSupport {
     }
 
     /**
-     * Starts the core, again without a server of a route each time it refuses one. The core reads all outbounds before it
-     * touches the interface, so that one can be used again. Returns the routes it runs with too.
+     * Starts the core, again without a server of a route or a backup each time it refuses one. The core reads all
+     * outbounds before it touches the interface, so that one can be used again. Returns the servers it runs with too.
      */
     suspend fun startWithoutRefusedServers(
-        routes: List<TrafficRouteRule>,
+        servers: LoadedServers,
         profiles: List<VpnProfile>,
-        start: suspend (List<TrafficRouteRule>) -> Result<Unit>
-    ): Pair<Result<Unit>, List<TrafficRouteRule>> {
-        var current = routes
+        start: suspend (LoadedServers) -> Result<Unit>
+    ): Pair<Result<Unit>, LoadedServers> {
+        var current = servers
         while (true) {
             val result = start(current)
-            val refused = refusedRouteServer(current, result.exceptionOrNull())
+            val refused = refusedRouteServer(current.routes, result.exceptionOrNull(), current.standby)
             if (refused == null || !currentCoroutineContext().isActive) return result to current
-            current = withoutServer(current, refused)
-            SafeLog.w("VpnCoreLaunchSupport", "Left out a server of a route: ${result.exceptionOrNull()?.message}")
+            current = current.without(refused)
+            SafeLog.w("VpnCoreLaunchSupport", "Left out a server: ${result.exceptionOrNull()?.message}")
             val name = profiles.find { TrafficRouteTags.serverTag(it.id) == refused }?.name.orEmpty()
             VpnEventTimeline.record(VpnEventKind.ERROR, name, "Xray refuses the settings of this server, going on without it")
         }
