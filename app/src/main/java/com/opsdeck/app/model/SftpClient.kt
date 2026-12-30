@@ -330,13 +330,17 @@ object SftpClient {
                     }
                     if (!isStagedBySftp) {
                         if (channel.isConnected) return@withSessionRetryTimeout if (mayWriteDirectly) putDirectly() else false
-                        val b64 = Base64Compat.encodeToString(payload)
-                        val stageRes = SshEngine.executeCommandTyped(
-                            node = node,
-                            command = "umask 077 && printf '%s' '$b64' | base64 -d > '$tempPath'",
-                            timeoutMs = 4000L,
-                            context = context
-                        )
+                        val stageRes = if (payload.size > MAX_INLINE_BYTES) {
+                            SftpTransfers.sendToCommand(node, session, "umask 077 && cat > '$tempPath'", payload)
+                        } else {
+                            val b64 = Base64Compat.encodeToString(payload)
+                            SshEngine.executeCommandTyped(
+                                node = node,
+                                command = "umask 077 && printf '%s' '$b64' | base64 -d > '$tempPath'",
+                                timeoutMs = 4000L,
+                                context = context
+                            )
+                        }
                         if (!stageRes.isSuccess) {
                             error = stageRes.failureReason("Failed to stage temporary file in /tmp")
                             return@withSessionRetryTimeout false
@@ -410,11 +414,14 @@ object SftpClient {
         }
     }
 
+    /** Linux takes no argument of a command above 128 KB, and base64 needs a third more than the file. */
+    private const val MAX_INLINE_BYTES = 64 * 1024
+
     internal enum class StagedCopy { DONE, FAILED, NO_SHELL }
 
     private const val STAGED_COPY_TIMEOUT_MS = 8_000L
-    private const val COPY_DONE = "od_copy_done"
-    private const val COPY_FAILED = "od_copy_failed"
+    internal const val COPY_DONE = "od_copy_done"
+    internal const val COPY_FAILED = "od_copy_failed"
     private const val DISK_FULL = "Not enough free space on the server. Nothing was saved."
 
     /**

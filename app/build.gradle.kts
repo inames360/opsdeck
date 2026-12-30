@@ -190,6 +190,7 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation(libs.sshd.core)
     testImplementation(libs.sshd.mina)
+    testImplementation(libs.sshd.sftp)
     testImplementation(libs.eddsa)
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(composeBom)
