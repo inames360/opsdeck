@@ -98,7 +98,7 @@ object RealNetworkProbeEngine {
             if (routeType.contains("Tailscale", ignoreCase = true)) {
                 node.tailscaleIp.ifBlank { node.publicIp }
             } else {
-                node.publicIp.ifBlank { node.tailscaleIp }
+                node.knownPublicIp.ifBlank { node.publicIp }.ifBlank { node.tailscaleIp }
             }
         }
         if (isLocalOrPrivateLanIp(checkIp)) return 1L
@@ -664,6 +664,15 @@ object RealNetworkProbeEngine {
         )
     }
 
+    internal const val NO_ROUTE_ANSWER = "No answer on the way to this address."
+
+    /**
+     * The only stop when no router answered but the server itself did over TCP. How many routers lie in between is
+     * unknown, so it has the number 0. Null when the server did not answer either.
+     */
+    internal fun directTcpHop(target: String, resolvedIp: String, isOpen: Boolean, rttMs: Long): TracerouteHop? =
+        if (isOpen) TracerouteHop(hopNumber = 0, ip = resolvedIp, hostname = target, rttMs = rttMs.coerceAtLeast(0L).toInt(), isTarget = true) else null
+
     suspend fun probeTraceroute(targetIp: String): Pair<List<TracerouteHop>, String?> = withContext(Dispatchers.IO) {
         val cleanTarget = targetIp.trim()
         if (cleanTarget.isBlank()) return@withContext Pair(emptyList(), "Invalid target host")
@@ -700,19 +709,14 @@ object RealNetworkProbeEngine {
 
         if (hops.isEmpty()) {
             val (isOpen, tcpRtt, _) = probeTcpHandshake(resolvedTarget, 443, 2000)
-            // Never fabricate a phantom 25ms fallback when TCP 443 is unreachable; report 0 for unmeasured fallback hop
-            val rtt = if (isOpen && tcpRtt > 0) tcpRtt.toInt() else 0
-            hops.add(
-                TracerouteHop(
-                    hopNumber = 1,
-                    ip = resolvedTarget,
-                    hostname = cleanTarget,
-                    rttMs = rtt,
-                    isTarget = true
-                )
-            )
-            if (fallbackNotice == null) {
-                fallbackNotice = "Raw ICMP TTL probing restricted on Android SDK 34+. Displaying direct TCP handshake route."
+            val directHop = directTcpHop(cleanTarget, resolvedTarget, isOpen, tcpRtt)
+            if (directHop == null) {
+                fallbackNotice = NO_ROUTE_ANSWER
+            } else {
+                hops.add(directHop)
+                if (fallbackNotice == null) {
+                    fallbackNotice = "Raw ICMP TTL probing restricted on Android SDK 34+. Displaying direct TCP handshake route."
+                }
             }
         }
 
