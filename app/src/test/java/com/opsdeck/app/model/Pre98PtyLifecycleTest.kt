@@ -50,7 +50,7 @@ class Pre98PtyLifecycleTest {
         val s = src("app/src/main/java/com/opsdeck/app/model/SshConnectionManager.kt")
         assertTrue(s.contains("ptyLeases"))
         assertFalse(s.contains("activePtyShells"))
-        assertTrue(s.contains("PTY_RECOVERY_BUDGET"))
+        assertTrue(s.contains("isPtyRecovery"))
     }
 
     @Test
