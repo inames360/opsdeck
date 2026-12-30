@@ -67,7 +67,8 @@ class Pre67GoldenConfigFixtureMatrixTest {
         val parsedV2 = ConfigParser.parse(exportedV2).envelope
         assertEquals(2, parsedV2.schemaVersion)
         val nodeItem = parsedV2.sectionData("fleet.nodes")?.asJsonObject?.getAsJsonArray("items")?.get(0)?.asJsonObject
-        assertEquals(StableIds.forNode("v1-alpha"), nodeItem?.get("uuid")?.asString)
+        val id = nodeItem?.get("uuid")?.asString.orEmpty()
+        assertTrue("an old file has no ID for the node, so it got one here", StableIds.isUuid(id) && id != StableIds.forNode("v1-alpha"))
         assertEquals("dual", parsedV2.sectionData("ssh.settings")?.asJsonObject?.get("routingMode")?.asString)
         assertEquals(45, parsedV2.sectionData("ssh.settings")?.asJsonObject?.get("idleTimeoutMinutes")?.asInt)
         assertEquals("LIGHT", parsedV2.sectionData("ui")?.asJsonObject?.get("themeMode")?.asString)

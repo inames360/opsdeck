@@ -5,6 +5,7 @@ import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import com.opsdeck.app.domain.HostStartupCommandPolicy
 import com.opsdeck.app.model.LockScope
+import com.opsdeck.app.model.NodeImportPlan
 import com.opsdeck.app.vpn.VpnSubscriptionImporter
 
 /**
@@ -28,6 +29,7 @@ internal object ConfigImportPlanner {
         secrets: ConfigSecretsPayload?,
         deviceVpnUris: Map<String, String>
     ): Outcome {
+        if (section == ConfigSection.FLEET_NODES) return Outcome(nodes(current.asJsonObject, incoming.asJsonObject, mode), secrets)
         if (section != ConfigSection.VPN) {
             val data = if (mode == ImportMode.REPLACE) incoming.deepCopy() else ConfigJsonMerge.merge(current, incoming)
             return Outcome(data, secrets)
@@ -43,6 +45,37 @@ internal object ConfigImportPlanner {
         val merged = ConfigJsonMerge.merge(current, renamed.data).asJsonObject
         merged.add("settings", mergeVpnSettings(deviceSettings, renamed.data.asJsonObject.obj("settings")))
         return Outcome(merged, renamed.secrets)
+    }
+
+    /** Each node of the file takes the place of the one that it is here. Every item gets the `uuid` that is its ID from now on. */
+    private fun nodes(current: JsonObject, incoming: JsonObject, mode: ImportMode): JsonObject {
+        val isReplaced = mode == ImportMode.REPLACE
+        if (!incoming.has("items")) return (if (isReplaced) incoming.deepCopy() else ConfigJsonMerge.merge(current, incoming)).asJsonObject
+        fun known(item: JsonObject) = NodeImportPlan.Known(
+            item.string("uuid").orEmpty(), item.string("hostname").orEmpty(), isBuiltIn = item.get("builtIn")?.takeIf { it.isJsonPrimitive }?.asBoolean == true
+        )
+        val here = current.items("items")
+        val file = incoming.items("items")
+        val plan = NodeImportPlan.of(here.map(::known), file.map(::known))
+        val arrivals = file.mapIndexed { i, item ->
+            item.deepCopy().apply {
+                addProperty("uuid", plan.arrivals[i].id)
+                addProperty("hostname", plan.arrivals[i].name)
+            }
+        }
+        fun withoutItems(data: JsonObject) = data.deepCopy().apply { remove("items") }
+        val out = if (isReplaced) withoutItems(incoming) else ConfigJsonMerge.merge(withoutItems(current), withoutItems(incoming)).asJsonObject
+        val placeInFile = plan.arrivals.withIndex().filter { it.value.known != null }.associate { it.value.known to it.index }
+        out.add("items", JsonArray().apply {
+            if (!isReplaced) {
+                here.forEachIndexed { i, item ->
+                    val arrival = placeInFile[i]?.let(arrivals::get)
+                    add(arrival ?: item.deepCopy().also { copy -> plan.moved[i]?.let { copy.addProperty("hostname", it) } })
+                }
+            }
+            arrivals.forEachIndexed { i, item -> if (isReplaced || plan.arrivals[i].known == null) add(item) }
+        })
+        return out
     }
 
     private fun overlay(base: JsonObject, over: JsonObject): JsonObject = base.deepCopy().also { out ->

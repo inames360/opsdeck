@@ -8,6 +8,8 @@ import com.opsdeck.app.model.AppContainer
 import com.opsdeck.app.model.CustomNodeStore
 import com.opsdeck.app.model.FleetDataRepository
 import com.opsdeck.app.model.FleetNode
+import com.opsdeck.app.model.NodeData
+import com.opsdeck.app.model.NodeIndex
 import com.opsdeck.app.model.SecurityPreferences
 import com.opsdeck.app.model.SshAdHocBookmarkStore
 import com.opsdeck.app.model.SshSnippetStore
@@ -31,7 +33,6 @@ class ConfigDeviceBridge internal constructor(context: Context) {
         prefs.getConfigValue(KEY_IDS)?.let { raw -> runCatching { ConfigJson.compact.fromJson<Map<String, String>>(raw, idType) }.getOrNull() }
             .orEmpty().toMutableMap()
 
-    private fun nodeUuid(ids: Map<String, String>, host: String) = ids["node:" + host.lowercase()] ?: StableIds.forNode(host)
     private fun bookmarkKey(user: String, host: String, port: Int) = "bookmark:" + "$user@$host:$port".lowercase()
 
     // ---------- export ----------
@@ -41,7 +42,7 @@ class ConfigDeviceBridge internal constructor(context: Context) {
             ConfigSection.FLEET_NODES -> {
                 val nodes = FleetDataRepository.loadSavedNodes(appContext)
                 catalog.nodes.copy(
-                    items = nodes.map { SectionMappers.nodeToItem(it, nodeUuid(ids, it.hostname), FleetDataRepository.isBuiltInNode(it.hostname)) }
+                    items = nodes.map { SectionMappers.nodeToItem(it, it.id, FleetDataRepository.isBuiltInNode(it.hostname)) }
                 )
             }
             ConfigSection.FLEET_DNS -> DnsSectionData(
@@ -122,32 +123,13 @@ class ConfigDeviceBridge internal constructor(context: Context) {
         return when (section) {
             ConfigSection.FLEET_NODES -> {
                 val d = decode(NodesSectionData::class.java)
-                val current = FleetDataRepository.loadSavedNodes(appContext).associateBy { it.hostname.lowercase() }
                 val items = (d.items ?: emptyList())
                     .filterNotNull()
                     .filter { !it.hostname.isNullOrBlank() }
                     .asReversed()
                     .distinctBy { it.hostname.trim().lowercase() }
                     .asReversed()
-                val nodes = items.map { item ->
-                    val dns = current[item.hostname.lowercase()]?.let(SectionMappers::nodeToDnsRecord)
-                    SectionMappers.itemToNode(item, dns, existing = null)
-                }
-                CustomNodeStore.update(prefs) { nodes }
-                val builtIn = items.filter { it.builtIn }
-                val builtInHosts = builtIn.map { it.hostname.lowercase() }.toSet()
-                writeCatalogFleet(
-                    CatalogFleet(
-                        nodes = d.copy(items = builtIn),
-                        dnsRecords = nodes.filter { it.hostname.lowercase() in builtInHosts }.map(SectionMappers::nodeToDnsRecord)
-                    )
-                )
-                val idMap = ids()
-                items.forEach { item ->
-                    val key = "node:" + item.hostname.lowercase()
-                    if (!item.uuid.isNullOrBlank() && item.uuid != StableIds.forNode(item.hostname)) idMap[key] = item.uuid else idMap.remove(key)
-                }
-                putConfig(KEY_IDS, gson.toJson(idMap))
+                applyNodes(d, items)
                 ApplyNote(section, items.size)
             }
             ConfigSection.FLEET_DNS -> {
@@ -157,8 +139,8 @@ class ConfigDeviceBridge internal constructor(context: Context) {
                 secrets?.dns?.cloudflareApiToken?.takeIf { it.isNotBlank() }?.let { prefs.cloudflareApiToken = it }
                 val byHost = (d.records ?: emptyList()).filterNotNull().filter { !it.hostname.isNullOrBlank() }.associateBy { it.hostname.lowercase() }
                 val nodes = FleetDataRepository.loadSavedNodes(appContext).map { n ->
-                    val clean = SectionMappers.itemToNode(SectionMappers.nodeToItem(n, "", false), SectionMappers.nodeToDnsRecord(n), null)
-                    byHost[n.hostname.lowercase()]?.let { r -> SectionMappers.itemToNode(SectionMappers.nodeToItem(n, "", false), r, null) } ?: clean
+                    val record = byHost[n.hostname.lowercase()] ?: SectionMappers.nodeToDnsRecord(n)
+                    SectionMappers.itemToNode(SectionMappers.nodeToItem(n, n.id, false), record, null)
                 }
                 CustomNodeStore.update(prefs) { nodes }
                 val fleet = readCatalogFleet()
@@ -307,6 +289,48 @@ class ConfigDeviceBridge internal constructor(context: Context) {
                 ApplyNote(section, 1)
             }
         }
+    }
+
+    /** What an applied node list changed about the nodes that were here, for [NodeData.applyTheRest]. */
+    internal var nodeChanges = NodeData.Changes()
+        private set
+
+    /** The `uuid` of each item is its ID, see [ConfigImportPlanner]. */
+    private fun applyNodes(data: NodesSectionData, items: List<NodeItem>) {
+        val before = FleetDataRepository.loadSavedNodes(appContext)
+        val index = NodeIndex(before)
+        val byName = before.associateBy { it.hostname.lowercase() }
+        val nodes = items.map { item ->
+            val new = SectionMappers.itemToNode(item, dns = null, existing = null)
+            val known = index.find(new) ?: byName[item.hostname.lowercase()] ?: return@map new
+            new.copy(cloudflareDns = known.cloudflareDns)
+        }
+        // The catalog of the file counts from here on, not the one that was there
+        CustomNodeStore.update(prefs, builtIn = emptyList()) { nodes }
+        val builtInHosts = items.filter { it.builtIn }.map { it.hostname.lowercase() }.toSet()
+        writeCatalogFleet(
+            CatalogFleet(
+                nodes = data.copy(items = items.filter { it.builtIn }),
+                dnsRecords = nodes.filter { it.hostname.lowercase() in builtInHosts }.map(SectionMappers::nodeToDnsRecord)
+            )
+        )
+        val ids = nodes.map { it.id }.toSet()
+        val newOwners = nodes.filter { index.find(it) != null }.associateBy { it.hostname.lowercase() }
+        nodes.forEach { node ->
+            val sameName = byName[node.hostname.lowercase()]
+            // The same server had another ID on the phone the file comes from
+            if (sameName != null && index.find(node) == null && sameName.id !in ids) NodeData.changeId(appContext, sameName.id, node.id)
+        }
+        nodeChanges = NodeData.Changes(
+            names = nodes.mapNotNull { node ->
+                index.find(node)?.takeIf { !it.hostname.equals(node.hostname, ignoreCase = true) }?.let { it.hostname to node.hostname }
+            },
+            // Not in the file any more, and another node of this phone has its name now
+            gone = before.filter { it.id !in ids && it.hostname.lowercase() in newOwners }
+        )
+        NodeData.applyWhatIsPutBack(appContext, nodeChanges)
+        val oldIds = ids()
+        if (oldIds.keys.removeAll { it.startsWith("node:") }) putConfig(KEY_IDS, ConfigJson.compact.toJson(oldIds))
     }
 
     // ---------- passthrough (forward compat) ----------

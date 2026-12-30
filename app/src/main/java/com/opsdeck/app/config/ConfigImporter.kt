@@ -7,6 +7,7 @@ import com.opsdeck.app.model.SecurityPreferences
 import com.opsdeck.app.model.LockScope
 import com.opsdeck.app.model.AppMode
 import com.opsdeck.app.model.AppContainer
+import com.opsdeck.app.model.NodeData
 import com.opsdeck.app.model.SafeLog
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
@@ -260,6 +261,7 @@ object ConfigImporter {
         val snapshot = bridge.snapshot()
         val wasLocked = AppContainer.get(appCtx).securityPreferences.isLockEnabled
         val notes = mutableListOf<ConfigDeviceBridge.ApplyNote>()
+        var appliedNodes: JsonElement? = null
         try {
             selected.forEach { section ->
                 val current = ConfigExporter.sectionTree(bridge.exportSection(section))
@@ -268,11 +270,12 @@ object ConfigImporter {
                     if (section == ConfigSection.VPN) bridge.vpnUris() else emptyMap()
                 )
                 notes += bridge.applySection(section, outcome.data, outcome.secrets)
+                if (section == ConfigSection.FLEET_NODES) appliedNodes = outcome.data
                 // Catalog-backed sections are read back by later sections (e.g. DNS after nodes)
                 AppCatalog.reload(appCtx)
                 afterSectionHookForTests?.invoke(section)
             }
-            storePassthrough(bridge, plan, selected, modes)
+            storePassthrough(bridge, plan, selected, modes, appliedNodes)
             if (plan.source != ImportSource.BUILT_IN_SEED) {
                 AppContainer.get(appCtx).securityPreferences.rawPrefs().edit()
                     .putString(ConfigDeviceBridge.KEY_USER_IMPORT_DONE, "true")
@@ -285,6 +288,7 @@ object ConfigImporter {
             SafeLog.w("ConfigImport", "import rolled back", t)
             throw ImportFailedException("Import failed and was rolled back: ${t.message ?: t.javaClass.simpleName}", t)
         }
+        NodeData.applyTheRest(appCtx, bridge.nodeChanges)
         val lockNote = settleAppMode(appCtx, plan, selected, wasLocked)
         postApply(appCtx, selected, lowPowerBefore)
         val needsReconnect = ConfigSection.VPN in selected &&
@@ -330,12 +334,20 @@ object ConfigImporter {
     private fun JsonObject.objOrNull(key: String): JsonObject? =
         get(key)?.takeIf { it.isJsonObject }?.asJsonObject
 
-    private fun storePassthrough(bridge: ConfigDeviceBridge, plan: ImportPlan, applied: List<ConfigSection>, modes: Map<ConfigSection, ImportMode>) {
+    /** [appliedNodes] have the IDs that the next export gives them; what the file has is kept under those. */
+    private fun storePassthrough(
+        bridge: ConfigDeviceBridge,
+        plan: ImportPlan,
+        applied: List<ConfigSection>,
+        modes: Map<ConfigSection, ImportMode>,
+        appliedNodes: JsonElement?
+    ) {
         val pt = bridge.readPassthrough()
         val residues = pt.objOrNull(ConfigExporter.PT_RESIDUE)?.deepCopy() ?: JsonObject()
         val wrappers = pt.objOrNull(ConfigExporter.PT_SECTION_WRAPPERS)?.deepCopy() ?: JsonObject()
         applied.forEach { section ->
-            val incoming = ConfigResidue.extract(section, plan.sectionData.getValue(section))
+            val data = appliedNodes.takeIf { section == ConfigSection.FLEET_NODES } ?: plan.sectionData.getValue(section)
+            val incoming = ConfigResidue.extract(section, data)
             val merged = if (modes[section] == ImportMode.REPLACE) incoming else ConfigResidue.mergeResidue(residues.objOrNull(section.key), incoming)
             if (merged == null) residues.remove(section.key) else residues.add(section.key, merged)
 
@@ -447,8 +459,15 @@ object ConfigImporter {
                 val before = a?.asJsonArray?.toList().orEmpty()
                 val after = b?.asJsonArray?.toList().orEmpty()
                 fun label(e: JsonElement): String = if (e.isJsonObject) itemLabel(e.asJsonObject) else e.asStringOrNull()?.take(60) ?: e.toString().take(60)
+                val isNodes = section == ConfigSection.FLEET_NODES
+                // The ID of a node is not a setting: the same server can have another one on another phone
+                fun content(e: JsonElement): String =
+                    CanonicalJson.write(if (isNodes && e.isJsonObject) e.asJsonObject.deepCopy().apply { remove("uuid") } else e)
                 fun match(x: JsonElement, ys: List<JsonElement>): JsonElement? =
-                    if (x.isJsonObject) {
+                    if (isNodes) {
+                        textOf(x, "uuid")?.let { id -> ys.firstOrNull { textOf(it, "uuid").equals(id, ignoreCase = true) } }
+                            ?: textOf(x, "hostname")?.let { name -> ys.firstOrNull { textOf(it, "hostname").equals(name, ignoreCase = true) } }
+                    } else if (x.isJsonObject) {
                         val ids = ConfigJsonMerge.identities(x.asJsonObject)
                         ys.firstOrNull { y -> y.isJsonObject && ConfigJsonMerge.identities(y.asJsonObject).any { it in ids } }
                     } else ys.firstOrNull { it == x }
@@ -456,7 +475,7 @@ object ConfigImporter {
                     val m = match(x, before)
                     when {
                         m == null -> added += label(x)
-                        CanonicalJson.write(m) == CanonicalJson.write(x) -> unchanged++
+                        content(m) == content(x) -> unchanged++
                         else -> changed += label(x)
                     }
                 }
@@ -467,6 +486,8 @@ object ConfigImporter {
         }
         return SectionPreview(section, mode, added, removed, changed, unchanged, fieldChanges, secrets)
     }
+
+    private fun textOf(item: JsonElement, key: String): String? = (item as? JsonObject)?.get(key)?.asStringOrNull()?.trim()?.takeIf { it.isNotEmpty() }
 
     private fun itemLabel(o: JsonObject): String {
         listOf("hostname", "name", "label", "key", "code").forEach { k -> o.get(k)?.asStringOrNull()?.takeIf { it.isNotBlank() }?.let { return it } }
