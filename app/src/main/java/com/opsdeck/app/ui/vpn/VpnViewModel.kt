@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.opsdeck.app.config.VpnImportSignal
 import com.opsdeck.app.model.FleetNode
 import com.opsdeck.app.model.SecurityPreferences
 import com.opsdeck.app.vpn.AdBlockDomainInspection
@@ -14,6 +15,7 @@ import com.opsdeck.app.vpn.AdBlockListAttempts
 import com.opsdeck.app.vpn.AdBlockListManager
 import com.opsdeck.app.vpn.DEFAULT_FLEET_VPN_PROFILES
 import com.opsdeck.app.vpn.GeositeAdsReader
+import com.opsdeck.app.vpn.NoVpnServerOnNodeException
 import com.opsdeck.app.vpn.OpsDeckVpnService
 import com.opsdeck.app.vpn.ServerMemory
 import com.opsdeck.app.vpn.VlessSshFetcher
@@ -22,6 +24,7 @@ import com.opsdeck.app.vpn.VpnProfile
 import com.opsdeck.app.vpn.VpnSettings
 import com.opsdeck.app.vpn.VpnLatencyHistoryStore
 import com.opsdeck.app.vpn.VpnServerSwitchEngine
+import com.opsdeck.app.vpn.VpnServerSwitchRule
 import com.opsdeck.app.vpn.VpnSubscriptionImporter
 import com.opsdeck.app.vpn.XrayCoreBridge
 import com.opsdeck.app.vpn.withNodeServers
@@ -35,6 +38,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -65,6 +69,8 @@ data class VpnUiState(
     val adBlockListErrors: Map<String, String> = emptyMap(),
     /** Lists whose last download failed, also one in the background. */
     val failedListIds: Set<String> = emptySet(),
+    /** Lists with a copy on the phone, also one that adds no new domain. */
+    val downloadedListIds: Set<String> = emptySet(),
     val adBlockCapReached: Boolean = false,
     val geositeAdsCount: Int = 0,
     val domainInspection: AdBlockDomainInspection? = null,
@@ -82,6 +88,8 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
 
     private val appContext = application.applicationContext
     private val prefs = com.opsdeck.app.model.AppContainer.get(appContext).securityPreferences
+
+    private var isRefreshingApps = false
 
     private val _uiState = MutableStateFlow(VpnUiState(settings = prefs.loadVpnSettings()))
     val uiState: StateFlow<VpnUiState> = _uiState.asStateFlow()
@@ -107,28 +115,20 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
         }
         viewModelScope.launch {
             OpsDeckVpnService.state.collect { snapshot ->
-                if (snapshot.state == VpnConnectionState.DISCONNECTED || snapshot.state == VpnConnectionState.ERROR) {
-                    _uiState.update { it.copy(hasPendingConfigChanges = false) }
-                }
+                if (snapshot.state == VpnConnectionState.DISCONNECTED || snapshot.state == VpnConnectionState.ERROR) VpnImportSignal.clear()
             }
         }
         viewModelScope.launch {
-            com.opsdeck.app.config.VpnImportSignal.changedDuringSession.collect { sessionId ->
-                val vpn = OpsDeckVpnService.state.value
-                if (sessionId > 0L && vpn.state == VpnConnectionState.CONNECTED && vpn.sessionId == sessionId) {
-                    _uiState.update { it.copy(hasPendingConfigChanges = true) }
-                }
-            }
+            combine(VpnImportSignal.changedDuringSession, OpsDeckVpnService.state) { changed, vpn -> VpnImportSignal.isWaiting(changed, vpn) }
+                .distinctUntilChanged()
+                .collect { isWaiting -> _uiState.update { it.copy(hasPendingConfigChanges = isWaiting) } }
         }
         viewModelScope.launch {
             com.opsdeck.app.work.FleetWorkScheduler
                 .observeAdBlockRefreshTimestamp(appContext)
                 .collect {
                     val fresh = withContext(Dispatchers.IO) { prefs.loadVpnSettings() }
-                    val listsRefreshed = fresh.adBlockLastUpdatedMs != _uiState.value.settings.adBlockLastUpdatedMs
-                    val tunnelUp = OpsDeckVpnService.state.value.state == VpnConnectionState.CONNECTED
-                    // New list contents only reach a running tunnel on reconnect: offer "Apply & Reconnect".
-                    _uiState.update { it.copy(settings = fresh, hasPendingConfigChanges = it.hasPendingConfigChanges || (listsRefreshed && tunnelUp && fresh.usesAdBlockLists())) }
+                    _uiState.update { it.copy(settings = fresh) }
                     refreshAdBlockCounts()
                 }
         }
@@ -145,12 +145,8 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
         val isActiveTunnel = currentVpnState == VpnConnectionState.CONNECTED || currentVpnState == VpnConnectionState.CONNECTING
         // A new server can bring a route with it, and the running core does not know that one
         val dirty = isActiveTunnel && (markDirtyIfConnected || updated.trafficRoutes != changed.trafficRoutes)
-        _uiState.update {
-            it.copy(
-                settings = updated,
-                hasPendingConfigChanges = it.hasPendingConfigChanges || dirty
-            )
-        }
+        _uiState.update { it.copy(settings = updated) }
+        if (dirty) VpnImportSignal.markChanged()
         // Synchronous: saveVpnSettings updates the in-memory cache and uses SharedPreferences.apply(),
         // so writes stay ordered and the service never reads a stale snapshot.
         prefs.saveVpnSettings(updated)
@@ -198,17 +194,17 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun clearPendingConfigChanges() {
-        _uiState.update { it.copy(hasPendingConfigChanges = false) }
-    }
+    fun clearPendingConfigChanges() = VpnImportSignal.clear()
 
     fun refreshAdBlockCounts() {
         viewModelScope.launch(Dispatchers.IO) {
             val cur = _uiState.value.settings
             val customIds = cur.customAdBlockListUrls.filter { it.isNotBlank() }.map { AdBlockListManager.customListId(it) }
-            val stats = (AdBlockListManager.BUILTIN_LISTS.map { it.id } + customIds).associateWith { id ->
+            val listIds = AdBlockListManager.BUILTIN_LISTS.map { it.id } + customIds
+            val stats = listIds.associateWith { id ->
                 AdBlockListManager.getCachedDomainStats(appContext, id)
             }
+            val downloaded = listIds.filterTo(HashSet()) { AdBlockListManager.cacheFileForListId(appContext, it).exists() }
             val capReached = AdBlockListManager.loadCachedDomainsWithStatus(
                 context = appContext,
                 enabledListIds = cur.enabledAdBlockListIds,
@@ -222,6 +218,9 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
                     cachedCountsByListId = stats.mapValues { (_, pair) -> pair.first },
                     cachedEligibleByListId = stats.mapValues { (_, pair) -> pair.second },
                     failedListIds = failed,
+                    downloadedListIds = downloaded,
+                    // One that loaded in the meantime has no error any more
+                    adBlockListErrors = it.adBlockListErrors.filterKeys { id -> id in failed },
                     adBlockCapReached = capReached,
                     geositeAdsCount = geositeCount
                 )
@@ -250,11 +249,14 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(domainInspection = null) }
     }
 
+    /** Reads the list again each time, so an app installed meanwhile is there. The names of known apps are kept: reading them takes long. */
     fun ensureInstalledAppsLoaded() {
         val current = _uiState.value
-        if (current.installedApps.isNotEmpty() || current.isLoadingApps) return
+        if (current.isLoadingApps || isRefreshingApps) return
+        val known = current.installedApps.associateBy { it.packageName }
+        isRefreshingApps = true
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoadingApps = true) }
+            if (known.isEmpty()) _uiState.update { it.copy(isLoadingApps = true) }
             try {
                 val apps = withContext(Dispatchers.IO) {
                     try {
@@ -269,7 +271,7 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
                             .filter { it.packageName != appContext.packageName }
                             .map { app ->
                                 val isSys = (app.flags and ApplicationInfo.FLAG_SYSTEM) != 0
-                                InstalledAppItem(
+                                known[app.packageName] ?: InstalledAppItem(
                                     packageName = app.packageName,
                                     label = runCatching { pm.getApplicationLabel(app).toString() }.getOrDefault(app.packageName),
                                     isSystem = isSys
@@ -283,8 +285,9 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
                         emptyList()
                     }
                 }
-                _uiState.update { it.copy(installedApps = apps) }
+                if (apps.isNotEmpty() && apps != current.installedApps) _uiState.update { it.copy(installedApps = apps) }
             } finally {
+                isRefreshingApps = false
                 _uiState.update { it.copy(isLoadingApps = false) }
             }
         }
@@ -298,23 +301,27 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
             current.copy(profiles = current.profiles.map { if (it.id == saved.id) saved else it })
         }
         // A server that was only added changes nothing for the connection
-        persistSettings(updated, markDirtyIfConnected = markDirtyIfConnected && !(isNew && updated.activeProfileId == current.activeProfileId))
+        persistSettings(updated, markDirtyIfConnected = markDirtyIfConnected && !isNew)
     }
 
     /** Chosen at once, but not while another server is in use: that one would then look like a backup of this one. */
     private fun VpnSettings.withNewServer(id: String): VpnSettings {
         val running = OpsDeckVpnService.state.value.takeIf { it.state == VpnConnectionState.CONNECTED || it.state == VpnConnectionState.CONNECTING }?.activeProfileId
-        return if (running != null && running != id && profiles.any { it.id == running }) this else withChosenServer(id)
+        return when {
+            // Ads only runs without a server and goes on
+            running == OpsDeckVpnService.PROFILE_ID_ADBLOCK_ONLY -> copy(activeProfileId = id)
+            running != null && running != id && profiles.any { it.id == running } -> this
+            else -> withChosenServer(id)
+        }
     }
 
     fun deleteProfile(profileId: String) {
         val current = _uiState.value.settings
         val remaining = current.profiles.filterNot { it.id == profileId }
         val nextActive = if (current.activeProfileId == profileId) remaining.firstOrNull()?.id else current.activeProfileId
-        val wasActive = current.activeProfileId == profileId
         persistSettings(
             current.copy(profiles = remaining, activeProfileId = nextActive),
-            markDirtyIfConnected = wasActive && remaining.isNotEmpty()
+            markDirtyIfConnected = isRunningServerIn(setOf(profileId)) && remaining.isNotEmpty()
         )
         if (remaining.isEmpty()) {
             clearPendingConfigChanges()
@@ -332,7 +339,7 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
             ?: merge.profiles.firstOrNull { VpnSubscriptionImporter.canonicalProfileKey(it.vlessUri) == firstKey }
             ?: return null
         val chosen = current.copy(profiles = merge.profiles).withNewServer(target.id)
-        if (chosen != current) persistSettings(chosen)
+        if (chosen != current) persistSettings(chosen, markDirtyIfConnected = isRunningServerIn(merge.updatedIds))
         return target
     }
 
@@ -354,7 +361,7 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** The server in use or one that a route uses: the core keeps the old link until the next connection. */
-    private fun isRunningServerIn(ids: Set<String>): Boolean =
+    internal fun isRunningServerIn(ids: Set<String>): Boolean =
         OpsDeckVpnService.state.value.activeProfileId in ids || OpsDeckVpnService.runningRoutes?.serverIds.orEmpty().any { it in ids }
 
     fun importSubscriptionUrl(
@@ -442,7 +449,10 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
                             it
                         }
                     }
-                    persistSettings(latest.copy(profiles = updatedProfiles))
+                    persistSettings(
+                        latest.copy(profiles = updatedProfiles),
+                        markDirtyIfConnected = updatedProfiles != latest.profiles && isRunningServerIn(setOf(profile.id))
+                    )
                     onComplete(true, "Synced ${profile.name} via SSH")
                 }.onFailure { err ->
                     onComplete(false, "SSH sync failed for ${node.hostname}: ${err.message ?: "unreachable"}")
@@ -456,9 +466,9 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** Updates the servers that belong to a node and adds the ones that run on the other [nodes]. */
-    fun syncServersFromNodes(
+    internal fun syncServersFromNodes(
         nodes: List<FleetNode>,
-        onComplete: (okCount: Int, totalCount: Int, addedCount: Int) -> Unit
+        onComplete: (NodeSyncResult) -> Unit
     ) {
         if (_uiState.value.isSyncingAll) return
         val nodesByHost = nodes.associateBy { it.hostname.lowercase() }
@@ -469,7 +479,7 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
         val linkedHosts = targets.map { (_, node) -> node.hostname.lowercase() }.toSet()
         val otherNodes = nodes.filter { it.hostname.lowercase() !in linkedHosts }
         if (nodes.isEmpty()) {
-            onComplete(0, 0, 0)
+            onComplete(NodeSyncResult())
             return
         }
         val targetIds = targets.map { it.first.id }.toSet()
@@ -477,20 +487,22 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update { it.copy(isSyncingAll = true, syncingProfileIds = it.syncingProfileIds + targetIds) }
             try {
                 val profilesByNode = targets.groupBy({ it.second }, { it.first })
-                val (fetchedById, foundByHost) = withContext(Dispatchers.IO) {
+                val (linkedAnswers, otherAnswers) = withContext(Dispatchers.IO) {
                     coroutineScope {
                         val linked = profilesByNode.map { (node, profiles) ->
-                            async {
-                                VlessSshFetcher.fetchLiveVlessUri(node, appContext).getOrNull()
-                                    ?.let { uri -> VlessSshFetcher.profileForLink(profiles, uri)?.let { it.id to uri } }
-                            }
+                            async { VlessSshFetcher.fetchLiveVlessUri(node, appContext).mapCatching { uri -> serverIdForLink(node, profiles, uri) to uri } }
                         }
                         val others = otherNodes.map { node ->
-                            async { VlessSshFetcher.fetchLiveVlessUri(node, appContext).getOrNull()?.let { node.hostname to it } }
+                            async { VlessSshFetcher.fetchLiveVlessUri(node, appContext).map { node.hostname to it } }
                         }
-                        linked.awaitAll().filterNotNull().toMap() to others.awaitAll().filterNotNull().toMap()
+                        linked.awaitAll() to others.awaitAll()
                     }
                 }
+                val fetchedById = linkedAnswers.mapNotNull { it.getOrNull() }.toMap()
+                val foundByHost = otherAnswers.mapNotNull { it.getOrNull() }.toMap()
+                // Most nodes run no VPN server, which is no failure unless one of the servers belongs to the node
+                val errors = linkedAnswers.mapNotNull { it.exceptionOrNull() } +
+                    otherAnswers.mapNotNull { it.exceptionOrNull() }.filterNot { it is NoVpnServerOnNodeException }
                 var addedCount = 0
                 if (fetchedById.isNotEmpty() || foundByHost.isNotEmpty()) {
                     val latest = withContext(Dispatchers.IO) { prefs.loadVpnSettings() }
@@ -512,7 +524,16 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
                     addedCount = saved.profiles.size - latest.profiles.size
                     if (saved != latest) persistSettings(saved, markDirtyIfConnected = isRunningServerIn((saved.profiles - latest.profiles.toSet()).map { it.id }.toSet()))
                 }
-                onComplete(fetchedById.size, profilesByNode.size, addedCount)
+                onComplete(
+                    NodeSyncResult(
+                        updated = fetchedById.size,
+                        linked = profilesByNode.size,
+                        added = addedCount,
+                        known = (foundByHost.size - addedCount).coerceAtLeast(0),
+                        failed = errors.size,
+                        firstError = errors.firstOrNull()?.message.orEmpty()
+                    )
+                )
             } catch (e: CancellationException) {
                 throw e
             } finally {
@@ -520,6 +541,9 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
     }
+
+    private fun serverIdForLink(node: FleetNode, linked: List<VpnProfile>, uri: String): String =
+        VlessSshFetcher.profileForLink(linked, uri)?.id ?: throw IllegalStateException("${node.hostname} gives the link of another server of yours")
 
     fun updateAdBlockLists(onComplete: (okCount: Int, totalLists: Int, totalDomains: Int) -> Unit) {
         if (_uiState.value.isUpdatingLists) return
@@ -551,16 +575,6 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /** The phone's own connection, without the VPN on top of it. */
-    private fun hasInternet(): Boolean = runCatching {
-        val cm = appContext.getSystemService(android.net.ConnectivityManager::class.java)
-        @Suppress("DEPRECATION")
-        cm.allNetworks.mapNotNull { cm.getNetworkCapabilities(it) }.any {
-            it.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_VPN) &&
-                it.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-        }
-    }.getOrDefault(true)
-
     fun probeAllServersRealDelay(
         applyRuleIfConnected: Boolean = true,
         onComplete: (reachableCount: Int, totalSynced: Int, decision: VpnServerSwitchEngine.SwitchDecision?) -> Unit
@@ -588,7 +602,7 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 val now = System.currentTimeMillis()
                 // Without internet no server answers, which says nothing about the servers
-                val results = if (measured.values.none { it > 0L } && !hasInternet()) emptyMap() else measured
+                val results = if (measured.values.none { it > 0L } && !hasInternet(appContext)) emptyMap() else measured
                 if (results.isNotEmpty()) VpnLatencyHistoryStore.recordBatch(appContext, results, now)
                 val isConnected = OpsDeckVpnService.state.value.state == VpnConnectionState.CONNECTED
                 // Block Ad Only is not a proxy server: measuring delays must never replace it with a proxy tunnel
@@ -616,7 +630,7 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
                         made = d
                         val target = d.targetProfile
                         // Manual + Failover keeps the user's own choice selected; a backup is used only while connected
-                        if (!runningAdBlockOnly && d.shouldSwitch && target != null && cur.switchRule != com.opsdeck.app.vpn.VpnServerSwitchRule.MANUAL_FAILOVER) {
+                        if (!runningAdBlockOnly && d.shouldSwitch && target != null && cur.switchRule != VpnServerSwitchRule.MANUAL_FAILOVER) {
                             withDelays.copy(activeProfileId = target.id)
                         } else withDelays
                     }
@@ -624,11 +638,12 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 val activeId = runningId ?: saved.activeProfileId
                 _uiState.update { it.copy(settings = saved) }
-                if (applyRuleIfConnected && isConnected && !runningAdBlockOnly && decision.shouldSwitch && decision.targetProfile != null && decision.targetProfile.id != activeId) {
+                val moves = applyRuleIfConnected && isConnected && !runningAdBlockOnly && decision.shouldSwitch && decision.targetProfile != null && decision.targetProfile.id != activeId
+                if (moves && decision.targetProfile != null) {
                     OpsDeckVpnService.startVpn(appContext, decision.targetProfile.id, honorSwitchRule = false)
                 }
                 val reachable = measured.values.count { it > 0L }
-                onComplete(reachable, synced.size, decision)
+                onComplete(reachable, synced.size, switchThatHappened(decision, saved.switchRule, runningAdBlockOnly, moves))
             } catch (e: CancellationException) {
                 throw e
             } finally {
@@ -637,3 +652,15 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 }
+
+/**
+ * What a speed test really changed, for the message after it: a running VPN that moves ([hasMoved]) or a saved choice. With
+ * Manual + Failover a backup is neither chosen nor used while the VPN is off.
+ */
+internal fun switchThatHappened(
+    decision: VpnServerSwitchEngine.SwitchDecision,
+    rule: VpnServerSwitchRule,
+    isAdsOnlyRunning: Boolean,
+    hasMoved: Boolean
+): VpnServerSwitchEngine.SwitchDecision? =
+    decision.takeIf { hasMoved || (!isAdsOnlyRunning && it.shouldSwitch && rule != VpnServerSwitchRule.MANUAL_FAILOVER) }

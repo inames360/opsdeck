@@ -408,7 +408,10 @@ object VpnServiceRuntimeSupport {
     internal fun applyMeasuredDelaySnapshot(
         current: VpnRuntimeSnapshot,
         delayMs: Long
-    ): Pair<VpnRuntimeSnapshot, Boolean> = if (current.state == VpnConnectionState.CONNECTED) {
+    ): Pair<VpnRuntimeSnapshot, Boolean> = if (
+        // Ads only has no server, and no later check that would set a bad result back
+        current.state == VpnConnectionState.CONNECTED && current.activeProfileId != OpsDeckVpnService.PROFILE_ID_ADBLOCK_ONLY
+    ) {
         val health = VpnHealthPolicy.healthForProbe(delayMs)
         current.copy(lastDelayMs = delayMs, health = health) to (health == VpnHealth.DEGRADED)
     } else {

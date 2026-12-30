@@ -28,6 +28,19 @@ object AdBlockDomainInspector {
 
     const val AD_DNS_NOTE = "No rule here, but ad-blocking DNS (ControlD) has its own list"
 
+    // Fixed names in AdBlockDomainInspection.matchedSources; the page shows the names of its switches for them
+    const val SOURCE_OWN_SITES = "Custom Blocklist"
+    const val SOURCE_DNS_GUARD = "Stop apps from going around it"
+    const val SOURCE_GEOSITE = "Xray Geosite Ads"
+    const val SOURCE_GLOBAL = "Global Ad-Free"
+    const val SOURCE_CN = "CN Apps Ad-Free"
+    const val REASON_SMS = "Sends SMS login codes"
+    const val REASON_NUMBER = "Signs in with the phone number"
+    const val REASON_EMAIL = "Keeps links in e-mails working"
+    const val REASON_EXCEPTION = "Allowlisted by filter list @@ exception"
+    const val OWN_LIST_PREFIX = "Custom list ("
+    const val OVER_LIMIT_SUFFIX = ", but over the limit for all lists together"
+
     fun formatCompactRuleCount(count: Int): String = when {
         count >= 1_000 -> String.format(Locale.US, "%.1f", count / 1000.0).removeSuffix(".0") + "k"
         else -> count.coerceAtLeast(0).toString()
@@ -45,9 +58,7 @@ object AdBlockDomainInspector {
         // The more exact of the user's entries wins, by the same rule as in the tunnel
         val ownBlockWins = XrayConfigBuilder.ownBlocksBelowAllowed(settings.customBlockedDomains, allowedEntries).any { it in suffixes }
 
-        if (!ownBlockWins && settings.keepPushServices &&
-            AdBlockListManager.isDomainMatchedBySubtree(domain, AdBlockListSafety.PUSH_SERVICE_DOMAINS.toSet())
-        ) {
+        if (!ownBlockWins && AdBlockListManager.isDomainMatchedBySubtree(domain, settings.keptPushDomains.toSet())) {
             return AdBlockDomainInspection(domain, AdBlockDomainVerdict.ALLOWED_BY_USER, listOf("Keep push services"))
         }
 
@@ -64,34 +75,34 @@ object AdBlockDomainInspector {
 
         if (AdBlockListManager.isDomainMatchedBySubtree(domain, settings.keptEmailLinkDomains.toSet())) {
             val reason = when {
-                AdBlockListSafety.SMS_CODE_DOMAIN in suffixes -> "Sends SMS login codes"
-                AdBlockListSafety.NUMBER_LOGIN_DOMAINS.any { it in suffixes } -> "Signs in with the phone number"
-                else -> "Keeps links in e-mails working"
+                AdBlockListSafety.SMS_CODE_DOMAIN in suffixes -> REASON_SMS
+                AdBlockListSafety.NUMBER_LOGIN_DOMAINS.any { it in suffixes } -> REASON_NUMBER
+                else -> REASON_EMAIL
             }
             return AdBlockDomainInspection(domain, AdBlockDomainVerdict.NOT_BLOCKED, listOf(reason))
         }
 
         val sources = mutableListOf<String>()
         val blockedCustom = AdBlockListManager.isDomainMatchedBySubtree(domain, customBlocked)
-        if (blockedCustom) sources += "Custom Blocklist"
+        if (blockedCustom) sources += SOURCE_OWN_SITES
 
-        if (settings.strictAdBlockDnsGuard && XrayConfigBuilder.isRefusedByDnsGuard(domain)) sources += "Stop apps from going around it"
+        if (settings.strictAdBlockDnsGuard && XrayConfigBuilder.isRefusedByDnsGuard(domain)) sources += SOURCE_DNS_GUARD
 
         val appCtx = context.applicationContext ?: context
         if (settings.effectiveGeositeAdsEnabled) {
             val geositeAds = runCatching { GeositeAdsReader.loadOrBuildAdsSet(appCtx) }.getOrDefault(GeositeAdsSet.EMPTY)
-            if (geositeAds.matches(domain)) sources += "Xray Geosite Ads"
+            if (geositeAds.matches(domain)) sources += SOURCE_GEOSITE
         }
 
         if (AdBlockListManager.LIST_GLOBAL_AD_FREE in settings.enabledAdBlockListIds) {
             val globalSet = (AdBlockListManager.BUILTIN_GLOBAL_AD_DOMAINS + XrayConfigBuilder.DEFAULT_ADBLOCK_DOMAINS).toSet()
-            if (AdBlockListManager.isDomainMatchedBySubtree(domain, globalSet)) sources += "Global Ad-Free"
+            if (AdBlockListManager.isDomainMatchedBySubtree(domain, globalSet)) sources += SOURCE_GLOBAL
         }
         if (AdBlockListManager.LIST_CN_AD_FREE in settings.enabledAdBlockListIds) {
             if (AdBlockListManager.isDomainMatchedBySubtree(domain, AdBlockListManager.BUILTIN_CN_AD_DOMAINS.toSet()) ||
                 AdBlockBuiltinDomains.matchesCnRegex(domain)
             ) {
-                sources += "CN Apps Ad-Free"
+                sources += SOURCE_CN
             }
         }
 
@@ -103,7 +114,7 @@ object AdBlockDomainInspector {
             .map { it.id to it.name } +
             settings.customAdBlockListUrls
                 .filter { it.isNotBlank() }
-                .map { url -> AdBlockListManager.customListId(url) to "Custom list (${url.substringAfter("://").take(24)})" }
+                .map { url -> AdBlockListManager.customListId(url) to "$OWN_LIST_PREFIX${url.substringAfter("://").take(24)})" }
 
         for ((id, label) in remoteEntries) {
             val file = AdBlockListManager.cacheFileForListId(appCtx, id)
@@ -136,12 +147,12 @@ object AdBlockDomainInspector {
             blockedCustom -> AdBlockDomainInspection(domain, AdBlockDomainVerdict.BLOCKED_CUSTOM, sources)
             sources.isNotEmpty() -> AdBlockDomainInspection(domain, AdBlockDomainVerdict.BLOCKED_FILTER, sources)
             overLimit -> AdBlockDomainInspection(
-                domain, AdBlockDomainVerdict.NOT_BLOCKED, listOf("In ${blockingLists.joinToString()}, but over the limit for all lists together")
+                domain, AdBlockDomainVerdict.NOT_BLOCKED, listOf("In ${blockingLists.joinToString()}$OVER_LIMIT_SUFFIX")
             )
             listAllowed.isNotEmpty() -> AdBlockDomainInspection(
                 domain,
                 AdBlockDomainVerdict.NOT_BLOCKED,
-                listOf("Allowlisted by filter list @@ exception")
+                listOf(REASON_EXCEPTION)
             )
             else -> AdBlockDomainInspection(
                 domain,

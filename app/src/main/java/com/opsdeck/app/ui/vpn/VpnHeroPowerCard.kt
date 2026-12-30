@@ -364,7 +364,8 @@ private suspend fun measureLiveDelay(context: Context, settings: VpnSettings, se
     val pingedProfileId = session.activeProfileId
     // A disconnect or another server in the middle of the test also ends it without an answer
     val isStillRunning = OpsDeckVpnService.state.value.let { it.state == VpnConnectionState.CONNECTED && it.sessionId == pingSessionId }
-    if (!pingedProfileId.isNullOrBlank() && (delayMs > 0L || isStillRunning)) {
+    // Without internet no server answers, which says nothing about this one
+    if (!pingedProfileId.isNullOrBlank() && (delayMs > 0L || (isStillRunning && hasInternet(context)))) {
         withContext(Dispatchers.IO) {
             runCatching {
                 val recorded = if (delayMs > 0L) delayMs else com.opsdeck.app.vpn.VpnServerSwitchEngine.DELAY_UNREACHABLE

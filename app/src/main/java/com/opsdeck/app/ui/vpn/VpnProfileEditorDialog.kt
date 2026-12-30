@@ -46,7 +46,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.opsdeck.app.ui.components.ConfirmActionDialog
 import com.opsdeck.app.ui.components.Dialog
+import com.opsdeck.app.ui.components.FeedbackLevel
 import androidx.compose.ui.window.DialogProperties
 import com.opsdeck.app.model.FleetNode
 import com.opsdeck.app.ui.theme.AppColors
@@ -87,7 +89,7 @@ fun VpnProfileEditorDialog(
     // Profile metadata
     var name by remember(initial) { mutableStateOf(initial?.name ?: initialParsed?.remark ?: "") }
     var nodeHostname by remember(initial) { mutableStateOf(initial?.nodeHostname ?: "") }
-    var countryCode by remember(initial) { mutableStateOf(initial?.countryCode ?: "") }
+    var countryCode by remember(initial) { mutableStateOf(initial?.countryCode?.takeUnless { it.equals(VpnServerSwitchEngine.COUNTRY_UNKNOWN, ignoreCase = true) } ?: "") }
     var routingOverride by remember(initial) { mutableStateOf(initial?.routingModeOverride) }
     var adBlockOverride by remember(initial) { mutableStateOf(initial?.adBlockOverride) }
     var cdnAddressOverride by remember(initial) { mutableStateOf(initial?.cdnAddressOverride ?: "") }
@@ -144,6 +146,17 @@ fun VpnProfileEditorDialog(
     val uriValidOrOptional = (effectiveUri.isBlank() && nodeHostname.isNotBlank()) || parsedEffective != null
     val canSave = name.trim().isNotEmpty() && uriValidOrOptional && finalMaskValid
 
+    val openedWith = remember(initial) { listOf(name, nodeHostname, countryCode, routingOverride, adBlockOverride, cdnAddressOverride, cdnPortOverride) }
+    var leaving by remember { mutableStateOf<(() -> Unit)?>(null) }
+
+    /** Goes on with [then] at once, or asks first when that would drop something the user typed. */
+    fun leave(then: () -> Unit) {
+        val hasChanges = fields.hasChanges ||
+            listOf(name, nodeHostname, countryCode, routingOverride, adBlockOverride, cdnAddressOverride, cdnPortOverride) != openedWith ||
+            (editorTab == 1 && parsedEffective == null && rawUri.trim() != initial?.vlessUri.orEmpty().trim())
+        if (hasChanges) leaving = then else then()
+    }
+
     val matchedNode = remember(nodeHostname, fleetNodes) {
         fleetNodes.firstOrNull { it.hostname.equals(nodeHostname.trim(), ignoreCase = true) }
     }
@@ -187,7 +200,7 @@ fun VpnProfileEditorDialog(
     }
 
     Dialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { leave(onDismiss) },
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         Surface(
@@ -205,7 +218,7 @@ fun VpnProfileEditorDialog(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = onDismiss) {
+                        IconButton(onClick = { leave(onDismiss) }) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                                 contentDescription = "Back",
@@ -579,19 +592,15 @@ fun VpnProfileEditorDialog(
                     }
 
                     // Live validation status banner
-                    val statusText = when {
-                        parsedEffective != null -> "Valid ${parsedEffective.protocol.uppercase()}: ${parsedEffective.address}:${parsedEffective.port} (${if (parsedEffective.protocol == "shadowsocks") parsedEffective.method.uppercase() else "${parsedEffective.security.uppercase()} / ${parsedEffective.network.uppercase()}"})"
-                        effectiveUri.isBlank() && nodeHostname.isNotBlank() -> "URI can be left blank and fetched via Sync SSH."
-                        effectiveUri.isBlank() -> "Fill Address & User ID (or paste a Raw URI / link a fleet hostname)."
-                        else -> "Invalid proxy configuration"
-                    }
+                    val (statusText, statusLevel) = editorStatus(parsedEffective, isLinkBlank = effectiveUri.isBlank(), hasNode = nodeHostname.isNotBlank(), hasName = name.isNotBlank())
                     Text(
                         text = statusText,
                         style = MaterialTheme.typography.bodySmall,
-                        color = when {
-                            parsedEffective != null -> AppColors.success
-                            effectiveUri.isBlank() -> AppColors.textSecondary
-                            else -> AppColors.danger
+                        color = when (statusLevel) {
+                            FeedbackLevel.SUCCESS -> AppColors.success
+                            FeedbackLevel.ERROR -> AppColors.danger
+                            FeedbackLevel.WARNING -> AppColors.warning
+                            FeedbackLevel.INFO -> AppColors.textSecondary
                         },
                         modifier = Modifier.padding(horizontal = 4.dp)
                     )
@@ -638,7 +647,7 @@ fun VpnProfileEditorDialog(
                             )
                             OutlinedTextField(
                                 value = countryCode,
-                                onValueChange = { if (it.length <= 3) countryCode = it.uppercase() },
+                                onValueChange = { if (it.length <= 3 || it.length < countryCode.length) countryCode = it.uppercase() },
                                 modifier = Modifier.weight(1f),
                                 singleLine = true,
                                 label = { Text("Country") },
@@ -673,8 +682,10 @@ fun VpnProfileEditorDialog(
                         if (matchedNode != null && onInspectNode != null) {
                             OutlinedButton(
                                 onClick = {
-                                    onDismiss()
-                                    onInspectNode(matchedNode)
+                                    leave {
+                                        onDismiss()
+                                        onInspectNode(matchedNode)
+                                    }
                                 },
                                 modifier = Modifier.fillMaxWidth(),
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
@@ -735,6 +746,16 @@ fun VpnProfileEditorDialog(
                 }
             }
         }
+    }
+
+    leaving?.let { then ->
+        ConfirmActionDialog(
+            title = "Discard changes?",
+            message = "What you changed for this server has not been saved.",
+            confirmLabel = "Discard",
+            onConfirm = then,
+            onDismiss = { leaving = null }
+        )
     }
 
     if (showSniTester) {

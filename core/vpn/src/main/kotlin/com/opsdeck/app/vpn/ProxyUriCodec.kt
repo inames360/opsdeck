@@ -72,8 +72,14 @@ object ProxyUriCodec {
             "shadowsocks" -> {
                 val method = cfg.method.trim().ifEmpty { "aes-256-gcm" }
                 val userInfo = Base64Compat.encodeUrlSafeNoPadding("$method:${cfg.uuid.trim()}".toByteArray(Charsets.UTF_8))
-                val plugin = if (cfg.plugin.isNotBlank()) "/?plugin=${urlEnc(cfg.plugin.trim())}" else ""
-                "ss://$userInfo@$hostFormatted:$port$plugin$remarkEnc"
+                // What Xray refuses is written too, or the server would look usable after an edit and never answer
+                val q = mutableListOf<String>()
+                if (cfg.plugin.isNotBlank()) q.add("plugin=${urlEnc(cfg.plugin.trim())}")
+                if (netParam != "tcp") q.add("type=${urlEnc(netParam)}")
+                val sec = cfg.security.trim().lowercase()
+                if (sec.isNotEmpty() && sec != "none") q.add("security=${urlEnc(sec)}")
+                val query = if (q.isEmpty()) "" else "/?${q.joinToString("&")}"
+                "ss://$userInfo@$hostFormatted:$port$query$remarkEnc"
             }
             "trojan" -> {
                 val q = mutableListOf<String>()

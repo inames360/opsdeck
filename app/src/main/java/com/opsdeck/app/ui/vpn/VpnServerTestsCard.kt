@@ -30,6 +30,7 @@ import com.opsdeck.app.ui.components.AppCard
 import com.opsdeck.app.ui.theme.AppColors
 import com.opsdeck.app.vpn.VpnAutoCheckInterval
 import com.opsdeck.app.vpn.VpnServerSwitchEngine
+import com.opsdeck.app.vpn.VpnServerSwitchRule
 import com.opsdeck.app.vpn.VpnSettings
 
 /** How often servers are tested, and which address the test opens. */
@@ -63,7 +64,10 @@ internal fun VpnServerTestsCard(
             text = if (!isUsed) stringResource(R.string.vpn_auto_latency_unused) else when (selectedInterval) {
                 VpnAutoCheckInterval.NEVER -> stringResource(R.string.vpn_auto_latency_off)
                 VpnAutoCheckInterval.ON_DISCONNECT_ONLY -> stringResource(R.string.vpn_auto_latency_drop)
-                else -> stringResource(R.string.vpn_int_periodic, stringResource(selectedInterval.shortRes))
+                else -> stringResource(
+                    if (settings.switchRule == VpnServerSwitchRule.MANUAL_FAILOVER) R.string.vpn_int_periodic_own else R.string.vpn_int_periodic,
+                    stringResource(selectedInterval.shortRes)
+                )
             },
             style = MaterialTheme.typography.bodySmall,
             color = AppColors.textSecondary

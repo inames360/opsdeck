@@ -10,11 +10,16 @@ import androidx.work.WorkManager
 import androidx.work.testing.TestListenableWorkerBuilder
 import androidx.work.testing.WorkManagerTestInitHelper
 import androidx.work.workDataOf
+import com.opsdeck.app.config.VpnImportSignal
 import com.opsdeck.app.model.AppContainer
 import com.opsdeck.app.vpn.AdBlockListAttempts
 import com.opsdeck.app.vpn.AdBlockListManager
+import com.opsdeck.app.vpn.OpsDeckVpnService
+import com.opsdeck.app.vpn.VpnConnectionState
+import com.opsdeck.app.vpn.VpnRuntimeSnapshot
 import com.opsdeck.app.vpn.VpnSettings
 import java.util.concurrent.CopyOnWriteArrayList
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -109,6 +114,27 @@ class Rc4AdBlockRetryTest {
             .build()
         assertEquals(ListenableWorker.Result.success(), worker.doWork())
         assertTrue("no download in power-save for a list that already failed", fetched.isEmpty())
+    }
+
+    @Test
+    fun `on a new install the lists that loaded count although one failed`() = runBlocking {
+        saveSettings(listOf(urlA, urlB))
+        val field = OpsDeckVpnService::class.java.getDeclaredField("_state").apply { isAccessible = true }
+        @Suppress("UNCHECKED_CAST")
+        val live = field.get(null) as MutableStateFlow<VpnRuntimeSnapshot>
+        live.value = VpnRuntimeSnapshot(state = VpnConnectionState.CONNECTED, activeProfileId = "a", adBlockEnabled = true, sessionId = 5L)
+        try {
+            val worker = TestListenableWorkerBuilder<AdBlockRefreshWorker>(ctx)
+                .setInputData(workDataOf(AdBlockRefreshWorker.KEY_ONLY_MISSING to true))
+                .build()
+            assertEquals(ListenableWorker.Result.retry(), worker.doWork())
+            assertTrue(AppContainer.get(ctx).securityPreferences.loadVpnSettings().adBlockLastUpdatedMs > 0L)
+            assertEquals("the running tunnel needs a reconnect for them", 5L, VpnImportSignal.changedDuringSession.value)
+        } finally {
+            OpsDeckVpnService.resetStateForTests()
+            VpnImportSignal.clear()
+            AdBlockRefreshWorker.waitingSessionId = 0L
+        }
     }
 
     @Test
