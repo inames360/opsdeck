@@ -39,7 +39,7 @@ A fresh install starts empty (no nodes, VPN profiles or bookmarks). Either:
 
 ## Key Features
 
-### 1. SSH, SFTP & Terminal (`SshEngine`, `SftpExplorerSheet`, `TerminalEmulator`)
+### 1. SSH, SFTP & Terminal (`SshPool`, `SftpExplorerSheet`, `TerminalEmulator`)
 - **Session pooling & anti-lockout**: multiplexed JSch sessions with `MaxAuthTries = 1`, connection budgets, TOFU host-key pinning (`TofuHostKeyRepository`) and optional strict verification.
 - **Terminal & SFTP**: dirty-row terminal rendering with frame coalescing, per-host startup commands, SFTP browsing, capped in-app text editing, upload/download/share, `mkdir`, rename and delete.
 - **Tools tab (`Maintain · Speed · Terminal`)**: capability-filtered SSH diagnostics (Docker, Xray, Tailscale, firewall, certbot, Ollama/LiteLLM), upload/download benchmarks, `Ping all`, `Traceroute all`.
