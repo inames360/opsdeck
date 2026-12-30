@@ -5,6 +5,17 @@ All notable changes to OpsDeck are documented here. Versions follow `MAJOR.MINOR
 stage*100 + N` (stage 0 = pre, 1 = rc, 2 = final). Pre-releases up to 1.0.0-pre.99 used
 `major*1_000_000 + minor*10_000 + patch*100 + N`, which had no room after pre.99.
 
+## 1.1.0-rc.18 (versionCode 10100118) — 2026-12-31 — RELEASE CANDIDATE
+Mostly work inside the app: clearer parts, so that later changes are safer. Pages, buttons and texts look the same. Saved settings and configuration files stay as they are. Checked in tests and on an emulator, not on a physical device or with real servers.
+- Nodes: a rename takes everything along that this phone keeps for the node, and a removal leaves nothing behind that a new node with the same name could get.
+- Saved passwords and keys: when the secure storage of the phone does not answer, such as right after a start, the app tries again by itself within seconds.
+- History: the charts keep 30 days for every node. Before, some nodes of a list with more than 64 lost theirs.
+- Alerts: colors, alerts and forecasts use the same limits everywhere.
+- Sheets: Back closes the sheet that was opened last, and open sheets come back after Android closed the app.
+- Network check: a port that answered is no longer shown as closed when only the route could not be read.
+- VPN: the sheet that adds a server no longer opens with the error of the last time.
+- Newer versions of the libraries for web requests and SSH keys.
+
 ## 1.1.0-rc.17 (versionCode 10100117) — 2026-12-30 — RELEASE CANDIDATE
 Safer saved data, fewer false alerts, and a VPN that changes servers faster. Saved settings and configuration files stay as they are. Checked in tests and on an emulator, not on a physical device or with real servers.
 - Saved data: when a part of the nodes, the VPN settings, the SSH sign-ins or the cloud keys cannot be read, the app says so, keeps the old text on this phone and goes on with the rest. Before, the next change could save over it.
