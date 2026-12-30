@@ -149,9 +149,9 @@ class AuditRemediationTest {
             mainDispatcher = Dispatchers.Unconfined
         )
         session.appendOutput("hello mux\r\n")
-        assertTrue(session.terminalText.text.contains("hello mux"))
+        assertTrue(session.frame.allText().contains("hello mux"))
         session.clearScreen()
-        assertFalse(session.terminalText.text.contains("hello mux"))
+        assertFalse(session.frame.allText().contains("hello mux"))
     }
 
     @Test

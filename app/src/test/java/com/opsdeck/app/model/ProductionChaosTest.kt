@@ -137,9 +137,9 @@ class ProductionChaosTest {
         val term = SshEngine.terminalSession
         term.clearScreen()
         term.appendOutput("root@charlie:~# uptime\n")
-        assertTrue(term.terminalText.text.contains("root@charlie:~# uptime"))
+        assertTrue(term.frame.allText().contains("root@charlie:~# uptime"))
         term.resizeGrid("100×30", 100, 30)
         assertEquals("100×30", term.selectedGridPreset)
-        assertTrue(term.terminalText.text.contains("root@charlie:~# uptime"))
+        assertTrue(term.frame.allText().contains("root@charlie:~# uptime"))
     }
 }

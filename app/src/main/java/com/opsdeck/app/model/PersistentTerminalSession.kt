@@ -2,11 +2,9 @@ package com.opsdeck.app.model
 
 import android.content.Context
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.text.AnnotatedString
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -43,11 +41,12 @@ class PersistentTerminalSession(
     private val emulatorLock = Any()
 
     val emulator = TerminalEmulator(80, 24)
-    var terminalText by mutableStateOf(AnnotatedString(""))
-        internal set
-    /** Cursor row of the last rendered frame; the terminal view scrolls this line into view. */
-    var cursorRow by mutableIntStateOf(0)
+    /** What the terminal shows now. */
+    var frame by mutableStateOf(TerminalFrame.EMPTY)
         private set
+    /** Number of the line at the top of the view while the user reads older output, or null while the view follows the output. */
+    var readingLine by mutableStateOf<Long?>(null)
+        internal set
     var isConnected by mutableStateOf(false)
         internal set
     var isConnecting by mutableStateOf(false)
@@ -102,11 +101,10 @@ class PersistentTerminalSession(
         trailingFrameJob?.cancel()
         trailingFrameJob = null
         lastFramePublishNs = if (resetCoalesceWindow) 0L else System.nanoTime()
-        val rendered = emulator.render()
-        val row = emulator.cursorRow
+        val next = emulator.frame()
         runOnUi {
-            terminalText = rendered
-            cursorRow = row
+            readingLine = readingLine?.let(next::placeOf)
+            frame = next
         }
     }
 
@@ -201,9 +199,13 @@ class PersistentTerminalSession(
         }
     }
 
+    /** The view goes back to the newest output and stays there. */
+    fun followOutput() = runOnUi { readingLine = null }
+
     fun clearScreen() {
         synchronized(emulatorLock) {
             emulator.clear()
+            followOutput()
             publishFrameLocked(resetCoalesceWindow = true)
         }
     }
@@ -258,7 +260,7 @@ class PersistentTerminalSession(
         rememberAdHocTarget(target)
         synchronized(emulatorLock) {
             emulator.resetInputModes()
-            if (clearBuffer || isSwitchingHost || terminalText.text.isBlank()) {
+            if (clearBuffer || isSwitchingHost || frame.isBlank) {
                 emulator.clear()
             }
             emulator.append("[Opening PTY SSH channel to ${target.hostname} (${target.formattedSshCommand})...]\r\n")

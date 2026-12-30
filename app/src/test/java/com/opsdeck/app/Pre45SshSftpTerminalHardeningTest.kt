@@ -3,6 +3,7 @@ package com.opsdeck.app
 import com.opsdeck.app.model.SftpClient
 import com.opsdeck.app.model.SshEngine
 import com.opsdeck.app.model.TerminalEmulator
+import com.opsdeck.app.model.render
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test

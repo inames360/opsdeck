@@ -6,6 +6,7 @@ import com.opsdeck.app.model.SshEngine
 import com.opsdeck.app.model.SshQuickConnectParser
 import com.opsdeck.app.model.SshStreamExecutor
 import com.opsdeck.app.model.TerminalEmulator
+import com.opsdeck.app.model.render
 import com.opsdeck.app.ui.components.SftpPathHelper
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

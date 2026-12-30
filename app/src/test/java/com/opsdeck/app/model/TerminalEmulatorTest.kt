@@ -97,7 +97,7 @@ class TerminalEmulatorTest {
         assertEquals(false, term.isAlternateScreen)
     }
 
-    private fun TerminalEmulator.lines() = render().text.lines().map { it.trimEnd() }
+    private fun TerminalEmulator.lines() = screenLines()
 
     @Test
     fun `the line shows the command that enter runs after going through the history`() {

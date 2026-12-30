@@ -114,10 +114,8 @@ class ArchitectureFitnessTest {
 
     @Test
     fun modelLayer_drawsNothing() {
-        // The terminal keeps its text with colors
-        val allowed = setOf("TerminalEmulator.kt", "PersistentTerminalSession.kt")
         val offenders = File(appMainDir, "com/opsdeck/app/model").walkTopDown()
-            .filter { it.isFile && it.extension == "kt" && it.name !in allowed }
+            .filter { it.isFile && it.extension == "kt" }
             .filter { file -> file.readLines().any { it.startsWith("import androidx.compose.ui.") } }.map { it.name }.toList()
         assertEquals(emptyList<String>(), offenders)
     }

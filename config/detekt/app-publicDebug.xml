@@ -2,7 +2,6 @@
 <SmellBaseline>
   <ManuallySuppressedIssues/>
   <CurrentIssues>
-    <ID>LongMethod:ActionsScreen.kt:@OptIn(ExperimentalMaterial3Api::class) @Composable fun ActionsScreen</ID>
     <ID>LongMethod:AiHealthAndSslWorker.kt:AiHealthAndSslWorker$override suspend fun doWork: Result</ID>
     <ID>LongMethod:Charts.kt:@Composable fun TimeSeriesChart</ID>
     <ID>LongMethod:ConfigCloudReIpCard.kt:@Composable fun ConfigCloudReIpCard</ID>

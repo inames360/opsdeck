@@ -2,9 +2,13 @@ package com.opsdeck.app.ui.screens
 
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
+import com.opsdeck.app.domain.HostStartupCommandPolicy
 import com.opsdeck.app.model.AppContainer
 import com.opsdeck.app.model.FleetNode
 import com.opsdeck.app.model.PersistentTerminalSession
+import com.opsdeck.app.model.SshAdHocBookmarkStore
+import com.opsdeck.app.model.SshQuickConnectTarget
+import com.opsdeck.app.model.TERMINAL_GRID_SIZES
 import com.opsdeck.app.model.TerminalTabLayoutStore
 import kotlinx.coroutines.flow.StateFlow
 
@@ -43,8 +47,43 @@ class ActionsViewModel(
         container.terminalSessionGateway.setAdHocPassword(hostname, password)
     }
 
-    /** The user asks for this server now: do not make them wait after earlier network failures. Refused logins keep their wait. */
-    fun clearNetworkWait(node: FleetNode) = container.nodeTelemetryGateway.clearNetworkBackoff(node)
+    fun connect(session: PersistentTerminalSession, target: FleetNode, startupCommand: String?) {
+        // The user asks for this server now: do not make them wait after earlier network failures. Refused logins keep their wait
+        container.nodeTelemetryGateway.clearNetworkBackoff(target)
+        session.connect(target, getApplication<Application>(), startupCommand = startupCommand)
+    }
+
+    var fontSizeSp: Int
+        get() = container.securityPreferences.terminalFontSizeSp
+        set(value) {
+            container.securityPreferences.terminalFontSizeSp = value
+        }
+
+    fun startupCommands(): Map<String, String> = HostStartupCommandPolicy.decode(container.securityPreferences.hostStartupCommandsJson)
+
+    fun saveStartupCommands(commands: Map<String, String>) {
+        container.securityPreferences.hostStartupCommandsJson = HostStartupCommandPolicy.encode(commands)
+    }
+
+    /** Shows the hosts that the user connected to before in [session]. Their passwords are never saved. */
+    fun addBookmarksTo(session: PersistentTerminalSession) =
+        session.hydrateAdHocBookmarks(SshAdHocBookmarkStore.loadNodes(container.securityPreferences))
+
+    fun saveBookmark(target: SshQuickConnectTarget) {
+        SshAdHocBookmarkStore.saveTarget(container.securityPreferences, target)
+    }
+
+    fun removeBookmark(node: FleetNode) {
+        SshAdHocBookmarkStore.removeNode(container.securityPreferences, node)
+    }
+
+    fun clearBookmarks() = SshAdHocBookmarkStore.clearAll(container.securityPreferences)
+
+    /** Changes the screen size of [session]; new tabs start with it. */
+    fun setGridSize(session: PersistentTerminalSession, label: String) {
+        TERMINAL_GRID_SIZES.firstOrNull { it.first == label }?.let { (name, size) -> session.resizeGrid(name, size.first, size.second) }
+        container.securityPreferences.nonSecretStore.terminalGridSize = label
+    }
 
     fun writeToShell(data: String, appendCarriageReturn: Boolean, sessionId: String): Boolean =
         container.terminalSessionGateway.writeToShell(data, appendCarriageReturn, sessionId)
