@@ -8,6 +8,7 @@ import com.opsdeck.app.ui.components.NavRow
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
+import android.text.format.DateUtils
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -27,7 +28,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import com.opsdeck.app.model.SecurityPreferences
@@ -36,8 +40,15 @@ import com.opsdeck.app.ui.components.FeedbackLevel
 import com.opsdeck.app.ui.components.LocalAppMessenger
 import com.opsdeck.app.ui.components.notify
 import com.opsdeck.app.ui.theme.AppColors
+import com.opsdeck.app.work.FleetSyncBatteryPolicy
 import com.opsdeck.app.work.FleetWorkScheduler
 import com.opsdeck.app.work.FleetWorkUiState
+
+/** How often the nodes really are checked: "Save battery" waits while the screen is off, see [FleetSyncBatteryPolicy]. */
+internal fun backgroundCheckText(intervalMinutes: Int, savesBattery: Boolean): String {
+    val every = "Every ${FleetSyncBatteryPolicy.effectiveIntervalMinutes(intervalMinutes.toLong(), savesBattery)} min"
+    return if (savesBattery) "$every. About every 6 hours while the screen is off" else every
+}
 
 @Composable
 internal fun BackgroundCheckPage(
@@ -57,6 +68,18 @@ internal fun BackgroundCheckPage(
     val messenger = LocalAppMessenger.current
     val vpnSettingsVersion by SecurityPreferences.vpnSettingsVersion.collectAsStateWithLifecycle()
     val lowPowerBatteryMode = remember(vpnSettingsVersion) { securityPrefs.loadVpnSettings().lowPowerBatteryMode }
+
+    // Read again on the way back from a question of Android or from its settings
+    val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    val areNotificationsBlocked = remember(lifecycleState) { !NotificationManagerCompat.from(context).areNotificationsEnabled() }
+
+    fun askForNotifications() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            onRequestNotificationPermission()
+        }
+    }
 
     fun rescheduleNodeChecks(intervalMinutes: Int, wifiOnly: Boolean) {
         if (!periodicSyncEnabled) return
@@ -80,9 +103,8 @@ internal fun BackgroundCheckPage(
                             requireUnmeteredWifi = wifiOnlySync
                         )
                         FleetWorkScheduler.scheduleAiAndSslWork(context, requireUnmeteredWifi = wifiOnlySync)
-                        val effMin = com.opsdeck.app.work.FleetSyncBatteryPolicy.effectiveIntervalMinutes(periodicIntervalMin.toLong(), lowPowerBatteryMode)
-                        val syncMsg = if (effMin != periodicIntervalMin.toLong()) "Background sync every $effMin min (Battery saver)" else "Background sync every $effMin min"
-                        messenger.notify(context, syncMsg, FeedbackLevel.SUCCESS)
+                        messenger.notify(context, "Background checks on. ${backgroundCheckText(periodicIntervalMin, lowPowerBatteryMode)}", FeedbackLevel.SUCCESS)
+                        if (bgNotificationsEnabled) askForNotifications()
                     } else {
                         FleetWorkScheduler.cancelPeriodicFleetSync(context)
                         WorkManager.getInstance(context).cancelUniqueWork(FleetWorkScheduler.UNIQUE_AI_SSL_WORK_NAME)
@@ -104,9 +126,9 @@ internal fun BackgroundCheckPage(
                         label = { if (it < 60) "$it min" else "${it / 60} h" },
                         modifier = Modifier.fillMaxWidth()
                     )
-                    if (lowPowerBatteryMode && periodicIntervalMin < com.opsdeck.app.work.FleetSyncBatteryPolicy.LOW_POWER_MIN_INTERVAL_MINUTES) {
+                    if (lowPowerBatteryMode) {
                         Text(
-                            text = "Every hour while the VPN saves battery",
+                            text = "\"Save battery\" is on in the VPN settings. ${backgroundCheckText(periodicIntervalMin, savesBattery = true)}.",
                             style = MaterialTheme.typography.bodySmall,
                             color = AppColors.textSecondary
                         )
@@ -128,18 +150,17 @@ internal fun BackgroundCheckPage(
             // Also for a check started by hand
             SwitchRow(
                 title = "Notify me",
-                subtitle = "When a node goes offline or something is critical",
+                subtitle = if (bgNotificationsEnabled && areNotificationsBlocked) {
+                    "Android blocks the notifications of OpsDeck. Allow them in the Android settings."
+                } else {
+                    "When a node goes offline or something is critical"
+                },
                 checked = bgNotificationsEnabled,
                 modifier = rowPadding,
                 onCheckedChange = {
                     onBgNotificationsEnabledChange(it)
                     securityPrefs.backgroundNotificationsEnabled = it
-                    if (it &&
-                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-                    ) {
-                        onRequestNotificationPermission()
-                    }
+                    if (it) askForNotifications()
                 }
             )
         }
@@ -155,6 +176,14 @@ internal fun BackgroundCheckPage(
                     style = MaterialTheme.typography.bodyMedium,
                     color = AppColors.textPrimary
                 )
+                val lastCheckMs = securityPrefs.lastWorkSyncTimestamp
+                if (lastCheckMs > 0L) {
+                    Text(
+                        text = DateUtils.formatDateTime(context, lastCheckMs, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_ABBREV_MONTH),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = AppColors.textSecondary
+                    )
+                }
                 if (workUiState.isWaiting) {
                     Text(
                         text = if (workUiState.runAttemptCount > 0) "The last try failed. Trying again soon." else "Waiting for a network connection",

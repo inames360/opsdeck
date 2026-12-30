@@ -129,7 +129,7 @@ class Rc5UiEngineBoundaryTest {
 
         assertEquals(listOf("clearBackoff:edge-1", "refresh:edge-1"), calls)
         assertEquals("online", updated.single().status)
-        assertEquals(listOf("a1"), dismissed)
+        assertEquals("an outage right after the ping must be shown again", emptyList<String>(), dismissed)
         assertTrue(message, message.contains("ONLINE (42 ms)"))
     }
 }

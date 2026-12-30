@@ -40,6 +40,16 @@ data class TailscaleCardState(
     val loaded: Boolean = false
 )
 
+/** Only a 403 means that the token lacks a right. Without internet, or with an expired token, that hint would mislead. */
+internal fun peersNoteFor(error: Throwable): String {
+    val message = error.message.orEmpty()
+    return when {
+        "(HTTP 403)" in message -> "Peers unavailable: the API token needs device read access"
+        "(HTTP 401)" in message -> "Peers could not be loaded: Tailscale does not accept the API token"
+        else -> "Peers could not be loaded"
+    }
+}
+
 /**
  * Read-only Tailscale status for the Home card. Refreshes when a VPN network appears, changes or goes away, and
  * every [LOCAL_REFRESH_MS] while the card is on screen; peer counts come from the Tailscale API at most every
@@ -108,7 +118,7 @@ class TailscaleStatusViewModel(
                         }
                         .onFailure {
                             peers = null
-                            peersNote = "Peers unavailable: the API token needs device read access"
+                            peersNote = peersNoteFor(it)
                         }
                 }
                 send(

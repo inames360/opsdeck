@@ -20,12 +20,16 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.opsdeck.app.model.AppContainer
 import com.opsdeck.app.ui.components.AppCard
 import com.opsdeck.app.ui.components.PhoneStatus
 import com.opsdeck.app.ui.components.StatusChip
@@ -34,11 +38,21 @@ import com.opsdeck.app.ui.components.color
 import com.opsdeck.app.ui.theme.AppColors
 import com.opsdeck.app.ui.theme.AppTextStyles
 import com.opsdeck.app.ui.theme.Spacing
+import com.opsdeck.app.vpn.OpsDeckVpnService
+import com.opsdeck.app.vpn.TunnelRouter
+import com.opsdeck.app.vpn.VpnConnectionState
 import java.util.Locale
 
 @Composable
 fun PhoneStatusCard(phone: PhoneStatus, routingMode: String, modifier: Modifier = Modifier) {
-    val needsVpn = routingMode == "tailscale" && !phone.isVpnActive
+    val context = LocalContext.current
+    val vpnState = OpsDeckVpnService.state.collectAsStateWithLifecycle().value.state
+    // Android runs one VPN at a time, so that of OpsDeck turns Tailscale off. As a local proxy it is no VPN
+    val isOwnVpnOn = remember(vpnState) {
+        (vpnState == VpnConnectionState.CONNECTED || vpnState == VpnConnectionState.CONNECTING) &&
+            TunnelRouter.needsTun(AppContainer.get(context).securityPreferences.loadVpnSettings())
+    }
+    val needsVpn = lacksTailscale(routingMode, phone.isVpnActive, isOwnVpnOn)
     Column(modifier = modifier) {
         SectionTitle("This phone")
         Spacer(Modifier.height(Spacing.xs))
@@ -78,6 +92,7 @@ fun PhoneStatusCard(phone: PhoneStatus, routingMode: String, modifier: Modifier 
                 Text(text = "VPN / Tailscale", style = MaterialTheme.typography.titleSmall, color = AppColors.textPrimary)
                 Text(
                     text = when {
+                        needsVpn && isOwnVpnOn -> "OpsDeck VPN is on, so Tailscale is off. Nodes are only reachable through Tailscale"
                         needsVpn -> "Turn on Tailscale: nodes are only reachable through it"
                         phone.isVpnActive -> "Nodes are reached by ${routingLabel(routingMode)}"
                         else -> "Nodes are reached by ${routingLabel(routingMode)}"
@@ -98,6 +113,10 @@ fun PhoneStatusCard(phone: PhoneStatus, routingMode: String, modifier: Modifier 
         }
     }
 }
+
+/** Nodes are only reached through Tailscale, and it is not on. */
+internal fun lacksTailscale(routingMode: String, isVpnActive: Boolean, isOwnVpnOn: Boolean): Boolean =
+    routingMode == "tailscale" && (!isVpnActive || isOwnVpnOn)
 
 private fun routingLabel(mode: String): String = when (mode) {
     "public" -> "public IP"

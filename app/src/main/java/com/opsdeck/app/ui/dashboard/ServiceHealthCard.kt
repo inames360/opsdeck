@@ -35,6 +35,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
+import com.opsdeck.app.model.AiGatewayProbeEngine
 import com.opsdeck.app.model.HealthStatus
 import com.opsdeck.app.ui.components.FleetSummary
 import com.opsdeck.app.ui.components.NavRow
@@ -66,7 +67,9 @@ fun ServiceHealthCard(
     val ai = state.aiStatus
     val aiEndpoints = ai.endpoints
     val aiChecked = ai.lastCheckTimestamp > 0L || ai.models.isNotEmpty()
-    val certs = state.sslCerts
+    // The name of a node without a website is no problem. The certificate page still shows it
+    val certs = remember(state.sslCerts) { state.sslCerts.filterNot { it.maybeNoWebsite } }
+    val hasCertificates = certs.isNotEmpty() || (state.sslCerts.isEmpty() && AiGatewayProbeEngine.hasDomainsToCheck(state.nodes))
     val expiringSoon = remember(certs) { certs.filter { it.isReachable && it.remainingDays < 14 } }
     val expiringMonth = remember(certs) { certs.filter { it.isReachable && it.remainingDays in 14..30 } }
     val untrusted = remember(certs) { certs.filter { it.isReachable && !it.isTrustedChain } }
@@ -96,7 +99,9 @@ fun ServiceHealthCard(
             icon = Icons.Default.Lock,
             name = "Certificates",
             detail = when {
-                certs.isEmpty() -> "Not checked yet"
+                state.sslCerts.isEmpty() && !hasCertificates -> "No domain to check"
+                state.sslCerts.isEmpty() -> "Not checked yet"
+                certs.isEmpty() -> "No website found on your nodes"
                 untrusted.size == 1 -> "${untrusted.single().domain} is not trusted"
                 untrusted.isNotEmpty() -> "${untrusted.size} are not trusted"
                 expiringSoon.size == 1 -> expiringSoon.single().let { "${it.domain} expires in ${it.remainingDays} days" }
@@ -112,6 +117,7 @@ fun ServiceHealthCard(
                 expiringMonth.isNotEmpty() || unreachableCerts > 0 -> StatusLevel.WARNING
                 else -> StatusLevel.OK
             },
+            isSetUp = hasCertificates,
             onClick = onOpenSsl
         ),
         ServiceState(

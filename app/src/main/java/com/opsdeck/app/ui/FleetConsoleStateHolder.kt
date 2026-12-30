@@ -80,11 +80,9 @@ class FleetConsoleStateHolder(
         snoozedUntil.count { (id, until) -> '|' in id && until > nowMs && until < PERMANENT_MUTE_THRESHOLD_MS }
     }
 
+    /** A mute is kept twice as well. */
     val mutedIncidentCount: Int by derivedStateOf {
-        dismissedAlertIds.count { entry ->
-            val atIdx = entry.lastIndexOf('@')
-            atIdx > 0 && (entry.substring(atIdx + 1).toLongOrNull() ?: 0L) >= PERMANENT_MUTE_THRESHOLD_MS
-        }
+        snoozedUntil.count { (id, until) -> '|' in id && until >= PERMANENT_MUTE_THRESHOLD_MS }
     }
 
     fun muteIncidentPermanently(id: String) {

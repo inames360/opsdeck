@@ -328,15 +328,40 @@ object AiGatewayProbeEngine {
         } ?: Triple(false, -1L, emptyList())
     }
 
+    /** The DNS names of [nodes]. A node may have no website under its name. */
+    internal fun nodeDomains(nodes: List<FleetNode>): List<String> = nodes.mapNotNull { n ->
+        n.cloudflareDns.record.takeIf { it.isNotBlank() && it.contains(".") && !it.all { c -> c.isDigit() || c == '.' } }
+            ?: n.publicIp.takeIf { it.isNotBlank() && it.any { c -> c.isLetter() } && it.contains(".") }
+    }.distinct()
+
+    /** False when there is no name whose certificate could be checked: neither of a node nor in the settings. */
+    internal fun hasDomainsToCheck(nodes: List<FleetNode>): Boolean = targetDomains.isNotEmpty() || nodeDomains(nodes).isNotEmpty()
+
+    /** [known] are the results of the last check. They tell under which names there was a website before. */
     suspend fun fetchSslCertificates(
-        customDomains: List<String> = emptyList()
+        customDomains: List<String> = emptyList(),
+        known: List<SslCertificateInfo> = emptyList()
     ): List<SslCertificateInfo> = coroutineScope {
         val domainsToInspect = if (customDomains.isEmpty()) targetDomains else (customDomains + targetDomains).distinct()
-        domainsToInspect.map { domain ->
+        val checked = domainsToInspect.map { domain ->
             async(Dispatchers.IO) {
                 fetchSingleSslCertificate(domain)
             }
         }.awaitAll()
+        markNamesWithoutWebsite(checked, known)
+    }
+
+    /** Sets [SslCertificateInfo.maybeNoWebsite]. The domains in the settings are websites because the user said so. */
+    internal fun markNamesWithoutWebsite(
+        certs: List<SslCertificateInfo>,
+        known: List<SslCertificateInfo>,
+        websites: List<String> = targetDomains
+    ): List<SslCertificateInfo> {
+        val seen = (websites + known.filterNot { it.maybeNoWebsite }.map { it.domain }).map { it.trim().lowercase() }.toSet()
+        return certs.map { cert ->
+            val failed = !cert.isReachable || !cert.isTrustedChain
+            cert.copy(maybeNoWebsite = failed && cert.domain.trim().lowercase() !in seen)
+        }
     }
 
     private suspend fun fetchSingleSslCertificate(domain: String): SslCertificateInfo =

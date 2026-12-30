@@ -19,6 +19,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -30,6 +31,9 @@ import kotlinx.coroutines.job
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+/** Long enough for a pull indicator to see the refresh begin and end. */
+private const val SKIPPED_REFRESH_MS = 300L
 
 /**
  * Owns the fleet: nodes, AI gateway and TLS status, benchmark results and every operation that changes them
@@ -63,6 +67,9 @@ class FleetViewModel(
     }
 
     private fun feedback(message: String, level: FeedbackLevel) = emit(FleetEvent.Feedback(message, level))
+
+    /** The result of an alert's button when the alerts are closed by then. Like every message it waits behind the lock. */
+    fun reportQuickFixResult(result: String) = feedback(result.take(300), FeedbackLevel.INFO)
 
     private class DiskSnapshot(
         val nodes: List<FleetNode>,
@@ -209,22 +216,7 @@ class FleetViewModel(
                 val synced = fleetRepo.verifyAndSyncDns(_fleetState.value.nodes)
                 val merged = withContext(Dispatchers.IO) {
                     val latest = container.fleetInventoryStore.loadNodes(appContext)
-                    val out = if (latest.isEmpty()) {
-                        synced
-                    } else {
-                        val dnsByHost = synced.associateBy { it.hostname.lowercase() }
-                        latest.map { current ->
-                            val updatedDns = dnsByHost[current.hostname.lowercase()]?.cloudflareDns
-                            if (updatedDns != null &&
-                                (current.cloudflareDns.record.isBlank() ||
-                                    updatedDns.record.equals(current.cloudflareDns.record, ignoreCase = true))
-                            ) {
-                                current.copy(cloudflareDns = updatedDns)
-                            } else {
-                                current
-                            }
-                        }
-                    }
+                    val out = if (latest.isEmpty()) synced else FleetStateReducer.withDnsResults(latest, synced)
                     container.fleetInventoryStore.saveCache(appContext, out)
                     out
                 }
@@ -238,7 +230,7 @@ class FleetViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                emit(FleetEvent.Failure(e))
+                emit(FleetEvent.Failure(e, FleetCheck.DNS))
             } finally {
                 _isSyncingDns.value = false
             }
@@ -258,11 +250,28 @@ class FleetViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                emit(FleetEvent.Failure(e))
+                emit(FleetEvent.Failure(e, FleetCheck.AI_GATEWAY))
             } finally {
                 _isRefreshingAi.value = false
             }
         }
+    }
+
+    private fun currentGateway() = com.opsdeck.app.config.AppCatalog.current.aiGateway.copy(sslTargetDomains = emptyList())
+
+    private var lastKnownGateway = currentGateway()
+
+    /**
+     * A config was imported. The status names the gateway of the last check, so one that was set up, changed or taken away
+     * by the import starts again as not checked.
+     */
+    fun onConfigImported() {
+        val gateway = currentGateway()
+        if (gateway == lastKnownGateway) return
+        lastKnownGateway = gateway
+        val unchecked = AiGatewayStatus()
+        _fleetState.update { it.copy(aiGatewayStatus = unchecked) }
+        viewModelScope.launch(Dispatchers.IO) { fleetRepo.saveAiGatewayCache(appContext, unchecked) }
     }
 
     fun removeCustomHost(hostname: String) {
@@ -305,11 +314,8 @@ class FleetViewModel(
         _isRefreshingSsl.value = true
         serverCheckScope.launch {
             try {
-                val customDomains = _fleetState.value.nodes.mapNotNull { n ->
-                    n.cloudflareDns.record.takeIf { it.isNotBlank() && it.contains(".") && !it.all { c -> c.isDigit() || c == '.' } }
-                        ?: n.publicIp.takeIf { it.isNotBlank() && it.any { c -> c.isLetter() } && it.contains(".") }
-                }.distinct()
-                val certs = AiGatewayProbeEngine.fetchSslCertificates(customDomains)
+                val known = withContext(Dispatchers.IO) { fleetRepo.getSslCertificatesCache(appContext) }
+                val certs = AiGatewayProbeEngine.fetchSslCertificates(AiGatewayProbeEngine.nodeDomains(_fleetState.value.nodes), known)
                 withContext(Dispatchers.IO) {
                     fleetRepo.saveSslCertificatesCache(appContext, certs)
                 }
@@ -317,9 +323,25 @@ class FleetViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                emit(FleetEvent.Failure(e))
+                emit(FleetEvent.Failure(e, FleetCheck.CERTIFICATES))
             } finally {
                 _isRefreshingSsl.value = false
+            }
+        }
+    }
+
+    /**
+     * The phone has no internet, so nothing is checked. The indicator of a pull goes away only when a refresh ends, so the
+     * refresh shows for a moment.
+     */
+    fun skipRefresh() {
+        if (_isRefreshingFleet.value) return
+        _isRefreshingFleet.value = true
+        viewModelScope.launch {
+            try {
+                delay(SKIPPED_REFRESH_MS)
+            } finally {
+                _isRefreshingFleet.value = false
             }
         }
     }
@@ -349,7 +371,7 @@ class FleetViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                emit(FleetEvent.Failure(e))
+                emit(FleetEvent.Failure(e, FleetCheck.NODES))
             } finally {
                 _isRefreshingFleet.value = false
             }

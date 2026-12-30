@@ -17,6 +17,7 @@ import com.opsdeck.app.model.AlertSeverity
 import com.opsdeck.app.model.FleetDataRepository
 import com.opsdeck.app.model.FleetHealthMonitor
 import com.opsdeck.app.model.FleetMetricsHistory
+import com.opsdeck.app.model.IncidentTriageEngine
 import com.opsdeck.app.model.SshEngine
 import java.io.IOException
 import java.net.SocketTimeoutException
@@ -213,22 +214,22 @@ class FleetSyncWorker(
             // 7. Do not spin-retry when all nodes are unreachable (saves battery when offline/roaming)
             val criticalAlerts = alerts.filter { it.severity == AlertSeverity.CRITICAL }
 
-            // 8. Notify user only when critical alert set changes (deduplicated across periodic cycles)
-            val alertFingerprint = criticalAlerts.map { it.id }.sorted().joinToString(",")
-            if (criticalAlerts.isEmpty()) {
-                if (prefs.lastCriticalAlertFingerprint.isNotEmpty()) {
-                    prefs.lastCriticalAlertFingerprint = ""
-                }
-            } else if (prefs.backgroundNotificationsEnabled && alertFingerprint != prefs.lastCriticalAlertFingerprint) {
-                val posted = postCriticalAlertNotification(
-                    healthScore = healthScore,
-                    onlineCount = onlineCount,
-                    totalCount = total,
-                    criticalSummary = criticalAlerts.joinToString(", ") { "${it.hostname}: ${it.title}" }
-                )
-                // Only remember the alert set once the user actually saw it (e.g. not while notifications are denied)
-                if (posted) prefs.lastCriticalAlertFingerprint = alertFingerprint
-            }
+            // 8. Notify only about critical alerts that are new, and never about those the user muted or snoozed
+            val snoozedUntil = IncidentTriageEngine.parseSnoozedJson(prefs.dismissedAlertsJson)
+            val notice = AlertNotice.of(
+                told = prefs.lastCriticalAlertFingerprint,
+                alerts = criticalAlerts.filterNot { IncidentTriageEngine.isHiddenByUser(it, snoozedUntil, System.currentTimeMillis()) }
+            )
+            if (notice.clearsOld) cancelCriticalAlertNotification()
+            val posted = notice.fresh.isNotEmpty() && prefs.backgroundNotificationsEnabled && postCriticalAlertNotification(
+                healthScore = healthScore,
+                onlineCount = onlineCount,
+                totalCount = total,
+                criticalSummary = notice.summary
+            )
+            // Only remember new alerts once the user actually saw them (e.g. not while notifications are denied)
+            val toldAlerts = if (posted) notice.toldNow else notice.toldBefore
+            if (toldAlerts != prefs.lastCriticalAlertFingerprint) prefs.lastCriticalAlertFingerprint = toldAlerts
 
             setProgress(
                 workDataOf(
@@ -320,6 +321,11 @@ class FleetSyncWorker(
             msg.contains("connection reset") ||
             msg.contains("unreachable") ||
             msg.contains("connect failed")
+    }
+
+    private fun cancelCriticalAlertNotification() {
+        val manager = applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+        manager?.cancel(NOTIFICATION_ID_CRITICAL)
     }
 
     private fun postCriticalAlertNotification(

@@ -110,7 +110,7 @@ class Rc27SettingsAndAlertsTest {
         row("1 h").performClick()
         assertEquals(60, AppContainer.get(context).securityPreferences.periodicSyncIntervalMinutes)
         pressBack()
-        composeRule.onNodeWithText("Every 60 min").assertExists()
+        composeRule.onNodeWithText("Every 60 min. About every 6 hours while the screen is off").assertExists()
     }
 
     @Test
