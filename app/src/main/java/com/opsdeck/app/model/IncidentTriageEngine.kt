@@ -1,6 +1,7 @@
 package com.opsdeck.app.model
 
 import com.google.gson.JsonParser
+import kotlin.math.max
 import kotlin.math.roundToInt
 
 /**
