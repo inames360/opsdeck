@@ -593,12 +593,13 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
                     OpsDeckVpnService.state.value.activeProfileId
                 } else null
                 val measured = withContext(Dispatchers.IO) {
+                    val networks = phoneNetworks(appContext)
                     XrayCoreBridge.initCoreEnv(appContext.filesDir.absolutePath)
                     VpnServerSwitchEngine.probeProfilesRealDelay(
                         profiles = synced,
                         testUrl = latest.probeTestUrl,
                         activeConnectedProfileId = connectedActiveId
-                    )
+                    ).let { all -> if (phoneNetworks(appContext) == networks) all else all.filterValues { it > 0L } }
                 }
                 val now = System.currentTimeMillis()
                 // Without internet no server answers, which says nothing about the servers

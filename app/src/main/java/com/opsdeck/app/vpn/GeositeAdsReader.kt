@@ -101,24 +101,36 @@ object GeositeAdsReader {
 
     /**
      * The [domains] that Xray routes direct through `geosite:cn`. Google and AI services stay out because the config
-     * pins them to the proxy ahead of the China rule. Streams `geosite.dat`, so call it off the main thread.
+     * pins them to the proxy ahead of the China rule. Streams `geosite.dat` when the answer is not known yet, so call it
+     * off the main thread.
      */
     fun findCnDomains(context: Context, domains: Set<String>): Set<String> {
-        if (domains.isEmpty()) return emptySet()
-        val file = File(context.filesDir, "geosite.dat")
-        if (!file.exists() || file.length() <= 0L) return emptySet()
-        return runCatching {
+        return remembered(context, "cn", domains) { file ->
             val cn = matching(file, "CN", domains)
             cn - matching(file, "GOOGLE", cn) - matching(file, AI_CATEGORY, cn)
+        }
+    }
+
+    /** The [domains] that belong to AI services. Off the main thread like [findCnDomains]. */
+    fun findAiDomains(context: Context, domains: Set<String>): Set<String> =
+        remembered(context, "ai", domains) { file -> matching(file, AI_CATEGORY, domains) }
+
+    /** Each scan reads the whole of `geosite.dat`, and nearly every start asks for the same domains again. */
+    @Synchronized
+    private fun remembered(context: Context, what: String, domains: Set<String>, find: (File) -> Set<String>): Set<String> {
+        val file = File(context.filesDir, "geosite.dat")
+        if (domains.isEmpty() || !file.exists() || file.length() <= 0L) return emptySet()
+        return runCatching {
+            val key = "$META_PREFIX${file.length()}:${file.lastModified()}|" + domains.sorted().joinToString(",")
+            val state = File(File(context.filesDir, "adblock_cache").apply { mkdirs() }, "geosite_names_$what.state")
+            // The last line shows that the file was written to its end
+            state.takeIf { it.exists() }?.readLines()?.takeIf { it.size >= 2 && it.first() == key && it.last() == STATE_END }
+                ?.let { lines -> return@runCatching lines.subList(1, lines.size - 1).toSet() }
+            find(file).also { found -> state.writeText((listOf(key) + found + STATE_END).joinToString("\n")) }
         }.getOrDefault(emptySet())
     }
 
-    /** The [domains] that belong to AI services. Streams `geosite.dat`, so call it off the main thread. */
-    fun findAiDomains(context: Context, domains: Set<String>): Set<String> {
-        val file = File(context.filesDir, "geosite.dat")
-        if (domains.isEmpty() || !file.exists() || file.length() <= 0L) return emptySet()
-        return runCatching { matching(file, AI_CATEGORY, domains) }.getOrDefault(emptySet())
-    }
+    private const val STATE_END = "# end"
 
     private const val AI_CATEGORY = "CATEGORY-AI-!CN"
 

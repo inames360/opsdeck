@@ -6,10 +6,16 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 
 /** One try to start the tunnel. [unattended]: nobody is looking, because Android or the app itself asked for it. */
-internal data class VpnStartAttempt(val unattended: Boolean, val number: Int = 0)
+internal data class VpnStartAttempt(
+    val unattended: Boolean,
+    val number: Int = 0,
+    /** Why this start is not the one the user asked for; shown while connected. */
+    val note: String = ""
+)
 
 /**
- * What happens after a failed start. A start by the user ends with the error on the screen. An unattended one, at
+ * What happens after a failed start. A start by the user ends with the error on the screen, or on the server that ran
+ * before when there was one: choosing a server that does not start must not cost the connection. An unattended one, at
  * night for example, is tried again, and if that does not help a notification says that the VPN is off.
  */
 internal class VpnStartRetry(
@@ -29,11 +35,19 @@ internal class VpnStartRetry(
         attempt: VpnStartAttempt,
         canRetry: Boolean = true,
         coreFailed: Boolean = false,
+        /** Connects the server that ran before the user chose another one. */
+        goBack: (suspend () -> Unit)? = null,
         startAgain: suspend (VpnStartAttempt) -> Unit
     ) {
         val waitMs = RETRY_DELAYS_MS.getOrNull(attempt.number)
         // A newer request of the user must never be replaced by a retry of this one
         val isLatest = startId == requests.latestStartId && currentCoroutineContext().isActive
+        if (!attempt.unattended && canRetry && isLatest && goBack != null) {
+            holdTraffic()
+            requests.waiting(snapshot.copy(state = VpnConnectionState.CONNECTING))
+            launch(startId, goBack)
+            return
+        }
         if (attempt.unattended && canRetry && isLatest && waitMs != null) {
             SafeLog.w(TAG, "Start failed, next try in ${waitMs / 1_000} s: ${snapshot.statusMessage}")
             VpnEventTimeline.record(VpnEventKind.WATCHDOG, snapshot.activeProfileName, "Could not connect, next try in ${waitMs / 1_000} s: ${snapshot.statusMessage}")

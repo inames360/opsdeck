@@ -1,5 +1,7 @@
 package com.opsdeck.app.ui.vpn
 
+import android.content.Intent
+import android.provider.Settings
 import androidx.compose.ui.platform.LocalContext
 import com.opsdeck.app.ui.components.SwitchRow
 import com.opsdeck.app.ui.components.SegmentedChoice
@@ -40,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.opsdeck.app.ui.components.AppCard
 import com.opsdeck.app.ui.components.ConfirmActionDialog
+import com.opsdeck.app.model.SafeLog
 import com.opsdeck.app.ui.components.NavRow
 import com.opsdeck.app.ui.theme.AppColors
 import com.opsdeck.app.vpn.LanShareAddress
@@ -174,6 +177,30 @@ internal fun VpnEverydaySettingsCard(
             onCheckedChange = { onPersistSettings(settings.copy(autoConnectOnBoot = it), false) },
             icon = Icons.Default.Refresh
         )
+        Spacer(Modifier.height(8.dp))
+        AlwaysOnRow()
+    }
+}
+
+/** Only the user can turn this on, and Android hides it behind a wheel beside the name of the app. */
+@Composable
+private fun AlwaysOnRow() {
+    val context = LocalContext.current
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(stringResource(R.string.vpn_always_on_title), style = MaterialTheme.typography.titleSmall, color = AppColors.textPrimary)
+            Text(stringResource(R.string.vpn_always_on_body), style = MaterialTheme.typography.bodySmall, color = AppColors.textSecondary)
+        }
+        OutlinedButton(onClick = {
+            runCatching { context.startActivity(Intent(Settings.ACTION_VPN_SETTINGS)) }
+                .onFailure { SafeLog.w("VpnSettings", "Android has no VPN page: ${it.message}") }
+        }) {
+            Text(stringResource(R.string.vpn_battery_limit_open))
+        }
     }
 }
 

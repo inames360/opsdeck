@@ -1,5 +1,6 @@
 package com.opsdeck.app.vpn
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.isActive
@@ -13,7 +14,9 @@ internal class VpnTunnelJobs(
     private val scope: CoroutineScope,
     private val lock: Any,
     private val isDestroyed: () -> Boolean,
-    private val isLiveSession: (Long) -> Boolean
+    private val isLiveSession: (Long) -> Boolean,
+    /** An error that a start or stop did not handle itself. Without this the app would end, or connect forever. */
+    private val onError: suspend (Exception) -> Unit = { throw it }
 ) {
     private var userJob: Job? = null
     private var automaticJob: Job? = null
@@ -32,8 +35,18 @@ internal class VpnTunnelJobs(
             userJob = scope.launch {
                 previous.forEach { it.join() }
                 if (!isActive || isDestroyed()) return@launch
-                block()
+                guarded(block)
             }
+        }
+    }
+
+    private suspend fun CoroutineScope.guarded(block: suspend CoroutineScope.() -> Unit) {
+        try {
+            block()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            onError(e)
         }
     }
 
@@ -47,7 +60,7 @@ internal class VpnTunnelJobs(
             val runningStart = userJob
             automaticJob = scope.launch {
                 runningStart?.join()
-                if (isLiveSession(sessionId)) block()
+                if (isLiveSession(sessionId)) guarded(block)
             }
         }
     }

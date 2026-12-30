@@ -59,6 +59,8 @@
     <string name="vpn_live_subtitle">螢幕關閉時暫停</string>
     <string name="vpn_boot_title">手機開機時連接</string>
     <string name="vpn_boot_subtitle">使用上次的伺服器和模式</string>
+    <string name="vpn_always_on_title">Android 的「永久連線的 VPN」</string>
+    <string name="vpn_always_on_body">開啟後，Android 會自行啟動 VPN，中斷後也會重新啟動。請在 Android 的 VPN 頁面點 OpsDeck 旁邊的齒輪，再開啟「永久連線的 VPN」。</string>
     <string name="adb_fix_title">網站或 App 打不開？</string>
     <string name="adb_fix_subtitle">查看封鎖了什麼並允許它</string>
     <string name="adb_test_domain">檢查網站</string>
@@ -513,6 +515,7 @@
     <string name="vpn_err_no_engine">這個 OpsDeck 沒有 VPN 引擎。請從發佈頁重新安裝 OpsDeck。</string>
     <string name="vpn_err_start">VPN 無法啟動。請重新連接，或改用另一台伺服器。</string>
     <string name="vpn_err_permission">需要先讓 Android 允許 VPN。請點連接，然後點「確定」。</string>
+    <string name="vpn_went_back">%1$s 無法啟動，所以改回你之前使用的伺服器</string>
     <string name="vpn_err_kept_stopping">VPN 不斷停止，所以現在已關閉。請重新連接，或改用另一台伺服器。</string>
     <string name="vpn_err_android_stopped">Android 把它停止了。</string>
     <string name="vpn_notif_off">VPN 已關閉</string>

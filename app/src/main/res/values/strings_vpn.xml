@@ -59,6 +59,8 @@
     <string name="vpn_live_subtitle">Pauses while the screen is off</string>
     <string name="vpn_boot_title">Connect when the phone starts</string>
     <string name="vpn_boot_subtitle">Uses the last server and mode</string>
+    <string name="vpn_always_on_title">Always-on VPN of Android</string>
+    <string name="vpn_always_on_body">Android then starts the VPN by itself and starts it again when it ends. On Android\'s VPN page, tap the wheel beside OpsDeck and turn on \"Always-on VPN\".</string>
     <string name="adb_fix_title">Site or app not working?</string>
     <string name="adb_fix_subtitle">See what was blocked and allow it</string>
     <string name="adb_test_domain">Check a site</string>
@@ -514,6 +516,7 @@
     <string name="vpn_err_no_engine">This copy of OpsDeck has no VPN engine. Install OpsDeck again from its release page.</string>
     <string name="vpn_err_start">The VPN could not start. Connect again, or choose another server.</string>
     <string name="vpn_err_permission">Android has to allow the VPN first. Tap Connect, then OK.</string>
+    <string name="vpn_went_back">%1$s did not start, so the server you had before runs again</string>
     <string name="vpn_err_kept_stopping">The VPN kept stopping, so it is off now. Connect again, or choose another server.</string>
     <string name="vpn_err_android_stopped">Android stopped it.</string>
     <string name="vpn_notif_off">VPN is off</string>

@@ -27,6 +27,14 @@ internal fun hasInternet(context: Context): Boolean = runCatching {
     }
 }.getOrDefault(true)
 
+/** The connections of the phone below the VPN. When they change during a test, its failures say nothing about the servers. */
+internal fun phoneNetworks(context: Context): Set<Long> = runCatching {
+    val cm = context.getSystemService(ConnectivityManager::class.java)
+    @Suppress("DEPRECATION")
+    cm.allNetworks.filter { cm.getNetworkCapabilities(it)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN) == true }
+        .mapTo(HashSet()) { it.networkHandle }
+}.getOrDefault(emptySet())
+
 /** What "Get from my nodes" found. */
 internal data class NodeSyncResult(
     /** Servers of a node that got the link of that node, out of [linked]. */

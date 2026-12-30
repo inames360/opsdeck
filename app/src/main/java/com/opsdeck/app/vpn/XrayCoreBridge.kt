@@ -29,6 +29,7 @@ import java.util.concurrent.atomic.AtomicReference
  * Concurrency: uses an [AtomicReference] + monotonic [startGeneration] token instead of a single
  * `@Synchronized` monitor across [start] and [stop], so [stop] can never deadlock against a hung
  * JNI `startLoop()` call, and a late-returning start after timeout is immediately torn down.
+ * [CoreHost] lets the native starts and stops themselves run one after the other.
  */
 object XrayCoreBridge {
 
@@ -39,6 +40,9 @@ object XrayCoreBridge {
     // Detached scope for blocking JNI startLoop() so withTimeoutOrNull() returns immediately on timeout
     // without waiting for a stuck native call to unwind.
     private val startScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    @Volatile
+    internal var host = CoreHost()
 
     // Bounded queued pool (6 core threads, 64 queue slots, 60s timeout on idle cores):
     // queues 9–30+ concurrent delay probes cleanly without throwing RejectedExecutionException.
@@ -136,6 +140,8 @@ object XrayCoreBridge {
         appFinder: ProcessFinder?,
         onStatus: (code: Long, message: String) -> Unit
     ): Result<Unit> {
+        // Replaced while it waited for its turn: a core that nobody wants need not start at all
+        if (startGeneration.get() != gen) return Result.failure(IllegalStateException("Xray-core start superseded"))
         val override = coreStarterOverride
         if (override != null) {
             val res = runCatching { override(configJson, tunFd, onStatus) }.getOrElse { Result.failure(it) }
@@ -204,7 +210,7 @@ object XrayCoreBridge {
         lastGenerationChangeMs.set(System.currentTimeMillis())
         lastGenerationChangeMonoMs.set(monotonicNowMs())
         stopping.set(false)
-        return startBlockingForGeneration(gen, configJson, tunFd, appFinder = null, onStatus)
+        return host.nextTurn("start").run { startBlockingForGeneration(gen, configJson, tunFd, appFinder = null, onStatus) }
     }
 
     /**
@@ -230,8 +236,9 @@ object XrayCoreBridge {
         lastGenerationChangeMs.set(System.currentTimeMillis())
         lastGenerationChangeMonoMs.set(monotonicNowMs())
         stopping.set(false)
+        val turn = host.nextTurn("start")
         val deferred = startScope.async {
-            startBlockingForGeneration(gen, configJson, tunFd, appFinder, onStatus)
+            turn.run { startBlockingForGeneration(gen, configJson, tunFd, appFinder, onStatus) }
         }
         val result = try {
             withTimeoutOrNull(timeoutMs) {
@@ -255,18 +262,25 @@ object XrayCoreBridge {
         )
     }
 
+    /** Returns when the core has ended, or after [CoreHost.MAX_CALL_MS]: a core that hangs must not keep the VPN on. */
     fun stop() {
-        val controller = detachActiveCore() ?: return
-        stopControllerSafely(controller)
+        beginStop()?.awaitEnd("the rest of the disconnect")
     }
 
     /** Non-blocking core teardown for main-thread lifecycle callbacks (`Service.onDestroy`) and coroutine cancellation. */
     fun stopAsync() {
-        val controller = detachActiveCore() ?: return
-        startScope.launch { stopControllerSafely(controller) }
+        beginStop()
     }
 
-    private fun detachActiveCore(): CoreController? {
+    private fun beginStop(): CoreHost.Turn? {
+        val stopNow = detachActiveCore() ?: return null
+        val turn = host.nextTurn("stop")
+        startScope.launch { turn.run(stopNow) }
+        return turn
+    }
+
+    /** Forgets the running core at once and returns what ends it, or null when none runs. */
+    private fun detachActiveCore(): (() -> Unit)? {
         stopping.set(true)
         clearRecentProxyActivity()
         startGeneration.incrementAndGet()
@@ -274,10 +288,12 @@ object XrayCoreBridge {
         lastGenerationChangeMonoMs.set(monotonicNowMs())
         BlockedSiteLog.save()
         val customStop = activeStopHandleRef.getAndSet(null)
-        if (customStop != null) {
-            runCatching { customStop() }
+        val controller = activeControllerRef.getAndSet(null)
+        if (customStop == null && controller == null) return null
+        return {
+            if (customStop != null) runCatching { customStop() }
+            stopControllerSafely(controller)
         }
-        return activeControllerRef.getAndSet(null)
     }
 
     fun isRunning(): Boolean = try {

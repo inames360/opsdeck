@@ -109,6 +109,47 @@ class VpnServiceRestartTest {
     }
 
     @Test
+    fun `a chosen server that does not start brings the server before back`() {
+        val prefs = AppContainer.get(ctx).securityPreferences
+        XrayCoreBridge.coreStarterOverride = { json, _, _ ->
+            val id = Regex(""""address":"(\w+)\.example\.net"""").find(json)!!.groupValues[1]
+            started += id
+            if (id == "beta") Result.failure(IllegalStateException("the core does not like it"))
+            else { running.incrementAndGet(); Result.success({ running.decrementAndGet(); Unit }) }
+        }
+        tap("alpha")
+        assertTrue(await { connectedTo("alpha") })
+        val first = OpsDeckVpnService.state.value.sessionId
+        prefs.updateVpnSettings { it.copy(activeProfileId = "beta") }
+        tap("beta")
+        assertTrue("${OpsDeckVpnService.state.value}", await { connectedTo("alpha") && OpsDeckVpnService.state.value.sessionId != first })
+        assertEquals(listOf("alpha", "beta", "alpha"), started.toList())
+        assertEquals("alpha", prefs.loadVpnSettings().activeProfileId)
+        assertTrue(OpsDeckVpnService.state.value.statusMessage, "did not start" in OpsDeckVpnService.state.value.statusMessage)
+        assertEquals(1, running.get())
+    }
+
+    @Test
+    fun `the old connection carries the traffic until the new configuration is ready`() {
+        tap("alpha")
+        assertTrue(await { connectedTo("alpha") })
+        val held = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        Thread { synchronized(GeositeAdsReader) { held.countDown(); release.await() } }.start()
+        held.await()
+        try {
+            tap("beta")
+            Thread.sleep(700)
+            assertEquals("the old core must still run while the lists are read", 1, running.get())
+            assertTrue(XrayCoreBridge.isRunning())
+        } finally {
+            release.countDown()
+        }
+        assertTrue(await { connectedTo("beta") })
+        assertEquals(1, running.get())
+    }
+
+    @Test
     fun `an unsupported server keeps the running connection`() {
         tap("alpha")
         assertTrue(await { connectedTo("alpha") })

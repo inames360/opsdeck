@@ -12,6 +12,7 @@ import android.os.PowerManager
 import com.opsdeck.app.R
 import com.opsdeck.app.model.SafeLog
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -19,6 +20,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -28,7 +30,6 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
@@ -45,7 +46,7 @@ import java.util.concurrent.atomic.AtomicLong
  */
 class OpsDeckVpnService : VpnService() {
 
-    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO + CoroutineExceptionHandler { _, e -> onHelperFailed(e) })
     private val tunnelMutex = Mutex()
     @Volatile
     private var metricsJob: Job? = null
@@ -53,23 +54,28 @@ class OpsDeckVpnService : VpnService() {
     private var autoSwitchJob: Job? = null
     @Volatile
     private var reachabilityVerifyJob: Job? = null
-    @Volatile
-    private var networkDropDetected: Boolean = false
     private val tunInterfaceRef = java.util.concurrent.atomic.AtomicReference<ParcelFileDescriptor?>(null)
     @Volatile
     private var isServiceDestroyed: Boolean = false
     private val callbackLock = Any()
-    private val tunnelJobs: VpnTunnelJobs by lazy { VpnTunnelJobs(serviceScope, callbackLock, { isServiceDestroyed }, ::isLiveSession) }
+    /** The local ports of the latest connection. */
+    @Volatile
+    private var sessionPorts: Set<Int> = emptySet()
+    private val tunnelJobs: VpnTunnelJobs by lazy {
+        VpnTunnelJobs(serviceScope, callbackLock, { isServiceDestroyed }, ::isLiveSession) { e ->
+            SafeLog.e(TAG, "A VPN start or stop ended with an error", e)
+            tunnelMutex.withLock { startRetry.giveUp(getString(R.string.vpn_err_start), _state.value) }
+        }
+    }
+    /** Starts [metricsJob] of the running connection. */
+    private var startMetrics: () -> Unit = {}
     private val screenInteractiveFlow = MutableStateFlow(true)
     private var screenStateReceiver: BroadcastReceiver? = null
-    @Volatile
-    private var networkMonitor: VpnNetworkMonitor? = null
-    /** Regain and Wi-Fi/cellular handoff detection; decides when the tunnel is re-verified. */
-    private val handoffTracker = VpnTransportHandoffTracker()
-
-    /** False while no underlying (non-VPN) network exists: probes would only measure our own outage. */
-    @Volatile
-    private var underlyingNetworkAvailable: Boolean = true
+    private val network = UnderlyingNetworkWatch(
+        connectivityManager = { getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager },
+        applyNetworks = { nets -> if (tunInterfaceRef.get() != null) runCatching { setUnderlyingNetworks(nets) } },
+        wakeChecks = { autoSwitchWakeSignal.trySend(Unit) }
+    )
 
     private val trafficMonitor: VpnTrafficMonitor by lazy {
         VpnTrafficMonitor(
@@ -104,10 +110,10 @@ class OpsDeckVpnService : VpnService() {
             scope = serviceScope,
             wakeSignal = autoSwitchWakeSignal,
             forceCheckRequested = forceCheckRequested,
-            isNetworkDropDetected = { networkDropDetected },
-            clearNetworkDropDetected = { networkDropDetected = false },
-            isUnderlyingNetworkAvailable = { underlyingNetworkAvailable },
-            isUnderlyingNetworkValidated = { networkMonitor?.isPrimaryValidated() ?: true },
+            isNetworkDropDetected = { network.hasDropped },
+            clearNetworkDropDetected = { network.hasDropped = false },
+            isUnderlyingNetworkAvailable = { network.isAvailable },
+            isUnderlyingNetworkValidated = network::isPrimaryValidated,
             currentSwitchRule = { _state.value.switchRule },
             isLiveSession = ::isLiveSession,
             updateSessionState = ::updateSessionState,
@@ -128,7 +134,9 @@ class OpsDeckVpnService : VpnService() {
                         previousProfileId = previousId
                     )
                 }
-            }
+            },
+            networkEpoch = { network.epoch },
+            probeUntilFirst = { servers, url -> ServerProbePlanner.untilFirst(servers, url) }
         )
     }
     /** Start-request / foreground bookkeeping (latest startId, foreground flag, success vs. terminal failure). */
@@ -271,7 +279,10 @@ class OpsDeckVpnService : VpnService() {
                 val profileId = intent?.getStringExtra(EXTRA_PROFILE_ID)
                 val honorSwitchRule = intent?.getBooleanExtra(EXTRA_HONOR_SWITCH_RULE, true) ?: true
                 val attempt = VpnStartAttempt(unattended = intent?.action != ACTION_START || intent.getBooleanExtra(EXTRA_UNATTENDED, false))
-                tunnelJobs.launch { startTunnel(profileId, startId = startId, honorSwitchRule = honorSwitchRule, attempt = attempt) }
+                val isOtherServer = profileId != null && profileId != PROFILE_ID_ADBLOCK_ONLY
+                val previousId = _state.value.takeIf { isOtherServer && isLiveSession(it.sessionId) }?.activeProfileId
+                    ?.takeIf { it != profileId && it != PROFILE_ID_ADBLOCK_ONLY }
+                tunnelJobs.launch { startTunnel(profileId, startId, honorSwitchRule, attempt = attempt, previousProfileId = previousId) }
                 return START_STICKY
             }
             else -> {
@@ -290,12 +301,14 @@ class OpsDeckVpnService : VpnService() {
         attempt: VpnStartAttempt = VpnStartAttempt(unattended = isAutomatic),
         previousProfileId: String? = null
     ): Unit = tunnelMutex.withLock {
-        suspend fun endStart(snapshot: VpnRuntimeSnapshot, canRetry: Boolean = true, coreFailed: Boolean = false) =
-            startRetry.onFailed(startId, snapshot, attempt, canRetry, coreFailed) { next ->
+        suspend fun endStart(snapshot: VpnRuntimeSnapshot, canRetry: Boolean = true, coreFailed: Boolean = false) {
+            val goBack: (suspend () -> Unit)? = if (previousProfileId == null) null else suspend { goBackTo(previousProfileId, snapshot, startId) }
+            startRetry.onFailed(startId, snapshot, attempt, canRetry, coreFailed, goBack) { next ->
                 // An automatic switch that failed goes back to the server that ran before, and waits before it switches again
                 if (previousProfileId != null) autoSwitchCoordinator.lastAutoSwitchAtMs = System.currentTimeMillis()
                 startTunnel(previousProfileId ?: requestedProfileId, startId, honorSwitchRule, isAutomatic, if (previousProfileId != null) "" else switchReason, next)
             }
+        }
 
         val prefs = com.opsdeck.app.model.AppContainer.get(applicationContext).securityPreferences
         var settings = prefs.loadVpnSettings()
@@ -346,9 +359,6 @@ class OpsDeckVpnService : VpnService() {
         val routingMode = plan.routing.routingMode
         val adBlockOn = plan.adBlockOn
 
-        val hasGeositeDat = File(filesDir, "geosite.dat").let { it.exists() && it.length() > 0L }
-        val hasGeoipDat = File(filesDir, "geoip.dat").let { it.exists() && it.length() > 0L }
-
         var abInputs: VpnServiceRuntimeSupport.AdBlockRuntimeInputs? =
             VpnServiceRuntimeSupport.resolveAdBlockRuntimeInputs(applicationContext, settings, adBlockOn)
         val labels = VpnCoreLaunchSupport.SessionLabels(
@@ -371,35 +381,24 @@ class OpsDeckVpnService : VpnService() {
             builder.establish()
         }
         trafficHold.open = openTun.takeUnless { isProxyOnly || isAdBlockOnly }
+        val sessionPlan = VpnSessionPlan(applicationContext, settings, profile, routingMode, adBlockOn, isAdBlockOnly, isProxyOnly)
         try {
-            val prevNets = networkMonitor?.snapshotNetworks()
-            // Make-before-break: keep the old TUN up (no reader -> packets drop, never leak) until the new one is established.
-            stopCoreKeepTun()
-            val endpoints = VpnServiceRuntimeSupport.allocateSessionProxyEndpoints(settings.allowLanProxy, isAdBlockOnly, isProxyOnly)
-            val lanPorts = endpoints.lanPorts
-            val localProxy = endpoints.localHttp.copy(restDirect = !isAdBlockOnly && settings.sendsRestDirect)
-            activeLocalHttpProxy = localProxy
-
-            val trafficRoutes = if (isAdBlockOnly) emptyList() else settings.trafficRouteRules(applicationContext, profile, hasTun = !isProxyOnly)
-            fun configJson(adBlock: VpnServiceRuntimeSupport.AdBlockRuntimeInputs, routes: List<TrafficRouteRule> = trafficRoutes) = VpnCoreLaunchSupport.buildCoreConfigJson(
-                isAdBlockOnly = isAdBlockOnly,
-                isProxyOnly = isProxyOnly,
-                profile = profile,
-                settings = settings,
-                routingMode = routingMode,
-                adBlockOn = adBlockOn,
-                hasGeositeDat = hasGeositeDat,
-                adBlock = adBlock,
-                localProxy = localProxy,
-                hasGeoipDat = hasGeoipDat,
-                lanPorts = lanPorts,
-                localSocksPort = endpoints.localSocksPort,
-                blockedSitesLogPath = BlockedSiteLog.sessionLogPath(applicationContext, blocksAds = isAdBlockOnly || adBlockOn, usesServers = !isAdBlockOnly),
-                trafficRoutes = routes
-            )
-            var config = configJson(abInputs ?: VpnServiceRuntimeSupport.AdBlockRuntimeInputs(emptyList(), false, false, 0))
+            // Everything slow comes first, while the running connection still carries the traffic of the apps
+            val ready = sessionPlan.prepare(abInputs ?: sessionPlan.readAdBlock(), ownPorts = sessionPorts)
             // Release cached filter-list references before Go allocates its domain matcher.
             abInputs = null
+            // A newer request ends the running connection itself, when its own preparation is done
+            if (isServiceDestroyed || !currentCoroutineContext().isActive) return@withLock
+            val prevNets = network.snapshotNetworks()
+            // Make-before-break: keep the old TUN up (no reader -> packets drop, never leak) until the new one is established.
+            stopCoreKeepTun()
+            val prepared = sessionPlan.withFreePorts(ready)
+            val endpoints = prepared.endpoints
+            val lanPorts = endpoints.lanPorts
+            val localProxy = prepared.localProxy
+            sessionPorts = endpoints.allPorts
+            activeLocalHttpProxy = localProxy
+            val trafficRoutes = prepared.trafficRoutes
 
             var establishedPfd: ParcelFileDescriptor? = null
             val tunFdValue = if (isProxyOnly) {
@@ -426,10 +425,8 @@ class OpsDeckVpnService : VpnService() {
 
             XrayCoreBridge.initCoreEnv(filesDir.absolutePath)
             val (result, runningRules) = VpnCoreLaunchSupport.startWithoutRefusedServers(trafficRoutes, settings.profiles) { routes ->
-                // Only a second try has to read the lists again
-                if (routes !== trafficRoutes) config = configJson(VpnServiceRuntimeSupport.resolveAdBlockRuntimeInputs(applicationContext, settings, adBlockOn), routes)
                 XrayCoreBridge.startWithTimeout(
-                    configJson = config,
+                    configJson = sessionPlan.configWith(prepared, routes),
                     tunFd = tunFdValue,
                     timeoutMs = CORE_START_TIMEOUT_MS,
                     appFinder = ConnectionApps.finderFor(routes, applicationContext),
@@ -459,7 +456,7 @@ class OpsDeckVpnService : VpnService() {
                 // Success keeps the started foreground service alive (Proxy Only has no TUN bind to keep it up)
                 startRequests.connected(VpnCoreLaunchSupport.connectedSnapshot(
                     labels = labels.copy(lanSocksPort = lanPorts.socksPort, lanHttpPort = lanPorts.httpPort),
-                    statusMessage = VpnCoreLaunchSupport.connectedStatusMessage(
+                    statusMessage = attempt.note + VpnCoreLaunchSupport.connectedStatusMessage(
                         isAdBlockOnly, isProxyOnly, routingMode, adBlockOn, settings.lowPowerBatteryMode,
                         lanPorts.httpPort, endpoints.localSocksPort, localProxy.port, localProxy.restDirect
                     ) + VpnCoreLaunchSupport.lockdownNote(isLockedDown, settings),
@@ -475,17 +472,20 @@ class OpsDeckVpnService : VpnService() {
                     profileName = profile.name,
                     detail = resolvedReason.ifBlank { routingMode.label }
                 )
-                registerUnderlyingNetworkCallback()
-                metricsJob?.cancel()
-                metricsJob = trafficMonitor.start(
-                    sessionId = sessionId,
-                    profileId = profile.id,
-                    profileName = profile.name,
-                    adBlockOn = adBlockOn,
-                    lowPower = settings.lowPowerBatteryMode,
-                    updateNotification = settings.showLiveMetricsNotification,
-                    hasTunInterface = !isProxyOnly
-                )
+                if (!isServiceDestroyed) network.start()
+                startMetrics = {
+                    metricsJob?.cancel()
+                    metricsJob = trafficMonitor.start(
+                        sessionId = sessionId,
+                        profileId = profile.id,
+                        profileName = profile.name,
+                        adBlockOn = adBlockOn,
+                        lowPower = settings.lowPowerBatteryMode,
+                        updateNotification = settings.showLiveMetricsNotification,
+                        hasTunInterface = !isProxyOnly
+                    )
+                }
+                startMetrics()
                 if (!isAdBlockOnly) {
                     val coreGen = XrayCoreBridge.currentGeneration()
                     startAutoSwitchLoop(activeProfileId = profile.id, sessionId = sessionId, coreGeneration = coreGen)
@@ -534,12 +534,38 @@ class OpsDeckVpnService : VpnService() {
         }
         promoteToForeground(running)
         // An automatic restart ends the check loop before it asks for the restart
+        resumeCheckLoop(running)
+        syncStatusSurfaces()
+        return true
+    }
+
+    private fun resumeCheckLoop(running: VpnRuntimeSnapshot) {
         val activeId = running.activeProfileId
         if (activeId != null && activeId != PROFILE_ID_ADBLOCK_ONLY && autoSwitchJob?.isActive != true) {
             startAutoSwitchLoop(activeId, running.sessionId, XrayCoreBridge.currentGeneration())
         }
-        syncStatusSurfaces()
-        return true
+    }
+
+    /** The server the user chose did not start: the one that ran before is chosen and connected again. */
+    private suspend fun goBackTo(previousId: String, failed: VpnRuntimeSnapshot, startId: Int) {
+        com.opsdeck.app.model.AppContainer.get(applicationContext).securityPreferences
+            .updateVpnSettings { if (it.activeProfileId == failed.activeProfileId) it.copy(activeProfileId = previousId) else it }
+        val note = getString(R.string.vpn_went_back, failed.activeProfileName) + " · "
+        startTunnel(previousId, startId, honorSwitchRule = false, attempt = VpnStartAttempt(unattended = false, note = note))
+    }
+
+    /** One of the checks beside the connection ended with an error. That must neither end the app nor stay so. */
+    private fun onHelperFailed(error: Throwable) {
+        SafeLog.e(TAG, "A check of the VPN ended with an error", error)
+        if (isServiceDestroyed) return
+        VpnEventTimeline.record(VpnEventKind.WATCHDOG, detail = "A check ended with an error and starts again (${error.javaClass.simpleName})")
+        serviceScope.launch {
+            delay(HELPER_RESTART_MS)
+            val running = _state.value
+            if (!isLiveSession(running.sessionId)) return@launch
+            if (metricsJob?.isActive != true) startMetrics()
+            resumeCheckLoop(running)
+        }
     }
 
     private fun promoteToForeground(tunnel: VpnRuntimeSnapshot) {
@@ -550,51 +576,6 @@ class OpsDeckVpnService : VpnService() {
     private fun promoteWithoutConnection(title: String, status: String) {
         VpnServiceRuntimeSupport.promoteWithoutConnection(this, title, status)
         startRequests.onPromotedToForeground()
-    }
-
-    private fun registerUnderlyingNetworkCallback() {
-        unregisterUnderlyingNetworkCallback()
-        if (isServiceDestroyed) return
-        handoffTracker.reset()
-        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
-        underlyingNetworkAvailable = runCatching { cm.activeNetwork != null }.getOrDefault(true)
-        // Started without a network (boot, airplane mode): the first one that appears must be checked like a regained one
-        if (!underlyingNetworkAvailable) handoffTracker.onAllNetworksLost()
-        val monitor = VpnNetworkMonitor(
-            connectivityManager = cm,
-            onOrderChanged = { nets ->
-                if (tunInterfaceRef.get() != null) {
-                    runCatching { setUnderlyingNetworks(nets) }
-                }
-                val hasNetworks = !nets.isNullOrEmpty()
-                if (hasNetworks) underlyingNetworkAvailable = true
-                if (handoffTracker.onOrderChanged(nets?.firstOrNull()?.networkHandle, hasNetworks)) {
-                    // Transport regained or handed off (e.g. Wi-Fi <-> 5G): clear pre-handoff proof-of-life and re-verify
-                    XrayCoreBridge.clearRecentProxyActivity()
-                    networkDropDetected = true
-                    autoSwitchWakeSignal.trySend(Unit)
-                }
-            },
-            onNetworkLost = {
-                XrayCoreBridge.clearRecentProxyActivity()
-                underlyingNetworkAvailable = false
-                networkDropDetected = true
-                handoffTracker.onAllNetworksLost()
-                autoSwitchWakeSignal.trySend(Unit)
-                VpnEventTimeline.record(
-                    kind = VpnEventKind.NETWORK_DROP,
-                    profileName = _state.value.activeProfileName,
-                    detail = "Underlying transport lost"
-                )
-            }
-        )
-        networkMonitor = monitor
-        monitor.start()
-    }
-
-    private fun unregisterUnderlyingNetworkCallback() {
-        networkMonitor?.stop()
-        networkMonitor = null
     }
 
     private fun startAutoSwitchLoop(activeProfileId: String, sessionId: Long, coreGeneration: Long) {
@@ -662,7 +643,7 @@ class OpsDeckVpnService : VpnService() {
     }
 
     private fun stopCoreKeepTun(asyncCoreStop: Boolean = false) {
-        unregisterUnderlyingNetworkCallback()
+        network.stop()
         reachabilityVerifyJob?.cancel()
         reachabilityVerifyJob = null
         autoSwitchJob?.cancel()
@@ -747,6 +728,7 @@ class OpsDeckVpnService : VpnService() {
         }
         private const val TAG = "OpsDeckVpnService"
         private const val CORE_START_TIMEOUT_MS = 25_000L
+        private const val HELPER_RESTART_MS = 10_000L
 
         internal fun shouldPromoteForStop(isForegroundActive: Boolean): Boolean = !isForegroundActive
 
