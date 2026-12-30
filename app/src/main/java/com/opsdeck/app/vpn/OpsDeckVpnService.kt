@@ -478,7 +478,6 @@ class OpsDeckVpnService : VpnService() {
                         sessionId = sessionId,
                         profileId = profile.id,
                         profileName = profile.name,
-                        adBlockOn = adBlockOn,
                         lowPower = settings.lowPowerBatteryMode,
                         updateNotification = settings.showLiveMetricsNotification,
                         hasTunInterface = !isProxyOnly
@@ -518,7 +517,7 @@ class OpsDeckVpnService : VpnService() {
     }
 
     /**
-     * A server was refused while a connection runs: that connection stays, with its own name in the notification,
+     * A server was refused while a connection runs: that connection stays, also in the notification,
      * and its message says why nothing changed. Returns false when there is no running connection.
      */
     private fun keepRunningConnection(refused: VpnProfile, reason: String): Boolean {
@@ -567,7 +566,7 @@ class OpsDeckVpnService : VpnService() {
     }
 
     private fun promoteToForeground(tunnel: VpnRuntimeSnapshot) {
-        VpnServiceRuntimeSupport.promoteToForeground(this, tunnel.activeProfileName, tunnel.adBlockEnabled, tunnel.carriesOnly, tunnel.runningRouteLines(this))
+        VpnServiceRuntimeSupport.promoteToForeground(this, tunnel)
         startRequests.onPromotedToForeground()
     }
 

@@ -14,13 +14,14 @@ A terminal you can scroll back in, and uploads and downloads that show how far t
 - VPN: one list for the settings of a link and one for the kinds of routes. A setting the editor does not show is kept when you save.
 
 ## 1.1.0-rc.18 (versionCode 10100118) — 2026-12-31 — RELEASE CANDIDATE
-Mostly work inside the app: clearer parts, so that later changes are safer. Pages, buttons and texts look the same. Saved settings and configuration files stay as they are. Checked in tests and on an emulator, not on a physical device or with real servers.
+Mostly work inside the app: clearer parts, so that later changes are safer. Except for the VPN notification, pages, buttons and texts look the same. Saved settings and configuration files stay as they are. Checked in tests and on an emulator, not on a physical device or with real servers.
 - Nodes: a rename takes everything along that this phone keeps for the node, and a removal leaves nothing behind that a new node with the same name could get.
 - Saved passwords and keys: when the secure storage of the phone does not answer, such as right after a start, the app tries again by itself within seconds.
 - History: the charts keep 30 days for every node. Before, some nodes of a list with more than 64 lost theirs.
 - Alerts: colors, alerts and forecasts use the same limits everywhere.
 - Sheets: Back closes the sheet that was opened last, and open sheets come back after Android closed the app.
 - Network check: a port that answered is no longer shown as closed when only the route could not be read.
+- VPN notification: only two lines, "VPN" and "Direct", each with its speed and data. The names of servers and routes are gone. "VPN partly down" appears while the servers of a route do not answer and no other server takes over.
 - VPN: the sheet that adds a server no longer opens with the error of the last time.
 - Newer versions of the libraries for web requests and SSH keys.
 

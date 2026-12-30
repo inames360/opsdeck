@@ -144,7 +144,6 @@ class Rc4VpnBatteryLoopTest {
             sessionId = 1L,
             profileId = "alpha",
             profileName = "alpha",
-            adBlockOn = false,
             lowPower = false,
             updateNotification = false
         )
@@ -182,7 +181,6 @@ class Rc4VpnBatteryLoopTest {
             sessionId = 1L,
             profileId = "alpha",
             profileName = "alpha",
-            adBlockOn = false,
             lowPower = false,
             updateNotification = false
         )

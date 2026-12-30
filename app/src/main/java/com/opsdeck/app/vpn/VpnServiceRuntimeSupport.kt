@@ -355,31 +355,14 @@ object VpnServiceRuntimeSupport {
         )
     }
 
-    internal data class TrafficNotificationPayload(
-        val notifKey: String,
-        val compactLine: String,
-        val inboxLines: List<String>
-    )
+    /** For each way the speed now and the data since the VPN was turned on. */
+    internal data class TrafficNotificationPayload(val vpn: String, val direct: String)
 
-    internal fun buildTrafficNotificationPayload(
-        sample: VpnTrafficTracker.TrafficSample,
-        /** "No VPN" in the language of the phone. */
-        withoutVpn: String
-    ): TrafficNotificationPayload {
-        val pDown = formatCompactRate(sample.proxyRxBytesPerSec)
-        val pUp = formatCompactRate(sample.proxyTxBytesPerSec)
-        val dDown = formatCompactRate(sample.directRxBytesPerSec)
-        val dUp = formatCompactRate(sample.directTxBytesPerSec)
-        val pTot = formatCompactBytes(sample.proxyTotalRxBytes + sample.proxyTotalTxBytes)
-        val dTot = formatCompactBytes(sample.directTotalRxBytes + sample.directTotalTxBytes)
-        val compactLine = "VPN ↓$pDown ↑$pUp · $withoutVpn ↓$dDown ↑$dUp"
+    internal fun buildTrafficNotificationPayload(sample: VpnTrafficTracker.TrafficSample): TrafficNotificationPayload {
+        fun numbers(down: Long, up: Long, total: Long) = "↓${formatCompactRate(down)} ↑${formatCompactRate(up)} · ${formatCompactBytes(total)}"
         return TrafficNotificationPayload(
-            notifKey = "$compactLine|$pTot|$dTot",
-            compactLine = compactLine,
-            inboxLines = listOf(
-                "VPN  ↓$pDown  ↑$pUp  ·  $pTot",
-                "$withoutVpn  ↓$dDown  ↑$dUp  ·  $dTot"
-            )
+            vpn = numbers(sample.proxyRxBytesPerSec, sample.proxyTxBytesPerSec, sample.proxyTotalRxBytes + sample.proxyTotalTxBytes),
+            direct = numbers(sample.directRxBytesPerSec, sample.directTxBytesPerSec, sample.directTotalRxBytes + sample.directTotalTxBytes)
         )
     }
 
@@ -420,17 +403,12 @@ object VpnServiceRuntimeSupport {
         current.copy(lastDelayMs = delayMs) to false
     }
 
-    internal fun promoteToForeground(
-        service: Service,
-        profileName: String,
-        adBlockOn: Boolean,
-        carriesOnly: List<TrafficKind>?,
-        routeLines: List<String>
-    ) = showForeground(service, VpnNotificationFactory.buildForegroundNotification(service, profileName, adBlockOn, carriesOnly, routeLines))
+    internal fun promoteToForeground(service: Service, tunnel: VpnRuntimeSnapshot) =
+        showForeground(service, VpnNotificationFactory.buildForegroundNotification(service, tunnel))
 
     /** The same card while there is no connection: [title] and [status] say so. */
     internal fun promoteWithoutConnection(service: Service, title: String, status: String) =
-        showForeground(service, VpnNotificationFactory.build(service, title, subText = "", contentText = status))
+        showForeground(service, VpnNotificationFactory.build(service, title, contentText = status))
 
     private fun showForeground(service: Service, notification: android.app.Notification) {
         VpnNotificationFactory.ensureChannel(service)
