@@ -70,10 +70,11 @@ class PressThroughTest {
 
     @Test fun home() = crawl("DASHBOARD")
     @Test fun nodes() = crawl("NODES")
+    @Test fun nodePage() = crawl("NODES", "edge-1")
     @Test fun services() = crawl("SERVICES")
-    @Test fun vpn() = crawl("VPN")
     @Test fun tools() = crawl("TOOLS")
-    @Test fun settings() = crawl("SETTINGS")
+    @Test fun terminal() = crawl("TOOLS", "Terminal")
+    @Test fun settings() = crawl("DASHBOARD", "Settings")
 
     private fun seed() {
         val now = System.currentTimeMillis()
@@ -99,6 +100,7 @@ class PressThroughTest {
         prefs.isLockEnabled = false
         prefs.showServerTools = true
         prefs.dismissedAlertsJson = "[]"
+        prefs.customNodesJson = com.google.gson.Gson().toJson(nodes)
         container.fleetInventoryStore.saveCache(context, nodes)
         val link = "vless://11111111-2222-3333-4444-555555555555@203.0.113.10:443?type=ws&security=tls&sni=a.example.com&host=a.example.com&path=%2F"
         prefs.updateVpnSettings {
@@ -131,11 +133,17 @@ class PressThroughTest {
         }.getOrElse { report.appendLine("   (could not get to ${path.map { it.label }}: ${it.javaClass.simpleName})"); false }
     }
 
-    private fun crawl(tab: String) {
+    private fun crawl(tab: String, first: String? = null) {
         val endsAt = System.currentTimeMillis() + BUDGET_MS
         report.appendLine("##### $tab")
         val queue = ArrayDeque<List<Spot>>()
-        queue += emptyList<Spot>()
+        if (first == null) {
+            queue += emptyList<Spot>()
+        } else {
+            launch(tab, emptyList())
+            val label = clickables().firstOrNull { first in it }
+            if (label == null) report.appendLine("   no $first: ${clickables()}") else queue += listOf(Spot(0, label, 0))
+        }
         while (queue.isNotEmpty() && System.currentTimeMillis() < endsAt) {
             val path = queue.removeFirst()
             queue += explore(tab, path, endsAt)
@@ -197,7 +205,7 @@ class PressThroughTest {
             }
             if (after == before && !hasLeft) silent++
             report.appendLine("   ${if (change == "NO CHANGE") "!!" else "  "} ${spot.label} [${spot.nth}] -> $change")
-            if (!hasLeft && newLabels.size >= 2 && path.size < 2) {
+            if (!hasLeft && newLabels.size >= 2 && path.size < 3) {
                 val step = path + spot
                 labelsBefore[step] = labels
                 next += step
