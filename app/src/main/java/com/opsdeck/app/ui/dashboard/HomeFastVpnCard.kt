@@ -44,6 +44,8 @@ import com.opsdeck.app.ui.theme.Spacing
 import com.opsdeck.app.vpn.OpsDeckVpnService
 import com.opsdeck.app.vpn.VpnConnectionState
 import com.opsdeck.app.vpn.XrayConfigBuilder
+import com.opsdeck.app.vpn.carriesOnly
+import com.opsdeck.app.vpn.onlyHintRes
 
 @Composable
 fun HomeFastVpnCard(onOpenVpn: () -> Unit, modifier: Modifier = Modifier) {
@@ -125,19 +127,22 @@ fun HomeFastVpnCard(onOpenVpn: () -> Unit, modifier: Modifier = Modifier) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     // The same words as on the VPN tab
-                    text = "VPN · " + stringResource(vpnTitleRes(runtime.state, runtime.health, isAdBlockOnlyConnected)),
+                    text = "VPN · " + stringResource(vpnTitleRes(runtime.state, runtime.health, isAdBlockOnlyConnected, runtime.carriesOnly)),
                     style = MaterialTheme.typography.titleSmall,
                     color = if (runtime.state == VpnConnectionState.ERROR) AppColors.danger else AppColors.textPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 val serverName = runtime.activeProfileName.takeIf { isConnected || isConnecting }?.ifBlank { null } ?: savedProfile?.name
+                val only = runtime.carriesOnly
+                val onlyHint = only?.let { stringResource(onlyHintRes(it)) }.orEmpty()
                 Text(
                     text = when {
                         isAdBlockOnlyConnected -> "Ads are blocked, no VPN"
                         isConnected -> buildString {
-                            append(serverName ?: "VPN")
-                            if (runtime.lastDelayMs > 0L) append(" · ${runtime.lastDelayMs} ms")
+                            // The main server may carry nothing while everything else goes without VPN
+                            if (only != null) append(onlyHint) else append(serverName ?: "VPN")
+                            if (only == null && runtime.lastDelayMs > 0L) append(" · ${runtime.lastDelayMs} ms")
                             append(" · ↓ ${OpsDeckVpnService.formatRate(runtime.proxyRxBytesPerSec)}")
                         }
                         isConnecting -> serverName ?: "VPN"

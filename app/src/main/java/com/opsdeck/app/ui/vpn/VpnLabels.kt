@@ -10,6 +10,7 @@ import com.opsdeck.app.vpn.AdBlockListManager
 import com.opsdeck.app.vpn.LanInterfaceKind
 import com.opsdeck.app.vpn.PerAppPresets
 import com.opsdeck.app.vpn.PerAppProxyMode
+import com.opsdeck.app.vpn.TrafficKind
 import com.opsdeck.app.vpn.VpnAutoCheckInterval
 import com.opsdeck.app.vpn.VpnConnectionState
 import com.opsdeck.app.vpn.VpnHealth
@@ -17,6 +18,7 @@ import com.opsdeck.app.vpn.VpnRoutingMode
 import com.opsdeck.app.vpn.VpnServerChooser
 import com.opsdeck.app.vpn.VpnServerSwitchEngine
 import com.opsdeck.app.vpn.VpnTunnelMode
+import com.opsdeck.app.vpn.onlyTitleRes
 import java.util.Locale
 
 /*
@@ -152,14 +154,17 @@ internal val LanInterfaceKind.labelRes: Int
         LanInterfaceKind.WIFI_LAN -> R.string.vpn_lan_wifi
     }
 
-/** Same rules as [com.opsdeck.app.vpn.VpnHealthPolicy.heroTitle]. */
+/**
+ * Same rules as [com.opsdeck.app.vpn.VpnHealthPolicy.heroTitle]. [carriesOnly]: only this traffic uses the VPN, so the
+ * title says that instead of "Protected".
+ */
 @StringRes
-internal fun vpnTitleRes(state: VpnConnectionState, health: VpnHealth, isAdBlockOnly: Boolean): Int = when (state) {
+internal fun vpnTitleRes(state: VpnConnectionState, health: VpnHealth, isAdBlockOnly: Boolean, carriesOnly: List<TrafficKind>? = null): Int = when (state) {
     VpnConnectionState.CONNECTED -> if (isAdBlockOnly) R.string.vpn_title_adonly else when (health) {
         VpnHealth.DEGRADED -> R.string.vpn_title_no_traffic
         VpnHealth.VERIFYING -> R.string.vpn_title_verifying
-        VpnHealth.OK -> R.string.vpn_title_protected
-        VpnHealth.UNKNOWN -> R.string.vpn_title_connected
+        VpnHealth.OK -> carriesOnly?.let(::onlyTitleRes) ?: R.string.vpn_title_protected
+        VpnHealth.UNKNOWN -> carriesOnly?.let(::onlyTitleRes) ?: R.string.vpn_title_connected
     }
     VpnConnectionState.CONNECTING -> R.string.vpn_title_connecting
     VpnConnectionState.ERROR -> R.string.vpn_title_error

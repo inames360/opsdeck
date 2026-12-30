@@ -44,6 +44,7 @@ import com.opsdeck.app.ui.vpn.VpnViewModel
 import com.opsdeck.app.ui.vpn.runLatencyTest
 import com.opsdeck.app.ui.vpn.vpnTitleRes
 import com.opsdeck.app.vpn.OpsDeckVpnService
+import com.opsdeck.app.vpn.carriesOnly
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
@@ -150,7 +151,8 @@ private fun VpnTopBar(context: Context, tab: NavTab, alertCount: Int, onOpenAler
             vpnTitleRes(
                 snapshot.state,
                 snapshot.health,
-                snapshot.activeProfileId == OpsDeckVpnService.PROFILE_ID_ADBLOCK_ONLY
+                snapshot.activeProfileId == OpsDeckVpnService.PROFILE_ID_ADBLOCK_ONLY,
+                snapshot.carriesOnly
             )
         }.distinctUntilChanged()
     }

@@ -100,9 +100,6 @@ object XrayCoreBridge {
         false
     }
 
-    internal const val MISSING_CORE_HINT =
-        "Xray core not bundled — place libv2ray.aar (2dust/AndroidLibXrayLite) in app/libs/ to enable VPN & AdBlock tunnels."
-
     fun coreVersion(): String = try {
         Libv2ray.checkVersionX().trim().ifEmpty { "Xray-core (libv2ray)" }
     } catch (t: Throwable) {

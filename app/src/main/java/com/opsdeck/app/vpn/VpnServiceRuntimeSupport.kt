@@ -345,15 +345,13 @@ object VpnServiceRuntimeSupport {
     internal data class TrafficNotificationPayload(
         val notifKey: String,
         val compactLine: String,
-        val subMeta: String,
         val inboxLines: List<String>
     )
 
     internal fun buildTrafficNotificationPayload(
         sample: VpnTrafficTracker.TrafficSample,
-        routingMode: VpnRoutingMode,
-        perAppSummary: String,
-        adBlockOn: Boolean
+        /** "No VPN" in the language of the phone. */
+        withoutVpn: String
     ): TrafficNotificationPayload {
         val pDown = formatCompactRate(sample.proxyRxBytesPerSec)
         val pUp = formatCompactRate(sample.proxyTxBytesPerSec)
@@ -361,22 +359,13 @@ object VpnServiceRuntimeSupport {
         val dUp = formatCompactRate(sample.directTxBytesPerSec)
         val pTot = formatCompactBytes(sample.proxyTotalRxBytes + sample.proxyTotalTxBytes)
         val dTot = formatCompactBytes(sample.directTotalRxBytes + sample.directTotalTxBytes)
-        val compactLine = "Proxy ↓$pDown ↑$pUp · Direct ↓$dDown ↑$dUp"
-        val shortRoute = VpnNotificationFactory.shortRoutingLabel(routingMode)
-        val shortApps = perAppSummary.replace(" app(s)", "")
-        val subMeta = buildString {
-            append(shortRoute)
-            append(" · ")
-            append(shortApps)
-            if (adBlockOn) append(" · AdBlock")
-        }
+        val compactLine = "VPN ↓$pDown ↑$pUp · $withoutVpn ↓$dDown ↑$dUp"
         return TrafficNotificationPayload(
             notifKey = "$compactLine|$pTot|$dTot",
             compactLine = compactLine,
-            subMeta = subMeta,
             inboxLines = listOf(
-                "Proxy   ↓$pDown  ↑$pUp  ·  $pTot",
-                "Direct  ↓$dDown  ↑$dUp  ·  $dTot"
+                "VPN  ↓$pDown  ↑$pUp  ·  $pTot",
+                "$withoutVpn  ↓$dDown  ↑$dUp  ·  $dTot"
             )
         )
     }
@@ -418,10 +407,10 @@ object VpnServiceRuntimeSupport {
     internal fun promoteToForeground(
         service: Service,
         profileName: String,
-        routingMode: VpnRoutingMode,
         adBlockOn: Boolean,
-        lowPower: Boolean
-    ) = showForeground(service, VpnNotificationFactory.buildForegroundNotification(service, profileName, routingMode, adBlockOn, lowPower))
+        carriesOnly: List<TrafficKind>?,
+        routeLines: List<String>
+    ) = showForeground(service, VpnNotificationFactory.buildForegroundNotification(service, profileName, adBlockOn, carriesOnly, routeLines))
 
     /** The same card while there is no connection: [title] and [status] say so. */
     internal fun promoteWithoutConnection(service: Service, title: String, status: String) =

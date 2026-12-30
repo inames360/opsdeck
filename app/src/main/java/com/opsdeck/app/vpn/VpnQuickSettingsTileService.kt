@@ -197,7 +197,7 @@ class VpnQuickSettingsTileService : TileService() {
             else -> "OpsDeck VPN"
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            tile.subtitle = formatTileSubtitle(snapshot, fallbackName)
+            tile.subtitle = snapshot.onlyTexts(this)?.first ?: formatTileSubtitle(snapshot, fallbackName)
         }
         runCatching { tile.updateTile() }
     }

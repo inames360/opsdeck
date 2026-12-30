@@ -77,7 +77,7 @@ class Rc9UxTest {
         show(base)
         composeRule.onNodeWithText("Fix it").assertIsDisplayed()
         tap("Other server")
-        composeRule.onNodeWithText("Who chooses the server").assertIsDisplayed()
+        composeRule.onNodeWithText("Who chooses the main server").assertIsDisplayed()
         composeRule.onNodeWithText("Singapore").assertIsDisplayed()
     }
 
@@ -92,7 +92,7 @@ class Rc9UxTest {
     @Test
     fun theServersAreOnTheFirstScreen() {
         show(base)
-        tap("Server")
+        tap("Main server")
         composeRule.onNodeWithText("Singapore").assertIsDisplayed()
     }
 
@@ -140,7 +140,7 @@ class Rc9UxTest {
         var lines = emptyList<String>()
         composeRule.setContent { lines = listOf(routesValue(chosen), routesValue(chosen.copy(restDirect = true))) }
         composeRule.waitForIdle()
-        assertEquals(listOf("AI → Japan\nHong Kong / China → Direct", "AI → Japan\nEverything else → Direct"), lines)
+        assertEquals(listOf("AI → Japan\nHong Kong / China → No VPN", "AI → Japan\nEverything else → No VPN"), lines)
     }
 
     @Test

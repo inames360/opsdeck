@@ -5,6 +5,7 @@ import android.content.Context
 import android.net.TrafficStats
 import android.os.PowerManager
 import android.os.Process
+import com.opsdeck.app.R
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -69,9 +70,7 @@ internal class VpnTrafficMonitor(
         sessionId: Long,
         profileId: String,
         profileName: String,
-        routingMode: VpnRoutingMode,
         adBlockOn: Boolean,
-        perAppSummary: String,
         lowPower: Boolean,
         updateNotification: Boolean = true,
         hasTunInterface: Boolean = true
@@ -89,6 +88,8 @@ internal class VpnTrafficMonitor(
         )
         var lastNotifLine = ""
         var lastNotifPushMs = 0L
+        // The card of the start shows the routes as chosen
+        var lastRouteLines = OpsDeckVpnService.state.value.copy(standIns = emptyList()).runningRouteLines(appContext)
         var consecutiveCoreDownTicks = 0
         var consecutiveIdleTicks = 0
         var lastHadNonZeroRates = true
@@ -170,8 +171,12 @@ internal class VpnTrafficMonitor(
             } else {
                 consecutiveIdleTicks = (consecutiveIdleTicks + 1).coerceAtMost(100)
             }
+            val live = OpsDeckVpnService.state.value
+            val routeLines = live.runningRouteLines(appContext)
+            // Another server stands in, or the chosen one is back: shown at once, also without the speed
+            val routesChanged = routeLines != lastRouteLines
             // Skip redundant StateFlow snapshot allocation and NotificationManager payload work on steady 0 B/s ticks
-            if (!hasTraffic && !lastHadNonZeroRates && (!updateNotification || lastNotifLine.isNotEmpty())) {
+            if (!hasTraffic && !lastHadNonZeroRates && !routesChanged && (!updateNotification || lastNotifLine.isNotEmpty())) {
                 continue
             }
             lastHadNonZeroRates = hasTraffic
@@ -192,27 +197,26 @@ internal class VpnTrafficMonitor(
 
             val payload = VpnServiceRuntimeSupport.buildTrafficNotificationPayload(
                 sample = sample,
-                routingMode = routingMode,
-                perAppSummary = perAppSummary,
-                adBlockOn = adBlockOn
+                withoutVpn = appContext.getString(R.string.vpn_route_direct)
             )
             val nowNotifMs = monotonicNowMs()
             // Each update redraws the notification shade; the in-app numbers stay live
             val notifIntervalMs = notificationIntervalMs(pm?.isPowerSaveMode == true)
-            if (updateNotification && payload.notifKey != lastNotifLine && nm != null &&
-                isCooldownElapsed(lastNotifPushMs, nowNotifMs, notifIntervalMs)
-            ) {
+            val isSpeedDue = updateNotification && payload.notifKey != lastNotifLine && isCooldownElapsed(lastNotifPushMs, nowNotifMs, notifIntervalMs)
+            if (nm != null && (isSpeedDue || routesChanged)) {
+                lastRouteLines = routeLines
                 lastNotifLine = payload.notifKey
                 lastNotifPushMs = nowNotifMs
                 runCatching {
                     nm.notify(
                         VpnNotificationFactory.NOTIFICATION_ID,
-                        VpnNotificationFactory.build(
+                        VpnNotificationFactory.buildForegroundNotification(
                             context = appContext,
-                            title = profileName,
-                            subText = payload.subMeta,
-                            contentText = payload.compactLine,
-                            inboxLines = payload.inboxLines
+                            profileName = profileName,
+                            adBlockOn = adBlockOn,
+                            carriesOnly = live.carriesOnly,
+                            routeLines = routeLines,
+                            speed = payload.takeIf { updateNotification }
                         )
                     )
                 }

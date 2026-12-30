@@ -136,27 +136,27 @@ internal object VpnHealthPolicy {
     fun heroTitle(state: VpnConnectionState, health: VpnHealth, isAdBlockOnly: Boolean = false): String = when (state) {
         // Block Ad Only has no VPN server, so it must never read as "Protected"
         VpnConnectionState.CONNECTED -> if (isAdBlockOnly) "Ads only · No VPN" else when (health) {
-            VpnHealth.DEGRADED -> "Connected · No Traffic"
-            VpnHealth.VERIFYING -> "Verifying…"
+            VpnHealth.DEGRADED -> "Connected, but no internet"
+            VpnHealth.VERIFYING -> "Checking…"
             VpnHealth.OK -> "Protected"
             VpnHealth.UNKNOWN -> "Connected"
         }
         VpnConnectionState.CONNECTING -> "Connecting…"
-        VpnConnectionState.ERROR -> "Error"
-        VpnConnectionState.DISCONNECTED -> "Not Connected"
+        VpnConnectionState.ERROR -> "Something went wrong"
+        VpnConnectionState.DISCONNECTED -> "Not connected"
     }
 
     /** Home-screen widget title while CONNECTED. */
     fun widgetConnectedTitle(health: VpnHealth): String = when (health) {
-        VpnHealth.DEGRADED -> "VPN Connected · No traffic"
-        VpnHealth.VERIFYING -> "VPN Verifying…"
+        VpnHealth.DEGRADED -> "VPN on, but no internet"
+        VpnHealth.VERIFYING -> "VPN checking…"
         VpnHealth.OK, VpnHealth.UNKNOWN -> "VPN Protected"
     }
 
     /** Optional suffix appended to compact CONNECTED subtitles (QS tile). */
     fun connectedHealthSuffix(health: VpnHealth): String? = when (health) {
-        VpnHealth.DEGRADED -> "No traffic"
-        VpnHealth.VERIFYING -> "Verifying…"
+        VpnHealth.DEGRADED -> "No internet"
+        VpnHealth.VERIFYING -> "Checking…"
         VpnHealth.OK, VpnHealth.UNKNOWN -> null
     }
 }

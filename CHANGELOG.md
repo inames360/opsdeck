@@ -5,6 +5,16 @@ All notable changes to OpsDeck are documented here. Versions follow `MAJOR.MINOR
 stage*100 + N` (stage 0 = pre, 1 = rc, 2 = final). Pre-releases up to 1.0.0-pre.99 used
 `major*1_000_000 + minor*10_000 + patch*100 + N`, which had no room after pre.99.
 
+## 1.1.0-rc.14 (versionCode 10100114) — 2026-12-30 — RELEASE CANDIDATE
+Plain words on the VPN pages, in English and Traditional Chinese. How traffic is routed, saved settings and configuration files stay as they are. Checked in tests, on rendered pages and on an emulator, not on a physical device.
+- VPN: where everything else goes without VPN, the status says what does use it, such as "Only AI uses the VPN", instead of "Protected". The top bar, the widget, the tile and the notification say the same.
+- VPN: the server row says what the main server is for: "Only a backup for AI now", "Used only for …" or "Not used now". The server page gives the reason and opens "Different routes".
+- VPN: on "Different routes" the card "Everything else" comes first and says what the main server still does. "Direct" is now "No VPN", "VPN server in use" is "Main server", and "Same as everything else" shows what that is now.
+- VPN: errors say what to do next, such as "The link of Tokyo is broken. Open Main server, then edit it or choose another one." The exact reason stays in the events.
+- VPN: the notification has a line for each route, such as "AI → United States" and "Everything else → No VPN", and changes when another server stands in.
+- VPN: the ms of a main server that nothing uses is no longer shown. "Test connection" then tests the servers in use, such as the one for AI.
+- VPN: when everything else goes without VPN and the phone itself has no internet, the page says so instead of blaming the server.
+
 ## 1.1.0-rc.13 (versionCode 10100113) — 2026-12-30 — RELEASE CANDIDATE
 Fixes a false alert about AI gateways and shows more before an import. Saved settings and configuration files stay as they are. Checked in tests and on an emulator, not on a physical device.
 - AI gateway: LiteLLM and Ollama in the home network or on Tailscale are asked directly again. Android refused this check in the public build, so a gateway that could not be asked over SSH either was reported as down.

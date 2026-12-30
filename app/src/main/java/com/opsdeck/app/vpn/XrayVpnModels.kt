@@ -261,7 +261,11 @@ data class VpnRuntimeSnapshot(
     /** Countries of "Different routes" that no server reaches now. */
     val routesDown: List<String> = emptyList(),
     /** Kinds of traffic that take another way for now, because the chosen country does not answer. */
-    val standIns: List<RouteStandIn> = emptyList()
+    val standIns: List<RouteStandIn> = emptyList(),
+    /** The only kinds of traffic this tunnel sends through a server, because all other traffic goes direct; null = all of it. */
+    val vpnOnlyFor: List<TrafficKind>? = null,
+    /** All other traffic goes direct and nothing is set to use the main server, so [health] is about the phone's own connection. */
+    val isMainServerIdle: Boolean = false
 )
 
 /** [kind] leaves by [via] for now: a country, [TrafficRoute.DIRECT] or [TrafficRoute.MAIN_SERVER]. */

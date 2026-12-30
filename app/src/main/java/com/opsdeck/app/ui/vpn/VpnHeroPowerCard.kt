@@ -69,6 +69,11 @@ import com.opsdeck.app.vpn.VpnHealth
 import com.opsdeck.app.vpn.VpnRuntimeSnapshot
 import com.opsdeck.app.vpn.VpnSettings
 import com.opsdeck.app.vpn.XrayCoreBridge
+import com.opsdeck.app.vpn.carriesOnly
+import com.opsdeck.app.vpn.noTrafficHintRes
+import com.opsdeck.app.vpn.onlyHintRes
+import com.opsdeck.app.vpn.onlyTitleRes
+import com.opsdeck.app.vpn.sendsRestDirect
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -140,7 +145,7 @@ fun VpnHeroPowerCard(
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.lg)) {
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
                     Text(
-                        text = stringResource(vpnTitleRes(runtime.state, runtime.health, isAdBlockOnly)),
+                        text = stringResource(vpnTitleRes(runtime.state, runtime.health, isAdBlockOnly, runtime.carriesOnly)),
                         style = MaterialTheme.typography.headlineSmall,
                         color = if (runtime.state == VpnConnectionState.DISCONNECTED) AppColors.textPrimary else accentColor
                     )
@@ -150,7 +155,7 @@ fun VpnHeroPowerCard(
                         color = AppColors.textSecondary
                     )
                     if (runtime.state != VpnConnectionState.ERROR && !isCoreAvailable) {
-                        Text(XrayCoreBridge.MISSING_CORE_HINT, style = MaterialTheme.typography.bodySmall, color = AppColors.warning)
+                        Text(stringResource(R.string.vpn_err_no_engine), style = MaterialTheme.typography.bodySmall, color = AppColors.warning)
                     }
                 }
                 Box(
@@ -167,7 +172,7 @@ fun VpnHeroPowerCard(
                             }
                         ) {
                             if (!isConnected && !isConnecting && !isCoreAvailable) {
-                                messenger.notify(context, XrayCoreBridge.MISSING_CORE_HINT, FeedbackLevel.WARNING)
+                                messenger.notify(context, resources.getString(R.string.vpn_err_no_engine), FeedbackLevel.WARNING)
                             } else {
                                 onToggleConnect(isConnected || isConnecting)
                             }
@@ -204,7 +209,7 @@ fun VpnHeroPowerCard(
             if (runtime.state == VpnConnectionState.ERROR) {
                 Text(runtime.statusMessage, style = MaterialTheme.typography.bodyMedium, color = AppColors.danger)
             } else if (isDegraded) {
-                Text(stringResource(R.string.vpn_no_traffic_hint), style = MaterialTheme.typography.bodyMedium, color = AppColors.textSecondary)
+                Text(stringResource(runtime.noTrafficHintRes()), style = MaterialTheme.typography.bodyMedium, color = AppColors.textSecondary)
             }
 
             if (!isConnected && !isConnecting) {
@@ -227,7 +232,12 @@ fun VpnHeroPowerCard(
             }
 
             if (runtime.state == VpnConnectionState.ERROR || isDegraded) {
-                HeroWaysOut(hasOtherServer = !isAdBlockOnly && settings.profiles.size > 1, onOpenRecovery = onOpenRecovery, onOpenServers = onOpenServers)
+                HeroWaysOut(
+                    // Another server cannot help while the phone's own connection is the problem
+                    hasOtherServer = !isAdBlockOnly && !(isDegraded && runtime.isMainServerIdle) && settings.profiles.size > 1,
+                    onOpenRecovery = onOpenRecovery,
+                    onOpenServers = onOpenServers
+                )
             } else Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 TextButton(onClick = onOpenRecovery, contentPadding = PaddingValues(horizontal = Spacing.xs)) {
                     Icon(Icons.Default.History, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -242,11 +252,16 @@ fun VpnHeroPowerCard(
                             scope.launch {
                                 isMeasuringDelay = true
                                 try {
+                                    if (runtime.isMainServerIdle) {
+                                        val (text, works) = testServersInUse(context.applicationContext, settings, runtime)
+                                        messenger.notify(context, text, if (works) FeedbackLevel.SUCCESS else FeedbackLevel.WARNING)
+                                        return@launch
+                                    }
                                     val delayMs = measureLiveDelay(context, settings, runtime)
                                     val msg = if (delayMs > 0) {
                                         resources.getString(R.string.vpn_delay_result, delayMs)
                                     } else {
-                                        resources.getString(R.string.vpn_no_traffic_hint)
+                                        resources.getString(runtime.noTrafficHintRes())
                                     }
                                     messenger.notify(context, msg, if (delayMs > 0) FeedbackLevel.SUCCESS else FeedbackLevel.WARNING)
                                 } finally {
@@ -280,19 +295,25 @@ private fun HeroWaysOut(hasOtherServer: Boolean, onOpenRecovery: () -> Unit, onO
     }
 }
 
-/** "Tokyo WS · 48 ms" while connected, otherwise what the power button will do. */
+/** "Tokyo WS · 48 ms" while connected, otherwise what the power button will do. Names no server where the main one is not in use. */
 @Composable
 private fun heroSubtitle(runtime: VpnRuntimeSnapshot, settings: VpnSettings, isAdBlockOnly: Boolean): String {
     val serverName = settings.activeProfile?.name
+    val only = runtime.carriesOnly
     return when {
         isAdBlockOnly && runtime.state == VpnConnectionState.CONNECTED -> stringResource(R.string.vpn_adonly_subtitle)
         isAdBlockOnly && runtime.state == VpnConnectionState.DISCONNECTED -> stringResource(R.string.vpn_tap_to_block)
         isAdBlockOnly -> stringResource(R.string.vpn_adonly_subtitle)
+        // While it checks or has no internet, the title does not say what uses the VPN
+        runtime.state == VpnConnectionState.CONNECTED && only != null -> stringResource(
+            if (runtime.health == VpnHealth.DEGRADED || runtime.health == VpnHealth.VERIFYING) onlyTitleRes(only) else onlyHintRes(only)
+        )
         runtime.state == VpnConnectionState.CONNECTED ->
             if (runtime.lastDelayMs > 0) "${runtime.activeProfileName} · ${runtime.lastDelayMs} ms" else runtime.activeProfileName
         runtime.state == VpnConnectionState.CONNECTING -> runtime.activeProfileName.ifBlank { serverName.orEmpty() }
         serverName == null -> stringResource(R.string.vpn_no_profiles)
         runtime.state == VpnConnectionState.ERROR -> runtime.activeProfileName.ifBlank { serverName }
+        settings.sendsRestDirect -> stringResource(R.string.vpn_tap_to_connect_only)
         else -> automaticChoice(settings)?.let { stringResource(R.string.vpn_tap_to_connect_auto, it) }
             ?: stringResource(R.string.vpn_tap_to_connect, serverName)
     }

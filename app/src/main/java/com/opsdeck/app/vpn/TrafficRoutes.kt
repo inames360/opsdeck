@@ -149,7 +149,7 @@ fun VpnSettings.routeWays(
  * with every test, so the checks must not work out anew which ones there are: traffic sent to a server that is not in
  * the core is dropped.
  */
-internal class RunningRoutes(private val settings: VpnSettings, private val loaded: Map<TrafficKind, Set<String>>) {
+internal class RunningRoutes(val settings: VpnSettings, private val loaded: Map<TrafficKind, Set<String>>) {
     constructor(settings: VpnSettings, rules: List<TrafficRouteRule>) : this(
         settings, rules.associate { rule -> rule.kind to (rule.exit as? RouteExit.Servers)?.servers.orEmpty().map { it.tag }.toSet() }
     )

@@ -109,10 +109,10 @@ class Rc23VpnPagesTest {
                 trafficRoutes = listOf(com.opsdeck.app.vpn.TrafficRoute(com.opsdeck.app.vpn.TrafficKind.AI, "JP"), com.opsdeck.app.vpn.TrafficRoute(com.opsdeck.app.vpn.TrafficKind.HONG_KONG, "HK"))
             )
         )
-        list().performScrollToNode(hasText("AI → Singapore (for now)\nHong Kong → Direct (for now)"))
-        composeRule.onNode(hasText("AI → Singapore (for now)\nHong Kong → Direct (for now)")).performClick()
+        list().performScrollToNode(hasText("AI → Singapore (for now)\nHong Kong → No VPN (for now)"))
+        composeRule.onNode(hasText("AI → Singapore (for now)\nHong Kong → No VPN (for now)")).performClick()
         list().performScrollToNode(hasText("No server in Japan answers. For now this uses Singapore: AI.", substring = true))
-        composeRule.onNode(hasText("For now this goes direct: Hong Kong sites and apps.", substring = true)).assertExists()
+        composeRule.onNode(hasText("For now this goes without VPN: Hong Kong sites and apps.", substring = true)).assertExists()
     }
 
     @Test
@@ -162,8 +162,8 @@ class Rc23VpnPagesTest {
     @Test
     fun theSystemBackKeyReturnsToTheHub() {
         showVpn()
-        tap("Server")
-        composeRule.onNodeWithText("Who chooses the server").assertIsDisplayed()
+        tap("Main server")
+        composeRule.onNodeWithText("Who chooses the main server").assertIsDisplayed()
         systemBack()
         composeRule.onNodeWithText("Tap to connect to Tokyo").assertIsDisplayed()
     }
@@ -172,7 +172,7 @@ class Rc23VpnPagesTest {
     fun tappingAServerUnderFastestMakesItTheUsersChoice() {
         showVpn(base.copy(switchRule = VpnServerSwitchRule.SMART_STICKY))
         composeRule.onNodeWithText("Fastest server").assertIsDisplayed()
-        tap("Server")
+        tap("Main server")
         list().performScrollToNode(hasText("Frankfurt"))
         composeRule.onNode(hasText("Frankfurt") and isSelectable()).performClick()
         composeRule.waitForIdle()
@@ -195,7 +195,7 @@ class Rc23VpnPagesTest {
     fun tappingTheServerInUseDoesNotRestartTheTunnel() {
         showVpn(base.copy(switchRule = VpnServerSwitchRule.AUTO_BEST_MS))
         connectedTo("p0", "Tokyo")
-        tap("Server")
+        tap("Main server")
         startedServices()
         list().performScrollToNode(hasText("Tokyo"))
         composeRule.onNode(hasText("Tokyo") and isSelectable()).performClick()
@@ -207,7 +207,7 @@ class Rc23VpnPagesTest {
     @Test
     fun theSwitchBelongsToTheChoice() {
         showVpn()
-        tap("Server")
+        tap("Main server")
         composeRule.onNode(hasText("Switch to a backup if it fails") and isToggleable()).assertIsOn().performClick()
         composeRule.waitForIdle()
         assertEquals(VpnServerSwitchRule.MANUAL_STRICT, prefs.loadVpnSettings().switchRule)
@@ -234,7 +234,7 @@ class Rc23VpnPagesTest {
     @Test
     fun everyWayToAddAServerIsInTheSheet() {
         showVpn(VpnSettings(profiles = emptyList()), SampleFleetData.nodes())
-        tap("Server")
+        tap("Main server")
         composeRule.onNode(hasText("Add a server") and hasClickAction()).performClick()
         composeRule.waitForIdle()
         listOf("Scan QR code", "QR code from a picture", "Paste a link", "Subscription", "Get from my nodes", "Enter by hand")
@@ -246,7 +246,7 @@ class Rc23VpnPagesTest {
         showVpn(base.copy(activeProfileId = "p0", switchRule = VpnServerSwitchRule.MANUAL_FAILOVER, tunnelMode = com.opsdeck.app.vpn.VpnTunnelMode.PROXY_ONLY))
         connectedTo("p2", "Frankfurt")
         composeRule.waitForIdle()
-        tap("Server")
+        tap("Main server")
         list().performScrollToNode(hasText("Your choice", substring = true))
         composeRule.onNode(hasText("Tokyo") and hasText("Your choice", substring = true)).assertExists()
         list().performScrollToNode(hasText("Backup in use", substring = true))

@@ -99,11 +99,11 @@ class VpnHealthPolicyTest {
         val c = VpnConnectionState.CONNECTED
         assertEquals("Protected", VpnHealthPolicy.heroTitle(c, VpnHealth.OK))
         assertEquals("Ads only · No VPN", VpnHealthPolicy.heroTitle(c, VpnHealth.OK, isAdBlockOnly = true))
-        assertEquals("Verifying…", VpnHealthPolicy.heroTitle(c, VpnHealth.VERIFYING))
-        assertEquals("Connected · No Traffic", VpnHealthPolicy.heroTitle(c, VpnHealth.DEGRADED))
+        assertEquals("Checking…", VpnHealthPolicy.heroTitle(c, VpnHealth.VERIFYING))
+        assertEquals("Connected, but no internet", VpnHealthPolicy.heroTitle(c, VpnHealth.DEGRADED))
         assertEquals("Connected", VpnHealthPolicy.heroTitle(c, VpnHealth.UNKNOWN))
-        assertEquals("Error", VpnHealthPolicy.heroTitle(VpnConnectionState.ERROR, VpnHealth.DEGRADED))
-        assertEquals("Not Connected", VpnHealthPolicy.heroTitle(VpnConnectionState.DISCONNECTED, VpnHealth.OK))
+        assertEquals("Something went wrong", VpnHealthPolicy.heroTitle(VpnConnectionState.ERROR, VpnHealth.DEGRADED))
+        assertEquals("Not connected", VpnHealthPolicy.heroTitle(VpnConnectionState.DISCONNECTED, VpnHealth.OK))
     }
 
     @Test
@@ -115,10 +115,10 @@ class VpnHealthPolicyTest {
             health = VpnHealth.DEGRADED
         )
         assertEquals(
-            "VPN Connected · No traffic" to "delta (REALITY) · 112ms",
+            "VPN on, but no internet" to "delta (REALITY) · 112ms",
             VpnStatusWidgetProvider.formatWidgetStatus(degraded, "")
         )
-        assertEquals("delta (REALITY) · No traffic", VpnQuickSettingsTileService.formatTileSubtitle(degraded, ""))
+        assertEquals("delta (REALITY) · No internet", VpnQuickSettingsTileService.formatTileSubtitle(degraded, ""))
 
         val ok = degraded.copy(health = VpnHealth.OK)
         assertEquals("VPN Protected", VpnStatusWidgetProvider.formatWidgetStatus(ok, "").first)

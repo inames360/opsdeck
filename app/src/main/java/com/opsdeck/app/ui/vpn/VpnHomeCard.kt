@@ -25,8 +25,10 @@ import com.opsdeck.app.ui.components.AppCard
 import com.opsdeck.app.ui.components.NavRow
 import com.opsdeck.app.ui.theme.AppColors
 import com.opsdeck.app.vpn.AdBlockDomainInspector
+import com.opsdeck.app.vpn.MainServerUse
 import com.opsdeck.app.vpn.PerAppProxyMode
 import com.opsdeck.app.vpn.RouteStandIn
+import com.opsdeck.app.vpn.TrafficKind
 import com.opsdeck.app.vpn.VpnPlace
 import com.opsdeck.app.vpn.VpnProfile
 import com.opsdeck.app.vpn.VpnServerChooser
@@ -34,6 +36,7 @@ import com.opsdeck.app.vpn.VpnServerSwitchEngine
 import com.opsdeck.app.vpn.VpnSettings
 import com.opsdeck.app.vpn.VpnTunnelMode
 import com.opsdeck.app.vpn.XrayConfigBuilder
+import com.opsdeck.app.vpn.knownMainServerUse
 import com.opsdeck.app.vpn.sendsRestDirect
 
 /** The four everyday settings with their current value, and the way to everything else. */
@@ -64,6 +67,7 @@ internal fun VpnHomeCard(
             NavRow(
                 title = stringResource(R.string.vpn_page_server),
                 value = if (isAdsOnly) stringResource(R.string.vpn_home_not_used) else serverValue(settings, server, isConnected),
+                hint = if (isAdsOnly) "" else mainServerUseText(settings.knownMainServerUse(server, isConnected)).orEmpty(),
                 icon = Icons.Default.Public,
                 onClick = { onOpen(VpnPage.SERVER) }
             )
@@ -151,6 +155,27 @@ internal fun automaticChoice(settings: VpnSettings): String? = when (VpnServerCh
     VpnServerChooser.COUNTRY -> settings.preferredCountryCode.trim().takeIf { it.isNotEmpty() }
         ?.let { stringResource(R.string.vpn_auto_fastest_in, countryName(it)) }
 }
+
+/** "Only a backup for AI now", or null while everything uses the main server or it is not known yet. */
+@Composable
+internal fun mainServerUseText(use: MainServerUse?): String? = when (use) {
+    null, MainServerUse.Everything -> null
+    is MainServerUse.Only -> stringResource(R.string.vpn_main_some, kindNames(use.kinds))
+    MainServerUse.BackupForAi -> stringResource(R.string.vpn_main_backup)
+    MainServerUse.Unused -> stringResource(R.string.vpn_main_unused)
+}
+
+/** The same with the reason. */
+@Composable
+internal fun mainServerUseReason(use: MainServerUse?): String? = when (use) {
+    null, MainServerUse.Everything -> null
+    is MainServerUse.Only -> stringResource(R.string.vpn_main_some_why, kindNames(use.kinds))
+    MainServerUse.BackupForAi -> stringResource(R.string.vpn_main_backup_why)
+    MainServerUse.Unused -> stringResource(R.string.vpn_main_unused_why)
+}
+
+@Composable
+private fun kindNames(kinds: List<TrafficKind>): String = kinds.map { stringResource(it.titleRes) }.joinToString(" / ")
 
 @Composable
 private fun trafficValue(settings: VpnSettings, server: VpnProfile?): String {
