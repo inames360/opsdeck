@@ -20,8 +20,10 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -341,12 +343,22 @@ object SshEngine {
         } catch (e: Exception) {
             if (!firstSession.isConnected || isDeadSessionError(e)) {
                 SshConnectionManager.log("SSH_RETRY", "${SshConnectionManager.keyFor(node)} once after dead session: ${e.message}")
-                block(getSession(node, context, replacing = firstSession)).also { SshConnectionManager.recordActivity(node) }
+                block(replaceSession(node, context, firstSession)).also { SshConnectionManager.recordActivity(node) }
             } else {
                 throw e
             }
         } finally {
             SshConnectionManager.releaseChannel(node)
+        }
+    }
+
+    /** The caller holds a channel of its own, which must not look like someone else who still uses the session. */
+    private suspend fun replaceSession(node: FleetNode, context: Context?, failed: Session): Session {
+        SshConnectionManager.releaseChannel(node)
+        return try {
+            getSession(node, context, replacing = failed)
+        } finally {
+            SshConnectionManager.acquireChannel(node)
         }
     }
 
@@ -370,7 +382,7 @@ object SshEngine {
         } catch (e: Exception) {
             if (!firstSession.isConnected || isDeadSessionError(e)) {
                 SshConnectionManager.log("SSH_RETRY", "${SshConnectionManager.keyFor(node)} once after dead session: ${e.message}")
-                val retrySession = getSession(node, context, replacing = firstSession)
+                val retrySession = replaceSession(node, context, firstSession)
                 withTimeoutOrNull(timeoutMs) { block(retrySession) }?.also { SshConnectionManager.recordActivity(node) }
             } else {
                 throw e
@@ -529,11 +541,34 @@ object SshEngine {
     fun onAppBackgrounded() {
         isAppInForeground = false
         SshConnectionManager.applyKeepAliveInterval(isAppInForeground = false)
+        backgroundedAtMs = monotonicMs()
+        idleSessionsJob?.cancel()
+        idleSessionsJob = ioCleanupScope.launch {
+            delay(IDLE_SESSIONS_GRACE_MS)
+            SshConnectionManager.disconnectIdleBackgroundSessions()
+        }
+    }
+
+    /** The file picker and a look at another app take less than this, and each new login costs time and budget. */
+    internal const val IDLE_SESSIONS_GRACE_MS = 90_000L
+    private var idleSessionsJob: Job? = null
+    private var backgroundedAtMs = 0L
+
+    private fun monotonicMs(): Long = System.nanoTime() / 1_000_000
+
+    /** Android may have frozen the app meanwhile. Sessions that old are likely dead, and finding out takes a while. */
+    private fun endGraceForIdleSessions() {
+        idleSessionsJob?.cancel()
+        idleSessionsJob = null
+        val awayMs = if (backgroundedAtMs > 0L) monotonicMs() - backgroundedAtMs else 0L
+        backgroundedAtMs = 0L
+        if (awayMs >= IDLE_SESSIONS_GRACE_MS) SshConnectionManager.disconnectIdleBackgroundSessions("back_after_a_while")
     }
 
     /** Called when the app returns to the foreground (ON_START) to immediately verify PTY liveness after Doze. */
     fun onAppForegrounded() {
         isAppInForeground = true
+        endGraceForIdleSessions()
         SshConnectionManager.applyKeepAliveInterval(isAppInForeground = true)
         shellSlots.values.forEach { slot ->
             if (slot.activeShellChannel != null || slot.activeShellNode != null) {

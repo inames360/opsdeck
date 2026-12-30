@@ -105,23 +105,53 @@ object SftpClient {
                             list.add(entry)
                         }
                     }
-                    // Resolve symlinks to their target type, so a link to a FILE can be opened / downloaded / edited
-                    // (it used to be shown as a folder). Broken links keep the link type.
-                    list.filter { it.attrs.isLink }.forEach { link ->
-                        val full = if (normalizedPath == "/") "/${link.filename}" else "${normalizedPath.trimEnd('/')}/${link.filename}"
-                        runCatching { ch.stat(literalPath(full)) }.getOrNull()?.let { target ->
-                            link.attrs.setPERMISSIONS(target.permissions)
-                            link.attrs.setSIZE(target.size)
+                    val links = list.filter { it.attrs.isLink }
+                    if (links.size <= MAX_SINGLE_LINK_LOOKUPS) {
+                        links.forEach { link ->
+                            val full = "${normalizedPath.trimEnd('/')}/${link.filename}"
+                            runCatching { ch.stat(literalPath(full)) }.getOrNull()?.let { link.pointsTo(it.permissions, it.size) }
                         }
                     }
-                    list.sortedWith(compareBy<ChannelSftp.LsEntry> { !it.attrs.isDir && !it.attrs.isLink }.thenBy { it.filename })
+                    list
                 }
             } finally {
                 try { channel?.disconnect() } catch (e: Exception) { SafeLog.w("SftpClient", "lsDisconnect", e) }
                 SshConnectionManager.releaseChannel(node)
             }
         }
-        result ?: throw RuntimeException("SFTP readdir('$normalizedPath') timed out after ${overallTimeoutMs}ms")
+        val entries = result ?: throw RuntimeException("SFTP readdir('$normalizedPath') timed out after ${overallTimeoutMs}ms")
+        if (entries.count { it.attrs.isLink } > MAX_SINGLE_LINK_LOOKUPS) lookUpLinks(node, normalizedPath, entries, context)
+        entries.sortedWith(compareBy<ChannelSftp.LsEntry> { !it.attrs.isDir && !it.attrs.isLink }.thenBy { it.filename })
+    }
+
+    /** Each lookup is a trip to the server and back. Folders such as /etc/ssl/certs have hundreds of links. */
+    private const val MAX_SINGLE_LINK_LOOKUPS = 8
+    private const val LINK_LOOKUP_TIMEOUT_MS = 5_000L
+
+    /**
+     * Gives links the type and size of their target, so a link to a FILE can be opened / downloaded / edited. All of
+     * them with one command. Broken links, and links that could not be looked up, keep the link type.
+     */
+    private suspend fun lookUpLinks(node: FleetNode, folder: String, entries: List<ChannelSftp.LsEntry>, context: Context?) {
+        val answer = SshEngine.executeCommandTyped(
+            node, "cd ${shellQuote(folder)} && find . -maxdepth 1 -type l -exec stat -L -c '%f %s %n' {} + 2>/dev/null",
+            LINK_LOOKUP_TIMEOUT_MS, context, idempotent = true
+        )
+        val byName = entries.filter { it.attrs.isLink }.associateBy { it.filename }
+        parseLinkTargets(answer.stdout).forEach { (name, target) -> byName[name]?.pointsTo(target.first, target.second) }
+    }
+
+    /** Lines of "mode in hex, size, ./name" to the mode and size for each name. */
+    internal fun parseLinkTargets(output: String): Map<String, Pair<Int, Long>> = output.lineSequence().mapNotNull { line ->
+        val parts = line.split(' ', limit = 3)
+        val mode = parts[0].toIntOrNull(16)
+        val size = parts.getOrNull(1)?.toLongOrNull()
+        if (parts.size < 3 || mode == null || size == null) null else parts[2].removePrefix("./") to (mode to size)
+    }.toMap()
+
+    private fun ChannelSftp.LsEntry.pointsTo(permissions: Int, size: Long) {
+        attrs.setPERMISSIONS(permissions)
+        attrs.setSIZE(size)
     }
 
     suspend fun readFile(

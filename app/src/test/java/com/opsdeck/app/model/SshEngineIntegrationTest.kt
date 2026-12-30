@@ -534,20 +534,53 @@ class SshEngineIntegrationTest {
 
     @Test
     fun `disconnectConnectedSessions closes live sessions on demand while preserving anti-lockout login budget`() = runBlocking {
-        repeat(5) {
+        repeat(20) {
             val s = SshEngine.getSession(node)
             assertTrue(s.isConnected)
             assertEquals(1, SshConnectionManager.disconnectConnectedSessions("test_manual_disconnect"))
             assertFalse(s.isConnected)
         }
-        assertEquals(5, sessionsCreated.get())
+        assertEquals(20, sessionsCreated.get())
 
-        // 6th connect attempt within 5 minutes must still be throttled because manual disconnect preserves login budget
+        // These logins worked, so the strict limit of 5 leaves them out. The high one still ends a loop
         val error = org.junit.Assert.assertThrows(SshConnectionManager.SshBackoffException::class.java) {
             runBlocking { SshEngine.getSession(node) }
         }
         assertTrue(error.message.orEmpty().contains("paused"))
-        assertEquals(5, sessionsCreated.get())
+        assertEquals(20, sessionsCreated.get())
+    }
+
+    @Test
+    fun `leaving the app again and again does not use up the logins`() = runBlocking {
+        repeat(8) {
+            assertEquals("connected", SshEngine.executeCommand(node, "echo connected"))
+            assertEquals(1, SshConnectionManager.disconnectIdleBackgroundSessions())
+        }
+        assertEquals(8, sessionsCreated.get())
+    }
+
+    @Test
+    fun `a session on which a transfer runs survives the report of a slow channel`() = runBlocking {
+        val session = SshEngine.getSession(node)
+        SshConnectionManager.acquireChannel(node)
+        SshConnectionManager.recordActivity(node)
+        try {
+            assertTrue("same session", SshEngine.getSession(node, replacing = session) === session)
+            assertEquals(1, sessionsCreated.get())
+        } finally {
+            SshConnectionManager.releaseChannel(node)
+        }
+        assertFalse("nobody else needs it now", SshEngine.getSession(node, replacing = session) === session)
+        assertEquals(2, sessionsCreated.get())
+    }
+
+    @Test
+    fun `a pause of the app itself keeps the last known state of the server`() = runBlocking {
+        var session = SshEngine.getSession(node)
+        repeat(4) { session = SshEngine.getSession(node, replacing = session) }
+        session.disconnect()
+        assertEquals("online", FleetDataRepository.refreshNodeTelemetry(node.copy(status = "online")).status)
+        assertEquals("offline", FleetDataRepository.refreshNodeTelemetry(node.copy(status = "offline")).status)
     }
 
     @Test

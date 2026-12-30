@@ -6,6 +6,8 @@ import com.google.gson.reflect.TypeToken
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 
 @Immutable
 data class SshSnippet(
@@ -165,20 +167,25 @@ object SshSnippetStore {
     /** Package updates and log searches take longer than the few seconds a status query gets. */
     internal const val SNIPPET_TIMEOUT_MS = 60_000L
 
-    /** Executes [snippet] concurrently across [nodes] over the shared SSH connection pool. */
+    private const val SERVERS_AT_ONCE = 8
+
+    /** Executes [snippet] on [nodes], a few at a time, over the shared SSH connection pool. */
     suspend fun runOnNodes(
         context: Context,
         nodes: List<FleetNode>,
         snippet: SshSnippet
     ): List<SnippetNodeRunResult> = coroutineScope {
+        val gate = Semaphore(SERVERS_AT_ONCE)
         nodes.map { node ->
             async {
-                val res = SshEngine.executeCommandTyped(
-                    node = node,
-                    command = snippet.command,
-                    timeoutMs = SNIPPET_TIMEOUT_MS,
-                    context = context
-                )
+                val res = gate.withPermit {
+                    SshEngine.executeCommandTyped(
+                        node = node,
+                        command = snippet.command,
+                        timeoutMs = SNIPPET_TIMEOUT_MS,
+                        context = context
+                    )
+                }
                 val body = buildString {
                     if (res.stdout.isNotBlank()) append(res.stdout.trim())
                     if (res.stderr.isNotBlank()) {

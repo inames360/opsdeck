@@ -23,9 +23,14 @@ internal class SshPoolSlot {
     @Volatile var lastActivityEpochMs: Long = 0L
     @Volatile var reuseCount: Int = 0
     val activeChannels = AtomicInteger(0)
-    // Guarded by mutex
-    val loginStartsNanos = ArrayDeque<Long>()
-    val recoveryStartsNanos = ArrayDeque<Long>()
+    val loginBudget = SshLoginBudget()
+
+    /** When the server last sent or took data. Unlike [lastActivityNanos] it does not move when a channel is only opened. */
+    @Volatile var lastTrafficNanos: Long? = null
+
+    /** Another transfer or tunnel works on this session, so one slow channel must not end it. */
+    fun carriesTraffic(nowNanos: Long): Boolean =
+        activeChannels.get() > 0 && lastTrafficNanos.let { it != null && nowNanos - it < ALIVE_AFTER_TRAFFIC_NANOS }
 
     /** Marks the slot as used now, on both the monotonic and the wall clock. */
     fun touch(nowNanos: Long = System.nanoTime(), nowEpochMs: Long = System.currentTimeMillis()) {
@@ -34,7 +39,8 @@ internal class SshPoolSlot {
     }
 
     /** Drops the cached session and route and returns the slot to IDLE; open channels are left counted. */
-    fun forgetSession() {
+    fun forgetSession(endedWell: Boolean = false) {
+        if (endedWell) loginBudget.sessionEndedWell()
         session = null
         endpoint = null
         state = SshConnectionManager.State.IDLE
@@ -44,6 +50,7 @@ internal class SshPoolSlot {
     /** Takes the session out of the slot for an explicit disconnect; backoff and login budgets stay as they are. */
     fun detach(): Session? {
         val existing = session ?: return null
+        if (existing.isConnected) loginBudget.sessionEndedWell()
         session = null
         endpoint = null
         if (state == SshConnectionManager.State.CONNECTED) state = SshConnectionManager.State.IDLE
@@ -78,8 +85,7 @@ internal class SshPoolSlot {
         retryAtNanos = null
         lastFailureKind = null
         consecutiveFailures = 0
-        loginStartsNanos.clear()
-        recoveryStartsNanos.clear()
+        loginBudget.clear()
         lastError = null
         authFailures = 0
         if (state == SshConnectionManager.State.BACKOFF || state == SshConnectionManager.State.AUTH_LOCKED) {
@@ -91,4 +97,8 @@ internal class SshPoolSlot {
     fun isRefusedLoginOf(key: String, hostname: String): Boolean =
         session == null && lastFailureKind == SshConnectionManager.FailureKind.AUTH &&
             key.substringAfter('@').substringBeforeLast(':').equals(hostname.trim(), ignoreCase = true)
+
+    private companion object {
+        const val ALIVE_AFTER_TRAFFIC_NANOS = 15_000_000_000L
+    }
 }

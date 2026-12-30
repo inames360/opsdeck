@@ -74,11 +74,7 @@ object SshConnectionManager {
     private const val NETWORK_BACKOFF_MAX_MS = 2 * 60_000L
     private const val AUTH_BACKOFF_BASE_MS = 10 * 60_000L
     private const val AUTH_BACKOFF_MAX_MS = 2 * 60 * 60_000L
-    /** Hard ceiling on logins per server, successful or not, so even a flapping session cannot reconnect in a loop. */
-    private const val CONNECT_BUDGET = 5
-    /** Extra logins a live PTY may spend on recovery in the same window, on top of [CONNECT_BUDGET]. */
-    private const val PTY_RECOVERY_BUDGET = 6
-    private const val CONNECT_BUDGET_WINDOW_MS = 5 * 60_000L
+    private const val BUSY_CHANNEL_OPEN_MS = 10_000L
     private const val MAX_EVENTS = 200
 
     /** Inactivity timeout in milliseconds (0L = Never disconnect idle sessions; default = 30 minutes). */
@@ -143,8 +139,13 @@ object SshConnectionManager {
     /** Marks [node]'s pooled session as active now so the Idle Session Monitor keeps it alive during ongoing maintenance. */
     fun recordActivity(node: FleetNode) {
         val slot = slots[keyFor(node)] ?: return
+        slot.lastTrafficNanos = System.nanoTime()
         slot.touch()
     }
+
+    /** While something else uses the line, the answer to a new channel waits behind its data. */
+    fun channelOpenTimeoutMs(node: FleetNode): Long =
+        if ((slots[keyFor(node)]?.activeChannels?.get() ?: 0) > 1) BUSY_CHANNEL_OPEN_MS else SshEngine.STRICT_TIMEOUT_MS.toLong()
 
     /** Marks a channel (PTY shell, live log stream, benchmark, or SFTP transfer) as open on [node]'s session. */
     fun acquireChannel(node: FleetNode) {
@@ -237,7 +238,7 @@ object SshConnectionManager {
                         0L
                     }
                     if (!existing.isConnected || idleNanos >= maxIdleNanos || wallIdleMs >= maxIdleMs) {
-                        slot.forgetSession()
+                        slot.forgetSession(endedWell = existing.isConnected)
                         evicted++
                         val effectiveIdleMs = maxOf(idleNanos / 1_000_000L, wallIdleMs)
                         val reason = if (!existing.isConnected) "connection_lost" else "idle_timeout"
@@ -311,20 +312,12 @@ object SshConnectionManager {
 
                 // If a background/telemetry caller reports `replacing = existing` while an interactive PTY shell is open,
                 // verify whether the underlying SSH transport is actually dead before tearing down the user's PTY session.
-                val reportedFailedButPtyAlive = existing === replacing &&
-                    !isPtyRecovery &&
-                    ptyCount(key) > 0 &&
-                    existing.isConnected &&
-                    try {
-                        existing.sendKeepAliveMsg()
-                        true
-                    } catch (e: Exception) {
-                        SafeLog.d("SshConnectionManager", "L369: ${e.javaClass.simpleName}")
-                        false
-                    }
+                // A download or a tunnel gets the same care: a slow line answers late, and that is no reason to end it.
+                val isReportedButAlive = existing === replacing && !isPtyRecovery && existing.isConnected &&
+                    (ptyCount(key) > 0 || slot.carriesTraffic(now)) && SshSessionPolicyHelper.takesKeepAlive(existing)
 
                 val dropReason = when {
-                    reportedFailedButPtyAlive -> null
+                    isReportedButAlive -> null
                     existing === replacing -> "reported_failed"
                     !existing.isConnected -> "connection_lost"
                     isIdleExpired -> "idle_timeout"
@@ -338,7 +331,7 @@ object SshConnectionManager {
                     bumpRevision()
                     return@withLock existing
                 }
-                slot.forgetSession()
+                slot.forgetSession(endedWell = dropReason == "idle_timeout" || dropReason == "route_changed")
                 log("SSH_DISCONNECT", "$key reason=$dropReason")
                 bumpRevision()
                 try { existing.disconnect() } catch (e: Exception) { com.opsdeck.app.model.SafeLog.w("SshConnectionManager", "catch", e) }
@@ -358,23 +351,20 @@ object SshConnectionManager {
                 throw SshBackoffException(backoffMessage(node, slot, waitMs), slot.lastFailureKind, waitMs)
             }
             // PTY recovery has its own small budget, so a flapping link cannot turn reconnects into a login storm.
-            val budget = if (isPtyRecovery) slot.recoveryStartsNanos else slot.loginStartsNanos
-            val limit = if (isPtyRecovery) PTY_RECOVERY_BUDGET else CONNECT_BUDGET
-            val budgetWaitMs = SshSessionPolicyHelper.budgetWaitMs(budget, now, CONNECT_BUDGET_WINDOW_MS * 1_000_000, limit)
-            if (budgetWaitMs != null) {
+            slot.loginBudget.refusal(isPtyRecovery, now)?.let { refusal ->
                 if (!isPtyRecovery) {
-                    slot.retryAtNanos = now + budgetWaitMs * 1_000_000
+                    slot.retryAtNanos = now + refusal.waitMs * 1_000_000
                     slot.state = State.BACKOFF
                 }
-                log("SSH_THROTTLED", "$key logins_in_window=${budget.size} pty_recovery=$isPtyRecovery retry_in=${budgetWaitMs}ms")
+                log("SSH_THROTTLED", "$key logins_in_window=${refusal.limit} pty_recovery=$isPtyRecovery retry_in=${refusal.waitMs}ms")
                 throw SshBackoffException(
-                    "SSH to ${userFor(node)}@${node.hostname} paused: $limit logins in " +
-                        "${CONNECT_BUDGET_WINDOW_MS / 60_000} min. Retrying in ${SshSessionPolicyHelper.seconds(budgetWaitMs)}.",
+                    "SSH to ${userFor(node)}@${node.hostname} paused: ${refusal.limit} logins in " +
+                        "${SshLoginBudget.WINDOW_MS / 60_000} min. Retrying in ${SshSessionPolicyHelper.seconds(refusal.waitMs)}.",
                     slot.lastFailureKind,
-                    budgetWaitMs
+                    refusal.waitMs
                 )
             }
-            budget.addLast(now)
+            slot.loginBudget.loginStarts(isPtyRecovery, now)
             try {
                 login(node, key, slot, endpoints, credentials, credentialGeneration)
             } catch (e: CancellationException) {
@@ -398,6 +388,7 @@ object SshConnectionManager {
         val failures = mutableListOf<String>()
         var authFailed = false
         var allNetwork = true
+        var isReached = false
         for ((index, endpoint) in endpoints.withIndex()) {
             coroutineContext.ensureActive()
             if (index == 0) {
@@ -435,6 +426,7 @@ object SshConnectionManager {
                     break
                 }
                 if (kind != FailureKind.NETWORK) allNetwork = false
+                if (!SshSessionPolicyHelper.neverReachedServer(e)) isReached = true
                 continue
             }
 
@@ -472,6 +464,7 @@ object SshConnectionManager {
             allNetwork -> FailureKind.NETWORK
             else -> FailureKind.OTHER
         }
+        if (!authFailed && !isReached) slot.loginBudget.serverNotReached()
         val retryInMs = scheduleRetry(slot, kind)
         slot.lastError = failures.joinToString("; ")
         log("SSH_RETRY", "$key kind=$kind consecutive_failures=${slot.consecutiveFailures} next_attempt_in=${retryInMs}ms")
@@ -610,6 +603,7 @@ object SshConnectionManager {
             try {
                 val existing = slot.session
                 if (existing != null && !isBusy(key, slot)) {
+                    if (existing.isConnected) slot.loginBudget.sessionEndedWell()
                     slot.session = null
                     slot.endpoint = null
                     slot.reuseCount = 0
@@ -632,7 +626,7 @@ object SshConnectionManager {
 
     /**
      * Disconnects all currently connected pooled SSH sessions on user demand while preserving
-     * per-host anti-lockout login budgets (`loginStartsNanos`) and backoff timers (Invariant 3).
+     * per-host anti-lockout login budgets ([SshLoginBudget]) and backoff timers (Invariant 3).
      */
     fun disconnectConnectedSessions(reason: String = "manual_disconnect"): Int {
         var count = 0

@@ -281,9 +281,12 @@ object FleetDataRepository {
                     SshConnectionManager.FailureKind.NETWORK -> false
                     null -> sshStatus?.state == SshConnectionManager.State.CONNECTED
                 }
+                // The app itself holds back the login. That says nothing about the server, so the last known state stays
+                val isPausedByApp = sshStatus?.state == SshConnectionManager.State.BACKOFF && sshStatus.lastFailureKind == null
                 return@withContext node.copy(
                     status = when {
                         isPortReachableFromSsh -> "online"
+                        isPausedByApp -> node.status
                         else -> "offline"
                     },
                     networkSpeed = node.networkSpeed.copy(

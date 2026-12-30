@@ -132,7 +132,6 @@ internal fun MainLockLifecycleEffect(
                     sshSession.onAppBackgrounded()
                     scope.launch(Dispatchers.IO) {
                         FleetMetricsHistory.flush(context)
-                        sshSession.disconnectIdleBackgroundSessions()
                     }
                     if (currentIsLockEnabled && currentIsAppUnlocked) {
                         val graceSec = securityPrefs.autoLockTimeoutSeconds

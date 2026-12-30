@@ -24,6 +24,12 @@ import kotlinx.coroutines.withTimeoutOrNull
  * instead of `InputStream.available()` busy-polling loops.
  */
 internal object SshStreamExecutor {
+    /**
+     * Reading holds a thread until the command ends. These threads come on top of the ones of [Dispatchers.IO], so many
+     * servers at once cannot leave the rest of the app without any.
+     */
+    private val readers = Dispatchers.IO.limitedParallelism(64)
+
     internal const val MAX_EXEC_OUTPUT_CHARS = 2 * 1024 * 1024
     internal const val MAX_STREAM_LINE_CHARS = 8192
 
@@ -40,7 +46,8 @@ internal object SshStreamExecutor {
         block: suspend CoroutineScope.() -> T
     ): T = coroutineScope {
         val finished = AtomicBoolean(false)
-        val watchdog = launch(start = CoroutineStart.UNDISPATCHED) {
+        // Not on the I/O threads: when all of them wait in a read, this is what ends the read
+        val watchdog = launch(Dispatchers.Default, start = CoroutineStart.UNDISPATCHED) {
             try {
                 awaitCancellation()
             } finally {
@@ -166,7 +173,7 @@ internal object SshStreamExecutor {
                     val errS = channel.errStream
                     inStream = inS
                     errStream = errS
-                    val connectTimeout = minOf(SshEngine.STRICT_TIMEOUT_MS.toLong(), timeoutMs).toInt().coerceAtLeast(100)
+                    val connectTimeout = minOf(SshConnectionManager.channelOpenTimeoutMs(node), timeoutMs).toInt().coerceAtLeast(100)
                     val openStartedNanos = System.nanoTime()
                     channel.connect(connectTimeout)
                     channelConnected = true
@@ -187,8 +194,8 @@ internal object SshStreamExecutor {
                             }
                         }
                     ) {
-                        val outDeferred = async(Dispatchers.IO) { readStreamToUtf8(inS, node, this) }
-                        val errDeferred = async(Dispatchers.IO) { readStreamToUtf8(errS, node, this) }
+                        val outDeferred = async(readers) { readStreamToUtf8(inS, node, this) }
+                        val errDeferred = async(readers) { readStreamToUtf8(errS, node, this) }
                         outDeferred.await() to errDeferred.await()
                     }
                     // Allow JSch Session thread to deliver SSH_MSG_CHANNEL_REQUEST "exit-status" after EOF
@@ -276,7 +283,7 @@ internal object SshStreamExecutor {
                     val errS = execChannel.errStream
                     inStream = inS
                     errStream = errS
-                    execChannel.connect(SshEngine.STRICT_TIMEOUT_MS)
+                    execChannel.connect(SshConnectionManager.channelOpenTimeoutMs(node).toInt())
                     runWithCancelCleanup(
                         onCancel = {
                             // Closing a quiet log stream must not leave reads blocked and the channel leaked
@@ -287,7 +294,7 @@ internal object SshStreamExecutor {
                             }
                         }
                     ) {
-                        val outJob = async(Dispatchers.IO) {
+                        val outJob = async(readers) {
                             val buf = ByteArray(4096)
                             val decoder = SshEngine.StreamingUtf8Decoder()
                             var remainder = ""
@@ -321,7 +328,7 @@ internal object SshStreamExecutor {
                                 }
                             }
                         }
-                        val errJob = async(Dispatchers.IO) {
+                        val errJob = async(readers) {
                             val buf = ByteArray(4096)
                             val decoder = SshEngine.StreamingUtf8Decoder()
                             var remainder = ""

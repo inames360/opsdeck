@@ -9,10 +9,12 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.opsdeck.app.model.AppContainer
 import com.opsdeck.app.model.FleetNode
+import com.opsdeck.app.model.SftpDirectoryEntry
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -219,22 +221,9 @@ class SftpExplorerViewModel(
             try {
                 val entries = sftpGateway.listFiles(node, path, appContext)
                 if (token != activeLoadToken) return@launch
-                val items = buildList {
-                    if (path != "/") {
-                        add(SftpFileItem(SftpPathHelper.PARENT_ENTRY_NAME, SftpPathHelper.parentPath(path), "--", true))
-                    }
-                    entries.forEach { entry ->
-                        add(
-                            SftpFileItem(
-                                name = entry.filename,
-                                path = SftpPathHelper.joinPath(path, entry.filename),
-                                size = SftpPathHelper.formatEntrySize(entry.isDirectory, entry.sizeBytes),
-                                isDirectory = entry.isDirectory,
-                                sizeBytes = entry.sizeBytes
-                            )
-                        )
-                    }
-                }
+                // Thousands of names take too long for the thread that draws the screen
+                val items = if (entries.size > 500) withContext(Dispatchers.Default) { itemsOf(path, entries) } else itemsOf(path, entries)
+                if (token != activeLoadToken) return@launch
                 _uiState.update { it.copy(fileItems = items) }
             } catch (e: CancellationException) {
                 throw e
@@ -245,6 +234,23 @@ class SftpExplorerViewModel(
                     _uiState.update { it.copy(isLoading = false) }
                 }
             }
+        }
+    }
+
+    private fun itemsOf(path: String, entries: List<SftpDirectoryEntry>): List<SftpFileItem> = buildList {
+        if (path != "/") {
+            add(SftpFileItem(SftpPathHelper.PARENT_ENTRY_NAME, SftpPathHelper.parentPath(path), "--", true))
+        }
+        entries.forEach { entry ->
+            add(
+                SftpFileItem(
+                    name = entry.filename,
+                    path = SftpPathHelper.joinPath(path, entry.filename),
+                    size = SftpPathHelper.formatEntrySize(entry.isDirectory, entry.sizeBytes),
+                    isDirectory = entry.isDirectory,
+                    sizeBytes = entry.sizeBytes
+                )
+            )
         }
     }
 

@@ -49,6 +49,20 @@ internal object SshSessionPolicyHelper {
         }
     }
 
+    /** The connection itself was refused or had no way there. A time-out does not tell, so it counts as reached. */
+    fun neverReachedServer(e: Throwable): Boolean = generateSequence(e) { it.cause }.take(8).any {
+        it is ConnectException || it is UnknownHostException || it is NoRouteToHostException
+    }
+
+    /** False when the phone already knows that the connection is gone. */
+    fun takesKeepAlive(session: Session): Boolean = try {
+        session.sendKeepAliveMsg()
+        true
+    } catch (e: Exception) {
+        SafeLog.d("SshSessionPolicyHelper", "takesKeepAlive: ${e.javaClass.simpleName}")
+        false
+    }
+
     fun sessionConfig(credentials: SshCredentials): Properties = Properties().apply {
         put("StrictHostKeyChecking", "yes")
         val hasKey = credentials.privateKey.isNotBlank()
