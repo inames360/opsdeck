@@ -37,18 +37,10 @@ internal class ServerProbePlanner(
     ): Map<String, Long> {
         val isWorking = activeDelayMs > 0L
         if (isWorking && settings.switchRule == VpnServerSwitchRule.MANUAL_FAILOVER) return emptyMap()
-        val others = settings.profiles.filter {
-            it.id != activeId && VpnServerSwitchEngine.isSyncedProfile(it) && !VpnServerSwitchEngine.isSkippedByAutoSwitch(settings, it)
-        }
-        val country = VpnServerSwitchEngine.normalizedPreferredCountry(settings)
-        val groups = when (settings.switchRule) {
-            VpnServerSwitchRule.COUNTRY_BEST -> listOf(others.filter { VpnServerSwitchEngine.inferCountryCode(it) == country })
-            // Other countries count only when no server in the chosen one answers
-            VpnServerSwitchRule.COUNTRY_FALLBACK_GLOBAL -> others.partition { VpnServerSwitchEngine.inferCountryCode(it) == country }.toList()
-            else -> listOf(others)
-        }.filter { it.isNotEmpty() }
+        val groups = othersFor(settings, activeId)
         if (!isWorking) return findWorking(groups, testUrl, experience, mayGoOn)
 
+        val country = VpnServerSwitchEngine.normalizedPreferredCountry(settings)
         val isActiveInCountry = settings.profiles.any { it.id == activeId && VpnServerSwitchEngine.inferCountryCode(it) == country }
         val measured = LinkedHashMap<String, Long>()
         for (group in groups) {
@@ -58,6 +50,25 @@ internal class ServerProbePlanner(
         }
         return measured
     }
+
+    /** The servers that may take over from [activeId], in groups that count one after the other. */
+    private fun othersFor(settings: VpnSettings, activeId: String): List<List<VpnProfile>> {
+        val others = settings.profiles.filter {
+            it.id != activeId && VpnServerSwitchEngine.isSyncedProfile(it) && !VpnServerSwitchEngine.isSkippedByAutoSwitch(settings, it)
+        }
+        val country = VpnServerSwitchEngine.normalizedPreferredCountry(settings)
+        return when (settings.switchRule) {
+            VpnServerSwitchRule.COUNTRY_BEST -> listOf(others.filter { VpnServerSwitchEngine.inferCountryCode(it) == country })
+            // Other countries count only when no server in the chosen one answers
+            VpnServerSwitchRule.COUNTRY_FALLBACK_GLOBAL -> others.partition { VpnServerSwitchEngine.inferCountryCode(it) == country }.toList()
+            else -> listOf(others)
+        }.filter { it.isNotEmpty() }
+    }
+
+    /** The order in which a search would try them now. None for a rule that never leaves its server. */
+    fun likelyNext(settings: VpnSettings, activeId: String, experience: ServerExperience): List<VpnProfile> =
+        if (settings.switchRule == VpnServerSwitchRule.MANUAL_STRICT) emptyList()
+        else othersFor(settings, activeId).flatMap { mostPromisingFirst(it, experience) }
 
     private suspend fun findWorking(
         groups: List<List<VpnProfile>>,

@@ -104,11 +104,12 @@ internal class VpnRouteChecker(
             // The connections were cut anyway, so one good test is enough to go back
             it.goodRounds = ROUNDS_TO_RETURN - 1
         }
-        waysOf(activeProfileId).forEach { applyChoice(it) }
+        applyChoices(activeProfileId)
         delay(FIRST_CHECK_MS)
         var isNewSituation = false
         var failedRounds = 0
         while (true) {
+            if (running?.canMoveMain == true) applyChoices(activeProfileId)
             val ways = waysOf(activeProfileId)
             val outcomes = LinkedHashMap<RouteWays, Outcome>()
             for (each in ways) {
@@ -137,12 +138,19 @@ internal class VpnRouteChecker(
     /** Whether traffic that uses no server gets through the running core. */
     suspend fun testDirect(): RouteAnswer = testTwice(TrafficRouteTags.DIRECT)
 
-    private fun waysOf(activeProfileId: String): List<RouteWays> {
+    private fun waysOf(activeProfileId: String, also: (RouteWays) -> Boolean = { false }): List<RouteWays> {
         val started = running ?: return emptyList()
         val settings = started.settingsWith(readSettings().profiles)
         val main = settings.profiles.find { it.id == activeProfileId } ?: return emptyList()
-        return settings.checkedWays(main, experience(), started::serversOf)
+        return settings.checkedWays(main, experience(), started::serversOf, also)
     }
+
+    /**
+     * Another main server can come without a new core. Then every switch may still lead to the one before, also that of a
+     * route with nothing else to change to.
+     */
+    private suspend fun applyChoices(activeProfileId: String) =
+        waysOf(activeProfileId, also = { running?.canMoveMain == true }).forEach { applyChoice(it) }
 
     private fun statusOf(outcomes: Map<RouteWays, Outcome>) = RouteStatus(
         down = outcomes.filterValues { it == Outcome.DOWN }.keys.map { it.country }.distinct(),
@@ -224,7 +232,7 @@ internal class VpnRouteChecker(
             choices[ways.kind] = it
         }
         if (!choice.isApplied) {
-            choice.isApplied = !ways.hasChoice || useOutbound(TrafficRouteTags.balancerTag(ways.kind), tagOf(currentOf(ways)))
+            choice.isApplied = (!ways.hasChoice && running?.canMoveMain != true) || useOutbound(TrafficRouteTags.balancerTag(ways.kind), tagOf(currentOf(ways)))
         }
     }
 
@@ -286,18 +294,19 @@ internal class VpnRouteChecker(
         internal fun VpnSettings.checkedWays(
             main: VpnProfile,
             experience: ServerExperience = ServerExperience(),
-            loaded: (TrafficKind) -> Set<String>? = { null }
+            loaded: (TrafficKind) -> Set<String>? = { null },
+            also: (RouteWays) -> Boolean = { false }
         ): List<RouteWays> =
             if (!usesTrafficRoutes) emptyList()
             else TrafficKind.entries.mapNotNull { routeWays(it, main, experience, loaded(it)) }
-                .filter { it.options.isNotEmpty() && (it.hasChoice || !it.options[0].isMain || !usesMainServer) }
+                .filter { it.options.isNotEmpty() && (it.hasChoice || !it.options[0].isMain || !usesMainServer || also(it)) }
 
         /** Opens a page through the running core, on the login that takes the outbound [tag]. */
         private suspend fun testThroughCore(tag: String): RouteAnswer = withContext(Dispatchers.IO) {
             val proxy = OpsDeckVpnService.activeLocalHttpProxy
             if (proxy.username.isEmpty()) return@withContext RouteAnswer.NOT_IN_TUNNEL
             TEST_URLS.forEach { url ->
-                val answer = testOnce(proxy, TrafficRouteTags.loginFor(tag), url)
+                val answer = testOnce(proxy, TrafficRouteTags.loginFor(MainServerSwitch.tagInCore(tag)), url)
                 if (answer != RouteAnswer.NONE) return@withContext answer
             }
             RouteAnswer.NONE

@@ -28,10 +28,15 @@ internal object XrayRouteControl {
     private const val TIMEOUT_MS = 4_000
     private const val METHOD = "http://127.0.0.1/xray.app.router.command.RoutingService/OverrideBalancerTarget"
 
+    /** Test-only hook replacing the request to the core. Gets the name that the outbound has there. */
+    @Volatile
+    internal var useOverride: ((balancerTag: String, outboundTag: String) -> Boolean)? = null
+
     /** Sends the traffic of the switch [balancerTag] to [outboundTag]. False when the core did not take it. */
     suspend fun use(balancerTag: String, outboundTag: String): Boolean = withContext(Dispatchers.IO) {
         val proxy = OpsDeckVpnService.activeLocalHttpProxy
-        proxy.username.isNotEmpty() && use(proxy, balancerTag, outboundTag)
+        val target = MainServerSwitch.tagInCore(outboundTag)
+        useOverride?.invoke(balancerTag, target) ?: (proxy.username.isNotEmpty() && use(proxy, balancerTag, target))
     }
 
     internal fun use(proxy: OpsDeckVpnService.LocalHttpProxyEndpoint, balancerTag: String, outboundTag: String): Boolean {

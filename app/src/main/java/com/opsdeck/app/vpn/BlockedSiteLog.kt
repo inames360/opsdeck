@@ -187,7 +187,7 @@ object BlockedSiteLog {
         if (at < 0) return if (line.contains("app/dispatcher: default route for ")) TrafficRouteTags.MAIN else null
         val start = at + DETOUR.length
         return if (line.startsWith("${TrafficRouteTags.MAIN}]", start) || line.startsWith("${TrafficRouteTags.PREFIX}s-", start)) {
-            line.substring(start, line.indexOf(']', start).coerceAtLeast(start)).ifEmpty { null }
+            line.substring(start, line.indexOf(']', start).coerceAtLeast(start)).ifEmpty { null }?.let(MainServerSwitch::tagInApp)
         } else null
     }
 

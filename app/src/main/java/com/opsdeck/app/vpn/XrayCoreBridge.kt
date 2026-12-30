@@ -504,7 +504,7 @@ object XrayCoreBridge {
         raw.split(';').forEach { entry ->
             val parts = entry.trim().split(',')
             if (parts.size == 3) {
-                val tag = parts[0].trim().lowercase()
+                val tag = MainServerSwitch.tagInApp(parts[0].trim().lowercase())
                 val dir = parts[1].trim().lowercase()
                 val value = parts[2].trim().toLongOrNull()?.coerceAtLeast(0L) ?: 0L
                 val isRouted = tag.startsWith(TrafficRouteTags.PREFIX)

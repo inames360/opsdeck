@@ -211,7 +211,7 @@ internal class TrafficRouteSections(
         private const val UNNAMED = "unnamed-again"
         private const val UNNAMED_INBOUND = "unnamed-in"
 
-        private fun usableConfig(server: RouteServer): Pair<RouteServer, ParsedVlessConfig>? {
+        fun usableConfig(server: RouteServer): Pair<RouteServer, ParsedVlessConfig>? {
             val parsed = XrayConfigBuilder.parseProxyUri(server.vlessUri) ?: return null
             val config = XrayConfigBuilder.applyCdnOverride(parsed, server.cdnAddress, server.cdnPort)
             return if (XrayConfigBuilder.validateProfileConfig(config) == null) server to config else null

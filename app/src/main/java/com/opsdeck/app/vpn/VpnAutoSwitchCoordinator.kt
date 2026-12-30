@@ -125,6 +125,10 @@ internal class VpnAutoSwitchCoordinator(
         }
     )
 
+    /** The servers to load next to [main], so that a change to one of them needs no new core. */
+    internal fun backupsFor(settings: VpnSettings, main: VpnProfile): List<VpnProfile> =
+        MainServerSwitch.backupsFor(settings, main) { planner.likelyNext(settings, main.id, ServerMemory.experience(context, clock())) }
+
     /** Without the times that only say how fast a port opened. */
     internal fun realDelays(answers: Map<String, Long>) = answers.filterKeys(VpnServerSwitchEngine::isRealDelay)
 

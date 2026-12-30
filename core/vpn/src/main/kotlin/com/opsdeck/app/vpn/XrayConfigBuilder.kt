@@ -150,6 +150,9 @@ object XrayConfigBuilder {
         return finalizeConfigJson(root, blockedDomains)
     }
 
+    /** False for a server that [build] leaves out of the routes and the standby servers. */
+    fun canUse(server: RouteServer): Boolean = TrafficRouteSections.usableConfig(server) != null
+
     private fun usableConfig(server: RouteServer): ParsedVlessConfig {
         val parsed = parseProxyUri(server.vlessUri)
             ?: throw IllegalArgumentException("Unsupported or invalid proxy URI (supported: vless://, vmess://, trojan://, ss://)")

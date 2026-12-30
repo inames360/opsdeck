@@ -131,10 +131,17 @@ fun VpnSettings.routeWays(
  * with every test, so the checks must not work out anew which ones there are: traffic sent to a server that is not in
  * the core is dropped.
  */
-internal class RunningRoutes(val settings: VpnSettings, private val loaded: Map<TrafficKind, Set<String>>) {
-    constructor(settings: VpnSettings, rules: List<TrafficRouteRule>) : this(
-        settings, rules.associate { rule -> rule.kind to (rule.exit as? RouteExit.Servers)?.servers.orEmpty().map { it.tag }.toSet() }
+internal class RunningRoutes(
+    val settings: VpnSettings,
+    private val loaded: Map<TrafficKind, Set<String>>,
+    /** Set when the main server can change while this core runs. */
+    private val main: MainServers? = null
+) {
+    constructor(settings: VpnSettings, rules: List<TrafficRouteRule>, main: MainServers? = null) : this(
+        settings, rules.associate { rule -> rule.kind to (rule.exit as? RouteExit.Servers)?.servers.orEmpty().map { it.tag }.toSet() }, main
     )
+
+    val canMoveMain: Boolean get() = main != null
 
     /** The settings of the start with the newest [results] of the servers. */
     fun settingsWith(results: List<VpnProfile>): VpnSettings {
@@ -144,9 +151,17 @@ internal class RunningRoutes(val settings: VpnSettings, private val loaded: Map<
 
     /** The servers in the running core. */
     val serverIds: Set<String>
-        get() = settings.profiles.filterTo(ArrayList()) { server -> loaded.values.any { TrafficRouteTags.serverTag(server.id) in it } }.mapTo(HashSet()) { it.id }
+        get() = settings.profiles.filterTo(ArrayList()) { server ->
+            val tag = TrafficRouteTags.serverTag(server.id)
+            loaded.values.any { (main?.tagInCore(tag) ?: tag) in it }
+        }.mapTo(HashSet()) { it.id }
 
-    fun serversOf(kind: TrafficKind): Set<String> = loaded[kind].orEmpty()
+    /** The servers of [kind] by the names they have in the app. A route that could use the main server can use any later one. */
+    fun serversOf(kind: TrafficKind): Set<String> {
+        val tags = loaded[kind].orEmpty()
+        if (main == null) return tags
+        return tags.mapTo(HashSet()) { main.tagInApp(it) } + tags.filter { it == TrafficRouteTags.MAIN }
+    }
 }
 
 /** The apps of [kind] among [installed]. An app the user added to one kind leaves the others. */
