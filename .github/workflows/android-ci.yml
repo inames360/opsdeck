@@ -73,7 +73,7 @@ jobs:
 
       - name: Baseline
         run: |
-          mkdir -p config
-          ./gradlew detektBaseline --no-daemon --stacktrace
-          ./gradlew detekt --no-daemon
-          echo BASELINE-BEGIN; cat config/detekt-baseline.xml; echo BASELINE-END
+          mkdir -p config/detekt
+          ./gradlew :app:detektBaselinePublicDebug :core:common:detektBaselineDebug :core:ssh:detektBaselineDebug :core:vpn:detektBaselineDebug --no-daemon --continue || true
+          echo BASELINE-BEGIN; tar czf - config/detekt | base64 -w 120; echo BASELINE-END
+          ./gradlew :app:detektPublicDebug :core:common:detektDebug :core:ssh:detektDebug :core:vpn:detektDebug --no-daemon --continue
