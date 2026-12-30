@@ -46,7 +46,7 @@ class Pre53ShareAndHistoryGuardsTest {
         )
         assertTrue(
             "SftpExplorerSheet.downloadFile must grant FLAG_GRANT_READ_URI_PERMISSION on chooser",
-            sftpSheet.contains("addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)\n                        if (context !is android.app.Activity)")
+            sftpSheet.contains("addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)\n                if (context !is android.app.Activity)")
         )
     }
 
