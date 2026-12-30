@@ -5,6 +5,19 @@ All notable changes to OpsDeck are documented here. Versions follow `MAJOR.MINOR
 stage*100 + N` (stage 0 = pre, 1 = rc, 2 = final). Pre-releases up to 1.0.0-pre.99 used
 `major*1_000_000 + minor*10_000 + patch*100 + N`, which had no room after pre.99.
 
+## 1.1.0-rc.17 (versionCode 10100117) — 2026-12-30 — RELEASE CANDIDATE
+Safer saved data, fewer false alerts, and a VPN that changes servers faster. Saved settings and configuration files stay as they are. Checked in tests and on an emulator, not on a physical device or with real servers.
+- Saved data: when a part of the nodes, the VPN settings, the SSH sign-ins or the cloud keys cannot be read, the app says so, keeps the old text on this phone and goes on with the rest. Before, the next change could save over it.
+- SSH: connections stay open for a while when you leave the app, such as in the file picker, and good logins no longer use up the small limit that is meant for failed ones. A slow check no longer ends a download on the same server.
+- Files: folders with hundreds of links open at once.
+- Alerts: a node counts as down after a second try. When no node can be reached from this phone, there is one message instead of one for each. "Disk full in" needs a real rise, not one step of rounding, and old numbers are no longer saved as new ones.
+- Nodes: a refresh shows each node as soon as it answers, more of them at the same time, and opens no second connection for the ping. A command for all nodes runs on a few at a time.
+- VPN: when your server stops working, a few promising servers are tested first and the first good one is used, instead of waiting for all. The new connection is prepared while the old one still runs. A server you chose that does not start brings the one before back. The settings explain Android's Always-on VPN and open its page.
+- VPN page: less work while the speed changes, and server tests no longer save all servers again.
+- Settings: saved keys and passwords can be replaced or removed, and pages with keys allow no screenshots. A new export file needs a password of at least 10 characters; older files still open. The import preview says when a file replaces the PIN of the app.
+- Home: a cloud IP change that stopped halfway has a card with a button that finishes it.
+- Each release file is now started on an emulator before it is published.
+
 ## 1.1.0-rc.16 (versionCode 10100116) — 2026-12-30 — RELEASE CANDIDATE
 Three changes to the VPN and to SSH. Saved settings and configuration files stay as they are. Checked in tests and on an emulator, not on a physical device or with real servers.
 - VPN: a backup is only used until your own server works again. The app tests your server every 5 minutes with the screen on, every 15 minutes with it off, and goes back after 3 good answers in a row. If your server then carries no traffic, the backup takes over at once and the next try waits longer. Open connections start again when the server changes.
