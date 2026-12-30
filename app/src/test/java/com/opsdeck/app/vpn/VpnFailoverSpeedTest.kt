@@ -44,16 +44,21 @@ class VpnFailoverSpeedTest {
         shadowOf(pm).setIsPowerSaveMode(false)
         XrayCoreBridge.clearRecentProxyActivity()
         VpnEventTimeline.clear()
+        // The process for server tests does not exist here, and waiting for its start takes seconds
+        XrayCoreBridge.serverTests = null
     }
 
     @After
     fun tearDown() {
+        XrayCoreBridge.serverTests = realServerTests
         XrayCoreBridge.coreStarterOverride = null
         XrayCoreBridge.liveDelayProbeOverride = null
         XrayCoreBridge.stop()
         XrayCoreBridge.host = CoreHost()
         VpnEventTimeline.clear()
     }
+
+    private val realServerTests = XrayCoreBridge.serverTests
 
     private fun server(i: Int, country: String = "DE") = VpnProfile(
         id = "s$i", name = "S$i", countryCode = country,
