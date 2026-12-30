@@ -5,7 +5,6 @@ import android.content.Context
 import android.net.TrafficStats
 import android.os.PowerManager
 import android.os.Process
-import com.opsdeck.app.R
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -70,7 +69,6 @@ internal class VpnTrafficMonitor(
         sessionId: Long,
         profileId: String,
         profileName: String,
-        adBlockOn: Boolean,
         lowPower: Boolean,
         updateNotification: Boolean = true,
         hasTunInterface: Boolean = true
@@ -86,10 +84,10 @@ internal class VpnTrafficMonitor(
             initialTimeMs = monotonicNowMs(),
             hasTunInterface = hasTunInterface
         )
-        var lastNotifLine = ""
+        var lastSpeed: VpnServiceRuntimeSupport.TrafficNotificationPayload? = null
         var lastNotifPushMs = 0L
-        // The card of the start shows the routes as chosen
-        var lastRouteLines = OpsDeckVpnService.state.value.copy(standIns = emptyList()).runningRouteLines(appContext)
+        // The card of the start knows of no server that is down
+        var wasPartlyDown = false
         var consecutiveCoreDownTicks = 0
         var consecutiveIdleTicks = 0
         var lastHadNonZeroRates = true
@@ -173,11 +171,10 @@ internal class VpnTrafficMonitor(
                 consecutiveIdleTicks = (consecutiveIdleTicks + 1).coerceAtMost(100)
             }
             val live = OpsDeckVpnService.state.value
-            val routeLines = live.runningRouteLines(appContext)
-            // Another server stands in, or the chosen one is back: shown at once, also without the speed
-            val routesChanged = routeLines != lastRouteLines
+            // Servers of a chosen country are down, or back: shown at once, also without the speed
+            val isPartlyDownChanged = live.isPartlyDown != wasPartlyDown
             // Skip redundant StateFlow snapshot allocation and NotificationManager payload work on steady 0 B/s ticks
-            if (!hasTraffic && !lastHadNonZeroRates && !routesChanged && (!updateNotification || lastNotifLine.isNotEmpty())) {
+            if (!hasTraffic && !lastHadNonZeroRates && !isPartlyDownChanged && (!updateNotification || lastSpeed != null)) {
                 continue
             }
             // A notification that still shows a speed needs one more update once its time limit is over
@@ -197,17 +194,14 @@ internal class VpnTrafficMonitor(
             }
             if (!applied) break
 
-            val payload = VpnServiceRuntimeSupport.buildTrafficNotificationPayload(
-                sample = sample,
-                withoutVpn = appContext.getString(R.string.vpn_route_direct)
-            )
+            val payload = VpnServiceRuntimeSupport.buildTrafficNotificationPayload(sample)
             val nowNotifMs = monotonicNowMs()
             // Each update redraws the notification shade; the in-app numbers stay live
             val notifIntervalMs = notificationIntervalMs(pm?.isPowerSaveMode == true)
-            val isSpeedDue = updateNotification && payload.notifKey != lastNotifLine && isCooldownElapsed(lastNotifPushMs, nowNotifMs, notifIntervalMs)
-            if (nm != null && (isSpeedDue || routesChanged)) {
-                lastRouteLines = routeLines
-                lastNotifLine = payload.notifKey
+            val isSpeedDue = updateNotification && payload != lastSpeed && isCooldownElapsed(lastNotifPushMs, nowNotifMs, notifIntervalMs)
+            if (nm != null && (isSpeedDue || isPartlyDownChanged)) {
+                wasPartlyDown = live.isPartlyDown
+                lastSpeed = payload
                 lastNotifPushMs = nowNotifMs
                 isSpeedInNotification = updateNotification && hasTraffic
                 runCatching {
@@ -215,10 +209,7 @@ internal class VpnTrafficMonitor(
                         VpnNotificationFactory.NOTIFICATION_ID,
                         VpnNotificationFactory.buildForegroundNotification(
                             context = appContext,
-                            profileName = profileName,
-                            adBlockOn = adBlockOn,
-                            carriesOnly = live.carriesOnly,
-                            routeLines = routeLines,
+                            tunnel = live,
                             speed = payload.takeIf { updateNotification }
                         )
                     )

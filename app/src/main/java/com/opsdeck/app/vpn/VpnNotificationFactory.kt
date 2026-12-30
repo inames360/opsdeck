@@ -42,30 +42,34 @@ internal object VpnNotificationFactory {
         }
     }
 
-    /** The card of a running tunnel: what uses the VPN, then one line for each route. */
+    /**
+     * The card of a running tunnel: a line for the VPN and a line for what goes direct. It names no server and no route;
+     * the app has those.
+     */
     fun buildForegroundNotification(
         context: Context,
-        profileName: String,
-        adBlockOn: Boolean,
-        /** See [VpnRuntimeSnapshot.carriesOnly]. */
-        carriesOnly: List<TrafficKind>? = null,
-        routeLines: List<String> = emptyList(),
+        tunnel: VpnRuntimeSnapshot,
         /** Null = no speed in the notification. */
         speed: VpnServiceRuntimeSupport.TrafficNotificationPayload? = null
-    ): Notification = build(
-        context = context,
-        title = if (carriesOnly != null) context.getString(onlyTitleRes(carriesOnly)) else profileName,
-        subText = if (adBlockOn) context.getString(R.string.vpn_notif_ads) else "",
-        contentText = speed?.compactLine ?: context.getString(if (carriesOnly != null) onlyHintRes(carriesOnly) else R.string.vpn_notif_connected),
-        inboxLines = routeLines + speed?.inboxLines.orEmpty()
-    )
+    ): Notification {
+        val isAdsOnly = tunnel.activeProfileId == OpsDeckVpnService.PROFILE_ID_ADBLOCK_ONLY
+        val vpn = if (tunnel.isPartlyDown) context.getString(R.string.vpn_notif_partly_down) else "VPN"
+        return build(
+            context = context,
+            title = if (isAdsOnly) context.getString(R.string.vpn_title_adonly) else listOfNotNull(vpn, speed?.vpn).joinToString(" "),
+            contentText = when {
+                speed != null -> "${context.getString(R.string.vpn_notif_direct)} ${speed.direct}"
+                isAdsOnly -> ""
+                tunnel.carriesOnly?.isEmpty() == true -> context.getString(R.string.vpn_only_none)
+                else -> context.getString(R.string.vpn_notif_connected)
+            }
+        )
+    }
 
     fun build(
         context: Context,
         title: String,
-        subText: String,
-        contentText: String,
-        inboxLines: List<String> = emptyList()
+        contentText: String
     ): Notification {
         val openIntent = PendingIntent.getActivity(
             context,
@@ -79,11 +83,10 @@ internal object VpnNotificationFactory {
             Intent(context, OpsDeckVpnService::class.java).setAction(OpsDeckVpnService.ACTION_STOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        val builder = NotificationCompat.Builder(context, CHANNEL_ID)
+        return NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_vpn)
             .setColor(0xFF0A84FF.toInt())
             .setContentTitle(title)
-            .setSubText(subText)
             .setContentText(contentText)
             .setShowWhen(false)
             .setOngoing(true)
@@ -93,12 +96,7 @@ internal object VpnNotificationFactory {
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setContentIntent(openIntent)
             .addAction(0, context.getString(R.string.vpn_notif_disconnect), stopIntent)
-        if (inboxLines.isNotEmpty()) {
-            val style = NotificationCompat.InboxStyle()
-            inboxLines.forEach { style.addLine(it) }
-            builder.setStyle(style)
-        }
-        return builder.build()
+            .build()
     }
 
     fun postConsentRequiredNotification(context: Context) =

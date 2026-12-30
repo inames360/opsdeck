@@ -526,5 +526,6 @@
     <string name="vpn_notif_connected">Connected</string>
     <string name="vpn_notif_disconnect">Disconnect</string>
     <string name="vpn_tap_to_connect_only">Tap to connect</string>
-    <string name="vpn_notif_ads">Ads blocked</string>
+    <string name="vpn_notif_direct">Direct</string>
+    <string name="vpn_notif_partly_down">VPN partly down</string>
 </resources>
