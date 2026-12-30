@@ -6,6 +6,7 @@ import com.opsdeck.app.vpn.VpnConnectionState
 import com.opsdeck.app.vpn.VpnRoutingMode
 import com.opsdeck.app.vpn.VpnRuntimeSnapshot
 import com.opsdeck.app.vpn.XrayConfigBuilder
+import com.opsdeck.app.vpn.buildXrayConfigJson
 import com.opsdeck.app.vpn.OpsDeckVpnService
 import java.net.InetSocketAddress
 import java.net.ServerSocket

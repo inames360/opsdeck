@@ -5,6 +5,8 @@ import com.opsdeck.app.vpn.GeositeAdsReader
 import com.opsdeck.app.vpn.VpnRoutingMode
 import com.opsdeck.app.vpn.VpnTunBuilder
 import com.opsdeck.app.vpn.XrayConfigBuilder
+import com.opsdeck.app.vpn.buildAdBlockOnlyConfigJson
+import com.opsdeck.app.vpn.buildXrayConfigJson
 import com.google.gson.JsonParser
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

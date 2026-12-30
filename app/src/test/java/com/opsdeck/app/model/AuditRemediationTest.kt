@@ -9,6 +9,7 @@ import com.opsdeck.app.vpn.VpnTunBuilder
 import com.opsdeck.app.vpn.VpnBootReceiver
 import com.opsdeck.app.vpn.VpnSettings
 import com.opsdeck.app.vpn.XrayConfigBuilder
+import com.opsdeck.app.vpn.buildAdBlockOnlyConfigJson
 import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

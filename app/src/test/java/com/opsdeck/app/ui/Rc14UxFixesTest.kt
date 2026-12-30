@@ -41,6 +41,8 @@ import com.opsdeck.app.vpn.VpnSettings
 import com.opsdeck.app.vpn.VpnStatusWidgetProvider
 import com.opsdeck.app.vpn.VpnTunnelMode
 import com.opsdeck.app.vpn.XrayConfigBuilder
+import com.opsdeck.app.vpn.buildAdBlockOnlyConfigJson
+import com.opsdeck.app.vpn.buildXrayConfigJson
 import com.google.gson.JsonParser
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

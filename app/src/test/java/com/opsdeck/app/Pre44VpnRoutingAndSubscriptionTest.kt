@@ -4,6 +4,7 @@ import com.opsdeck.app.vpn.AdBlockListManager
 import com.opsdeck.app.vpn.VpnRoutingMode
 import com.opsdeck.app.vpn.VpnSubscriptionImporter
 import com.opsdeck.app.vpn.XrayConfigBuilder
+import com.opsdeck.app.vpn.buildXrayConfigJson
 import com.google.gson.JsonParser
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

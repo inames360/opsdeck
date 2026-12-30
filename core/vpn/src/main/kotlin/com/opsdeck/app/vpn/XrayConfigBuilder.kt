@@ -138,227 +138,90 @@ object XrayConfigBuilder {
     fun parseVlessUri(rawUri: String): ParsedVlessConfig? = ProxyUriCodec.parseProxyUri(rawUri)
 
     /**
-     * Generates a local-only AdBlock Xray-core JSON configuration with ZERO remote VPN/proxy server:
-     * all allowed traffic goes straight out `direct` (freedom) over the device's local ISP/Wi-Fi/5G,
-     * while ad/tracker domains are sinkholed via DNS `0.0.0.0` + the `block` outbound.
-     */
-    fun buildAdBlockOnlyConfigJson(
-        useAdBlockDns: Boolean = true,
-        customBlockedDomains: List<String> = emptyList(),
-        filterListDomains: List<String> = emptyList(),
-        includeGeositeAds: Boolean = false,
-        includeDefaultDomains: Boolean = true,
-        lowPowerMode: Boolean = true,
-        tunMtu: Int = 1400,
-        customAllowedDomains: List<String> = emptyList(),
-        sinkholeGeositeAds: Boolean = includeGeositeAds,
-        /** Which geosite rule DNS uses; the app passes its own file without the allowed domains. */
-        geositeSinkholeRule: String = GEOSITE_ADS_RULE,
-        strictAdBlockDnsGuard: Boolean = false,
-        blockedRegexPatterns: List<String> = emptyList(),
-        allowLanProxy: Boolean = false,
-        lanSocksPort: Int = XrayAdBlockConfigSupport.DEFAULT_LAN_SOCKS_PORT,
-        lanHttpPort: Int = XrayAdBlockConfigSupport.DEFAULT_LAN_HTTP_PORT,
-        blockedSitesLogPath: String? = null
-    ): String {
-        val root = JsonObject()
-        root.add("log", XrayAdBlockConfigSupport.buildLogSettings(lowPowerMode, blockedSitesLogPath))
-        XrayConfigSections.addStatsAndPolicy(root, lowPowerMode)
-
-        val allowedSet = XrayAdBlockConfigSupport.normalizeAllowedSet(customAllowedDomains)
-        val baseDomains = if (includeDefaultDomains) DEFAULT_ADBLOCK_DOMAINS else emptyList()
-        val resolvers = tunDnsServers(adBlockOn = true, useAdBlockDns = useAdBlockDns)
-        val hosts = JsonObject()
-        XrayConfigSections.addDnsSinkhole(
-            hosts, allowedSet, geositeSinkholeRule.takeIf { sinkholeGeositeAds }, customBlockedDomains, baseDomains, filterListDomains, blockedRegexPatterns
-        )
-        root.add("dns", XrayConfigSections.dnsSection(hosts, JsonArray().apply {
-            if (useAdBlockDns && allowedSet.isNotEmpty()) add(XrayAdBlockConfigSupport.buildAllowlistDnsServer(allowedSet))
-            if (useAdBlockDns) adBlockResolvers().forEach { add(it) } else resolvers.forEach { add(it) }
-        }))
-
-        root.add("inbounds", JsonArray().apply {
-            add(XrayConfigSections.tunInbound(tunMtu, keepLanAddresses = true))
-            if (allowLanProxy) XrayAdBlockConfigSupport.buildLanProxyInbounds(lanSocksPort, lanHttpPort).forEach { add(it) }
-        })
-
-        // Direct (freedom) is first -> default outbound for ALL non-ad traffic (no remote VPN proxy).
-        root.add("outbounds", JsonArray().apply {
-            add(XrayAdBlockConfigSupport.buildDirectOutbound(guardsThisPhone = allowLanProxy))
-            add(XrayAdBlockConfigSupport.buildBlockOutbound())
-            add(XrayConfigSections.dnsOutbound())
-            if (allowLanProxy) add(XrayAdBlockConfigSupport.buildLanDirectOutbound())
-        })
-
-        val blockedDomains = XrayAdBlockConfigSupport.serializeBlockedDomainsArrayJson(
-            includeGeositeAds = includeGeositeAds,
-            baseDomains = baseDomains,
-            filterListDomains = filterListDomains,
-            customBlockedDomains = customBlockedDomains,
-            allowedDomains = allowedSet,
-            blockedRegexPatterns = blockedRegexPatterns
-        ).takeIf { it != EMPTY_ARRAY }
-        val rules = JsonArray().apply {
-            add(XrayConfigSections.tunDnsRule())
-            // Before the ad rules: lists against private DNS also name the resolvers of this app
-            add(XrayConfigSections.rule("direct", inboundTag = "dns-internal"))
-            if (allowLanProxy) {
-                XrayAdBlockConfigSupport.buildLanLoopbackGuardRules(XrayAdBlockConfigSupport.LAN_INBOUNDS).forEach { add(it) }
-            }
-            val ownBlocks = XrayAdBlockConfigSupport.ownBlocksBelowAllowed(customBlockedDomains, allowedSet)
-            if (ownBlocks.isNotEmpty()) add(XrayAdBlockConfigSupport.buildAllowlistRoutingRule(ownBlocks, outboundTag = "block"))
-            if (allowedSet.isNotEmpty()) add(XrayAdBlockConfigSupport.buildAllowlistRoutingRule(allowedSet, outboundTag = "direct"))
-            if (blockedDomains != null) add(XrayConfigSections.blockedDomainsRule())
-            add(XrayConfigSections.adBlockDotFallbackRule(resolvers))
-            add(XrayConfigSections.lanDirectRule())
-            if (strictAdBlockDnsGuard) XrayAdBlockConfigSupport.buildStrictDnsGuardRules().forEach { add(it) }
-            add(XrayConfigSections.blockQuicRule())
-            // The rest goes direct by default, which for other devices is a way of their own
-            if (allowLanProxy) add(XrayConfigSections.rule(TrafficRouteTags.LAN_DIRECT, network = "tcp,udp").apply { add("inboundTag", XrayConfigSections.strings(XrayAdBlockConfigSupport.LAN_INBOUNDS)) })
-            XrayConfigSections.numberRefusals(this)
-        }.let { if (allowLanProxy) XrayAdBlockConfigSupport.sendLanDirectApart(it, XrayAdBlockConfigSupport.LAN_INBOUNDS) else it }
-        root.add("routing", JsonObject().apply {
-            // With LAN sharing, resolve hostnames that match no rule so the loopback SSRF guard also catches
-            // domains (e.g. localhost, *.localtest.me) that resolve to 127.0.0.1.
-            addProperty("domainStrategy", if (allowLanProxy) "IPIfNonMatch" else "AsIs")
-            add("rules", rules)
-        })
-        return finalizeConfigJson(root, blockedDomains)
-    }
-
-    /**
      * Builds a canonical share URI (`vless://`, `vmess://`, `trojan://`, or `ss://`) from
      * structured [ParsedVlessConfig] fields. Delegated to [ProxyUriCodec].
      */
     fun buildProxyUri(cfg: ParsedVlessConfig): String = ProxyUriCodec.buildProxyUri(cfg)
 
     /**
-     * Generates a complete Xray-core JSON configuration string compatible with `2dust/AndroidLibXrayLite`
-     * `StartLoop(configJson, tunFd)` (`xray.tun.fd`) for VLESS, VMess, Trojan, and Shadowsocks.
+     * The complete Xray-core JSON for `StartLoop(configJson, tunFd)` of `2dust/AndroidLibXrayLite`, for the VPN and for
+     * Ads only. What differs between the two is in their [RoutePlan]. Throws IllegalArgumentException for a server that
+     * Xray would refuse.
      */
-    fun buildXrayConfigJson(
-        vlessUri: String,
-        routingMode: VpnRoutingMode = VpnRoutingMode.GLOBAL_NO_ROUTING,
-        adBlockEnabled: Boolean = true,
-        useAdBlockDns: Boolean = true,
-        customBlockedDomains: List<String> = emptyList(),
-        filterListDomains: List<String> = emptyList(),
-        includeGeositeAds: Boolean = false,
-        includeDefaultDomains: Boolean = true,
-        lowPowerMode: Boolean = true,
-        enableTunInbound: Boolean = true,
-        hasGeoData: Boolean = includeGeositeAds,
-        tunMtu: Int = 1500,
-        cdnAddressOverride: String = "",
-        cdnPortOverride: Int = 0,
-        localHttpProxyPort: Int = 10809,
-        localHttpProxyUser: String = "",
-        localHttpProxyPassword: String = "",
-        /** Login the app uses for its SSH connections; they take the VPN server even where a country goes direct. */
-        localSshProxyUser: String = "",
-        localSocksProxyPort: Int = 10808,
-        hasGeoIpData: Boolean = hasGeoData,
-        bypassGeoIpCountries: List<String> = emptyList(),
-        customAllowedDomains: List<String> = emptyList(),
-        sinkholeGeositeAds: Boolean = includeGeositeAds,
-        /** Which geosite rule DNS uses; the app passes its own file without the allowed domains. */
-        geositeSinkholeRule: String = GEOSITE_ADS_RULE,
-        strictAdBlockDnsGuard: Boolean = false,
-        blockedRegexPatterns: List<String> = emptyList(),
-        allowLanProxy: Boolean = false,
-        lanSocksPort: Int = XrayAdBlockConfigSupport.DEFAULT_LAN_SOCKS_PORT,
-        lanHttpPort: Int = XrayAdBlockConfigSupport.DEFAULT_LAN_HTTP_PORT,
-        /** Allowed domains that belong to China: they keep the direct route and AliDNS while CN bypass is on. */
-        cnAllowedDomains: Set<String> = emptySet(),
-        aiAllowedDomains: Set<String> = emptySet(),
-        /** Traffic that takes another way out than this server. */
-        trafficRoutes: List<TrafficRouteRule> = emptyList(),
-        /** Traffic without a route of its own goes direct instead of to this server. */
-        restDirect: Boolean = false,
-        routeProbeUrl: String = DEFAULT_ROUTE_PROBE_URL,
-        blockedSitesLogPath: String? = null
-    ): String {
-        val rawParsed = parseProxyUri(vlessUri)
-            ?: throw IllegalArgumentException("Unsupported or invalid proxy URI (supported: vless://, vmess://, trojan://, ss://)")
-        val parsed = applyCdnOverride(rawParsed, cdnAddressOverride, cdnPortOverride)
-        validateProfileConfig(parsed)?.let { reason ->
-            throw IllegalArgumentException(reason)
-        }
-
-        val routes = TrafficRouteSections(trafficRoutes, isControlled = localHttpProxyUser.isNotEmpty(), restDirect = restDirect)
-        val plan = VpnRoutePlan(
-            serverAddresses = XrayOutboundBuilder.serverAddresses(parsed),
-            routingMode = routingMode,
-            bypassGeoIpCountries = bypassGeoIpCountries,
-            hasGeoData = hasGeoData,
-            hasGeoIpData = hasGeoIpData,
-            adBlockEnabled = adBlockEnabled,
-            useAdBlockDns = useAdBlockDns,
-            strictAdBlockDnsGuard = strictAdBlockDnsGuard,
-            tunInbound = enableTunInbound,
-            allowLanProxy = allowLanProxy,
-            customAllowedDomains = customAllowedDomains,
-            cnAllowedDomains = cnAllowedDomains,
-            sshProxyUser = localSshProxyUser,
-            routes = routes,
-            aiAllowedDomains = aiAllowedDomains,
-            customBlockedDomains = customBlockedDomains,
-            restDirect = restDirect
+    fun build(request: XrayConfigRequest): String {
+        val adBlock = request.adBlock
+        val tunnel = request.tunnel
+        val server = request.server?.let { usableConfig(it) }
+        val routes = if (server == null) TrafficRouteSections(emptyList()) else TrafficRouteSections(
+            request.routing.trafficRoutes, isControlled = tunnel.localUser.isNotEmpty(), restDirect = request.routing.restDirect
         )
-        val baseDomains = if (includeDefaultDomains) DEFAULT_ADBLOCK_DOMAINS else emptyList()
+        val plan: RoutePlan = if (server == null) AdsOnlyRoutePlan(adBlock, tunnel.allowLanProxy)
+        else VpnRoutePlan(XrayOutboundBuilder.serverAddresses(server), adBlock, tunnel, request.routing, routes)
+        val baseDomains = if (adBlock.includeDefaultDomains) DEFAULT_ADBLOCK_DOMAINS else emptyList()
 
         val root = JsonObject()
-        root.add("log", XrayAdBlockConfigSupport.buildLogSettings(lowPowerMode, blockedSitesLogPath))
-        XrayConfigSections.addStatsAndPolicy(root, lowPowerMode)
+        root.add("log", XrayAdBlockConfigSupport.buildLogSettings(request.lowPowerMode, request.blockedSitesLogPath))
+        XrayConfigSections.addStatsAndPolicy(root, request.lowPowerMode)
 
         val hosts = JsonObject()
         plan.addResolverHosts(hosts)
-        if (adBlockEnabled) {
+        if (adBlock.enabled) {
             XrayConfigSections.addDnsSinkhole(
-                hosts, plan.allowedSet, geositeSinkholeRule.takeIf { sinkholeGeositeAds }, customBlockedDomains, baseDomains, filterListDomains, blockedRegexPatterns,
-                ownNames = plan.ownNames
+                hosts, plan.allowedSet, adBlock.geositeSinkholeRule, adBlock.customBlockedDomains, baseDomains, adBlock.filterListDomains,
+                adBlock.blockedRegexPatterns, ownNames = plan.ownNames
             )
         }
         root.add("dns", XrayConfigSections.dnsSection(hosts, plan.dnsServers()))
-
-        val proxyListen = if (allowLanProxy && !enableTunInbound) "0.0.0.0" else "127.0.0.1"
-        root.add("inbounds", JsonArray().apply {
-            if (enableTunInbound) add(XrayConfigSections.tunInbound(tunMtu, keepLanAddresses = plan.sendsLanDirect))
-            if (!enableTunInbound || !lowPowerMode) {
-                add(XrayConfigSections.socksInbound(localSocksProxyPort, proxyListen, localHttpProxyUser, localHttpProxyPassword))
-            }
-            // Always keep lightweight loopback HTTP proxy listening so in-app API calls
-            // (GCP Re-IP, Tailscale ACL, Cloudflare DNS, GitHub AdBlock lists) can tunnel through Xray behind China GFW
-            add(XrayConfigSections.httpInbound(localHttpProxyPort, proxyListen, listOf(localHttpProxyUser, localSshProxyUser) + routes.checkLogins, localHttpProxyPassword))
-            if (allowLanProxy && enableTunInbound) {
-                XrayAdBlockConfigSupport.buildLanProxyInbounds(lanSocksPort, lanHttpPort).forEach { add(it) }
-            }
-        })
-
+        root.add("inbounds", inbounds(request, routes, plan))
+        // Traffic that no rule names takes the first one
         root.add("outbounds", JsonArray().apply {
-            add(buildProxyOutbound(parsed))
-            add(XrayAdBlockConfigSupport.buildDirectOutbound(guardsThisPhone = allowLanProxy))
+            if (server != null) add(buildProxyOutbound(server))
+            add(XrayAdBlockConfigSupport.buildDirectOutbound(guardsThisPhone = tunnel.allowLanProxy))
             add(XrayAdBlockConfigSupport.buildBlockOutbound())
-            if (enableTunInbound) add(XrayConfigSections.dnsOutbound())
+            if (tunnel.tunInbound) add(XrayConfigSections.dnsOutbound())
             routes.addOutbounds(this)
             plan.addOutbounds(this)
         })
 
-        val blockedDomains = if (!adBlockEnabled) null else XrayAdBlockConfigSupport.serializeBlockedDomainsArrayJson(
-            includeGeositeAds = includeGeositeAds,
+        val blockedDomains = if (!adBlock.enabled) null else XrayAdBlockConfigSupport.serializeBlockedDomainsArrayJson(
+            includeGeositeAds = adBlock.includeGeositeAds,
             baseDomains = baseDomains,
-            filterListDomains = filterListDomains,
-            customBlockedDomains = customBlockedDomains,
+            filterListDomains = adBlock.filterListDomains,
+            customBlockedDomains = adBlock.customBlockedDomains,
             allowedDomains = plan.allowedSet,
-            blockedRegexPatterns = blockedRegexPatterns
+            blockedRegexPatterns = adBlock.blockedRegexPatterns
         ).takeIf { it != EMPTY_ARRAY }
         root.add("routing", JsonObject().apply {
             addProperty("domainStrategy", plan.domainStrategy)
             add("rules", plan.routingRules(hasBlockedDomains = blockedDomains != null))
-            routes.addBalancers(root, this, routeProbeUrl, lowPowerMode)
+            routes.addBalancers(root, this, request.routing.routeProbeUrl, request.lowPowerMode)
         })
-
         return finalizeConfigJson(root, blockedDomains)
+    }
+
+    private fun usableConfig(server: RouteServer): ParsedVlessConfig {
+        val parsed = parseProxyUri(server.vlessUri)
+            ?: throw IllegalArgumentException("Unsupported or invalid proxy URI (supported: vless://, vmess://, trojan://, ss://)")
+        val config = applyCdnOverride(parsed, server.cdnAddress, server.cdnPort)
+        validateProfileConfig(config)?.let { reason -> throw IllegalArgumentException(reason) }
+        return config
+    }
+
+    private fun inbounds(request: XrayConfigRequest, routes: TrafficRouteSections, plan: RoutePlan): JsonArray = JsonArray().apply {
+        val tunnel = request.tunnel
+        if (tunnel.tunInbound) add(XrayConfigSections.tunInbound(tunnel.tunMtu, keepLanAddresses = plan.sendsLanDirect))
+        if (request.server != null) {
+            val listen = if (tunnel.allowLanProxy && !tunnel.tunInbound) "0.0.0.0" else "127.0.0.1"
+            if (!tunnel.tunInbound || !request.lowPowerMode) {
+                add(XrayConfigSections.socksInbound(tunnel.localSocksPort, listen, tunnel.localUser, tunnel.localPassword))
+            }
+            // Always there, so that the app itself (GCP, Tailscale, Cloudflare, block lists) can reach the internet
+            // through the server from behind the firewall of China
+            add(XrayConfigSections.httpInbound(tunnel.localHttpPort, listen, listOf(tunnel.localUser, tunnel.sshUser) + routes.checkLogins, tunnel.localPassword))
+        }
+        if (tunnel.allowLanProxy && tunnel.tunInbound) {
+            XrayAdBlockConfigSupport.buildLanProxyInbounds(tunnel.lanSocksPort, tunnel.lanHttpPort).forEach { add(it) }
+        }
     }
 
     /** The user's blocks that win over an allowed site above them. */

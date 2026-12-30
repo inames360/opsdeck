@@ -39,62 +39,51 @@ internal object VpnCoreLaunchSupport {
         localSocksPort: Int = 0,
         blockedSitesLogPath: String? = null,
         trafficRoutes: List<TrafficRouteRule> = emptyList()
-    ): String = if (isAdBlockOnly) {
-        XrayConfigBuilder.buildAdBlockOnlyConfigJson(
-            useAdBlockDns = settings.useAdBlockDns,
-            customBlockedDomains = settings.customBlockedDomains,
-            filterListDomains = adBlock.cachedFilterDomains,
-            includeGeositeAds = hasGeositeDat && adBlock.includeGeositeAds,
-            includeDefaultDomains = adBlock.hkAdFreeEnabled,
-            lowPowerMode = settings.lowPowerBatteryMode,
-            tunMtu = settings.tunMtu,
-            customAllowedDomains = settings.effectiveAllowedDomains,
-            sinkholeGeositeAds = hasGeositeDat && adBlock.includeGeositeAds && adBlock.geositeSinkholeRule != null,
-            geositeSinkholeRule = adBlock.geositeSinkholeRule ?: XrayConfigBuilder.GEOSITE_ADS_RULE,
-            strictAdBlockDnsGuard = settings.strictAdBlockDnsGuard,
-            blockedRegexPatterns = adBlock.blockedRegexPatterns,
-            allowLanProxy = lanPorts.isActive,
-            lanSocksPort = if (lanPorts.socksPort > 0) lanPorts.socksPort else 10808,
-            lanHttpPort = if (lanPorts.httpPort > 0) lanPorts.httpPort else 10809,
-            blockedSitesLogPath = blockedSitesLogPath
-        )
-    } else {
-        XrayConfigBuilder.buildXrayConfigJson(
-            vlessUri = profile.vlessUri,
-            routingMode = routingMode,
-            adBlockEnabled = adBlockOn,
-            useAdBlockDns = settings.useAdBlockDns,
-            customBlockedDomains = settings.customBlockedDomains,
-            filterListDomains = adBlock.cachedFilterDomains,
-            includeGeositeAds = adBlockOn && hasGeositeDat && adBlock.includeGeositeAds,
-            includeDefaultDomains = adBlock.hkAdFreeEnabled,
-            lowPowerMode = settings.lowPowerBatteryMode,
-            enableTunInbound = !isProxyOnly,
-            hasGeoData = hasGeositeDat,
-            tunMtu = settings.tunMtu,
-            cdnAddressOverride = profile.cdnAddressOverride,
-            cdnPortOverride = profile.cdnPortOverride,
-            localHttpProxyPort = localProxy.port,
-            localHttpProxyUser = localProxy.username,
-            localHttpProxyPassword = localProxy.password,
-            localSshProxyUser = localProxy.sshUsername,
-            localSocksProxyPort = if (localSocksPort > 0) localSocksPort else VpnServiceRuntimeSupport.selectLocalSocksPort(isProxyOnly, lanPorts.portSet + localProxy.port),
-            hasGeoIpData = hasGeoipDat,
-            bypassGeoIpCountries = settings.bypassGeoIpCountries,
-            customAllowedDomains = settings.effectiveAllowedDomains,
-            sinkholeGeositeAds = adBlockOn && hasGeositeDat && adBlock.includeGeositeAds && adBlock.geositeSinkholeRule != null,
-            geositeSinkholeRule = adBlock.geositeSinkholeRule ?: XrayConfigBuilder.GEOSITE_ADS_RULE,
-            strictAdBlockDnsGuard = settings.strictAdBlockDnsGuard,
-            blockedRegexPatterns = if (adBlockOn) adBlock.blockedRegexPatterns else emptyList(),
-            cnAllowedDomains = adBlock.cnAllowedDomains,
-            aiAllowedDomains = adBlock.aiAllowedDomains,
-            trafficRoutes = trafficRoutes,
-            restDirect = settings.sendsRestDirect,
-            routeProbeUrl = settings.probeTestUrl.ifBlank { XrayConfigBuilder.DEFAULT_ROUTE_PROBE_URL },
-            allowLanProxy = lanPorts.isActive,
-            lanSocksPort = if (lanPorts.socksPort > 0) lanPorts.socksPort else 10808,
-            lanHttpPort = if (lanPorts.httpPort > 0) lanPorts.httpPort else 10809,
-            blockedSitesLogPath = blockedSitesLogPath
+    ): String {
+        val usesAdBlock = isAdBlockOnly || adBlockOn
+        val hasGeositeAds = usesAdBlock && hasGeositeDat && adBlock.includeGeositeAds
+        return XrayConfigBuilder.build(
+            XrayConfigRequest(
+                server = if (isAdBlockOnly) null else RouteServer(profile.vlessUri, profile.cdnAddressOverride, profile.cdnPortOverride, isMain = true),
+                adBlock = AdBlockInput(
+                    enabled = usesAdBlock,
+                    useAdBlockDns = settings.useAdBlockDns,
+                    customBlockedDomains = settings.customBlockedDomains,
+                    customAllowedDomains = settings.effectiveAllowedDomains,
+                    cnAllowedDomains = adBlock.cnAllowedDomains,
+                    aiAllowedDomains = adBlock.aiAllowedDomains,
+                    filterListDomains = adBlock.cachedFilterDomains,
+                    blockedRegexPatterns = if (usesAdBlock) adBlock.blockedRegexPatterns else emptyList(),
+                    includeDefaultDomains = adBlock.hkAdFreeEnabled,
+                    includeGeositeAds = hasGeositeAds,
+                    geositeSinkholeRule = adBlock.geositeSinkholeRule.takeIf { hasGeositeAds },
+                    strictDnsGuard = settings.strictAdBlockDnsGuard
+                ),
+                tunnel = TunnelInput(
+                    tunInbound = isAdBlockOnly || !isProxyOnly,
+                    tunMtu = settings.tunMtu,
+                    localSocksPort = if (localSocksPort > 0 || isAdBlockOnly) localSocksPort
+                    else VpnServiceRuntimeSupport.selectLocalSocksPort(isProxyOnly, lanPorts.portSet + localProxy.port),
+                    localHttpPort = localProxy.port,
+                    localUser = localProxy.username,
+                    localPassword = localProxy.password,
+                    sshUser = localProxy.sshUsername,
+                    allowLanProxy = lanPorts.isActive,
+                    lanSocksPort = if (lanPorts.socksPort > 0) lanPorts.socksPort else 10808,
+                    lanHttpPort = if (lanPorts.httpPort > 0) lanPorts.httpPort else 10809
+                ),
+                routing = RoutingInput(
+                    mode = routingMode,
+                    bypassGeoIpCountries = settings.bypassGeoIpCountries,
+                    hasGeoData = hasGeositeDat,
+                    hasGeoIpData = hasGeoipDat,
+                    trafficRoutes = trafficRoutes,
+                    restDirect = settings.sendsRestDirect,
+                    routeProbeUrl = settings.probeTestUrl.ifBlank { XrayConfigBuilder.DEFAULT_ROUTE_PROBE_URL }
+                ),
+                lowPowerMode = settings.lowPowerBatteryMode,
+                blockedSitesLogPath = blockedSitesLogPath
+            )
         )
     }
 

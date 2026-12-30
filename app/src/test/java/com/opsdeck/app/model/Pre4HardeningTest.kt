@@ -3,6 +3,7 @@ package com.opsdeck.app.model
 import com.opsdeck.app.ui.components.ShareUtils
 import com.opsdeck.app.ui.screens.buildDockerContainerActionCommand
 import com.opsdeck.app.vpn.XrayConfigBuilder
+import com.opsdeck.app.vpn.buildAdBlockOnlyConfigJson
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull

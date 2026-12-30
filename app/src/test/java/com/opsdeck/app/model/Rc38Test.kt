@@ -13,6 +13,7 @@ import com.opsdeck.app.vpn.VpnProfile
 import com.opsdeck.app.vpn.VpnRoutingMode
 import com.opsdeck.app.vpn.VpnSettings
 import com.opsdeck.app.vpn.XrayConfigBuilder
+import com.opsdeck.app.vpn.buildXrayConfigJson
 import com.opsdeck.app.vpn.withNodeServers
 import kotlinx.coroutines.runBlocking
 import org.junit.After

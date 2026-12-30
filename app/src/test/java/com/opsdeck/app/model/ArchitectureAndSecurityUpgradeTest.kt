@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.opsdeck.app.vpn.VpnRoutingMode
 import com.opsdeck.app.vpn.XrayConfigBuilder
+import com.opsdeck.app.vpn.buildXrayConfigJson
 import com.google.gson.JsonParser
 import com.jcraft.jsch.HostKeyRepository
 import com.jcraft.jsch.JSch

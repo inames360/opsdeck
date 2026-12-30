@@ -2,6 +2,7 @@ package com.opsdeck.app
 
 import com.opsdeck.app.vpn.AdBlockListManager
 import com.opsdeck.app.vpn.XrayConfigBuilder
+import com.opsdeck.app.vpn.buildAdBlockOnlyConfigJson
 import com.google.gson.JsonParser
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
