@@ -48,7 +48,7 @@ object FleetBenchmarkRunner {
                                 onPhaseChange = onPhaseChange
                             )
 
-                            val cachedSshRtt = SshEngine.lastRoundTripMs(node)
+                            val cachedSshRtt = AppContainer.get(context).ssh.roundTrips.lastMs(node)
                             val isCachedSshRttValid = cachedSshRtt != null &&
                                 cachedSshRtt > 0L &&
                                 RealNetworkProbeEngine.validatePingSanity(node, cachedSshRtt, node.networkSpeed.lastMeasuredRoute)

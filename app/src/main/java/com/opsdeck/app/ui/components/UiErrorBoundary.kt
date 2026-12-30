@@ -97,7 +97,7 @@ fun rememberErrorBoundary(): ErrorBoundaryController {
 }
 
 /**
- * Long technical errors (SshEngine lists one failure per address it tried) become their first sentence plus details,
+ * Long technical errors (an SSH login lists one failure per address it tried) become their first sentence plus details,
  * one item per line. Short messages come back whole. The "ERROR:" prefix is dropped: the banner's icon says it.
  */
 internal fun splitBannerMessage(message: String): Pair<String, String?> {

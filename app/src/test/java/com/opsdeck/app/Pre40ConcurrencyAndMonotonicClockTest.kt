@@ -1,6 +1,6 @@
 package com.opsdeck.app
 
-import com.opsdeck.app.model.SshInteractiveShellController
+import com.opsdeck.app.model.SshPool
 import com.opsdeck.app.vpn.VpnTrafficMonitor
 import com.opsdeck.app.vpn.XrayCoreBridge
 import org.junit.Assert.assertFalse
@@ -43,8 +43,8 @@ class Pre40ConcurrencyAndMonotonicClockTest {
         val a2 = VpnTrafficMonitor.monotonicNowMs()
         assertTrue("VpnTrafficMonitor.monotonicNowMs must be non-decreasing", a2 >= a1)
 
-        val b1 = SshInteractiveShellController.monotonicNowMs()
-        val b2 = SshInteractiveShellController.monotonicNowMs()
-        assertTrue("SshInteractiveShellController.monotonicNowMs must be non-decreasing", b2 >= b1)
+        val b1 = SshPool.monotonicNowMs()
+        val b2 = SshPool.monotonicNowMs()
+        assertTrue("SshPool.monotonicNowMs must be non-decreasing", b2 >= b1)
     }
 }

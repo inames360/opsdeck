@@ -2,6 +2,8 @@ package com.opsdeck.app.ui
 
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
+import com.opsdeck.app.model.SshPool
+import com.opsdeck.app.model.TerminalTabs
 import com.opsdeck.app.ops.AlertKind
 import com.opsdeck.app.ops.AlertSeverity
 import com.opsdeck.app.model.AppContainer
@@ -58,7 +60,7 @@ class Rc5UiEngineBoundaryTest {
 
     @Test
     fun uiLayer_neverCallsSshOrFleetEnginesDirectly() {
-        val engineCall = Regex("""\b(SshEngine|FleetDataRepository)\.|\bSshConnectionManager\.[a-z]""")
+        val engineCall = Regex("""\b(SshEngine|FleetDataRepository)\.|\bSshConnectionManager\.[a-z]|\.ssh\.(?!tunnels\b)""")
         assertTrue("ui source folder not found at ${uiDir.absolutePath}", uiDir.isDirectory)
         val offenders = uiDir.walkTopDown()
             .filter { it.isFile && it.extension == "kt" }
@@ -73,7 +75,7 @@ class Rc5UiEngineBoundaryTest {
 
     @Test
     fun pureHelpers_matchTheEngines() {
-        assertEquals(SshEngine.MAX_TERMINAL_TABS, SshCommands.MAX_TERMINAL_TABS)
+        assertEquals(TerminalTabs.MAX_TERMINAL_TABS, SshCommands.MAX_TERMINAL_TABS)
         assertEquals("'it'\\''s'", SshCommands.shellQuote("it's"))
         assertTrue(!FleetNodeSupport.isBuiltInNode(null))
         assertTrue(!FleetNodeSupport.isBuiltInNode("custom-lab-1"))
@@ -84,7 +86,7 @@ class Rc5UiEngineBoundaryTest {
         val app = ApplicationProvider.getApplicationContext<Application>()
         val container = AppContainer(app)
         assertSame(DefaultFleetRepositoryGateway, container.fleetRepository)
-        assertSame(DefaultSshSessionGateway, container.sshSession)
+        assertTrue(container.sshSession is DefaultSshSessionGateway)
     }
 
     @Test
@@ -97,7 +99,7 @@ class Rc5UiEngineBoundaryTest {
                 return node.copy(status = "online", networkSpeed = NodeNetworkSpeed(pingMs = 42))
             }
         }
-        val fakeSsh = object : SshSessionGateway by DefaultSshSessionGateway {
+        val fakeSsh = object : SshSessionGateway by DefaultSshSessionGateway(SshPool()) {
             override fun clearNetworkBackoff(node: FleetNode) {
                 calls += "clearBackoff:${node.hostname}"
             }

@@ -145,6 +145,7 @@ class AuditRemediationTest {
     @Test
     fun persistentTerminalSessionDispatchesOutputCleanlyOnJvm() {
         val session = PersistentTerminalSession(
+            SshPool(),
             ioDispatcher = Dispatchers.Unconfined,
             mainDispatcher = Dispatchers.Unconfined
         )
@@ -157,6 +158,7 @@ class AuditRemediationTest {
     @Test
     fun persistentTerminalSessionRemovesAndClearsAdHocTargets() {
         val session = PersistentTerminalSession(
+            SshPool(),
             ioDispatcher = Dispatchers.Unconfined,
             mainDispatcher = Dispatchers.Unconfined
         )

@@ -1,8 +1,10 @@
 package com.opsdeck.app
 
+import com.opsdeck.app.model.FleetNode
 import com.opsdeck.app.model.SshConnectionState
 import com.opsdeck.app.model.SshEndpoint
 import com.opsdeck.app.model.SshFailureKind
+import com.opsdeck.app.model.SshLease
 import com.opsdeck.app.model.SshPoolSlot
 import com.opsdeck.app.ui.vpn.VpnProfileEditorFields
 import com.opsdeck.app.vpn.VpnConnectionState
@@ -13,6 +15,8 @@ import com.opsdeck.app.vpn.VpnRoutingMode
 import com.opsdeck.app.vpn.VpnServerSwitchRule
 import com.opsdeck.app.vpn.XrayConfigBuilder
 import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -97,15 +101,16 @@ class Rc6FileSplitTest {
         slot.state = SshConnectionState.CONNECTED
         slot.reuseCount = 3
         slot.endpoint = SshEndpoint("203.0.113.30", 22)
-        slot.activeChannels.set(2)
+        val uses = List(2) { SshLease(FleetNode(hostname = "edge", publicIp = "203.0.113.30"), CoroutineScope(Dispatchers.IO)) }
+        slot.uses += uses
         assertNull("detach of an empty slot returns nothing", slot.detach())
-        assertEquals(2, slot.activeChannels.get())
+        assertEquals(2, slot.uses.size)
 
         slot.forgetSession()
         assertEquals(SshConnectionState.IDLE, slot.state)
         assertEquals(0, slot.reuseCount)
         assertNull(slot.endpoint)
-        assertEquals("forgetSession leaves open channels counted", 2, slot.activeChannels.get())
+        assertEquals("forgetSession leaves open channels counted", 2, slot.uses.size)
 
         slot.state = SshConnectionState.BACKOFF
         slot.retryAtNanos = 123L

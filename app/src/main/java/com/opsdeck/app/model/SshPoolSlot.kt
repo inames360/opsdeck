@@ -1,14 +1,14 @@
 package com.opsdeck.app.model
 
 import com.jcraft.jsch.Session
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.sync.Mutex
 
 /**
  * One pooled SSH server in [SshConnectionManager]: its session, route, backoff and login budget.
- * Split out of SshConnectionManager in 1.0.0-rc.6. Callers hold [mutex] or the manager's lock as before;
- * these helpers only group field updates that always went together.
+ * Callers hold [mutex] or the manager's lock; these helpers only group field updates that always go together.
  */
 internal class SshPoolSlot {
     val mutex = Mutex()
@@ -23,7 +23,9 @@ internal class SshPoolSlot {
     @Volatile var lastActivityNanos: Long = System.nanoTime()
     @Volatile var lastActivityEpochMs: Long = 0L
     @Volatile var reuseCount: Int = 0
-    val activeChannels = AtomicInteger(0)
+
+    /** Who works on [session] now. The shells of the terminal are counted apart, see [SshConnectionManager.whileShellIsOpen]. */
+    val uses: MutableSet<SshLease> = ConcurrentHashMap.newKeySet()
     val loginBudget = SshLoginBudget()
 
     @Volatile var sockets: SshSocketFactory? = null
@@ -39,7 +41,7 @@ internal class SshPoolSlot {
 
     /** Another transfer or tunnel works on this session, so one slow channel must not end it. */
     fun carriesTraffic(nowNanos: Long): Boolean =
-        activeChannels.get() > 0 && lastTrafficNanos.let { it != null && nowNanos - it < ALIVE_AFTER_TRAFFIC_NANOS }
+        uses.isNotEmpty() && lastTrafficNanos.let { it != null && nowNanos - it < ALIVE_AFTER_TRAFFIC_NANOS }
 
     /** Marks the slot as used now, on both the monotonic and the wall clock. */
     fun touch(nowNanos: Long = System.nanoTime(), nowEpochMs: Long = System.currentTimeMillis()) {
@@ -53,7 +55,7 @@ internal class SshPoolSlot {
         sockets = link.sockets
     }
 
-    /** Drops the cached session and route and returns the slot to IDLE; open channels are left counted. */
+    /** Drops the cached session and route and returns the slot to IDLE; whoever still uses it stays counted. */
     fun forgetSession(endedWell: Boolean = false) {
         if (endedWell) loginBudget.sessionEndedWell()
         session = null
@@ -70,7 +72,7 @@ internal class SshPoolSlot {
         endpoint = null
         if (state == SshConnectionState.CONNECTED) state = SshConnectionState.IDLE
         reuseCount = 0
-        activeChannels.set(0)
+        uses.clear()
         return existing
     }
 

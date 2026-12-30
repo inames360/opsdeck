@@ -12,7 +12,7 @@ import kotlin.coroutines.CoroutineContext
 /**
  * Centralized, thread-safe process runtime context for SSH transport and routing mode.
  *
- * Replaces ad-hoc global mutations of `SshEngine.appContext` and `SshEngine.routingMode`:
+ * One place for the application context and the routing mode:
  * - Always normalizes [appContext] to `applicationContext` so an Activity can never leak.
  * - Normalizes routing modes to `"dual"`, `"public"`, or `"tailscale"` (mapping legacy `"auto"`/blank to `"dual"`).
  * - Exposes a reactive [routingModeFlow] for UI observers.

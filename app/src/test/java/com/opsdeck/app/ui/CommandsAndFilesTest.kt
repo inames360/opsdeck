@@ -20,6 +20,7 @@ import com.opsdeck.app.model.SftpDirectoryEntry
 import com.opsdeck.app.model.SftpGateway
 import com.opsdeck.app.model.SftpResult
 import com.opsdeck.app.model.SshCommandCatalog
+import com.opsdeck.app.model.SshPool
 import com.opsdeck.app.model.SshSnippet
 import com.opsdeck.app.model.SshSnippetStore
 import com.opsdeck.app.model.TransferGateway
@@ -243,7 +244,7 @@ class CommandsAndFilesTest {
     @Test
     fun theFileListIsReadAgainAfterReopeningAndAfterAFailedDelete() {
         var reads = 0
-        val gateway = object : SftpGateway by DefaultSftpGateway {
+        val gateway = object : SftpGateway by DefaultSftpGateway(SshPool()) {
             override suspend fun listFiles(node: FleetNode, remotePath: String, context: Context): List<SftpDirectoryEntry> {
                 reads++
                 return listOf(SftpDirectoryEntry("big", true, 0))

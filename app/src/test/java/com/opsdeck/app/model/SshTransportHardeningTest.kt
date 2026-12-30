@@ -42,17 +42,17 @@ class SshTransportHardeningTest {
 
     @Test
     fun `isDeadSessionError ignores local IO errors but detects transport failures`() {
-        assertFalse(SshEngine.isDeadSessionError(FileNotFoundException("/sdcard/Download/x (Permission denied)")))
-        assertFalse(SshEngine.isDeadSessionError(IOException("No space left on device")))
-        assertFalse(SshEngine.isDeadSessionError(IllegalStateException("File exceeds 1 MB text editor limit — use Download instead")))
-        assertFalse(SshEngine.isDeadSessionError(RuntimeException("SFTP download timed out for /var/log/syslog")))
+        assertFalse(SshPool.isDeadSessionError(FileNotFoundException("/sdcard/Download/x (Permission denied)")))
+        assertFalse(SshPool.isDeadSessionError(IOException("No space left on device")))
+        assertFalse(SshPool.isDeadSessionError(IllegalStateException("File exceeds 1 MB text editor limit — use Download instead")))
+        assertFalse(SshPool.isDeadSessionError(RuntimeException("SFTP download timed out for /var/log/syslog")))
 
-        assertTrue(SshEngine.isDeadSessionError(JSchException("session is down")))
-        assertTrue(SshEngine.isDeadSessionError(SocketException("Connection reset")))
-        assertTrue(SshEngine.isDeadSessionError(EOFException()))
-        assertTrue(SshEngine.isDeadSessionError(IOException("Broken pipe")))
-        assertTrue(SshEngine.isDeadSessionError(JSchException("Packet corrupt")))
-        assertTrue(SshEngine.isDeadSessionError(RuntimeException("wrapped", JSchException("session is down"))))
+        assertTrue(SshPool.isDeadSessionError(JSchException("session is down")))
+        assertTrue(SshPool.isDeadSessionError(SocketException("Connection reset")))
+        assertTrue(SshPool.isDeadSessionError(EOFException()))
+        assertTrue(SshPool.isDeadSessionError(IOException("Broken pipe")))
+        assertTrue(SshPool.isDeadSessionError(JSchException("Packet corrupt")))
+        assertTrue(SshPool.isDeadSessionError(RuntimeException("wrapped", JSchException("session is down"))))
     }
 
     @Test

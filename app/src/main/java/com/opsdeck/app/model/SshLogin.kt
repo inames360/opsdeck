@@ -109,7 +109,7 @@ internal class SshLogin(
         log("SSH_CONNECT_FAILED", "$key via $endpoint kind=$kind after ${SshPolicy.elapsedMs(startedNanos)}ms: $reason")
         if (kind == SshFailureKind.AUTH) isRefused = true
         if (kind != SshFailureKind.NETWORK) isOnlyNetwork = false
-        if (SshJsch.isHostKeyChange(e)) isKeyChanged = true
+        if (SshJsch.isHostKeyChange(session)) isKeyChanged = true
         if (!SshPolicy.neverReachedServer(e)) hasReachedServer = true
     }
 

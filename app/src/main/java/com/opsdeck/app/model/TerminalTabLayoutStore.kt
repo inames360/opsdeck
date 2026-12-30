@@ -21,15 +21,15 @@ object TerminalTabLayoutStore {
     )
 
     data class Layout(
-        @SerializedName("active") val activeId: String = SshEngine.DEFAULT_SHELL_SESSION_ID,
+        @SerializedName("active") val activeId: String = TerminalTabs.DEFAULT_SHELL_SESSION_ID,
         @SerializedName("tabs") val tabs: List<SavedTab> = emptyList()
     )
 
-    private val tabIdPattern = Regex("^(${Regex.escape(SshEngine.DEFAULT_SHELL_SESSION_ID)}|tab-\\d{1,6})$")
+    private val tabIdPattern = Regex("^(${Regex.escape(TerminalTabs.DEFAULT_SHELL_SESSION_ID)}|tab-\\d{1,6})$")
 
     fun encode(layout: Layout): String = gson.toJson(layout)
 
-    /** Drops corrupt entries, duplicate ids and anything past [SshEngine.MAX_TERMINAL_TABS]. */
+    /** Drops corrupt entries, duplicate ids and anything past [TerminalTabs.MAX_TERMINAL_TABS]. */
     fun decode(json: String?): Layout? {
         if (json.isNullOrBlank()) return null
         val raw = runCatching { gson.fromJson(json, Layout::class.java) }.getOrNull() ?: return null
@@ -38,7 +38,7 @@ object TerminalTabLayoutStore {
             .filter { (it.id as String?)?.matches(tabIdPattern) == true }
             .distinctBy { it.id }
             .map { it.copy(host = it.host?.trim()?.takeIf { h -> h.isNotEmpty() && h.length <= 255 }) }
-            .take(SshEngine.MAX_TERMINAL_TABS)
+            .take(TerminalTabs.MAX_TERMINAL_TABS)
         if (tabs.isEmpty()) return null
         val active = (raw.activeId as String?)?.takeIf { id -> tabs.any { it.id == id } } ?: tabs.first().id
         return Layout(activeId = active, tabs = tabs)

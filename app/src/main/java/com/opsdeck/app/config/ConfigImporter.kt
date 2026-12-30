@@ -8,8 +8,6 @@ import com.opsdeck.app.model.LockScope
 import com.opsdeck.app.model.AppMode
 import com.opsdeck.app.model.AppContainer
 import com.opsdeck.app.model.SafeLog
-import com.opsdeck.app.model.SshConnectionManager
-import com.opsdeck.app.model.SshEngine
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 
@@ -383,14 +381,15 @@ object ConfigImporter {
     )
 
     private fun postApply(context: Context, sections: List<ConfigSection>, lowPowerBefore: Boolean?) {
-        val prefs = AppContainer.get(context).securityPreferences
+        val container = AppContainer.get(context)
+        val prefs = container.securityPreferences
         prefs.invalidateCaches()
         AppCatalog.reload(context)
         com.opsdeck.app.model.SshRuntimeContext.routingMode = prefs.routingMode
-        SshConnectionManager.setIdleTimeoutMinutes(prefs.sshIdleTimeoutMinutes)
+        container.ssh.sessions.setIdleTimeoutMinutes(prefs.sshIdleTimeoutMinutes)
         if (sections.any { it in SSH_RESET_SECTIONS }) {
-            runCatching { SshEngine.loadIdentity(context) }.onFailure { SafeLog.w("ConfigImport", "reloadIdentity", it) }
-            runCatching { SshConnectionManager.disconnectAll("config_imported") }
+            runCatching { container.ssh.loadIdentity() }.onFailure { SafeLog.w("ConfigImport", "reloadIdentity", it) }
+            runCatching { container.ssh.disconnectAll("config_imported") }
         }
         if (ConfigSection.VPN in sections) {
             runCatching {

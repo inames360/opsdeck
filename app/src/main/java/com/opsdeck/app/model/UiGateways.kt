@@ -6,14 +6,14 @@ import java.lang.reflect.Type
 import kotlinx.coroutines.flow.StateFlow
 
 /**
- * Gateways the `ui/` layer uses instead of calling [SshEngine], [FleetDataRepository] or [SshConnectionManager]
+ * Gateways the `ui/` layer uses instead of calling [SshPool] or [FleetDataRepository]
  * directly (1.0.0-rc.5 architecture step 1). `Rc5UiEngineBoundaryTest` keeps `ui/` on this side of the line.
  * Both defaults only delegate, so behaviour is unchanged; tests swap them through [AppContainer].
  */
 
 /** Pure SSH command helpers: no session, no state. */
 object SshCommands {
-    const val MAX_TERMINAL_TABS: Int = SshEngine.MAX_TERMINAL_TABS
+    const val MAX_TERMINAL_TABS: Int = TerminalTabs.MAX_TERMINAL_TABS
     fun shellQuote(raw: String): String = SshRoutingPolicy.shellQuote(raw)
 }
 
@@ -150,7 +150,7 @@ internal object DefaultFleetRepositoryGateway : FleetRepositoryGateway {
     )
 }
 
-/** SSH credentials, ad-hoc commands, app lifecycle and the session pool (backed by [SshEngine] & [SshConnectionManager]). */
+/** SSH credentials, ad-hoc commands, app lifecycle and the session pool (backed by [SshPool]). */
 interface SshSessionGateway {
     var routingMode: String
     fun loadIdentity(context: Context?)
@@ -159,7 +159,7 @@ interface SshSessionGateway {
     suspend fun executeCommandTyped(
         node: FleetNode,
         command: String,
-        timeoutMs: Long = SshEngine.STRICT_TIMEOUT_MS.toLong(),
+        timeoutMs: Long = SshPool.STRICT_TIMEOUT_MS.toLong(),
         context: Context? = null,
         idempotent: Boolean = false,
         trim: Boolean = true
@@ -185,15 +185,15 @@ interface SshSessionGateway {
     fun onTransportHandOff(networkType: String, isVpnActive: Boolean): Int
 }
 
-internal object DefaultSshSessionGateway : SshSessionGateway {
+internal class DefaultSshSessionGateway(private val ssh: SshPool) : SshSessionGateway {
     override var routingMode: String
-        get() = SshEngine.routingMode
+        get() = SshRuntimeContext.routingMode
         set(value) {
-            SshEngine.routingMode = value
+            SshRuntimeContext.routingMode = value
         }
-    override fun loadIdentity(context: Context?) = SshEngine.loadIdentity(context)
+    override fun loadIdentity(context: Context?) = ssh.loadIdentity()
     override fun saveCredentials(context: Context, privateKey: String, password: String, passphrase: String) =
-        SshEngine.saveCredentials(context, privateKey, password, passphrase)
+        ssh.identity.save(privateKey, password, passphrase)
 
     override suspend fun executeCommandTyped(
         node: FleetNode,
@@ -202,28 +202,28 @@ internal object DefaultSshSessionGateway : SshSessionGateway {
         context: Context?,
         idempotent: Boolean,
         trim: Boolean
-    ): SshResult = SshEngine.executeCommandTyped(node, command, timeoutMs, context, idempotent, trim)
+    ): SshResult = ssh.commands.run(node, command, timeoutMs, idempotent, trim)
 
     override suspend fun streamCommandOutput(node: FleetNode, command: String, context: Context?, onLine: (String) -> Unit) {
-        SshEngine.streamCommandOutput(node, command, context, onLine)
+        ssh.commands.stream(node, command, onLine)
     }
 
-    override fun connectionStatus(node: FleetNode): SshServerStatus? = SshEngine.connectionStatus(node)
-    override fun onAppForegrounded() = SshEngine.onAppForegrounded()
-    override fun onAppBackgrounded() = SshEngine.onAppBackgrounded()
+    override fun connectionStatus(node: FleetNode): SshServerStatus? = ssh.connectionStatus(node)
+    override fun onAppForegrounded() = ssh.onAppForegrounded()
+    override fun onAppBackgrounded() = ssh.onAppBackgrounded()
 
-    override val stateRevision: StateFlow<Long> get() = SshConnectionManager.stateRevision
-    override fun poolSummary(): SshPoolSummary = SshConnectionManager.poolSummary()
-    override fun nextIdleCheckDelayMs(): Long = SshConnectionManager.nextIdleCheckDelayMs()
-    override fun evictIdleSessions(): Int = SshConnectionManager.evictIdleSessions()
-    override fun disconnectIdleBackgroundSessions(): Int = SshConnectionManager.disconnectIdleBackgroundSessions()
-    override fun disconnectConnectedSessions(reason: String): Int = SshConnectionManager.disconnectConnectedSessions(reason)
+    override val stateRevision: StateFlow<Long> get() = ssh.sessions.stateRevision
+    override fun poolSummary(): SshPoolSummary = ssh.sessions.poolSummary()
+    override fun nextIdleCheckDelayMs(): Long = ssh.sessions.nextIdleCheckDelayMs()
+    override fun evictIdleSessions(): Int = ssh.sessions.evictIdleSessions()
+    override fun disconnectIdleBackgroundSessions(): Int = ssh.sessions.disconnectIdleBackgroundSessions()
+    override fun disconnectConnectedSessions(reason: String): Int = ssh.disconnectConnectedSessions(reason)
     override fun disconnectNode(node: FleetNode, reason: String, resetAuthLockout: Boolean): Boolean =
-        SshConnectionManager.disconnectNode(node, reason, resetAuthLockout)
-    override fun disconnectAll(reason: String) = SshConnectionManager.disconnectAll(reason)
-    override fun setIdleTimeoutMinutes(minutes: Int) = SshConnectionManager.setIdleTimeoutMinutes(minutes)
-    override fun clearNetworkBackoff(node: FleetNode) = SshConnectionManager.clearNetworkBackoff(node)
-    override fun clearAllNetworkBackoffs() = SshConnectionManager.clearAllNetworkBackoffs()
+        ssh.disconnectNode(node, reason, resetAuthLockout)
+    override fun disconnectAll(reason: String) = ssh.disconnectAll(reason)
+    override fun setIdleTimeoutMinutes(minutes: Int) = ssh.sessions.setIdleTimeoutMinutes(minutes)
+    override fun clearNetworkBackoff(node: FleetNode) = ssh.sessions.clearNetworkBackoff(node)
+    override fun clearAllNetworkBackoffs() = ssh.sessions.clearAllNetworkBackoffs()
     override fun onTransportHandOff(networkType: String, isVpnActive: Boolean): Int =
-        SshConnectionManager.onTransportHandOff(networkType, isVpnActive)
+        ssh.onTransportHandOff(networkType, isVpnActive)
 }

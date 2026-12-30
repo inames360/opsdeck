@@ -9,6 +9,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class Pre2RuntimeHardeningTest {
+    private val pool = SshPool()
 
     @Test
     fun `isProxyTunnelConnected returns false for Block Ad Only and non-connected states`() {
@@ -37,22 +38,22 @@ class Pre2RuntimeHardeningTest {
 
     @Test
     fun `closeAllShells disconnects every open terminal tab slot`() {
-        val tab1 = SshEngine.terminalSession
-        val tab2 = SshEngine.openNewTerminalTab()
+        val tab1 = pool.tabs.first
+        val tab2 = pool.tabs.openNew()
         try {
             tab1.isConnected = true
             tab2.isConnected = true
-            SshEngine.slotFor(tab1.sessionId).manualShellDisconnect.set(false)
-            SshEngine.slotFor(tab2.sessionId).manualShellDisconnect.set(false)
+            pool.shells.slotFor(tab1.sessionId).manualShellDisconnect.set(false)
+            pool.shells.slotFor(tab2.sessionId).manualShellDisconnect.set(false)
 
-            SshEngine.closeAllShells("credentials_changed")
+            pool.shells.closeAll("credentials_changed")
 
-            assertTrue(SshEngine.slotFor(tab1.sessionId).manualShellDisconnect.get())
-            assertTrue(SshEngine.slotFor(tab2.sessionId).manualShellDisconnect.get())
+            assertTrue(pool.shells.slotFor(tab1.sessionId).manualShellDisconnect.get())
+            assertTrue(pool.shells.slotFor(tab2.sessionId).manualShellDisconnect.get())
             assertFalse(tab1.isConnected)
             assertFalse(tab2.isConnected)
         } finally {
-            SshEngine.closeTerminalTab(tab2.sessionId)
+            pool.tabs.close(tab2.sessionId)
         }
     }
 

@@ -24,15 +24,16 @@ internal fun FleetNode.isSameSshTarget(other: FleetNode): Boolean =
         sshPort == other.sshPort
 
 /**
- * Interactive PTY terminal session controller extracted from [SshEngine].
+ * Interactive PTY terminal session controller.
  *
- * Each instance binds to an independent [sessionId] in [SshEngine] so up to 3 concurrent
+ * Each instance binds to an independent [sessionId] in its [SshPool] so up to 3 concurrent
  * live PTY terminal tabs can stay connected simultaneously without interrupting each other.
  * All Compose snapshot mutations are dispatched onto [mainDispatcher] while ANSI buffer
  * updates stay guarded by [emulatorLock] on [ioDispatcher].
  */
 class PersistentTerminalSession(
-    val sessionId: String = SshEngine.DEFAULT_SHELL_SESSION_ID,
+    private val ssh: SshPool,
+    val sessionId: String = TerminalTabs.DEFAULT_SHELL_SESSION_ID,
     ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     mainDispatcher: CoroutineDispatcher = Dispatchers.Main.immediate
 ) {
@@ -145,10 +146,10 @@ class PersistentTerminalSession(
         val isActiveTarget = activeTargetNode?.isSameSshTarget(node) == true
 
         // The password is kept per host name, so another user's session on this host may still need it to reconnect
-        val isHostUsedByOther = SshEngine.terminalTabs.any { tab ->
+        val isHostUsedByOther = ssh.tabs.all.any { tab ->
             tab.isLive && tab.activeTargetNode?.let { it.hostname.equals(node.hostname, ignoreCase = true) && !it.isSameSshTarget(node) } == true
         }
-        if (!isHostUsedByOther) SshEngine.clearAdHocPassword(node.hostname)
+        if (!isHostUsedByOther) ssh.identity.resolver.clearAdHocPassword(node.hostname)
         if (isActiveTarget) {
             disconnect("ad_hoc_host_removed")
         }
@@ -168,7 +169,7 @@ class PersistentTerminalSession(
     fun clearAdHocTargets() {
         val currentAdHoc = recentAdHocNodes.toList()
         val activeIsAdHoc = activeTargetNode?.provider == SshQuickConnectTarget.AD_HOC_PROVIDER
-        currentAdHoc.forEach { SshEngine.clearAdHocPassword(it.hostname) }
+        currentAdHoc.forEach { ssh.identity.resolver.clearAdHocPassword(it.hostname) }
         if (activeIsAdHoc) {
             disconnect("ad_hoc_hosts_cleared")
         }
@@ -219,7 +220,7 @@ class PersistentTerminalSession(
             publishFrameLocked(resetCoalesceWindow = true)
         }
         scope.launch {
-            SshEngine.resizePty(cols, rows, sessionId)
+            ssh.shells.resize(cols, rows, sessionId)
         }
     }
 
@@ -243,12 +244,12 @@ class PersistentTerminalSession(
         val previousHost = connectedHostname
         val isSwitchingHost = previousHost != null && !previousHost.equals(target.hostname, ignoreCase = true)
         if (isSwitchingHost) {
-            SshConnectionManager.log("PTY_DISCONNECTED", "tab=$sessionId host=$previousHost reason=server_switched_to_${target.hostname}")
+            ssh.log("PTY_DISCONNECTED", "tab=$sessionId host=$previousHost reason=server_switched_to_${target.hostname}")
         }
-        SshEngine.restoredTabHosts.remove(sessionId)
-        SshEngine.slotFor(sessionId).manualShellDisconnect.set(true)
+        ssh.tabs.restoredHosts.remove(sessionId)
+        ssh.shells.slotFor(sessionId).manualShellDisconnect.set(true)
         previous?.cancel()
-        SshEngine.closeShellInternal(clearQueue = isSwitchingHost, sessionId = sessionId)
+        ssh.shells.detach(clearQueue = isSwitchingHost, sessionId = sessionId)
         val gen = sessionGen.incrementAndGet()
         waitingStartupCommand = startupCommand
         runOnUi {
@@ -272,7 +273,7 @@ class PersistentTerminalSession(
         activeJob = scope.launch {
             previous?.join()
             if (gen != sessionGen.get()) return@launch
-            SshEngine.startInteractiveShell(
+            ssh.shells.start(
                 node = target,
                 context = appCtx,
                 autoReconnect = true,
@@ -300,7 +301,7 @@ class PersistentTerminalSession(
                                 if (connected) {
                                     isReconnecting = false
                                     statusText = "SSH Connected"
-                                    takeStartupCommand()?.let { SshEngine.writeToShell(it, appendCarriageReturn = true, sessionId = sessionId) }
+                                    takeStartupCommand()?.let { ssh.shells.write(it, appendCarriageReturn = true, sessionId = sessionId) }
                                 } else if (!isReconnecting) {
                                     statusText = "SSH Disconnected"
                                 }
@@ -323,15 +324,15 @@ class PersistentTerminalSession(
         // (and no other tab uses that host) or when the host is removed from the recent list.
         sessionGen.incrementAndGet()
         waitingStartupCommand = null
-        SshEngine.restoredTabHosts.remove(sessionId)
-        SshEngine.slotFor(sessionId).manualShellDisconnect.set(true)
+        ssh.tabs.restoredHosts.remove(sessionId)
+        ssh.shells.slotFor(sessionId).manualShellDisconnect.set(true)
         synchronized(emulatorLock) {
             trailingFrameJob?.cancel()
             trailingFrameJob = null
         }
         // Kept, so the next connect waits until this one has cleaned up; otherwise that would clear the new shell's state
         activeJob?.cancel()
-        SshEngine.closeShell(reason, sessionId)
+        ssh.shells.close(reason, sessionId)
         runOnUi {
             isConnected = false
             isConnecting = false
@@ -344,12 +345,12 @@ class PersistentTerminalSession(
     fun close(reason: String = "tab_closed") {
         val host = connectedHostname ?: activeTargetNode?.hostname
         disconnect(reason)
-        if (host != null && SshEngine.terminalTabs.none { other ->
+        if (host != null && ssh.tabs.all.none { other ->
                 other !== this && (other.connectedHostname.equals(host, ignoreCase = true) ||
                     other.activeTargetNode?.hostname.equals(host, ignoreCase = true))
             }
         ) {
-            SshEngine.clearAdHocPassword(host)
+            ssh.identity.resolver.clearAdHocPassword(host)
         }
         scope.cancel()
         uiScope.cancel()

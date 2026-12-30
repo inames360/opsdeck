@@ -5,15 +5,11 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
-import org.junit.Before
 import org.junit.Test
 
 class ProductionChaosTest {
 
-    @Before
-    fun setUp() {
-        SshConnectionManager.resetForTests()
-    }
+    private val pool = SshPool()
 
     @Test
     fun `routingMode candidates respects dual tailscale and public settings`() {
@@ -31,16 +27,16 @@ class ProductionChaosTest {
             cloudflareDns = CloudflareDnsInfo("match", "test.example.net", "198.51.100.10", true)
         )
 
-        SshEngine.routingMode = "dual"
-        val dualHosts = SshEngine.candidateHostsForNode(node)
+        SshRuntimeContext.routingMode = "dual"
+        val dualHosts = SshRoutes.hostsOf(node)
         assertEquals(listOf("100.64.1.1", "198.51.100.10"), dualHosts)
 
-        SshEngine.routingMode = "tailscale"
-        val tsHosts = SshEngine.candidateHostsForNode(node)
+        SshRuntimeContext.routingMode = "tailscale"
+        val tsHosts = SshRoutes.hostsOf(node)
         assertEquals(listOf("100.64.1.1"), tsHosts)
 
-        SshEngine.routingMode = "public"
-        val pubHosts = SshEngine.candidateHostsForNode(node)
+        SshRuntimeContext.routingMode = "public"
+        val pubHosts = SshRoutes.hostsOf(node)
         assertEquals(listOf("198.51.100.10"), pubHosts)
     }
 
@@ -77,8 +73,8 @@ class ProductionChaosTest {
 
     @Test
     fun `onTransportHandOff evicts idle pooled sessions without locking active connections`() {
-        SshConnectionManager.onTransportHandOff("CELLULAR", false)
-        val summary = SshConnectionManager.poolSummary()
+        pool.onTransportHandOff("CELLULAR", false)
+        val summary = pool.sessions.poolSummary()
         assertEquals(0, summary.connectedSessions)
     }
 
@@ -129,12 +125,12 @@ class ProductionChaosTest {
 
     @Test
     fun `isDeadSessionError distinguishes real transport failures from non-fatal errors and PersistentTerminalSession preserves buffer`() {
-        assertTrue(SshEngine.isDeadSessionError(java.io.IOException("Broken pipe")))
-        assertTrue(SshEngine.isDeadSessionError(com.jcraft.jsch.JSchException("session is down")))
-        assertTrue(SshEngine.isDeadSessionError(RuntimeException("Socket closed")))
-        assertFalse(SshEngine.isDeadSessionError(IllegalArgumentException("bad argument")))
+        assertTrue(SshPool.isDeadSessionError(java.io.IOException("Broken pipe")))
+        assertTrue(SshPool.isDeadSessionError(com.jcraft.jsch.JSchException("session is down")))
+        assertTrue(SshPool.isDeadSessionError(RuntimeException("Socket closed")))
+        assertFalse(SshPool.isDeadSessionError(IllegalArgumentException("bad argument")))
 
-        val term = SshEngine.terminalSession
+        val term = pool.tabs.first
         term.clearScreen()
         term.appendOutput("root@charlie:~# uptime\n")
         assertTrue(term.frame.allText().contains("root@charlie:~# uptime"))

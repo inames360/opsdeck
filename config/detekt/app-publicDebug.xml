@@ -38,7 +38,6 @@
     <ID>LongMethod:SecurityLockScreen.kt:@Composable fun SecurityLockScreen</ID>
     <ID>LongMethod:ServiceHealthCard.kt:@Composable fun ServiceHealthCard</ID>
     <ID>LongMethod:ServicesScreen.kt:@Composable fun ServicesScreen</ID>
-    <ID>LongMethod:SftpClient.kt:SftpClient$private suspend fun writeBytesInternal: SftpResult</ID>
     <ID>LongMethod:TailscaleAclSheet.kt:@OptIn(ExperimentalMaterial3Api::class) @Composable fun TailscaleAclSheet</ID>
     <ID>LongMethod:TerminalQuickConnectAndMux.kt:@Composable internal fun FreeSshQuickConnectDialog</ID>
     <ID>LongMethod:VpnHeroPowerCard.kt:@Composable fun VpnHeroPowerCard</ID>

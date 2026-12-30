@@ -21,7 +21,6 @@ import com.opsdeck.app.model.FleetDataRepository
 import com.opsdeck.app.model.HealthStatus
 import com.opsdeck.app.model.IncidentTriageEngine
 import com.opsdeck.app.model.SafeLog
-import com.opsdeck.app.model.SshEngine
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -67,7 +66,7 @@ class AiHealthAndSslWorker(
 
             val workerRoutingMode = com.opsdeck.app.model.SshRuntimeContext.normalizeRoutingMode(prefs.routingMode)
             com.opsdeck.app.model.SshRuntimeContext.ensureInitialized(context, workerRoutingMode)
-            SshEngine.loadIdentity(context)
+            com.opsdeck.app.model.AppContainer.get(context).ssh.loadIdentity()
             val aiStatus = if (aiConfigured) {
                 com.opsdeck.app.model.SshRuntimeContext.withRoutingMode(workerRoutingMode) {
                     AiGatewayProbeEngine.probeAiGatewayHealth(nodes, context)
@@ -154,9 +153,8 @@ class AiHealthAndSslWorker(
             if (runAttemptCount < 3) Result.retry() else Result.failure()
         } finally {
             // Nobody is looking at the app: an idle session would keep waking the radio with keepalives
-            if (!SshEngine.isAppInForeground) {
-                com.opsdeck.app.model.SshConnectionManager.disconnectIdleBackgroundSessions("worker_done")
-            }
+            val ssh = com.opsdeck.app.model.AppContainer.get(applicationContext).ssh
+            if (!ssh.isAppInForeground) ssh.sessions.disconnectIdleBackgroundSessions("worker_done")
         }
     }
 

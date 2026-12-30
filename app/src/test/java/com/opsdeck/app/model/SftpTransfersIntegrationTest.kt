@@ -44,6 +44,7 @@ import org.junit.rules.TemporaryFolder
 
 /** Whole files over a real SSH connection, to a server with real files and a real shell. */
 class SftpTransfersIntegrationTest {
+    private val pool = SshPool()
     @get:Rule
     val folder = TemporaryFolder()
 
@@ -73,17 +74,16 @@ class SftpTransfersIntegrationTest {
             setCommandFactory { _, command -> ShellCommand(command) }
             start()
         }
-        SshConnectionManager.resetTestHooks()
-        SshEngine.appContext = null
-        SshEngine.routingMode = "dual"
-        SshEngine.configureCredentials("", "test-password", "")
+        SshRuntimeContext.appContext = null
+        SshRuntimeContext.routingMode = "dual"
+        pool.identity.configure("", "test-password", "")
         node = FleetNode(hostname = "transfer-test", tailscaleIp = "127.0.0.1", publicIp = "127.0.0.1", sshUser = "test-user", sshPort = server.port)
     }
 
     @After
     fun stop() {
         scopes.forEach { it.cancel() }
-        SshEngine.configureCredentials("", "", "")
+        pool.disconnectAll("test_over")
         server.stop(true)
     }
 
@@ -101,10 +101,10 @@ class SftpTransfersIntegrationTest {
     private fun manager(): TransferManager {
         val gateway = object : TransferGateway {
             override suspend fun upload(node: FleetNode, remotePath: String, source: UploadSource, uploadId: String, onProgress: TransferProgress) =
-                SftpTransfers.upload(node, remotePath, source, uploadId, onProgress = onProgress)
+                pool.transfers.upload(node, remotePath, source, uploadId, onProgress = onProgress)
 
             override suspend fun download(node: FleetNode, remotePath: String, target: PartialDownload, onProgress: TransferProgress) =
-                SftpTransfers.download(node, remotePath, target, onProgress = onProgress)
+                pool.transfers.download(node, remotePath, target, onProgress = onProgress)
         }
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default).also { scopes += it }
         return TransferManager(gateway, scope, retryDelaysMs = listOf(50L, 100L))
@@ -122,7 +122,7 @@ class SftpTransfersIntegrationTest {
         val link = File(remote, "link")
         Files.createSymbolicLink(link.toPath(), real.toPath())
         val seen = mutableListOf<Long>()
-        assertEquals(5_000_000L, SftpTransfers.upload(node, link.path, source(data), "one") { bytes, total ->
+        assertEquals(5_000_000L, pool.transfers.upload(node, link.path, source(data), "one") { bytes, total ->
             seen += bytes
             assertEquals(5_000_000L, total)
         })
@@ -139,11 +139,11 @@ class SftpTransfersIntegrationTest {
         File(remote, "a file*?.bin").writeBytes(data)
         val part = PartialDownload(File(phone, "part"))
         val seen = mutableListOf<Long>()
-        assertEquals(5_000_000L, SftpTransfers.download(node, "${remote.path}/a file*?.bin", part) { bytes, _ ->
+        assertEquals(5_000_000L, pool.transfers.download(node, "${remote.path}/a file*?.bin", part) { bytes, _ ->
             seen += bytes
             // Neither a long wait nor leaving the app may close the connection meanwhile
-            assertEquals(0, SshConnectionManager.evictIdleSessions(maxIdleMs = 1L, nowNanos = System.nanoTime() + 60_000_000_000L))
-            assertEquals(0, SshConnectionManager.disconnectIdleBackgroundSessions())
+            assertEquals(0, pool.sessions.evictIdleSessions(maxIdleMs = 1L, nowNanos = System.nanoTime() + 60_000_000_000L))
+            assertEquals(0, pool.sessions.disconnectIdleBackgroundSessions())
         })
         assertOnlyGrows(seen, 5_000_000L)
         assertArrayEquals(data, part.file.readBytes())
@@ -157,15 +157,15 @@ class SftpTransfersIntegrationTest {
             val isHalfway = AtomicBoolean()
             val data = bytes(5_000_000)
             val job = launch(Dispatchers.IO) {
-                SftpTransfers.upload(node, target.path, source(data), "two") { bytes, _ -> if (bytes > 2_000_000L) isHalfway.set(true); if (isHalfway.get()) Thread.sleep(20) }
+                pool.transfers.upload(node, target.path, source(data), "two") { bytes, _ -> if (bytes > 2_000_000L) isHalfway.set(true); if (isHalfway.get()) Thread.sleep(20) }
             }
             withTimeout(20_000) { while (!isHalfway.get()) delay(5) }
-            val session = SshEngine.getSession(node)
+            val session = pool.sessionOf(node)
             withTimeout(10_000) { job.cancelAndJoin() }
             assertEquals("old", target.readText())
             withTimeout(5_000) { while (names(remote) != setOf("keep")) delay(20) }
             assertTrue("other users of the connection keep it", session.isConnected)
-            assertEquals("here", SshEngine.executeCommandTyped(node, "echo here").stdout)
+            assertEquals("here", pool.commands.run(node, "echo here").stdout)
         }
         assertEquals(1, logins.get())
     }
@@ -176,20 +176,20 @@ class SftpTransfersIntegrationTest {
         val file = File(remote, "big").apply { writeBytes(data) }
         val part = PartialDownload(File(phone, "part"))
         val first = runCatching {
-            SftpTransfers.download(node, file.path, part) { bytes, _ -> if (bytes > 2_000_000L) cutTheConnection() }
+            pool.transfers.download(node, file.path, part) { bytes, _ -> if (bytes > 2_000_000L) cutTheConnection() }
         }.exceptionOrNull()
         assertTrue("$first", first is TransferCutException)
         val have = part.file.length()
         assertTrue("$have", have in 2_000_000L..4_999_999L)
         val seen = mutableListOf<Long>()
-        SftpTransfers.download(node, file.path, part) { bytes, _ -> seen += bytes }
+        pool.transfers.download(node, file.path, part) { bytes, _ -> seen += bytes }
         assertEquals("starts with what it has", have, seen.first())
         assertArrayEquals(data, part.file.readBytes())
 
         // The old bytes do not fit to a file that has changed
         part.file.writeBytes(ByteArray(1_000))
         file.writeText("new content")
-        SftpTransfers.download(node, file.path, part)
+        pool.transfers.download(node, file.path, part)
         assertEquals("new content", part.file.readText())
     }
 
@@ -237,7 +237,7 @@ class SftpTransfersIntegrationTest {
         val data = bytes(300_000)
         val name = "it's a \"test\" \$HOME `x` \\ file.bin"
         val seen = mutableListOf<Long>()
-        assertEquals(300_000L, SftpTransfers.upload(node, "${remote.path}/$name", source(data), "three") { bytes, _ -> seen += bytes })
+        assertEquals(300_000L, pool.transfers.upload(node, "${remote.path}/$name", source(data), "three") { bytes, _ -> seen += bytes })
         assertEquals(300_000L, seen.last())
         assertArrayEquals(data, File(remote, name).readBytes())
         assertTrue("others may read a new file as usual", Files.getPosixFilePermissions(File(remote, name).toPath()).contains(java.nio.file.attribute.PosixFilePermission.OWNER_WRITE))
@@ -245,7 +245,7 @@ class SftpTransfersIntegrationTest {
         // A second one keeps the mode, and an empty file is a file
         val mode = PosixFilePermissions.fromString("rwxr-x---")
         Files.setPosixFilePermissions(File(remote, name).toPath(), mode)
-        SftpTransfers.upload(node, "${remote.path}/$name", source(ByteArray(0)), "four")
+        pool.transfers.upload(node, "${remote.path}/$name", source(ByteArray(0)), "four")
         assertEquals(0L, File(remote, name).length())
         assertEquals(mode, Files.getPosixFilePermissions(File(remote, name).toPath()))
         assertEquals(setOf(name), names(remote))
@@ -256,7 +256,7 @@ class SftpTransfersIntegrationTest {
         server.subsystemFactories = emptyList()
         val text = "a line of text\n".repeat(20_000)
         val target = File(remote, "config").apply { writeText("old") }
-        val result = SftpClient.writeFileResult(node, target.path, text)
+        val result = pool.files.writeFile(node, target.path, text)
         assertTrue(result.errorOrNull.orEmpty(), result.isSuccess)
         assertEquals(text, target.readText())
     }
@@ -266,13 +266,13 @@ class SftpTransfersIntegrationTest {
         for (withSftp in listOf(true, false)) {
             if (!withSftp) server.subsystemFactories = emptyList()
             File(remote, "directory").mkdirs()
-            fun failure(path: String) = runCatching { runBlocking { SftpTransfers.upload(node, path, source(bytes(10)), "five") } }.exceptionOrNull()
+            fun failure(path: String) = runCatching { runBlocking { pool.transfers.upload(node, path, source(bytes(10)), "five") } }.exceptionOrNull()
             assertEquals(UploadCommands.IS_FOLDER, failure("${remote.path}/directory")?.message)
             assertTrue(failure("${remote.path}/missing/file") is TransferException)
             assertEquals(setOf("directory"), names(remote))
         }
         val broken = UploadSource("x", 10L) { throw SecurityException("no access") }
-        val failure = runCatching { SftpTransfers.upload(node, "${remote.path}/x", broken, "six") }.exceptionOrNull()
+        val failure = runCatching { pool.transfers.upload(node, "${remote.path}/x", broken, "six") }.exceptionOrNull()
         assertTrue("$failure", failure is TransferException && "on this phone" in failure.message.orEmpty())
         assertEquals(setOf("directory"), names(remote))
     }
@@ -281,7 +281,7 @@ class SftpTransfersIntegrationTest {
     fun `a transfer without any data ends`() = runBlocking {
         val release = CountDownLatch(1)
         val failure = runCatching {
-            SftpTransfers.withDataWatch(200L) { watch ->
+            withDataWatch(200L) { watch ->
                 runWithCancelCleanup(onCancel = { release.countDown() }) {
                     // Data comes slowly at first, and all of it takes longer than the limit
                     repeat(4) { delay(100); watch.onData() }
@@ -291,7 +291,7 @@ class SftpTransfersIntegrationTest {
         }.exceptionOrNull()
         assertTrue("$failure", failure?.message.orEmpty().startsWith("No data for"))
         assertEquals(0L, release.count)
-        assertEquals(7, SftpTransfers.withDataWatch(200L) { 7 })
+        assertEquals(7, withDataWatch(200L) { 7 })
     }
 
     @Test

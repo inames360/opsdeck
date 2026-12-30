@@ -12,7 +12,7 @@ import kotlinx.coroutines.flow.StateFlow
  * live in the `:core:common` module.
  */
 
-/** Interface boundary for SFTP file operations (backed by [SshEngine] / [SftpClient]). Uploads and downloads: [TransferManager]. */
+/** Interface boundary for SFTP file operations (backed by [SftpClient]). Uploads and downloads: [TransferManager]. */
 interface SftpGateway {
     suspend fun listFiles(node: FleetNode, remotePath: String, context: Context): List<SftpDirectoryEntry>
     suspend fun readFile(node: FleetNode, remotePath: String, context: Context): String
@@ -25,9 +25,9 @@ interface SftpGateway {
     suspend fun deletePath(node: FleetNode, remotePath: String, isDirectory: Boolean, context: Context): SftpResult
 }
 
-internal object DefaultSftpGateway : SftpGateway {
+internal class DefaultSftpGateway(private val ssh: SshPool) : SftpGateway {
     override suspend fun listFiles(node: FleetNode, remotePath: String, context: Context): List<SftpDirectoryEntry> =
-        SshEngine.listFiles(node, remotePath, context).map { entry ->
+        ssh.files.listFiles(node, remotePath).map { entry ->
             SftpDirectoryEntry(
                 filename = entry.filename,
                 isDirectory = entry.attrs.isDir || entry.attrs.isLink,
@@ -36,19 +36,19 @@ internal object DefaultSftpGateway : SftpGateway {
         }
 
     override suspend fun readFile(node: FleetNode, remotePath: String, context: Context): String =
-        SshEngine.readFile(node, remotePath, context)
+        ssh.files.readFile(node, remotePath)
 
     override suspend fun writeFile(node: FleetNode, remotePath: String, content: String, context: Context): SftpResult =
-        SftpClient.writeFileResult(node, remotePath, content, context)
+        ssh.files.writeFile(node, remotePath, content)
 
     override suspend fun createDirectory(node: FleetNode, remotePath: String, context: Context): SftpResult =
-        SftpClient.createDirectoryResult(node, remotePath, context)
+        ssh.files.createDirectory(node, remotePath)
 
     override suspend fun renamePath(node: FleetNode, oldPath: String, newPath: String, context: Context): SftpResult =
-        SftpClient.renamePathResult(node, oldPath, newPath, context)
+        ssh.files.renamePath(node, oldPath, newPath)
 
     override suspend fun deletePath(node: FleetNode, remotePath: String, isDirectory: Boolean, context: Context): SftpResult =
-        SftpClient.deletePathResult(node, remotePath, isDirectory, context)
+        ssh.files.deletePath(node, remotePath, isDirectory)
 }
 
 /** Interface boundary for "does this port answer?" (backed by [RealNetworkProbeEngine]). */
@@ -92,12 +92,12 @@ interface FleetInventoryStore {
     fun saveCache(context: Context, nodes: List<FleetNode>)
 }
 
-/** Interface boundary for SSH execution (backed by [SshEngine]). */
+/** Interface boundary for SSH execution (backed by [SshPool]). */
 interface SshTransportGateway {
     suspend fun execute(
         node: FleetNode,
         command: String,
-        timeoutMs: Long = SshEngine.STRICT_TIMEOUT_MS.toLong(),
+        timeoutMs: Long = SshPool.STRICT_TIMEOUT_MS.toLong(),
         context: Context? = null
     ): SshResult
 }
@@ -114,13 +114,13 @@ internal object DefaultFleetInventoryStore : FleetInventoryStore {
     override fun saveCache(context: Context, nodes: List<FleetNode>) = OwnNodes.writeCache(context, nodes)
 }
 
-internal object DefaultSshTransportGateway : SshTransportGateway {
+internal class DefaultSshTransportGateway(private val ssh: SshPool) : SshTransportGateway {
     override suspend fun execute(
         node: FleetNode,
         command: String,
         timeoutMs: Long,
         context: Context?
-    ): SshResult = SshEngine.executeCommandTyped(node, command, timeoutMs, context)
+    ): SshResult = ssh.commands.run(node, command, timeoutMs)
 }
 
 internal object DefaultVpnEngineGateway : VpnEngineGateway {
@@ -154,13 +154,13 @@ interface NodeTelemetryGateway {
     fun disconnectNode(node: FleetNode, reason: String)
 }
 
-internal object DefaultNodeTelemetryGateway : NodeTelemetryGateway {
+internal class DefaultNodeTelemetryGateway(private val ssh: SshPool) : NodeTelemetryGateway {
     override fun getInitialNodes(): List<FleetNode> = FleetDataRepository.getInitialNodes()
     override fun isBuiltInNode(hostname: String?): Boolean = FleetDataRepository.isBuiltInNode(hostname)
     override suspend fun refreshNodeTelemetry(node: FleetNode): FleetNode = FleetDataRepository.refreshNodeTelemetry(node)
-    override fun clearNetworkBackoff(node: FleetNode) = SshConnectionManager.clearNetworkBackoff(node)
+    override fun clearNetworkBackoff(node: FleetNode) = ssh.sessions.clearNetworkBackoff(node)
     override fun disconnectNode(node: FleetNode, reason: String) {
-        SshConnectionManager.disconnectNode(node, reason)
+        ssh.disconnectNode(node, reason)
     }
 }
 
@@ -212,7 +212,7 @@ internal object DefaultMetricsProbeGateway : MetricsProbeGateway {
         FleetDataRepository.getBenchmarkHistory(context, hostname)
 }
 
-/** Interface boundary for interactive SSH terminal tabs, status, and shell I/O (backed by [SshEngine] & [SshConnectionManager]). */
+/** Interface boundary for interactive SSH terminal tabs, status, and shell I/O (backed by [TerminalTabs]). */
 interface TerminalSessionGateway {
     val terminalTabs: List<PersistentTerminalSession>
     var activeTerminalTabId: String
@@ -230,28 +230,28 @@ interface TerminalSessionGateway {
     fun forgetRestoredTab(tabId: String) {}
 }
 
-internal object DefaultTerminalSessionGateway : TerminalSessionGateway {
-    override val terminalTabs: List<PersistentTerminalSession> get() = SshEngine.terminalTabs
+internal class DefaultTerminalSessionGateway(private val ssh: SshPool) : TerminalSessionGateway {
+    override val terminalTabs: List<PersistentTerminalSession> get() = ssh.tabs.all
     override var activeTerminalTabId: String
-        get() = SshEngine.activeTerminalTabId
+        get() = ssh.tabs.activeId
         set(value) {
-            SshEngine.activeTerminalTabId = value
+            ssh.tabs.activeId = value
         }
-    override val connectionStateRevision: StateFlow<Long> get() = SshConnectionManager.stateRevision
-    override fun connectionStatus(node: FleetNode): SshServerStatus? = SshEngine.connectionStatus(node)
-    override fun setAdHocPassword(hostname: String, password: String?) = SshEngine.setAdHocPassword(hostname, password)
+    override val connectionStateRevision: StateFlow<Long> get() = ssh.sessions.stateRevision
+    override fun connectionStatus(node: FleetNode): SshServerStatus? = ssh.connectionStatus(node)
+    override fun setAdHocPassword(hostname: String, password: String?) = ssh.setAdHocPassword(hostname, password)
     override fun writeToShell(data: String, appendCarriageReturn: Boolean, sessionId: String): Boolean =
-        SshEngine.writeToShell(data, appendCarriageReturn = appendCarriageReturn, sessionId = sessionId)
-    override fun openNewTerminalTab(): PersistentTerminalSession = SshEngine.openNewTerminalTab()
-    override fun closeTerminalTab(tabId: String) = SshEngine.closeTerminalTab(tabId)
+        ssh.shells.write(data, appendCarriageReturn, sessionId)
+    override fun openNewTerminalTab(): PersistentTerminalSession = ssh.tabs.openNew()
+    override fun closeTerminalTab(tabId: String) = ssh.tabs.close(tabId)
     override fun restoreTabLayout(context: Context) {
-        SshEngine.restoreTerminalTabs(TerminalTabLayoutStore.load(context))
+        ssh.tabs.restore(TerminalTabLayoutStore.load(context))
     }
-    override fun currentTabLayout(): TerminalTabLayoutStore.Layout = SshEngine.currentTabLayout()
+    override fun currentTabLayout(): TerminalTabLayoutStore.Layout = ssh.tabs.layout()
     override fun saveTabLayout(context: Context, layout: TerminalTabLayoutStore.Layout) =
         TerminalTabLayoutStore.save(context, layout)
-    override fun restoredTab(tabId: String): TerminalTabLayoutStore.SavedTab? = SshEngine.restoredTabHosts[tabId]
+    override fun restoredTab(tabId: String): TerminalTabLayoutStore.SavedTab? = ssh.tabs.restoredHosts[tabId]
     override fun forgetRestoredTab(tabId: String) {
-        SshEngine.restoredTabHosts.remove(tabId)
+        ssh.tabs.restoredHosts.remove(tabId)
     }
 }

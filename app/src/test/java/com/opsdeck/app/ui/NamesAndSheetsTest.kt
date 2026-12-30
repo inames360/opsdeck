@@ -21,6 +21,7 @@ import com.opsdeck.app.model.FleetNode
 import com.opsdeck.app.model.NodeService
 import com.opsdeck.app.model.SftpDirectoryEntry
 import com.opsdeck.app.model.SftpGateway
+import com.opsdeck.app.model.SshPool
 import com.opsdeck.app.model.SslCertificateInfo
 import com.opsdeck.app.ui.components.SftpExplorerSheet
 import com.opsdeck.app.ui.components.SftpExplorerViewModel
@@ -48,7 +49,7 @@ class NamesAndSheetsTest {
 
     private val node = FleetNode(hostname = "web", tailscaleIp = "100.64.0.10", publicIp = "192.0.2.10", status = "online")
 
-    private fun filesOf(vararg names: String) = object : SftpGateway by DefaultSftpGateway {
+    private fun filesOf(vararg names: String) = object : SftpGateway by DefaultSftpGateway(SshPool()) {
         override suspend fun listFiles(node: FleetNode, remotePath: String, context: Context) = names.map { SftpDirectoryEntry(it, false, 1) }
         override suspend fun readFile(node: FleetNode, remotePath: String, context: Context) = "port=80"
     }

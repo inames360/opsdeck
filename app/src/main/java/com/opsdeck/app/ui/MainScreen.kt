@@ -73,7 +73,7 @@ fun MainScreen(
     val messenger = rememberAppMessenger(snackbarHostState)
     val phoneStatus by rememberPhoneStatus()
 
-    // Maintenance-first bootstrap: initialize SshEngine credentials and idle session timeout in memory
+    // Maintenance-first bootstrap: load the SSH sign-in and the idle session timeout in memory
     // WITHOUT opening any SSH connections or scheduling background work unless the user explicitly enabled it.
     LaunchedEffect(Unit) {
         withContext(Dispatchers.IO) {

@@ -139,7 +139,7 @@ data class FleetNode(
 
     val formattedSshCommand: String
         get() {
-            val targetHost = if (SshEngine.routingMode == "public" && publicIp.isNotBlank()) {
+            val targetHost = if (SshRuntimeContext.routingMode == "public" && publicIp.isNotBlank()) {
                 publicIp
             } else {
                 tailscaleIp.ifBlank { publicIp }

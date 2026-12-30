@@ -3,7 +3,7 @@ package com.opsdeck.app.model
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Pure-JVM SSH credential resolution engine extracted from [SshEngine].
+ * Pure-JVM SSH credential resolution engine of [SshIdentity].
  *
  * Enforces deterministic precedence:
  * 1. Ephemeral in-memory ad-hoc password override (never persisted to disk)

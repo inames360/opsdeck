@@ -16,8 +16,8 @@ import com.opsdeck.app.model.AppContainer
 import com.opsdeck.app.model.FleetNode
 import com.opsdeck.app.model.NodeTelemetryGateway
 import com.opsdeck.app.model.PersistentTerminalSession
-import com.opsdeck.app.model.SshEngine
 import com.opsdeck.app.model.SshInteractiveShellController
+import com.opsdeck.app.model.SshPool
 import com.opsdeck.app.model.SshQuickConnectTarget
 import com.opsdeck.app.model.SshServerStatus
 import com.opsdeck.app.model.TERMINAL_GRID_SIZES
@@ -59,12 +59,13 @@ class TerminalConnectFixesTest {
         override fun dispatch(context: CoroutineContext, block: Runnable) = Unit
     }
 
+    private val pool = SshPool()
     private val nodeA = FleetNode(hostname = "edge-a", publicIp = "192.0.2.1")
     private val nodeB = FleetNode(hostname = "edge-b", publicIp = "192.0.2.2")
     private val asRoot = SshQuickConnectTarget("root", "203.0.113.4").toAdHocNode()
     private val asOps = SshQuickConnectTarget("ops", "203.0.113.4").toAdHocNode()
 
-    private fun tab(id: String, liveOn: FleetNode? = null) = PersistentTerminalSession(id, NoWork, Dispatchers.Unconfined).apply {
+    private fun tab(id: String, liveOn: FleetNode? = null) = PersistentTerminalSession(pool, id, NoWork, Dispatchers.Unconfined).apply {
         if (liveOn != null) {
             activeTargetNode = liveOn
             connectedHostname = liveOn.hostname
@@ -183,19 +184,14 @@ class TerminalConnectFixesTest {
     @Test
     fun removingOneUserKeepsTheSessionOfAnotherOnTheSameHost() {
         val onOps = tab("t1", asOps)
-        SshEngine.terminalTabs.add(onOps)
-        try {
-            SshEngine.setAdHocPassword(asOps.hostname, "example")
-            onOps.removeAdHocTarget(asRoot)
-            assertTrue(onOps.isConnected)
-            assertEquals("example", SshEngine.credentialResolver.getAdHocPassword(asOps.hostname))
-            onOps.removeAdHocTarget(asOps)
-            assertFalse(onOps.isConnected)
-            assertNull(SshEngine.credentialResolver.getAdHocPassword(asOps.hostname))
-        } finally {
-            SshEngine.terminalTabs.remove(onOps)
-            SshEngine.clearAdHocPassword(asOps.hostname)
-        }
+        pool.tabs.all.add(onOps)
+        pool.setAdHocPassword(asOps.hostname, "example")
+        onOps.removeAdHocTarget(asRoot)
+        assertTrue(onOps.isConnected)
+        assertEquals("example", pool.identity.resolver.getAdHocPassword(asOps.hostname))
+        onOps.removeAdHocTarget(asOps)
+        assertFalse(onOps.isConnected)
+        assertNull(pool.identity.resolver.getAdHocPassword(asOps.hostname))
     }
 
     @Test

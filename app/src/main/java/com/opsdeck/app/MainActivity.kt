@@ -17,7 +17,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.fragment.app.FragmentActivity
-import com.opsdeck.app.model.SshEngine
 import com.opsdeck.app.ui.MainScreen
 import com.opsdeck.app.ui.theme.OpsDeckTheme
 import com.opsdeck.app.ui.theme.ThemeMode
@@ -90,7 +89,7 @@ class MainActivity : FragmentActivity() {
 
     override fun onResume() {
         super.onResume()
-        SshEngine.onAppForegrounded()
+        com.opsdeck.app.model.AppContainer.get(applicationContext).ssh.onAppForegrounded()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {

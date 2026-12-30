@@ -3,32 +3,26 @@ package com.opsdeck.app.model
 import android.content.Context
 
 /**
- * Clean, unit-testable SSH command execution abstraction decoupled from [SshEngine] singleton state.
+ * Clean, unit-testable SSH command execution abstraction.
  * Enables injecting fake SSH transports in unit tests and feature ViewModels.
  */
 interface SshCommandRunner {
     suspend fun run(
         node: FleetNode,
         command: String,
-        timeoutMs: Long = SshEngine.STRICT_TIMEOUT_MS.toLong(),
+        timeoutMs: Long = SshPool.STRICT_TIMEOUT_MS.toLong(),
         context: Context? = null,
         idempotent: Boolean = false
     ): SshResult
 }
 
-/** Default production implementation backed by [SshEngine.executeCommandTyped]. */
-object SshEngineCommandRunner : SshCommandRunner {
+/** Runs the commands with an [SshPool]. */
+internal class PooledCommandRunner(private val ssh: SshPool) : SshCommandRunner {
     override suspend fun run(
         node: FleetNode,
         command: String,
         timeoutMs: Long,
         context: Context?,
         idempotent: Boolean
-    ): SshResult = SshEngine.executeCommandTyped(
-        node = node,
-        command = command,
-        timeoutMs = timeoutMs,
-        context = context,
-        idempotent = idempotent
-    )
+    ): SshResult = ssh.commands.run(node, command, timeoutMs, idempotent)
 }

@@ -35,6 +35,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import com.opsdeck.app.model.AppContainer
 import com.opsdeck.app.model.FleetNode
 import com.opsdeck.app.model.SshPortForwardManager
 import com.opsdeck.app.ui.theme.AppColors
@@ -51,7 +52,8 @@ fun LocalPortForwardCard(node: FleetNode) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val messenger = LocalAppMessenger.current
-    val activeList by SshPortForwardManager.activeForwards.collectAsStateWithLifecycle()
+    val tunnels = remember(context) { AppContainer.get(context).ssh.tunnels }
+    val activeList by tunnels.activeForwards.collectAsStateWithLifecycle()
     // While STARTED (foreground), re-check tunnels every few seconds and drop ones whose SSH session died
     val lifecycleOwner = LocalLifecycleOwner.current
     val hasActiveForwards = activeList.isNotEmpty()
@@ -59,7 +61,7 @@ fun LocalPortForwardCard(node: FleetNode) {
         if (!hasActiveForwards) return@LaunchedEffect
         lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
-                SshPortForwardManager.pruneDisconnected()
+                tunnels.pruneDisconnected()
                 kotlinx.coroutines.delay(5_000)
             }
         }
@@ -126,7 +128,7 @@ fun LocalPortForwardCard(node: FleetNode) {
                         }
                         OutlinedButton(
                             onClick = {
-                                SshPortForwardManager.stopForward(active.id)
+                                tunnels.stopForward(active.id)
                                 messenger.notify(context, "Closed tunnel ${active.label}", FeedbackLevel.INFO)
                             },
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
@@ -140,7 +142,7 @@ fun LocalPortForwardCard(node: FleetNode) {
                             if (busyPresetPort != null) return@OutlinedButton
                             scope.launch {
                                 busyPresetPort = preset.remotePort
-                                val res = SshPortForwardManager.startForward(context, node, preset)
+                                val res = tunnels.startForward(node, preset)
                                 busyPresetPort = null
                                 res.onSuccess { fwd ->
                                     messenger.notify(context, "Tunnel ready: ${fwd.localUrl}", FeedbackLevel.SUCCESS)

@@ -1,6 +1,5 @@
 package com.opsdeck.app.model
 
-import android.content.Context
 import com.jcraft.jsch.ChannelShell
 import com.jcraft.jsch.JSchException
 import com.jcraft.jsch.Session
@@ -25,20 +24,21 @@ internal class ShellListener(
  * again after a loss.
  */
 internal class ShellConnection(
+    private val ssh: SshPool,
     private val node: FleetNode,
-    private val context: Context?,
-    private val slot: SshEngine.ShellSessionSlot,
+    private val slot: ShellSessionSlot,
     private val listener: ShellListener
 ) {
     private class OpenShell(
-        val session: Session,
+        val lease: SshLease,
         val channel: ChannelShell,
         val input: InputStream,
         val output: OutputStream,
         val endpoint: String
     ) {
+        val session: Session get() = lease.session
         val pulse = ServerPulse()
-        var lastHeartbeatMs = SshInteractiveShellController.monotonicNowMs()
+        var lastHeartbeatMs = SshPool.monotonicNowMs()
         /** What a missing answer to the last question means. */
         var questionReason = HEARTBEAT_TIMEOUT
     }
@@ -55,11 +55,18 @@ internal class ShellConnection(
         var isInputLost = false
         var retryInMs = 0L
         val reason = try {
-            val shell = open(attempt)
-            wasConnected = true
-            pump(shell)
+            val startNanos = System.nanoTime()
+            ssh.use(
+                node,
+                purpose = if (attempt > 0) SshPurpose.SHELL_AGAIN else SshPurpose.SHELL,
+                replacing = if (attempt > 0) lastSession else null
+            ) { lease ->
+                val shell = open(lease, attempt, startNanos)
+                wasConnected = true
+                pump(shell)
+            }
         } catch (e: CancellationException) {
-            SshConnectionManager.log("PTY_DISCONNECTED", "host=${node.hostname} reason=coroutine_cancelled exit_status=-1")
+            ssh.log("PTY_DISCONNECTED", "host=${node.hostname} reason=coroutine_cancelled exit_status=-1")
             throw e
         } catch (e: InputLostException) {
             isInputLost = true
@@ -72,7 +79,7 @@ internal class ShellConnection(
         } finally {
             closeChannel()
         }
-        SshConnectionManager.log(
+        ssh.log(
             "PTY_DISCONNECTED",
             "host=${node.hostname} endpoint=${currentEndpoint()} reason=$reason exit_status=${channel?.exitStatus ?: -1}"
         )
@@ -100,28 +107,19 @@ internal class ShellConnection(
         }
     }
 
-    private fun currentEndpoint(): String = SshConnectionManager.status(node)?.endpoint ?: "${node.publicIp}:${node.sshPort}"
+    private fun currentEndpoint(): String = ssh.connectionStatus(node)?.endpoint ?: "${node.publicIp}:${node.sshPort}"
 
-    private suspend fun open(attempt: Int): OpenShell {
-        val startNanos = System.nanoTime()
-        val isRecovery = attempt > 0
-        val session = SshEngine.getSession(
-            node = node,
-            context = context,
-            replacing = if (isRecovery) lastSession else null,
-            isPtyRecovery = isRecovery
-        )
-        lastSession = session
-        slot.activeShellSession = session
+    private suspend fun open(lease: SshLease, attempt: Int, startNanos: Long): OpenShell {
+        lastSession = lease.session
         val (cols, rows) = SshInteractiveShellController.clampPtySize(slot.terminalCols, slot.terminalRows)
         val (input, output) = withTimeoutOrNull(OPEN_TIMEOUT_MS + 2_000L) {
-            val opened = session.openChannel("shell") as ChannelShell
+            val opened = lease.openShell()
             channel = opened
             opened.setPty(true)
             opened.setPtyType("xterm-256color")
             opened.setPtySize(cols, rows, cols * 8, rows * 16)
             val streams = opened.inputStream to opened.outputStream
-            opened.connect(OPEN_TIMEOUT_MS)
+            lease.connect(opened, OPEN_TIMEOUT_MS)
             streams
         } ?: throw JSchException("PTY channel open timed out (${OPEN_TIMEOUT_MS}ms)")
         val opened = channel ?: throw JSchException("PTY channel is closed")
@@ -129,12 +127,13 @@ internal class ShellConnection(
             slot.activeShellChannel = opened
             slot.shellOutputStream = output
         }
-        val shell = OpenShell(session, opened, input, output, currentEndpoint())
+        val shell = OpenShell(lease, opened, input, output, currentEndpoint())
         val openMs = ((System.nanoTime() - startNanos) / 1_000_000L).coerceAtLeast(1L)
+        val isRecovery = attempt > 0
         if (isRecovery) {
-            SshConnectionManager.log("PTY_RECOVERED", "host=${node.hostname} endpoint=${shell.endpoint} attempt=$attempt recovery_ms=$openMs")
+            ssh.log("PTY_RECOVERED", "host=${node.hostname} endpoint=${shell.endpoint} attempt=$attempt recovery_ms=$openMs")
         } else {
-            SshConnectionManager.log("PTY_CONNECTED", "host=${node.hostname} endpoint=${shell.endpoint} rtt_ms=$openMs")
+            ssh.log("PTY_CONNECTED", "host=${node.hostname} endpoint=${shell.endpoint} rtt_ms=$openMs")
         }
         withContext(Dispatchers.Main) {
             listener.onStatusChange("SSH Connected", false)
@@ -151,7 +150,7 @@ internal class ShellConnection(
         var idleDelayMs = SHORTEST_IDLE_MS
         while (!slot.manualShellDisconnect.get()) {
             currentCoroutineContext().ensureActive()
-            if (sendTypedInput(shell.output)) idleDelayMs = SHORTEST_IDLE_MS
+            if (sendTypedInput(shell)) idleDelayMs = SHORTEST_IDLE_MS
             slot.pendingPtyResize.getAndSet(null)?.let { (cols, rows) ->
                 if (shell.channel.isConnected && !shell.channel.isClosed) {
                     runCatching { shell.channel.setPtySize(cols, rows, cols * 8, rows * 16) }
@@ -165,7 +164,7 @@ internal class ShellConnection(
                 return "read_available_error(${e.javaClass.simpleName})"
             }
             if (available > 0) {
-                SshConnectionManager.recordActivity(node)
+                shell.lease.sawTraffic()
                 val isEnded = readAvailable(shell.input, available, buffer, batch)
                 if (batch.isDue()) batch.flush()
                 if (isEnded) {
@@ -192,17 +191,17 @@ internal class ShellConnection(
     }
 
     private fun nextIdleDelayMs(current: Long): Long {
-        if (SshInteractiveShellController.monotonicNowMs() - slot.lastShellWriteMs < 500L) return SHORTEST_IDLE_MS
-        val longest = SshInteractiveShellController.computeIdlePollCeilingMs(SshEngine.isAppInForeground)
+        if (SshPool.monotonicNowMs() - slot.lastShellWriteMs < 500L) return SHORTEST_IDLE_MS
+        val longest = SshInteractiveShellController.computeIdlePollCeilingMs(ssh.isAppInForeground)
         return if (current < longest) (current * 2).coerceAtMost(longest) else current
     }
 
-    private fun sendTypedInput(output: OutputStream): Boolean {
+    private fun sendTypedInput(shell: OpenShell): Boolean {
         var hasWritten = false
         while (true) {
             val bytes = slot.shellWriteQueue.poll() ?: break
             try {
-                output.write(bytes)
+                shell.output.write(bytes)
                 hasWritten = true
             } catch (e: Exception) {
                 throw InputLostException("write_io_error(${e.javaClass.simpleName})", e)
@@ -210,8 +209,8 @@ internal class ShellConnection(
         }
         if (hasWritten) {
             try {
-                output.flush()
-                SshConnectionManager.recordActivity(node)
+                shell.output.flush()
+                shell.lease.sawTraffic()
             } catch (e: Exception) {
                 throw InputLostException("flush_io_error(${e.javaClass.simpleName})", e)
             }
@@ -237,8 +236,8 @@ internal class ShellConnection(
      * when the network changed. Returns why the connection counts as lost, or null.
      */
     private fun whyNotAlive(shell: OpenShell): String? {
-        val nowMs = SshInteractiveShellController.monotonicNowMs()
-        val received = SshConnectionManager.receivedBytes(node, shell.session)
+        val nowMs = SshPool.monotonicNowMs()
+        val received = shell.lease.receivedBytes
         when (shell.pulse.look(nowMs, received ?: 0L)) {
             ServerPulse.State.ANSWERED -> isAlive(shell)
             ServerPulse.State.LOST -> return isLost(shell, shell.questionReason)
@@ -247,11 +246,11 @@ internal class ShellConnection(
 
         val isNetworkNew = slot.networkChangePending.getAndSet(false)
         val isBackInFront = slot.foregroundHeartbeatPending.getAndSet(false)
-        val isDue = SshEngine.isAppInForeground && nowMs - shell.lastHeartbeatMs >= SshEngine.PTY_HEARTBEAT_INTERVAL_MS
+        val isDue = ssh.isAppInForeground && nowMs - shell.lastHeartbeatMs >= SshInteractiveShellController.PTY_HEARTBEAT_INTERVAL_MS
         if (!isNetworkNew && !isBackInFront && !isDue) return null
         shell.lastHeartbeatMs = nowMs
         if (isNetworkNew) {
-            val hosts = SshEngine.candidateHostsForNode(node)
+            val hosts = SshRoutes.hostsOf(node)
             val host = shell.endpoint.substringBeforeLast(":")
             if (host.isNotEmpty() && hosts.isNotEmpty() && host !in hosts) return isLost(shell, "network_route_changed(${slot.lastNetworkChangeDesc})")
         }
@@ -262,12 +261,12 @@ internal class ShellConnection(
     }
 
     private fun isAlive(shell: OpenShell) {
-        SshConnectionManager.recordActivity(node)
-        SshConnectionManager.log("PTY_HEARTBEAT", "host=${node.hostname} endpoint=${shell.endpoint} status=ok")
+        shell.lease.sawTraffic()
+        ssh.log("PTY_HEARTBEAT", "host=${node.hostname} endpoint=${shell.endpoint} status=ok")
     }
 
     private fun isLost(shell: OpenShell, reason: String): String {
-        SshConnectionManager.log("PTY_HEARTBEAT", "host=${node.hostname} endpoint=${shell.endpoint} status=failed reason=$reason")
+        ssh.log("PTY_HEARTBEAT", "host=${node.hostname} endpoint=${shell.endpoint} status=failed reason=$reason")
         return reason
     }
 
@@ -283,10 +282,10 @@ internal class ShellConnection(
             text.append(decoder.decode(bytes, 0, count))
         }
 
-        fun isDue(): Boolean = text.isNotEmpty() && (isFull || SshInteractiveShellController.monotonicNowMs() - lastFlushMs >= INTERVAL_MS)
+        fun isDue(): Boolean = text.isNotEmpty() && (isFull || SshPool.monotonicNowMs() - lastFlushMs >= INTERVAL_MS)
 
         fun flush() {
-            lastFlushMs = SshInteractiveShellController.monotonicNowMs()
+            lastFlushMs = SshPool.monotonicNowMs()
             val raw = text.toString()
             text.setLength(0)
             onOutput(if (raw.indexOf('\u001b') >= 0) raw.replace(OSC_SEQUENCE, "") else raw)

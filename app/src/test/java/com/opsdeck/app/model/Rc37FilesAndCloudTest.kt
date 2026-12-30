@@ -139,7 +139,7 @@ class Rc37FilesAndCloudTest {
     fun `an upload asks before it replaces a file`() {
         val uploads = java.util.concurrent.CopyOnWriteArrayList<String>()
         val failures = mutableListOf<Throwable>()
-        val gateway = object : SftpGateway by DefaultSftpGateway {
+        val gateway = object : SftpGateway by DefaultSftpGateway(SshPool()) {
             override suspend fun listFiles(node: FleetNode, remotePath: String, context: Context) = listOf(SftpDirectoryEntry("app.log", false, 1))
             override suspend fun hasEntry(node: FleetNode, directory: String, name: String, context: Context) = name == "app.log"
         }

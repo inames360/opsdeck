@@ -19,7 +19,7 @@ class HostSshOverrideTest {
             authMode = HostSshAuthMode.PASSWORD_ONLY,
             password = "host-secret-pw"
         )
-        val resolved = SshEngine.resolveCredentialsForNode(globalCreds, override)
+        val resolved = SshCredentialResolver().resolve(null, globalCreds, override)
         assertEquals("", resolved.privateKey)
         assertEquals("host-secret-pw", resolved.password)
         assertEquals("", resolved.passphrase)
@@ -33,7 +33,7 @@ class HostSshOverrideTest {
             privateKey = "-----BEGIN OPENSSH PRIVATE KEY-----\nHOSTKEY\n-----END OPENSSH PRIVATE KEY-----",
             keyPassphrase = "key-pass"
         )
-        val resolved = SshEngine.resolveCredentialsForNode(globalCreds, override)
+        val resolved = SshCredentialResolver().resolve(null, globalCreds, override)
         assertTrue(resolved.privateKey.contains("HOSTKEY"))
         assertEquals("", resolved.password)
         assertEquals("key-pass", resolved.passphrase)
@@ -41,7 +41,7 @@ class HostSshOverrideTest {
 
     @Test
     fun `global default mode falls back cleanly to global credentials`() {
-        val resolved = SshEngine.resolveCredentialsForNode(globalCreds, HostSshOverride(HostSshAuthMode.GLOBAL_DEFAULT))
+        val resolved = SshCredentialResolver().resolve(null, globalCreds, HostSshOverride(HostSshAuthMode.GLOBAL_DEFAULT))
         assertEquals(globalCreds, resolved)
     }
 }

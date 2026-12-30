@@ -16,6 +16,7 @@ import com.opsdeck.app.model.FleetNode
 import com.opsdeck.app.model.PartialDownload
 import com.opsdeck.app.model.SftpDirectoryEntry
 import com.opsdeck.app.model.SftpGateway
+import com.opsdeck.app.model.SshPool
 import com.opsdeck.app.model.Transfer
 import com.opsdeck.app.model.TransferDirection
 import com.opsdeck.app.model.TransferException
@@ -96,7 +97,7 @@ class TransferListTest {
                 awaitCancellation()
             }
         }
-        val files = object : SftpGateway by DefaultSftpGateway {
+        val files = object : SftpGateway by DefaultSftpGateway(SshPool()) {
             override suspend fun listFiles(node: FleetNode, remotePath: String, context: Context) = listOf(SftpDirectoryEntry("notes.txt", false, 1))
         }
         val container = AppContainer(app, sftpGateway = files, transferGateway = transfers)

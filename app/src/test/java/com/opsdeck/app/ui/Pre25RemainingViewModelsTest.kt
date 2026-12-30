@@ -11,6 +11,7 @@ import com.opsdeck.app.model.FleetNode
 import com.opsdeck.app.model.MetricsProbeGateway
 import com.opsdeck.app.model.NodeTelemetryGateway
 import com.opsdeck.app.model.PersistentTerminalSession
+import com.opsdeck.app.model.SshPool
 import com.opsdeck.app.model.SshServerStatus
 import com.opsdeck.app.model.TailscaleAclDocument
 import com.opsdeck.app.model.TailscaleAclGateway
@@ -211,8 +212,8 @@ class Pre25RemainingViewModelsTest {
         val written = mutableListOf<Triple<String, Boolean, String>>()
         val passwords = mutableMapOf<String, String?>()
         var closedTabId: String? = null
-        val tab1 = PersistentTerminalSession("tab-1")
-        val tab2 = PersistentTerminalSession("tab-2")
+        val tab1 = PersistentTerminalSession(SshPool(), "tab-1")
+        val tab2 = PersistentTerminalSession(SshPool(), "tab-2")
 
         val fakeTerminal = object : TerminalSessionGateway {
             override val terminalTabs: List<PersistentTerminalSession> = listOf(tab1, tab2)

@@ -2,7 +2,7 @@ package com.opsdeck.app.model
 
 import com.jcraft.jsch.HostKeyRepository
 import com.jcraft.jsch.JSch
-import org.junit.After
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -15,12 +15,6 @@ import java.nio.ByteBuffer
 import java.nio.charset.StandardCharsets
 
 class Pre86SshCoreAndPortForwardTest {
-
-    @After
-    fun tearDown() {
-        SshConnectionManager.resetForTests()
-        SshPortForwardManager.stopAll()
-    }
 
     private fun fakeEd25519HostKey(seedByte: Byte): ByteArray {
         val algo = "ssh-ed25519".toByteArray(StandardCharsets.US_ASCII)
@@ -109,9 +103,14 @@ class Pre86SshCoreAndPortForwardTest {
             tailscaleIp = "100.64.0.20",
             sshPort = 22
         )
-        SshConnectionManager.acquireChannel(node)
-        assertEquals(0, SshConnectionManager.evictIdleSessions(maxIdleMs = 1L))
-        SshConnectionManager.releaseChannel(node)
-        assertEquals(0, SshConnectionManager.evictIdleSessions(maxIdleMs = 1L))
+        val pool = SshPool()
+        pool.identity.configure("", "example", "")
+        pool.sessions.testAcquireInterceptor = { _, _ -> JSch().getSession("ops", node.publicIp, 22) }
+        val lease = runBlocking { pool.hold(node) }
+        assertEquals(1, pool.sessions.usesOf(node))
+        assertEquals(0, pool.sessions.evictIdleSessions(maxIdleMs = 1L))
+        lease.release()
+        assertEquals(0, pool.sessions.usesOf(node))
+        assertEquals(0, pool.sessions.evictIdleSessions(maxIdleMs = 1L))
     }
 }

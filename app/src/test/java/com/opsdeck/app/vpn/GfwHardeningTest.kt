@@ -8,6 +8,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.opsdeck.app.model.SshRoutes
+import com.opsdeck.app.model.SshRuntimeContext
 
 class GfwHardeningTest {
 
@@ -54,13 +56,13 @@ class GfwHardeningTest {
     @Test
     fun `SshEngine prioritizes publicIp ahead of revoked Tailscale IP in dual mode while OpsDeck VPN is active`() {
         val node = FleetNode(hostname = "golf", tailscaleIp = "100.64.3.1", publicIp = "203.0.113.120")
-        val prevMode = SshEngine.routingMode
+        val prevMode = SshRuntimeContext.routingMode
         try {
-            SshEngine.routingMode = "dual"
-            assertEquals(listOf("100.64.3.1", "203.0.113.120"), SshEngine.candidateHostsForNode(node, appVpnConnected = false))
-            assertEquals(listOf("203.0.113.120", "100.64.3.1"), SshEngine.candidateHostsForNode(node, appVpnConnected = true))
+            SshRuntimeContext.routingMode = "dual"
+            assertEquals(listOf("100.64.3.1", "203.0.113.120"), SshRoutes.hostsOf(node, appVpnConnected = false))
+            assertEquals(listOf("203.0.113.120", "100.64.3.1"), SshRoutes.hostsOf(node, appVpnConnected = true))
         } finally {
-            SshEngine.routingMode = prevMode
+            SshRuntimeContext.routingMode = prevMode
         }
     }
 

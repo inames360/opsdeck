@@ -255,14 +255,14 @@ object FleetDataRepository {
             val warmSnapshot = NodeProbeScriptBuilder.getFreshSnapshot(node.hostname, probeStartedMonoMs)
             val probeScript = NodeProbeScriptBuilder.buildProbeScript(node, warmSnapshot)
 
-            val answer = SshEngine.executeCommandTyped(node, probeScript, 6000L)
+            val answer = SshEngine.pool.commands.run(node, probeScript, 6000L)
             val probeFinishedMonoMs = NodeProbeScriptBuilder.monotonicNowMs()
             val output = answer.asText()
             if (!answer.isSuccess || output.isBlank()) {
                 val reason = answer.problem.trim().ifEmpty { "SSH Unreachable" }
                 // Invariant 2 & 3: Never open a raw out-of-pool TCP socket to sshd during refreshNodeTelemetry.
                 // Rely strictly on SshConnectionManager's verdict so AUTH_LOCKED / BACKOFF hosts receive zero packets.
-                val sshStatus = SshEngine.connectionStatus(node)
+                val sshStatus = SshEngine.pool.connectionStatus(node)
                 val hasCachedTelemetry = node.resources.probedAtMs > 0L
                 val cachedPingValid = hasCachedTelemetry &&
                     node.networkSpeed.pingMs > 0 &&
@@ -526,7 +526,7 @@ object FleetDataRepository {
 
     /** Checks all [nodes]. [onChecked] gets each one as soon as it is known; one that seems gone gets a second try first. */
     suspend fun refreshAllNodesLive(nodes: List<FleetNode>, onChecked: (FleetNode) -> Unit = {}): List<FleetNode> =
-        checkAll(nodes, isConnected = { SshEngine.connectionStatus(it)?.state == SshConnectionState.CONNECTED }, onChecked = onChecked) {
+        checkAll(nodes, isConnected = { SshEngine.pool.connectionStatus(it)?.state == SshConnectionState.CONNECTED }, onChecked = onChecked) {
             refreshNodeTelemetry(it)
         }
 
@@ -552,7 +552,7 @@ object FleetDataRepository {
 
     private fun isOutOfReach(node: FleetNode): Boolean {
         val context = SshRuntimeContext.appContext ?: return false
-        val addresses = SshEngine.candidateHostsForNode(node)
+        val addresses = SshRoutes.hostsOf(node)
         return OutagePolicy.isOutOfReach(addresses, node.tailscaleIp, hasTailscale = false) && !OutagePolicy.hasTailscale(context)
     }
 

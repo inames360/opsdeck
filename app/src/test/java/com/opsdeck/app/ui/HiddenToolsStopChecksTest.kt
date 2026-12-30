@@ -9,6 +9,7 @@ import com.opsdeck.app.model.DefaultFleetRepositoryGateway
 import com.opsdeck.app.model.DefaultSshSessionGateway
 import com.opsdeck.app.model.FleetNode
 import com.opsdeck.app.model.FleetRepositoryGateway
+import com.opsdeck.app.model.SshPool
 import com.opsdeck.app.model.SshSessionGateway
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
@@ -56,7 +57,7 @@ class HiddenToolsStopChecksTest {
         }
     }
 
-    private val ssh = object : SshSessionGateway by DefaultSshSessionGateway {
+    private val ssh = object : SshSessionGateway by DefaultSshSessionGateway(SshPool()) {
         override fun disconnectConnectedSessions(reason: String): Int {
             val closed = openSessions.size
             openSessions.clear()

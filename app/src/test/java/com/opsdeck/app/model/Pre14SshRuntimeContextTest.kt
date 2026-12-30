@@ -34,12 +34,12 @@ class Pre14SshRuntimeContextTest {
 
     @Test
     fun sshEngineRoutingMode_delegatesAndEmitsOnFlow() {
-        SshEngine.routingMode = "tailscale"
+        SshRuntimeContext.routingMode = "tailscale"
         assertEquals("tailscale", SshRuntimeContext.routingMode)
         assertEquals("tailscale", SshRuntimeContext.routingModeFlow.value)
 
-        SshEngine.routingMode = "auto"
-        assertEquals("dual", SshEngine.routingMode)
+        SshRuntimeContext.routingMode = "auto"
+        assertEquals("dual", SshRuntimeContext.routingMode)
         assertEquals("dual", SshRuntimeContext.routingModeFlow.value)
     }
 
@@ -51,7 +51,7 @@ class Pre14SshRuntimeContextTest {
             async(Dispatchers.Default) {
                 SshRuntimeContext.withRoutingMode("public") {
                     delay(20)
-                    val m1 = SshEngine.routingMode
+                    val m1 = SshRuntimeContext.routingMode
                     delay(20)
                     val m2 = SshRuntimeContext.routingMode
                     m1 to m2
@@ -60,7 +60,7 @@ class Pre14SshRuntimeContextTest {
             async(Dispatchers.Default) {
                 SshRuntimeContext.withRoutingMode("tailscale") {
                     delay(15)
-                    val m1 = SshEngine.routingMode
+                    val m1 = SshRuntimeContext.routingMode
                     delay(25)
                     val m2 = SshRuntimeContext.routingMode
                     m1 to m2
@@ -70,7 +70,7 @@ class Pre14SshRuntimeContextTest {
 
         assertEquals("public" to "public", results[0])
         assertEquals("tailscale" to "tailscale", results[1])
-        assertEquals("dual", SshEngine.routingMode)
+        assertEquals("dual", SshRuntimeContext.routingMode)
         assertEquals("dual", SshRuntimeContext.routingModeFlow.value)
     }
 
@@ -79,13 +79,13 @@ class Pre14SshRuntimeContextTest {
         SshRuntimeContext.routingMode = "dual"
         try {
             SshRuntimeContext.withRoutingMode("public") {
-                assertEquals("public", SshEngine.routingMode)
+                assertEquals("public", SshRuntimeContext.routingMode)
                 throw IllegalStateException("boom")
             }
             fail("Expected exception")
         } catch (_: IllegalStateException) {
             // Expected
         }
-        assertEquals("dual", SshEngine.routingMode)
+        assertEquals("dual", SshRuntimeContext.routingMode)
     }
 }

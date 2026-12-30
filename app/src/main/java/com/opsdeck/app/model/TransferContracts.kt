@@ -38,10 +38,10 @@ interface TransferGateway {
     suspend fun download(node: FleetNode, remotePath: String, target: PartialDownload, onProgress: TransferProgress): Long
 }
 
-internal class SshTransferGateway(private val context: android.content.Context) : TransferGateway {
+internal class SshTransferGateway(private val ssh: SshPool) : TransferGateway {
     override suspend fun upload(node: FleetNode, remotePath: String, source: UploadSource, uploadId: String, onProgress: TransferProgress): Long =
-        SftpTransfers.upload(node, remotePath, source, uploadId, context, onProgress = onProgress)
+        ssh.transfers.upload(node, remotePath, source, uploadId, onProgress = onProgress)
 
     override suspend fun download(node: FleetNode, remotePath: String, target: PartialDownload, onProgress: TransferProgress): Long =
-        SftpTransfers.download(node, remotePath, target, context, onProgress = onProgress)
+        ssh.transfers.download(node, remotePath, target, onProgress = onProgress)
 }

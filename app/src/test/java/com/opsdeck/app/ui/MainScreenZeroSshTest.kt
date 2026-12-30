@@ -3,11 +3,12 @@ package com.opsdeck.app.ui
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.work.testing.WorkManagerTestInitHelper
+import com.opsdeck.app.model.AppContainer
 import com.opsdeck.app.model.SshConnectionManager
+import com.opsdeck.app.model.SshPool
 import com.opsdeck.app.ui.theme.OpsDeckTheme
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.After
@@ -32,11 +33,12 @@ class MainScreenZeroSshTest {
     val composeRule = createAndroidComposeRule<ComponentActivity>()
 
     private val fakeConnectCalls = AtomicInteger(0)
+    private lateinit var pool: SshPool
+    private var callsBefore = 0
 
     @Before
     fun setUp() {
         WorkManagerTestInitHelper.initializeTestWorkManager(composeRule.activity.applicationContext)
-        SshConnectionManager.resetTestHooks()
         // AppContainer is a process-wide singleton: clear node caches other tests in this JVM may have saved,
         // so this test always starts from a never-probed fleet
         com.opsdeck.app.model.AppContainer.get(composeRule.activity.applicationContext).securityPreferences.apply {
@@ -44,7 +46,9 @@ class MainScreenZeroSshTest {
             customNodesJson = "[]"
         }
         fakeConnectCalls.set(0)
-        SshConnectionManager.testAcquireInterceptor = { node, _ ->
+        pool = AppContainer.get(composeRule.activity).ssh
+        callsBefore = pool.sessions.acquireCallCount()
+        pool.sessions.testAcquireInterceptor = { node, _ ->
             fakeConnectCalls.incrementAndGet()
             throw AssertionError("Unexpected automatic SSH connect to ${node.hostname}")
         }
@@ -52,7 +56,7 @@ class MainScreenZeroSshTest {
 
     @After
     fun tearDown() {
-        SshConnectionManager.resetTestHooks()
+        pool.sessions.testAcquireInterceptor = null
     }
 
     @Test
@@ -68,7 +72,7 @@ class MainScreenZeroSshTest {
 
         // 1. Cold launch on SecurityLockScreen: zero SSH connection attempts
         assertEquals(0, fakeConnectCalls.get())
-        assertEquals(0, SshConnectionManager.acquireCallCount())
+        assertEquals(callsBefore, pool.sessions.acquireCallCount())
 
         // 2. Unlock with a 4-digit PIN: zero SSH connection attempts
         // With the paused test clock the lock screen and the post-unlock dashboard need several frames to settle;
@@ -76,7 +80,7 @@ class MainScreenZeroSshTest {
         // rc.4: the default PIN would open the set-a-PIN dialog, so these tests unlock with a custom PIN
         LockTestSupport.unlock(composeRule)
         assertEquals(0, fakeConnectCalls.get())
-        assertEquals(0, SshConnectionManager.acquireCallCount())
+        assertEquals(callsBefore, pool.sessions.acquireCallCount())
 
         // 3. Verify ISSUE-01 first-probe banner is visible on Dashboard when all nodes are unprobed, with zero SSH calls
         composeRule.onNodeWithText("Check your nodes for the first time").assertExists()
@@ -95,7 +99,7 @@ class MainScreenZeroSshTest {
                 composeRule.onNodeWithText("Check your nodes for the first time").assertExists()
             }
             assertEquals("Zero SSH connects expected after switching to ${tab.title}", 0, fakeConnectCalls.get())
-            assertEquals("Zero acquire calls expected after switching to ${tab.title}", 0, SshConnectionManager.acquireCallCount())
+            assertEquals("Zero acquire calls expected after switching to ${tab.title}", callsBefore, pool.sessions.acquireCallCount())
         }
     }
 }

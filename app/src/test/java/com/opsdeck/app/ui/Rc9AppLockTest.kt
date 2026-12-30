@@ -11,7 +11,6 @@ import com.opsdeck.app.config.PersistedStoreRegistry
 import com.opsdeck.app.model.AppContainer
 import com.opsdeck.app.model.SecurityPreferences
 import com.opsdeck.app.model.PinState
-import com.opsdeck.app.model.SshConnectionManager
 import com.opsdeck.app.ui.screens.OPEN_SCREEN_LOCK_SETTINGS_LABEL
 import com.opsdeck.app.ui.screens.SecurityLockScreen
 import com.opsdeck.app.ui.theme.OpsDeckTheme
@@ -51,7 +50,6 @@ class Rc9AppLockTest {
         ctx.getSharedPreferences(PersistedStoreRegistry.NON_SECRET_SETTINGS, Context.MODE_PRIVATE).edit().clear().commit()
         prefs.invalidateCaches()
         AppCatalog.attach(ctx)
-        SshConnectionManager.resetTestHooks()
         prefs.resetPinToDefault()
         prefs.isLockEnabled = false
     }
@@ -60,7 +58,6 @@ class Rc9AppLockTest {
     fun tearDown() {
         prefs.resetPinToDefault()
         prefs.isLockEnabled = true
-        SshConnectionManager.resetTestHooks()
         AppContainer.resetForTests()
         savedFixtureProperty?.let { System.setProperty(AppCatalog.TEST_CATALOG_PROPERTY, it) }
         AppCatalog.resetForTests()

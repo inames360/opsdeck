@@ -1,6 +1,5 @@
 package com.opsdeck.app.model
 
-import com.jcraft.jsch.JSchChangedHostKeyException
 import com.jcraft.jsch.Session
 import java.util.Properties
 
@@ -92,5 +91,6 @@ internal object SshJsch {
             "it, remove the key of $previous in Settings > SSH sign-in. If not, someone may be intercepting the connection"
     }
 
-    fun isHostKeyChange(e: Throwable): Boolean = generateSequence(e) { it.cause }.take(8).any { it is JSchChangedHostKeyException }
+    /** JSch has more than one exception for it, so this asks who compared the keys. */
+    fun isHostKeyChange(session: Session): Boolean = (session.hostKeyRepository as? TofuHostKeyRepository)?.hasSeenOtherKey == true
 }

@@ -185,7 +185,7 @@ class Rc36SafetyTest {
     fun `a finished action on one host does not fill the file list of another`() = runBlocking {
         val deleting = CompletableDeferred<Unit>()
         val listed = mutableListOf<String>()
-        val gateway = object : SftpGateway by DefaultSftpGateway {
+        val gateway = object : SftpGateway by DefaultSftpGateway(SshPool()) {
             override suspend fun listFiles(node: FleetNode, remotePath: String, context: Context): List<SftpDirectoryEntry> {
                 listed += node.hostname
                 return emptyList()

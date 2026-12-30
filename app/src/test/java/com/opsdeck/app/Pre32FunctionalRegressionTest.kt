@@ -11,11 +11,12 @@ import com.opsdeck.app.model.SshConnectionState
 import com.opsdeck.app.model.SshCredentials
 import com.opsdeck.app.model.SshEndpoint
 import com.opsdeck.app.model.SshJsch
+import com.opsdeck.app.model.SshLease
+import com.opsdeck.app.model.SshPool
 import com.opsdeck.app.model.SshTarget
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 import kotlinx.coroutines.runBlocking
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -30,15 +31,10 @@ import org.robolectric.RobolectricTestRunner
  */
 @RunWith(RobolectricTestRunner::class)
 class Pre32FunctionalRegressionTest {
-
-    @After
-    fun tearDown() {
-        SshConnectionManager.resetForTests()
-    }
+    private val ssh = SshPool()
 
     @Test
     fun invalidPrivateKey_failsFastWithoutTrippingHostBackoff() = runBlocking {
-        SshConnectionManager.resetForTests()
         val node = FleetNode(
             hostname = "edge-keyfail-1",
             publicIp = "203.0.113.55",
@@ -54,7 +50,7 @@ class Pre32FunctionalRegressionTest {
 
         var threw = false
         try {
-            SshConnectionManager.acquire(
+            ssh.sessions.acquire(
                 SshTarget(
                     node = node,
                     user = "ops",
@@ -63,15 +59,16 @@ class Pre32FunctionalRegressionTest {
                         SshEndpoint("203.0.113.55", 22)
                     ),
                     credentials = badCreds
-                )
+                ),
+                SshLease(node, ssh.scope)
             )
         } catch (_: Exception) {
             threw = true
         }
 
         assertTrue("Invalid private key must throw immediately", threw)
-        assertFalse("Invalid private key must NOT lock host into exponential backoff", SshConnectionManager.isHostInBackoff(node))
-        val status = SshConnectionManager.status(node)
+        assertFalse("Invalid private key must NOT lock host into exponential backoff", ssh.sessions.isHostInBackoff(node))
+        val status = ssh.sessions.status(node)
         assertEquals(SshConnectionState.IDLE, status?.state)
     }
 

@@ -17,6 +17,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ApplicationProvider
 import com.opsdeck.app.model.AiGatewayStatus
+import com.opsdeck.app.model.SshPool
 import com.opsdeck.app.ops.AlertKind
 import com.opsdeck.app.ops.AlertSeverity
 import com.opsdeck.app.model.AppContainer
@@ -51,7 +52,7 @@ class NodeWindowsTest {
     private val charlie = nodes.first { it.hostname == "charlie" }
 
     init {
-        val checks = object : NodeTelemetryGateway by DefaultNodeTelemetryGateway {
+        val checks = object : NodeTelemetryGateway by DefaultNodeTelemetryGateway(SshPool()) {
             override suspend fun refreshNodeTelemetry(node: FleetNode): FleetNode {
                 refreshed += node.hostname
                 if (node.hostname == "bravo") error("no route to host")

@@ -22,6 +22,7 @@ import org.junit.Test
 
 /** A server that takes the connection and then says nothing, like one behind a firewall that drops SSH. */
 class SshLoginCancelTest {
+    private val pool = SshPool()
 
     private lateinit var silent: ServerSocket
     private lateinit var node: FleetNode
@@ -33,9 +34,8 @@ class SshLoginCancelTest {
         thread(isDaemon = true) {
             while (!silent.isClosed) accepted += runCatching { silent.accept() }.getOrNull() ?: break
         }
-        SshConnectionManager.resetForTests()
-        SshEngine.appContext = null
-        SshEngine.configureCredentials("", "test-password", "")
+        SshRuntimeContext.appContext = null
+        pool.identity.configure("", "test-password", "")
         node = FleetNode(hostname = "silent", publicIp = "127.0.0.1", tailscaleIp = "", sshUser = "test-user", sshPort = silent.localPort)
     }
 
@@ -43,8 +43,6 @@ class SshLoginCancelTest {
     fun stop() {
         silent.close()
         accepted.forEach { it.close() }
-        SshEngine.configureCredentials("", "", "")
-        SshConnectionManager.resetForTests()
     }
 
     private suspend fun awaitConnections(count: Int) = withTimeout(5_000) { while (accepted.size < count) delay(10) }
@@ -61,22 +59,22 @@ class SshLoginCancelTest {
     @Test
     fun `cancelling a login that hangs returns at once and frees the server`() = runBlocking {
         repeat(3) { round ->
-            val login = launch(Dispatchers.IO) { SshEngine.getSession(node) }
+            val login = launch(Dispatchers.IO) { pool.sessionOf(node) }
             awaitConnections(round + 1)
             val started = System.nanoTime()
             login.cancelAndJoin()
             assertTrue("took ${elapsedMs(started)}ms", elapsedMs(started) < 1_000)
             assertTrue("the socket is closed", isClosedByApp(accepted[round]))
         }
-        withTimeout(1_000) { while (SshEngine.connectionStatus(node)?.state != SshConnectionState.IDLE) delay(10) }
-        assertFalse("a cancelled login is no failure", SshConnectionManager.isHostInBackoff(node))
+        withTimeout(1_000) { while (pool.connectionStatus(node)?.state != SshConnectionState.IDLE) delay(10) }
+        assertFalse("a cancelled login is no failure", pool.sessions.isHostInBackoff(node))
     }
 
     @Test
     fun `a login goes on while somebody still waits for it`() = runBlocking {
-        val first = launch(Dispatchers.IO) { SshEngine.getSession(node) }
+        val first = launch(Dispatchers.IO) { pool.sessionOf(node) }
         awaitConnections(1)
-        val second = async(Dispatchers.IO, CoroutineStart.UNDISPATCHED) { runCatching { SshEngine.getSession(node) } }
+        val second = async(Dispatchers.IO, CoroutineStart.UNDISPATCHED) { runCatching { pool.sessionOf(node) } }
         delay(200)
         first.cancelAndJoin()
         delay(300)
@@ -96,14 +94,14 @@ class SshLoginCancelTest {
         }
         try {
             repeat(6) {
-                val login = launch(Dispatchers.IO) { SshEngine.getSession(node) }
+                val login = launch(Dispatchers.IO) { pool.sessionOf(node) }
                 delay(100)
                 val started = System.nanoTime()
                 login.cancelAndJoin()
                 assertTrue(elapsedMs(started) < 1_000)
             }
-            withTimeout(1_000) { while (SshEngine.connectionStatus(node)?.state != SshConnectionState.IDLE) delay(10) }
-            assertFalse("the server saw no login, so none is used up", SshConnectionManager.isHostInBackoff(node))
+            withTimeout(1_000) { while (pool.connectionStatus(node)?.state != SshConnectionState.IDLE) delay(10) }
+            assertFalse("the server saw no login, so none is used up", pool.sessions.isHostInBackoff(node))
         } finally {
             SshVpnDialer.resetForTests()
         }

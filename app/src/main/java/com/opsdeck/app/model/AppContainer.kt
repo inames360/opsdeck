@@ -10,33 +10,39 @@ import android.content.Context
 class AppContainer(
     applicationContext: Context,
     fleetInventoryStore: FleetInventoryStore = DefaultFleetInventoryStore,
-    val sshTransportGateway: SshTransportGateway = DefaultSshTransportGateway,
+    sshTransportGateway: SshTransportGateway? = null,
     val vpnEngineGateway: VpnEngineGateway = DefaultVpnEngineGateway,
     val adBlockGateway: AdBlockGateway = DefaultAdBlockGateway,
-    val sftpGateway: SftpGateway = DefaultSftpGateway,
+    sftpGateway: SftpGateway? = null,
     val networkProbeGateway: NetworkProbeGateway = DefaultNetworkProbeGateway,
     val workSchedulerGateway: WorkSchedulerGateway = DefaultWorkSchedulerGateway,
-    val nodeTelemetryGateway: NodeTelemetryGateway = DefaultNodeTelemetryGateway,
+    nodeTelemetryGateway: NodeTelemetryGateway? = null,
     val tailscaleAclGateway: TailscaleAclGateway = DefaultTailscaleAclGateway,
     val metricsProbeGateway: MetricsProbeGateway = DefaultMetricsProbeGateway,
-    val terminalSessionGateway: TerminalSessionGateway = DefaultTerminalSessionGateway,
+    terminalSessionGateway: TerminalSessionGateway? = null,
     val dispatchers: DispatcherProvider = DefaultDispatcherProvider,
     val clock: AppClock = SystemAppClock,
     val fleetRepository: FleetRepositoryGateway = DefaultFleetRepositoryGateway,
-    val sshSession: SshSessionGateway = DefaultSshSessionGateway,
-    transferGateway: TransferGateway? = null
+    sshSession: SshSessionGateway? = null,
+    transferGateway: TransferGateway? = null,
+    ssh: SshPool? = null
 ) {
     val appContext: Context = applicationContext.applicationContext
     val fleetStore: FleetStore by lazy { FleetStore(appContext, fleetInventoryStore, dispatchers.io) }
     val securityPreferences: SecurityPreferences by lazy { SecurityPreferences(appContext) }
+    /** All SSH of the app goes through this pool. The gateways below and the ones for transfers and commands are its users. */
+    val ssh: SshPool = ssh ?: SshPool { securityPreferences }
+    val sshSession: SshSessionGateway = sshSession ?: DefaultSshSessionGateway(this.ssh)
+    val sshTransportGateway: SshTransportGateway = sshTransportGateway ?: DefaultSshTransportGateway(this.ssh)
+    val sftpGateway: SftpGateway = sftpGateway ?: DefaultSftpGateway(this.ssh)
+    val nodeTelemetryGateway: NodeTelemetryGateway = nodeTelemetryGateway ?: DefaultNodeTelemetryGateway(this.ssh)
+    val terminalSessionGateway: TerminalSessionGateway = terminalSessionGateway ?: DefaultTerminalSessionGateway(this.ssh)
     val cloudflareDnsClient: CloudflareDnsClient = CloudflareDnsClient
-    val sftpClient: SftpClient = SftpClient
-    val sshBandwidthProber: SshBandwidthProber = SshBandwidthProber
     val benchmarkRunner: FleetBenchmarkRunner = FleetBenchmarkRunner
     val pendingIpRotations: PendingIpRotations by lazy { PendingIpRotations(appContext) }
     val ipChanges: IpChangeRunner by lazy { IpChangeRunner(appContext, fleetRepository) }
-    val transfers: TransferManager by lazy { TransferManager(transferGateway ?: SshTransferGateway(appContext)) }
-    val sshCommandRunner: SshCommandRunner = SshEngineCommandRunner
+    val transfers: TransferManager by lazy { TransferManager(transferGateway ?: SshTransferGateway(this.ssh)) }
+    val sshCommandRunner: SshCommandRunner = PooledCommandRunner(this.ssh)
 
     init {
         com.opsdeck.app.config.AppCatalog.attach(appContext)
@@ -45,6 +51,9 @@ class AppContainer(
     companion object {
         @Volatile
         private var instance: AppContainer? = null
+
+        /** The container when there is one already. It takes a Context to make it. */
+        internal val current: AppContainer? get() = instance
 
         /** Test hook: Robolectric creates a new Application per test, so drop the container bound to the old one. */
         internal fun resetForTests() {

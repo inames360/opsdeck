@@ -13,6 +13,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.unit.dp
 import com.opsdeck.app.model.PersistentTerminalSession
+import com.opsdeck.app.model.SshPool
 import com.opsdeck.app.model.TerminalEmulator
 import com.opsdeck.app.ui.terminal.TerminalOutput
 import com.opsdeck.app.ui.terminal.followPositionPx
@@ -46,7 +47,7 @@ class TerminalOutputTest {
         override fun dispatch(context: CoroutineContext, block: Runnable) = Unit
     }
 
-    private val session = PersistentTerminalSession("t1", NoWork, Dispatchers.Unconfined)
+    private val session = PersistentTerminalSession(SshPool(), "t1", NoWork, Dispatchers.Unconfined)
 
     private fun print(range: IntRange) {
         // Output that comes faster than one frame is drawn later, by a job that this test does not run

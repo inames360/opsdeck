@@ -56,9 +56,9 @@ class ResourceLeakAndHardeningTest {
 
     @Test
     fun `shellQuote and Docker command builders escape spaces, semicolons, and single quotes`() {
-        assertEquals("'litellm'", SshEngine.shellQuote("litellm"))
-        assertEquals("'bad; rm -rf /'", SshEngine.shellQuote("bad; rm -rf /"))
-        assertEquals("'quote'\\''test'", SshEngine.shellQuote("quote'test"))
+        assertEquals("'litellm'", SshRoutingPolicy.shellQuote("litellm"))
+        assertEquals("'bad; rm -rf /'", SshRoutingPolicy.shellQuote("bad; rm -rf /"))
+        assertEquals("'quote'\\''test'", SshRoutingPolicy.shellQuote("quote'test"))
 
         val actionCmd = buildDockerContainerActionCommand("restart", "my-container; id")
         assertEquals("sudo -n docker restart 'my-container; id' || docker restart 'my-container; id'", actionCmd)

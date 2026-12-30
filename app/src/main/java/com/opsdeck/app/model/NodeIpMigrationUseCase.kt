@@ -69,7 +69,7 @@ object NodeIpMigrationUseCase {
         var isOldDomainUpdated = false
 
         // 2. SSH Session Eviction & State Update
-        SshConnectionManager.disconnectNode(node, "ip_migration_from_$oldIp")
+        AppContainer.get(context).ssh.disconnectNode(node, "ip_migration_from_$oldIp")
 
         val resetNetworkSpeed = node.networkSpeed.copy(
             pingMs = -1,

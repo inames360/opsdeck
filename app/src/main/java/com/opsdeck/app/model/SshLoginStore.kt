@@ -49,7 +49,7 @@ internal class SshLoginStore(private val secrets: SecretTexts) {
         val current = overrides()
         if (areOverridesUnreadable() || (SecureStorage.isWriteBlocked && !isRemoved)) return false
         store(if (override == null || isRemoved) current - key else current + (key to override))
-        SshConnectionManager.disconnectHostname(key, reason = "host_ssh_override_saved", resetAuthLockout = true)
+        SshEngine.pool.disconnectHostname(key, reason = "host_ssh_override_saved")
         return true
     }
 
@@ -59,7 +59,7 @@ internal class SshLoginStore(private val secrets: SecretTexts) {
         if (key.isEmpty()) return
         val current = overrides()
         if (key in current) store(current - key)
-        SshConnectionManager.disconnectHostname(key, reason = "host_ssh_override_removed", resetAuthLockout = true)
+        SshEngine.pool.disconnectHostname(key, reason = "host_ssh_override_removed")
     }
 
     @Synchronized

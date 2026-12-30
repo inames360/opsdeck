@@ -96,6 +96,11 @@ internal class TofuHostKeyRepository(
         false
     }
 
+    /** The server showed another key than the one saved for it. */
+    @Volatile
+    var hasSeenOtherKey = false
+        private set
+
     @Synchronized
     override fun check(host: String, key: ByteArray): Int {
         if (key.isEmpty()) return HostKeyRepository.NOT_INCLUDED
@@ -106,6 +111,7 @@ internal class TofuHostKeyRepository(
             // Same-type mismatch (CHANGED) or a pin with a different key type (NOT_INCLUDED): never silently re-pin
             SafeLog.w("TofuHostKeyRepo", "SSH host key CHANGED for $host; blocking possible MITM")
             onEvent("HOST_KEY_MISMATCH", "host=$host")
+            hasSeenOtherKey = true
             return HostKeyRepository.CHANGED
         }
 
@@ -116,6 +122,7 @@ internal class TofuHostKeyRepository(
             SafeLog.w("TofuHostKeyRepo", "The server at $host does not have the SSH key saved for $previous; blocking possible MITM")
             onEvent("HOST_KEY_MISMATCH", "host=$host saved_for=$previous")
             differsFrom = previous
+            hasSeenOtherKey = true
             return HostKeyRepository.CHANGED
         }
 

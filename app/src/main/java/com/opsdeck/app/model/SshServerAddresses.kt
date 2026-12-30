@@ -46,6 +46,11 @@ class SshServerAddresses(private val read: () -> String, private val write: (Str
         if (all.keys.removeAll { nameOf(it) == hostname.trim().lowercase() }) save(all)
     }
 
+    internal fun knownServer(node: FleetNode, host: String, port: Int): SshKnownServer {
+        val slot = slotOf(node, host, port)
+        return SshKnownServer(previous(slot)) { remember(slot, it) }
+    }
+
     private fun load(): LinkedHashMap<String, String> = runCatching {
         JsonCodecs.compact.fromJson<LinkedHashMap<String, String>>(read(), MAP_TYPE)
     }.getOrNull() ?: LinkedHashMap()
@@ -62,12 +67,5 @@ class SshServerAddresses(private val read: () -> String, private val write: (Str
         }
 
         private fun nameOf(slot: String): String = slot.substringBeforeLast('|').substringBeforeLast('|')
-
-        internal fun knownServer(node: FleetNode, host: String, port: Int): SshKnownServer? {
-            val context = SshRuntimeContext.appContext ?: return null
-            val addresses = AppContainer.get(context).securityPreferences.sshServerAddresses
-            val slot = slotOf(node, host, port)
-            return SshKnownServer(addresses.previous(slot)) { addresses.remember(slot, it) }
-        }
     }
 }

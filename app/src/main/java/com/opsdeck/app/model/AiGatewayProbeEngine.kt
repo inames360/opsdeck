@@ -111,12 +111,12 @@ object AiGatewayProbeEngine {
         val ollamaNode = nodes.find { gateway.ollama.hostname.isNotBlank() && it.hostname.equals(gateway.ollama.hostname, ignoreCase = true) }
 
         val liteLlmCandidates = if (liteLlmNode != null) {
-            SshEngine.candidateHostsForNode(liteLlmNode)
+            SshRoutes.hostsOf(liteLlmNode)
         } else {
             gateway.liteLlm.fallbackHosts
         }
         val ollamaCandidates = if (ollamaNode != null) {
-            SshEngine.candidateHostsForNode(ollamaNode)
+            SshRoutes.hostsOf(ollamaNode)
         } else {
             gateway.ollama.fallbackHosts
         }
@@ -260,10 +260,11 @@ object AiGatewayProbeEngine {
      * count: a new SSH login alone can take longer than a second, and the gateway was then reported as slow.
      */
     private suspend fun askOverSsh(node: FleetNode, command: String, context: Context?): Pair<String, Long>? {
-        val login = SshEngine.executeCommandTyped(node = node, command = "echo ok", timeoutMs = 4500L, context = context)
+        val commands = (context?.let { AppContainer.get(it).ssh } ?: SshEngine.pool).commands
+        val login = commands.run(node = node, command = "echo ok", timeoutMs = 4500L)
         if (!login.isSuccess) return null
         val startNs = System.nanoTime()
-        val answer = SshEngine.executeCommandTyped(node = node, command = command, timeoutMs = 4500L, context = context)
+        val answer = commands.run(node = node, command = command, timeoutMs = 4500L)
         val output = answer.asText()
         if (!answer.isSuccess || output.isBlank()) return null
         return output to ((System.nanoTime() - startNs) / 1_000_000.0).roundToLong()

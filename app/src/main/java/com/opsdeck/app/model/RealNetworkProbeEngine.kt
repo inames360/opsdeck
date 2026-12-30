@@ -164,7 +164,7 @@ object RealNetworkProbeEngine {
         node: FleetNode,
         timeoutMs: Int = 3000
     ): Triple<Boolean, Long, String> = withContext(Dispatchers.IO) {
-        if (SshConnectionManager.isHostInBackoff(node)) {
+        if (SshEngine.pool.sessions.isHostInBackoff(node)) {
             safeLogD(
                 "SbDiagnostics",
                 "[PING_FAILURE] host=${node.hostname} route=BACKOFF ip=none rtt=-1ms reason=ssh_anti_lockout_backoff"
@@ -176,7 +176,7 @@ object RealNetworkProbeEngine {
             return@withContext Triple(false, -1L, "PAUSED ⏸ (SSH anti-lockout backoff)")
         }
 
-        val primaryCandidates = SshEngine.candidateHostsForNode(node)
+        val primaryCandidates = SshRoutes.hostsOf(node)
         // If Tailscale is the only primary candidate (or first in dual mode) and spoofs a 2ms local TUN handshake,
         // ensure Public IP is available as a fallback verification route.
         val allCandidates = if (node.publicIp.isNotBlank() && node.publicIp !in primaryCandidates) {
@@ -191,7 +191,7 @@ object RealNetworkProbeEngine {
 
         safeLogD(
             "SbDiagnostics",
-            "[PING_START] host=${node.hostname} route=${SshEngine.routingMode} ip=${primaryCandidates.joinToString(",")} rtt=pending"
+            "[PING_START] host=${node.hostname} route=${SshRuntimeContext.routingMode} ip=${primaryCandidates.joinToString(",")} rtt=pending"
         )
 
         for ((index, host) in allCandidates.withIndex()) {
@@ -210,7 +210,7 @@ object RealNetworkProbeEngine {
                 "[PING_DNS] host=${node.hostname} route=$routeLabel ip=$resolved target=$host dnsMs=${dnsElapsedMs}ms rtt=pending"
             )
 
-            val portsToTry = SshEngine.candidatePortsForNode(node, host)
+            val portsToTry = SshRoutes.portsOf(node, host)
             for (port in portsToTry) {
                 safeLogD(
                     "SbDiagnostics",
@@ -732,12 +732,13 @@ object RealNetworkProbeEngine {
         onProgress: (Float) -> Unit,
         onPhaseChange: (String) -> Unit = {}
     ): NodeBenchmarkResult = withContext(Dispatchers.IO) {
+        val speed = AppContainer.get(context).ssh.speed
         val errors = mutableListOf<String>()
 
         // 1. Download
         withContext(Dispatchers.Main) { onPhaseChange("Download") }
         val nodeToAppMbps = try {
-            SshEngine.measureDownload(node, targetBytes, timeoutMs, context, onProgress)
+            speed.measureDownload(node, targetBytes, timeoutMs, onProgress)
         } catch (e: Exception) {
             currentCoroutineContext().ensureActive()
             errors.add("Download: ${e.localizedMessage ?: e.javaClass.simpleName}")
@@ -751,7 +752,7 @@ object RealNetworkProbeEngine {
 
         // 2. Upload
         val appToNodeMbps = try {
-            SshEngine.measureUpload(node, targetBytes, timeoutMs, context, onProgress)
+            speed.measureUpload(node, targetBytes, timeoutMs, onProgress)
         } catch (e: Exception) {
             currentCoroutineContext().ensureActive()
             errors.add("Upload: ${e.localizedMessage ?: e.javaClass.simpleName}")

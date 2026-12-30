@@ -109,7 +109,7 @@ internal object OwnNodes {
             app.fleetStore.save()
             NodeData.remove(context, name)
         }
-        removed?.let { SshConnectionManager.disconnectNode(it, "custom_node_removed") }
+        removed?.let { app.ssh.disconnectNode(it, "custom_node_removed") }
         return app.fleetStore.load()
     }
 }

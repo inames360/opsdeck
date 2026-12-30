@@ -1,315 +1,182 @@
 package com.opsdeck.app.model
 
-import android.content.Context
-import com.jcraft.jsch.ChannelExec
-import com.jcraft.jsch.Session
 import java.io.IOException
 import java.io.InputStream
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 
-/**
- * Primary JSch `"exec"` runner extracted from [SshEngine] using blocking `Dispatchers.IO` stream reads
- * instead of `InputStream.available()` busy-polling loops.
- */
-internal object SshStreamExecutor {
+/** Runs commands on the servers of an [SshPool]: with one answer at the end, or line by line while they run. */
+internal class SshStreamExecutor(private val ssh: SshPool) {
     /**
      * Reading holds a thread until the command ends. These threads come on top of the ones of [Dispatchers.IO], so many
      * servers at once cannot leave the rest of the app without any.
      */
     private val readers = Dispatchers.IO.limitedParallelism(64)
 
-    internal const val MAX_EXEC_OUTPUT_CHARS = 2 * 1024 * 1024
-    internal const val MAX_STREAM_LINE_CHARS = 8192
-
-    internal fun readStreamBounded(
-        stream: InputStream,
-        maxChars: Int = MAX_EXEC_OUTPUT_CHARS,
-        isActiveCheck: () -> Boolean = { true },
-        onActivity: () -> Unit = {}
-    ): String {
-        val sb = StringBuilder()
-        val decoder = StreamingUtf8Decoder()
-        val buf = ByteArray(4096)
-        var truncated = false
-        try {
-            while (isActiveCheck()) {
-                val n = stream.read(buf, 0, buf.size)
-                if (n < 0) break
-                if (n > 0) {
-                    onActivity()
-                    // Read on to the end: JSch would otherwise wait for room and hold up every channel of the session
-                    if (truncated) continue
-                    val decoded = decoder.decode(buf, 0, n)
-                    val remaining = maxChars - sb.length
-                    if (remaining > 0) {
-                        if (decoded.length <= remaining) {
-                            sb.append(decoded)
-                        } else {
-                            sb.append(decoded, 0, remaining)
-                            truncated = true
-                        }
-                    } else {
-                        truncated = true
-                    }
-                }
-            }
-        } catch (e: IOException) {
-            if (isActiveCheck()) {
-                // Pipe closure on timeout/channel disconnect is expected; avoid swallowing while active only if closed
-                SafeLog.w("SshStreamExecutor", "readStreamToUtf8", e)
-            }
-        }
-        if (!truncated) {
-            val tail = decoder.flush()
-            val remaining = maxChars - sb.length
-            if (remaining > 0 && tail.isNotEmpty()) {
-                sb.append(tail, 0, minOf(tail.length, remaining))
-            }
-        } else {
-            sb.append("\n[Output truncated]")
-        }
-        return sb.toString()
-    }
-
-    private fun readStreamToUtf8(
-        stream: InputStream,
-        node: FleetNode,
-        scope: CoroutineScope
-    ): String = readStreamBounded(
-        stream = stream,
-        maxChars = MAX_EXEC_OUTPUT_CHARS,
-        isActiveCheck = { scope.isActive },
-        onActivity = { SshConnectionManager.recordActivity(node) }
-    )
-
-    suspend fun executeCommandTyped(
+    /**
+     * Never throws for a server that does not answer or a command that fails; the result says which. When the connection
+     * is lost, an [idempotent] command runs a second time, any other only if it had not started.
+     */
+    suspend fun run(
         node: FleetNode,
         command: String,
-        timeoutMs: Long = SshEngine.STRICT_TIMEOUT_MS.toLong(),
-        context: Context? = null,
+        timeoutMs: Long = SshPool.STRICT_TIMEOUT_MS.toLong(),
         idempotent: Boolean = false,
         trim: Boolean = true
-    ): SshResult = withContext(Dispatchers.IO) {
-        var deadSession: Session? = null
-        for (attempt in 0..1) {
-            val session = try {
-                SshEngine.getSession(node, context, replacing = deadSession)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                return@withContext e.asSshFailure("SSH login failed")
+    ): SshResult {
+        var unnamedFailure = "SSH login failed"
+        return try {
+            ssh.use<SshResult>(
+                node = node,
+                limitMs = timeoutMs,
+                onLimit = { SshResult.TimedOut("Command timed out after ${timeoutMs}ms") },
+                repeat = if (idempotent) SshRepeat.ALWAYS else SshRepeat.BEFORE_START
+            ) { lease ->
+                unnamedFailure = "SSH command failed"
+                runOn(lease, command, timeoutMs, trim)
             }
-
-            var shouldRetryDeadSession = false
-            val commandResult = withTimeoutOrNull(timeoutMs) {
-                var channel: ChannelExec? = null
-                var inStream: InputStream? = null
-                var errStream: InputStream? = null
-                var channelConnected = false
-                SshConnectionManager.acquireChannel(node)
-                try {
-                    SshConnectionManager.log("SSH_COMMAND", "${node.hostname}: ${CommandLogFingerprint.of(command)}")
-                    channel = session.openChannel("exec") as ChannelExec
-                    channel.setCommand("export PATH=\$PATH:/usr/local/bin:/usr/sbin:/sbin; $command")
-                    channel.inputStream = null
-                    val inS = channel.inputStream
-                    val errS = channel.errStream
-                    inStream = inS
-                    errStream = errS
-                    val connectTimeout = minOf(SshConnectionManager.channelOpenTimeoutMs(node), timeoutMs).toInt().coerceAtLeast(100)
-                    val openStartedNanos = System.nanoTime()
-                    channel.connect(connectTimeout)
-                    channelConnected = true
-                    SshEngine.recordChannelRoundTrip(
-                        node,
-                        kotlin.math.round((System.nanoTime() - openStartedNanos) / 1_000_000.0).toLong().coerceAtLeast(1L)
-                    )
-                    SshConnectionManager.recordActivity(node)
-
-                    val activeChannel: ChannelExec = channel
-                    val (rawStdout, rawStderr) = runWithCancelCleanup(
-                        onCancel = {
-                            // Timeout/cancel: unblock the blocked reads so withTimeoutOrNull can actually return
-                            runCatching { inS.close() }
-                            runCatching { errS.close() }
-                            SshEngine.ioCleanupScope.launch {
-                                runCatching { activeChannel.disconnect() }
-                            }
-                        }
-                    ) {
-                        val outDeferred = async(readers) { readStreamToUtf8(inS, node, this) }
-                        val errDeferred = async(readers) { readStreamToUtf8(errS, node, this) }
-                        outDeferred.await() to errDeferred.await()
-                    }
-                    // Allow JSch Session thread to deliver SSH_MSG_CHANNEL_REQUEST "exit-status" after EOF
-                    var settledMs = 0
-                    while (!channel.isClosed && settledMs < 1_000 && isActive) {
-                        delay(5)
-                        settledMs += 5
-                    }
-                    SshConnectionManager.recordActivity(node)
-                    val stdout = if (trim) rawStdout.trim() else rawStdout
-                    val stderr = if (trim) rawStderr.trim() else rawStderr
-                    val exitCode = channel.exitStatus
-                    SshResult.Output(stdout, stderr, exitCode)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    if (attempt == 0 && (!channelConnected || idempotent) && (!session.isConnected || SshEngine.isDeadSessionError(e))) {
-                        shouldRetryDeadSession = true
-                        null
-                    } else {
-                        e.asSshFailure("SSH command failed")
-                    }
-                } finally {
-                    SshConnectionManager.releaseChannel(node)
-                    try { inStream?.close() } catch (e: Exception) { SafeLog.w("SshEngine", "catch", e) }
-                    try { errStream?.close() } catch (e: Exception) { SafeLog.w("SshEngine", "catch", e) }
-                    try { channel?.disconnect() } catch (e: Exception) { SafeLog.w("SshEngine", "catch", e) }
-                }
-            }
-
-            if (shouldRetryDeadSession) {
-                SshConnectionManager.log("SSH_RETRY", "${SshConnectionManager.keyFor(node)} command once after dead session")
-                deadSession = session
-                continue
-            }
-
-            if (commandResult == null) {
-                return@withContext SshResult.TimedOut("Command timed out after ${timeoutMs}ms")
-            }
-
-            return@withContext commandResult
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            e.asSshFailure(unnamedFailure)
         }
-        SshResult.Failed("SSH command failed after reconnect retry")
     }
 
-    suspend fun streamCommandOutput(
-        node: FleetNode,
-        command: String,
-        context: Context? = null,
-        onLine: (String) -> Unit
-    ) = withContext(Dispatchers.IO) {
+    private suspend fun runOn(lease: SshLease, command: String, timeoutMs: Long, trim: Boolean): SshResult = coroutineScope {
+        ssh.log("SSH_COMMAND", "${lease.node.hostname}: ${CommandLogFingerprint.of(command)}")
+        val channel = lease.openExec(PATH_PREFIX + command)
+        channel.inputStream = null
+        val output = lease.closeAtEnd(channel.inputStream)
+        val errors = lease.closeAtEnd(channel.errStream)
+        val openStartedNanos = System.nanoTime()
+        lease.connect(channel, minOf(lease.openTimeoutMs.toLong(), timeoutMs).toInt().coerceAtLeast(100))
+        ssh.roundTrips.record(lease.node, Math.round((System.nanoTime() - openStartedNanos) / 1_000_000.0).coerceAtLeast(1L))
+
+        val allOutput = async(readers) { readStreamBounded(output, isActiveCheck = { isActive }, onActivity = lease::sawTraffic) }
+        val allErrors = async(readers) { readStreamBounded(errors, isActiveCheck = { isActive }, onActivity = lease::sawTraffic) }
+        val stdout = allOutput.await()
+        val stderr = allErrors.await()
+        // The exit status comes after the end of the output
+        var settledMs = 0
+        while (!channel.isClosed && settledMs < 1_000) {
+            delay(5)
+            settledMs += 5
+        }
+        SshResult.Output(if (trim) stdout.trim() else stdout, if (trim) stderr.trim() else stderr, channel.exitStatus)
+    }
+
+    /** Gives each line to [onLine] on the main thread until the command ends or the caller is cancelled. */
+    suspend fun stream(node: FleetNode, command: String, onLine: (String) -> Unit) {
         try {
-            SshEngine.withSessionRetry(node, context) { session ->
-                SshConnectionManager.acquireChannel(node)
-                var channel: ChannelExec? = null
-                var inStream: InputStream? = null
-                var errStream: InputStream? = null
-                try {
-                    val execChannel = (session.openChannel("exec") as ChannelExec).also { ch ->
-                        ch.setPty(true)
-                        ch.setCommand("export PATH=\$PATH:/usr/local/bin:/usr/sbin:/sbin; $command")
-                    }
-                    channel = execChannel
-                    val inS = execChannel.inputStream
-                    val errS = execChannel.errStream
-                    inStream = inS
-                    errStream = errS
-                    execChannel.connect(SshConnectionManager.channelOpenTimeoutMs(node).toInt())
-                    runWithCancelCleanup(
-                        onCancel = {
-                            // Closing a quiet log stream must not leave reads blocked and the channel leaked
-                            runCatching { inS.close() }
-                            runCatching { errS.close() }
-                            SshEngine.ioCleanupScope.launch {
-                                runCatching { execChannel.disconnect() }
-                            }
-                        }
-                    ) {
-                        val outJob = async(readers) {
-                            val buf = ByteArray(4096)
-                            val decoder = StreamingUtf8Decoder()
-                            var remainder = ""
-                            while (isActive) {
-                                val n = try { inS.read(buf, 0, buf.size) } catch (_: IOException) { -1 }
-                                if (n < 0) break
-                                if (n > 0) {
-                                    SshConnectionManager.recordActivity(node)
-                                    val chunk = remainder + decoder.decode(buf, 0, n)
-                                    val lines = chunk.split("\n")
-                                    if (lines.size > 1) {
-                                        val readyLines = lines.subList(0, lines.size - 1).map { it.trimEnd('\r') }
-                                        withContext(Dispatchers.Main) {
-                                            readyLines.forEach { clean -> onLine(clean) }
-                                        }
-                                        remainder = lines.last()
-                                    } else if (chunk.length >= MAX_STREAM_LINE_CHARS) {
-                                        val flushed = chunk.take(MAX_STREAM_LINE_CHARS).trimEnd('\r')
-                                        withContext(Dispatchers.Main) { onLine(flushed) }
-                                        remainder = chunk.substring(MAX_STREAM_LINE_CHARS)
-                                    } else {
-                                        remainder = chunk
-                                    }
-                                }
-                            }
-                            val tail = remainder + decoder.flush()
-                            if (tail.isNotBlank()) {
-                                val cleanTail = tail.trimEnd('\r', '\n')
-                                if (cleanTail.isNotBlank()) {
-                                    withContext(Dispatchers.Main) { onLine(cleanTail) }
-                                }
-                            }
-                        }
-                        val errJob = async(readers) {
-                            val buf = ByteArray(4096)
-                            val decoder = StreamingUtf8Decoder()
-                            var remainder = ""
-                            while (isActive) {
-                                val n = try { errS.read(buf, 0, buf.size) } catch (_: IOException) { -1 }
-                                if (n < 0) break
-                                if (n > 0) {
-                                    SshConnectionManager.recordActivity(node)
-                                    val chunk = remainder + decoder.decode(buf, 0, n)
-                                    val lines = chunk.split("\n")
-                                    if (lines.size > 1) {
-                                        val ready = lines.subList(0, lines.size - 1).map { it.trimEnd('\r') }.filter { it.isNotBlank() }
-                                        if (ready.isNotEmpty()) {
-                                            withContext(Dispatchers.Main) {
-                                                ready.forEach { clean -> onLine("[STDERR] $clean") }
-                                            }
-                                        }
-                                        remainder = lines.last()
-                                    } else if (chunk.length >= MAX_STREAM_LINE_CHARS) {
-                                        val flushed = chunk.take(MAX_STREAM_LINE_CHARS).trim()
-                                        if (flushed.isNotEmpty()) {
-                                            withContext(Dispatchers.Main) { onLine("[STDERR] $flushed") }
-                                        }
-                                        remainder = chunk.substring(MAX_STREAM_LINE_CHARS)
-                                    } else {
-                                        remainder = chunk
-                                    }
-                                }
-                            }
-                            val tail = (remainder + decoder.flush()).trim()
-                            if (tail.isNotEmpty()) {
-                                withContext(Dispatchers.Main) { onLine("[STDERR] $tail") }
-                            }
-                        }
-                        outJob.await()
-                        errJob.await()
-                    }
-                } finally {
-                    SshConnectionManager.releaseChannel(node)
-                    try { inStream?.close() } catch (e: Exception) { SafeLog.w("SshEngine", "catch", e) }
-                    try { errStream?.close() } catch (e: Exception) { SafeLog.w("SshEngine", "catch", e) }
-                    try { channel?.disconnect() } catch (e: Exception) { SafeLog.w("SshEngine", "catch", e) }
+            ssh.use(node, repeat = SshRepeat.ALWAYS) { lease ->
+                val channel = lease.openExec(PATH_PREFIX + command)
+                channel.setPty(true)
+                val output = lease.closeAtEnd(channel.inputStream)
+                val errors = lease.closeAtEnd(channel.errStream)
+                lease.connect(channel, SshLease.BUSY_OPEN_MS)
+                coroutineScope {
+                    launch(readers) { passLines(output, lease, isError = false, onLine) }
+                    launch(readers) { passLines(errors, lease, isError = true, onLine) }
                 }
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            withContext(Dispatchers.Main) {
-                onLine("[STREAM ERROR: ${e.localizedMessage ?: "Disconnected"}]")
+            withContext(Dispatchers.Main) { onLine("[STREAM ERROR: ${e.localizedMessage ?: "Disconnected"}]") }
+        }
+    }
+
+    private suspend fun passLines(input: InputStream, lease: SshLease, isError: Boolean, onLine: (String) -> Unit) {
+        val buffer = ByteArray(4096)
+        val decoder = StreamingUtf8Decoder()
+        var rest = ""
+        while (currentCoroutineContext().isActive) {
+            val count = try { input.read(buffer, 0, buffer.size) } catch (_: IOException) { -1 }
+            if (count < 0) break
+            if (count == 0) continue
+            lease.sawTraffic()
+            val text = rest + decoder.decode(buffer, 0, count)
+            val lines = text.split("\n")
+            if (lines.size > 1) {
+                pass(lines.dropLast(1).map { it.trimEnd('\r') }, isError, onLine)
+                rest = lines.last()
+            } else if (text.length >= MAX_STREAM_LINE_CHARS) {
+                val part = text.take(MAX_STREAM_LINE_CHARS)
+                pass(listOf(if (isError) part.trim() else part.trimEnd('\r')), isError, onLine)
+                rest = text.substring(MAX_STREAM_LINE_CHARS)
+            } else {
+                rest = text
             }
+        }
+        val tail = rest + decoder.flush()
+        if (tail.isNotBlank()) pass(listOf(if (isError) tail.trim() else tail.trimEnd('\r', '\n')), isError, onLine)
+    }
+
+    private suspend fun pass(lines: List<String>, isError: Boolean, onLine: (String) -> Unit) {
+        val shown = if (isError) lines.filter { it.isNotBlank() }.map { "[STDERR] $it" } else lines
+        if (shown.isNotEmpty()) withContext(Dispatchers.Main) { shown.forEach(onLine) }
+    }
+
+    companion object {
+        private const val PATH_PREFIX = "export PATH=\$PATH:/usr/local/bin:/usr/sbin:/sbin; "
+        internal const val MAX_EXEC_OUTPUT_CHARS = 2 * 1024 * 1024
+        internal const val MAX_STREAM_LINE_CHARS = 8192
+
+        internal fun readStreamBounded(
+            stream: InputStream,
+            maxChars: Int = MAX_EXEC_OUTPUT_CHARS,
+            isActiveCheck: () -> Boolean = { true },
+            onActivity: () -> Unit = {}
+        ): String {
+            val sb = StringBuilder()
+            val decoder = StreamingUtf8Decoder()
+            val buf = ByteArray(4096)
+            var truncated = false
+            try {
+                while (isActiveCheck()) {
+                    val n = stream.read(buf, 0, buf.size)
+                    if (n < 0) break
+                    if (n > 0) {
+                        onActivity()
+                        // Read on to the end: JSch would otherwise wait for room and hold up every channel of the session
+                        if (truncated) continue
+                        val decoded = decoder.decode(buf, 0, n)
+                        val remaining = maxChars - sb.length
+                        if (remaining > 0) {
+                            if (decoded.length <= remaining) {
+                                sb.append(decoded)
+                            } else {
+                                sb.append(decoded, 0, remaining)
+                                truncated = true
+                            }
+                        } else {
+                            truncated = true
+                        }
+                    }
+                }
+            } catch (e: IOException) {
+                if (isActiveCheck()) {
+                    // Pipe closure on timeout/channel disconnect is expected; avoid swallowing while active only if closed
+                    SafeLog.w("SshStreamExecutor", "readStreamToUtf8", e)
+                }
+            }
+            if (!truncated) {
+                val tail = decoder.flush()
+                val remaining = maxChars - sb.length
+                if (remaining > 0 && tail.isNotEmpty()) {
+                    sb.append(tail, 0, minOf(tail.length, remaining))
+                }
+            } else {
+                sb.append("\n[Output truncated]")
+            }
+            return sb.toString()
         }
     }
 }

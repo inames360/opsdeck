@@ -30,7 +30,7 @@ class ShellReconnectTest {
         isInForeground = foreground,
         isStopped = stop.isSet,
         maxAttempts = 5,
-        pauseMs = SshInteractiveShellController::reconnectBackoffMs,
+        pauseMs = SshInteractiveShellController.Companion::reconnectBackoffMs,
         tell = { step ->
             steps += when (step) {
                 is ShellStep.WaitsForNetwork -> "wait"

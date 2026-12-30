@@ -1,8 +1,10 @@
 package com.opsdeck.app
 
+import com.jcraft.jsch.JSch
 import com.opsdeck.app.model.FleetNode
-import com.opsdeck.app.model.SshConnectionManager
+import com.opsdeck.app.model.SshPool
 import com.opsdeck.app.ui.components.SftpPathHelper
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -33,9 +35,14 @@ class Pre36ConcurrencyAndSftpReliabilityTest {
             sshPort = 22
         )
         // Acquire + release must be balanced and non-negative even if release is called extra times
-        SshConnectionManager.acquireChannel(node)
-        SshConnectionManager.releaseChannel(node)
-        SshConnectionManager.releaseChannel(node)
-        assertEquals(0, SshConnectionManager.evictIdleSessions(maxIdleMs = 1L))
+        val pool = SshPool()
+        pool.identity.configure("", "example", "")
+        pool.sessions.testAcquireInterceptor = { _, _ -> JSch().getSession("ops", node.publicIp, 22) }
+        val lease = runBlocking { pool.hold(node) }
+        assertEquals(1, pool.sessions.usesOf(node))
+        lease.release()
+        lease.release()
+        assertEquals(0, pool.sessions.usesOf(node))
+        assertEquals(0, pool.sessions.evictIdleSessions(maxIdleMs = 1L))
     }
 }

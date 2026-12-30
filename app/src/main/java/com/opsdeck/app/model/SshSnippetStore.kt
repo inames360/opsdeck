@@ -175,16 +175,12 @@ object SshSnippetStore {
         nodes: List<FleetNode>,
         snippet: SshSnippet
     ): List<SnippetNodeRunResult> = coroutineScope {
+        val commands = AppContainer.get(context).ssh.commands
         val gate = Semaphore(SERVERS_AT_ONCE)
         nodes.map { node ->
             async {
                 val res = gate.withPermit {
-                    SshEngine.executeCommandTyped(
-                        node = node,
-                        command = snippet.command,
-                        timeoutMs = SNIPPET_TIMEOUT_MS,
-                        context = context
-                    )
+                    commands.run(node, snippet.command, SNIPPET_TIMEOUT_MS)
                 }
                 val body = buildString {
                     if (res.stdout.isNotBlank()) append(res.stdout.trim())

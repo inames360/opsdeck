@@ -5,7 +5,6 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.work.WorkManager
 import androidx.work.testing.WorkManagerTestInitHelper
 import com.opsdeck.app.model.AppContainer
-import com.opsdeck.app.model.SshConnectionManager
 import com.opsdeck.app.vpn.PerAppProxyMode
 import com.opsdeck.app.vpn.VpnRoutingMode
 import com.opsdeck.app.vpn.VpnServerSwitchRule
@@ -48,13 +47,14 @@ class Rc4ConfigImportTest {
 
     @Test
     fun `UI-only and VPN-only imports keep SSH sessions, SSH imports reset them`() {
-        val before = SshConnectionManager.generation
+        val pool = AppContainer.get(ctx).ssh
+        val before = pool.sessions.generation
         import(doc(""""ui": { "version": 1, "data": { "themeMode": "DARK", "liveRefreshSeconds": 60, "terminalFontSizeSp": 15 } }"""))
         import(doc(""""vpn": { "version": 1, "data": { "settings": { "lowPowerBatteryMode": true } } }"""))
-        assertEquals("non-SSH imports must not tear down SSH sessions", before, SshConnectionManager.generation)
+        assertEquals("non-SSH imports must not tear down SSH sessions", before, pool.sessions.generation)
 
         import(doc(""""ssh.settings": { "version": 1, "data": { "routingMode": "dual", "idleTimeoutMinutes": 30 } }"""))
-        assertNotEquals("SSH settings import resets sessions", before, SshConnectionManager.generation)
+        assertNotEquals("SSH settings import resets sessions", before, pool.sessions.generation)
     }
 
     @Test

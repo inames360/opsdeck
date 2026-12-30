@@ -3,14 +3,14 @@ package com.opsdeck.app
 import com.opsdeck.app.model.FleetNode
 import com.opsdeck.app.model.NodeProbeScriptBuilder
 import com.opsdeck.app.model.SshCredentialResolver
-import com.opsdeck.app.model.SshEngine
+import com.opsdeck.app.model.SshRoundTrips
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
  * Pure-JVM regression tests for Cycle 1 (1.0.0-pre.33) memory & unbounded-growth bounds:
  * - [NodeProbeScriptBuilder.lastCounters] stays <= MAX_CACHED_HOSTS
- * - [SshEngine.channelRoundTripMs] stays <= MAX_RTT_ENTRIES
+ * - [SshRoundTrips] stays <= MAX_ENTRIES
  * - [SshCredentialResolver.adHocPasswords] stays <= MAX_AD_HOC_PASSWORDS
  */
 class Pre33MemoryAndResourceBoundsTest {
@@ -40,25 +40,21 @@ class Pre33MemoryAndResourceBoundsTest {
 
     @Test
     fun sshEngine_roundTripCache_staysBoundedAcrossManyHosts() {
-        SshEngine.clearRoundTripCache()
-        try {
-            for (i in 1..90) {
-                val node = FleetNode(
-                    hostname = "edge-rtt-$i",
-                    publicIp = "203.0.113.${(i % 250) + 1}",
-                    tailscaleIp = "100.64.0.${(i % 250) + 1}",
-                    sshUser = "ops",
-                    sshPort = 22
-                )
-                SshEngine.recordChannelRoundTrip(node, i.toLong())
-            }
-            assertTrue(
-                "SshEngine RTT cache must stay <= ${SshEngine.MAX_RTT_ENTRIES}",
-                SshEngine.roundTripCacheSize() <= SshEngine.MAX_RTT_ENTRIES
+        val roundTrips = SshRoundTrips()
+        for (i in 1..90) {
+            val node = FleetNode(
+                hostname = "edge-rtt-$i",
+                publicIp = "203.0.113.${(i % 250) + 1}",
+                tailscaleIp = "100.64.0.${(i % 250) + 1}",
+                sshUser = "ops",
+                sshPort = 22
             )
-        } finally {
-            SshEngine.clearRoundTripCache()
+            roundTrips.record(node, i.toLong())
         }
+        assertTrue(
+            "The RTT cache must stay <= ${SshRoundTrips.MAX_ENTRIES}",
+            roundTrips.size <= SshRoundTrips.MAX_ENTRIES
+        )
     }
 
     @Test

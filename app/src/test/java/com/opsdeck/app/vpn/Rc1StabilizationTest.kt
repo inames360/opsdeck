@@ -7,8 +7,8 @@ import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import com.opsdeck.app.model.HttpTransport
 import com.opsdeck.app.model.LogRedactor
-import com.opsdeck.app.model.SshEngine
 import com.opsdeck.app.model.TerminalTabLayoutStore
+import com.opsdeck.app.model.TerminalTabs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -135,7 +135,7 @@ class Rc1StabilizationTest {
         val layout = TerminalTabLayoutStore.Layout(
             activeId = "tab-3",
             tabs = listOf(
-                TerminalTabLayoutStore.SavedTab(SshEngine.DEFAULT_SHELL_SESSION_ID, "node-a", true),
+                TerminalTabLayoutStore.SavedTab(TerminalTabs.DEFAULT_SHELL_SESSION_ID, "node-a", true),
                 TerminalTabLayoutStore.SavedTab("tab-3", "lab.example.net", false)
             )
         )
@@ -147,7 +147,7 @@ class Rc1StabilizationTest {
             tabs = (2..9).map { TerminalTabLayoutStore.SavedTab("tab-$it", null, false) }
         )
         val decoded = TerminalTabLayoutStore.decode(TerminalTabLayoutStore.encode(tooMany))!!
-        assertEquals(SshEngine.MAX_TERMINAL_TABS, decoded.tabs.size)
+        assertEquals(TerminalTabs.MAX_TERMINAL_TABS, decoded.tabs.size)
         assertEquals(decoded.tabs.first().id, decoded.activeId)
     }
 

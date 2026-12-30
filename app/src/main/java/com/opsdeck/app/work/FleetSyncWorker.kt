@@ -19,7 +19,6 @@ import com.opsdeck.app.model.FleetHealthMonitor
 import com.opsdeck.app.model.FleetMetricsHistory
 import com.opsdeck.app.model.IncidentTriageEngine
 import com.opsdeck.app.model.OutagePolicy
-import com.opsdeck.app.model.SshEngine
 import java.io.IOException
 import java.net.SocketTimeoutException
 import java.util.concurrent.atomic.AtomicInteger
@@ -58,7 +57,8 @@ class FleetSyncWorker(
             doWorkLocked(isManual = isManual)
         } finally {
             // Nobody is looking at the app: an idle session would keep waking the radio with keepalives
-            if (!com.opsdeck.app.model.SshEngine.isAppInForeground) com.opsdeck.app.model.SshConnectionManager.disconnectIdleBackgroundSessions("worker_done")
+            val ssh = com.opsdeck.app.model.AppContainer.get(applicationContext).ssh
+            if (!ssh.isAppInForeground) ssh.sessions.disconnectIdleBackgroundSessions("worker_done")
             runLock.unlock()
         }
     }
@@ -101,7 +101,7 @@ class FleetSyncWorker(
                 prefs.routingMode.ifBlank { requestedMode }
             )
             com.opsdeck.app.model.SshRuntimeContext.ensureInitialized(applicationContext, workerRoutingMode)
-            SshEngine.loadIdentity(applicationContext)
+            com.opsdeck.app.model.AppContainer.get(applicationContext).ssh.loadIdentity()
 
             // Without any SSH credential every node would look "offline": skip instead of raising false outage alerts
             val hasGlobalCredentials = prefs.sshPrivateKey.isNotBlank() || prefs.sshPassword.isNotEmpty()

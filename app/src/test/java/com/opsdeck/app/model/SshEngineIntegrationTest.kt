@@ -48,6 +48,7 @@ class SshEngineIntegrationTest {
     @get:Rule
     val temporaryFolder = TemporaryFolder()
 
+    private val pool = SshPool()
     private lateinit var server: SshServer
     private lateinit var node: FleetNode
     private val commands = CopyOnWriteArrayList<String>()
@@ -72,8 +73,7 @@ class SshEngineIntegrationTest {
     @Before
     fun startServer() {
         Dispatchers.setMain(UnconfinedTestDispatcher())
-        SshConnectionManager.resetTestHooks()
-        SshConnectionManager.setIdleTimeoutMinutes(SshConnectionManager.DEFAULT_IDLE_TIMEOUT_MINUTES)
+        SshEngine.setForTests(pool)
         stagedTempFiles.clear()
         agedOrphanFiles.clear()
         killOnNextSudoCp = false
@@ -142,15 +142,15 @@ class SshEngineIntegrationTest {
             sshUser = "test-user",
             sshPort = server.port
         )
-        SshEngine.appContext = null
-        SshEngine.routingMode = "dual"
-        SshEngine.configureCredentials(privateKey, "", "")
+        SshRuntimeContext.appContext = null
+        SshRuntimeContext.routingMode = "dual"
+        pool.identity.configure(privateKey, "", "")
     }
 
     @After
     fun stopServer() {
-        SshConnectionManager.setIdleTimeoutMinutes(SshConnectionManager.DEFAULT_IDLE_TIMEOUT_MINUTES)
-        SshEngine.configureCredentials("", "", "")
+        SshEngine.setForTests(null)
+        pool.disconnectAll("test_over")
         server.activeSessions.toList().forEach { it.close(false).await(5_000) }
         server.stop(false)
         Dispatchers.resetMain()
@@ -158,7 +158,7 @@ class SshEngineIntegrationTest {
 
     /** What the app shows of the answer. */
     private suspend fun textOf(node: FleetNode, command: String, timeoutMs: Long = 3_000L): String =
-        SshEngine.executeCommandTyped(node, command, timeoutMs).asText()
+        pool.commands.run(node, command, timeoutMs).asText()
 
     @Test
     fun `real Ed25519 SSH login works without opening Config again`() = runBlocking {
@@ -170,9 +170,9 @@ class SshEngineIntegrationTest {
         val secretCommand = "echo connected; export DB_PASSWORD=rc4-inline-secret-77"
         assertEquals("connected", textOf(node, secretCommand))
         val payload = "{\"apiKey\":\"rc4-file-secret-payload-0042\"}"
-        assertTrue(SshEngine.writeFile(node, "/etc/xray/config.json", payload))
+        assertTrue(pool.files.writeFile(node, "/etc/xray/config.json", payload).isSuccess)
         val b64 = java.util.Base64.getEncoder().encodeToString(payload.toByteArray())
-        val events = SshConnectionManager.recentEvents()
+        val events = pool.sessions.events.recent()
         val commandEvents = events.filter { it.contains("SSH_COMMAND") }
         assertTrue("commands are still logged as fingerprints", commandEvents.any { it.contains("len=${secretCommand.length}") })
         events.forEach { line ->
@@ -205,7 +205,7 @@ class SshEngineIntegrationTest {
     @Test
     fun `actual node to app benchmark transfers the requested five MB`() = runBlocking {
         var progress = 0f
-        val speed = SshEngine.measureDownload(node, 5_000_000, onProgress = { progress = it })
+        val speed = pool.speed.measureDownload(node, 5_000_000, onProgress = { progress = it })
         assertTrue(speed.isFinite() && speed > 0)
         assertTrue(progress > 0)
         assertTrue(commands.any { it.contains("dd if=/dev/zero bs=1000000 count=5") })
@@ -216,22 +216,22 @@ class SshEngineIntegrationTest {
     fun `truncated SSH payload is rejected`() = runBlocking {
         truncateDownload = true
         val error = org.junit.Assert.assertThrows(IllegalStateException::class.java) {
-            runBlocking { SshEngine.measureDownload(node, 100_000_000) }
+            runBlocking { pool.speed.measureDownload(node, 100_000_000) }
         }
         assertTrue(error.message.orEmpty().contains("5000000 of 100000000 bytes"))
     }
 
     @Test
     fun `WiFi benchmark transfers the full one hundred MB`() = runBlocking {
-        val speed = SshEngine.measureDownload(node, 100_000_000)
+        val speed = pool.speed.measureDownload(node, 100_000_000)
         assertTrue(speed.isFinite() && speed > 0)
         assertTrue(commands.any { it.contains("count=100") })
     }
 
     @Test
     fun `clearing credentials does not reuse a previous authenticated session`() = runBlocking {
-        val session = SshEngine.getSession(node)
-        SshEngine.configureCredentials("", "", "")
+        val session = pool.sessionOf(node)
+        pool.identity.configure("", "", "")
         assertFalse(session.isConnected)
         assertTrue(textOf(node, "echo connected").contains("No SSH key or password"))
     }
@@ -249,7 +249,7 @@ class SshEngineIntegrationTest {
         val connected = CompletableDeferred<Unit>()
         val disconnected = CompletableDeferred<Unit>()
         val task = launch {
-            SshEngine.startInteractiveShell(
+            pool.shells.start(
                 node,
                 onStateChange = { if (it) connected.complete(Unit) else disconnected.complete(Unit) },
                 onOutput = {}
@@ -262,17 +262,17 @@ class SshEngineIntegrationTest {
 
     @Test
     fun `credential changes invalidate authenticated sessions`() = runBlocking {
-        val first = SshEngine.getSession(node)
-        SshEngine.configureCredentials(privateKey, "unused-password", "")
+        val first = pool.sessionOf(node)
+        pool.identity.configure(privateKey, "unused-password", "")
         assertFalse(first.isConnected)
-        val second = SshEngine.getSession(node)
+        val second = pool.sessionOf(node)
         assertNotSame(first, second)
         assertTrue(second.isConnected)
     }
 
     @Test
     fun `changing the SSH username cannot reuse another users authenticated session`() = runBlocking {
-        val first = SshEngine.getSession(node)
+        val first = pool.sessionOf(node)
         val result = textOf(node.copy(sshUser = "wrong-user"), "echo connected")
         assertTrue(result.startsWith("ERROR: SSH login failed for wrong-user@"))
         assertTrue(first.isConnected)
@@ -291,7 +291,7 @@ class SshEngineIntegrationTest {
         }.awaitAll()
         assertTrue(results.all { it == "connected" })
         assertEquals(1, sessionsCreated.get())
-        assertTrue(SshConnectionManager.recentEvents().any { it.contains("SSH_REUSE_EXISTING_SESSION") })
+        assertTrue(pool.sessions.events.recent().any { it.contains("SSH_REUSE_EXISTING_SESSION") })
     }
 
     @Test
@@ -302,7 +302,7 @@ class SshEngineIntegrationTest {
             assertTrue(textOf(wrongUser, "echo connected").contains("retries paused"))
         }
         assertEquals(1, sessionsCreated.get())
-        assertEquals(SshConnectionState.AUTH_LOCKED, SshEngine.connectionStatus(wrongUser)?.state)
+        assertEquals(SshConnectionState.AUTH_LOCKED, pool.connectionStatus(wrongUser)?.state)
     }
 
     @Test
@@ -310,7 +310,7 @@ class SshEngineIntegrationTest {
         val wrongUser = node.copy(sshUser = "wrong-user", tailscaleIp = "127.0.0.1", publicIp = "localhost")
         textOf(wrongUser, "echo connected")
         val key = SshConnectionManager.keyFor(wrongUser)
-        assertEquals(1, SshConnectionManager.recentEvents().count { it.contains("SSH_CONNECT_FAILED $key ") })
+        assertEquals(1, pool.sessions.events.recent().count { it.contains("SSH_CONNECT_FAILED $key ") })
         assertEquals(1, sessionsCreated.get())
     }
 
@@ -322,16 +322,16 @@ class SshEngineIntegrationTest {
 
     @Test
     fun `a rejected key and password cost at most one password attempt`() = runBlocking {
-        SshEngine.configureCredentials(privateKey, "wrong-password", "")
+        pool.identity.configure(privateKey, "wrong-password", "")
         repeat(3) { textOf(node.copy(sshUser = "wrong-user"), "echo connected") }
         assertEquals(1, passwordAttempts.get())
     }
 
     @Test
     fun `callers holding the same dead session reconnect once between them`() = runBlocking {
-        val stale = SshEngine.getSession(node)
-        val fresh = SshEngine.getSession(node, replacing = stale)
-        val again = SshEngine.getSession(node, replacing = stale)
+        val stale = pool.sessionOf(node)
+        val fresh = pool.sessionOf(node, replacing = stale)
+        val again = pool.sessionOf(node, replacing = stale)
         assertSame(fresh, again)
         assertFalse(stale.isConnected)
         assertEquals(2, sessionsCreated.get())
@@ -339,7 +339,7 @@ class SshEngineIntegrationTest {
 
     @Test
     fun `a server-side disconnect is replaced by one new login`() = runBlocking {
-        val first = SshEngine.getSession(node)
+        val first = pool.sessionOf(node)
         server.activeSessions.toList().forEach { it.close(false).await(5_000) }
         withTimeout(5_000) { while (first.isConnected) delay(20) }
         val results = (1..4).map {
@@ -351,10 +351,10 @@ class SshEngineIntegrationTest {
 
     @Test
     fun `reconnect loops are capped by the login budget`() = runBlocking {
-        var session = SshEngine.getSession(node)
-        repeat(4) { session = SshEngine.getSession(node, replacing = session) }
+        var session = pool.sessionOf(node)
+        repeat(4) { session = pool.sessionOf(node, replacing = session) }
         val error = org.junit.Assert.assertThrows(SshLoginException::class.java) {
-            runBlocking { SshEngine.getSession(node, replacing = session) }
+            runBlocking { pool.sessionOf(node, replacing = session) }
         }
         assertTrue(error.message.orEmpty().contains("paused"))
         assertTrue(error.failure is SshResult.LoginPaused)
@@ -367,33 +367,33 @@ class SshEngineIntegrationTest {
             assertEquals("connected", textOf(node, "echo connected"))
         }
         assertEquals(1, sessionsCreated.get())
-        val status = SshEngine.connectionStatus(node)
+        val status = pool.connectionStatus(node)
         assertEquals(SshConnectionState.CONNECTED, status?.state)
         assertEquals(99, status?.reuseCount)
-        assertTrue(SshConnectionManager.poolSummary().statusLabel.startsWith("SSH Reusing Session"))
+        assertTrue(pool.sessions.poolSummary().statusLabel.startsWith("SSH Reusing Session"))
     }
 
     @Test
     fun `idle session monitor disconnects sessions after inactivity timeout`() = runBlocking {
-        val session = SshEngine.getSession(node)
+        val session = pool.sessionOf(node)
         assertTrue(session.isConnected)
-        assertEquals(1, SshConnectionManager.poolSummary().connectedSessions)
+        assertEquals(1, pool.sessions.poolSummary().connectedSessions)
 
         // Simulate 30 minutes of inactivity advancing past the configured timeout
         val thirtyMinMs = 30 * 60_000L
-        val evicted = SshConnectionManager.evictIdleSessions(
+        val evicted = pool.sessions.evictIdleSessions(
             maxIdleMs = thirtyMinMs,
             nowNanos = System.nanoTime() + (thirtyMinMs + 1_000L) * 1_000_000L
         )
         assertEquals(1, evicted)
         assertFalse(session.isConnected)
-        assertEquals("SSH Disconnected", SshConnectionManager.poolSummary().statusLabel)
+        assertEquals("SSH Disconnected", pool.sessions.poolSummary().statusLabel)
     }
 
     @Test
     fun `refreshNodeTelemetry does not open out-of-pool sockets when host is throttled in backoff`() = runBlocking {
-        var session = SshEngine.getSession(node)
-        repeat(4) { session = SshEngine.getSession(node, replacing = session) }
+        var session = pool.sessionOf(node)
+        repeat(4) { session = pool.sessionOf(node, replacing = session) }
         session.disconnect()
         assertEquals(5, sessionsCreated.get())
 
@@ -405,11 +405,11 @@ class SshEngineIntegrationTest {
 
     @Test
     fun `nextIdleCheckDelayMs computes exact wakeup window for background session eviction`() = runBlocking {
-        val session = SshEngine.getSession(node)
+        val session = pool.sessionOf(node)
         assertTrue(session.isConnected)
         val thirtyMinMs = 30 * 60_000L
         // When 29m 55s have elapsed, nextIdleCheckDelayMs schedules a 5s wakeup instead of 30s
-        val delayMs = SshConnectionManager.nextIdleCheckDelayMs(
+        val delayMs = pool.sessions.nextIdleCheckDelayMs(
             maxIdleMs = thirtyMinMs,
             nowNanos = System.nanoTime() + (thirtyMinMs - 5_000L) * 1_000_000L
         )
@@ -418,23 +418,23 @@ class SshEngineIntegrationTest {
 
     @Test
     fun `evictIdleSessions never disconnects a session with an open shell or active transfer`() = runBlocking {
-        val session = SshEngine.getSession(node)
-        SshConnectionManager.acquireChannel(node)
+        val lease = pool.hold(node)
+        val session = lease.session
         try {
             val thirtyMinMs = 30 * 60_000L
-            val evictedWhileActive = SshConnectionManager.evictIdleSessions(
+            val evictedWhileActive = pool.sessions.evictIdleSessions(
                 maxIdleMs = thirtyMinMs,
                 nowNanos = System.nanoTime() + (thirtyMinMs + 60_000L) * 1_000_000L
             )
             assertEquals(0, evictedWhileActive)
             assertTrue(session.isConnected)
         } finally {
-            SshConnectionManager.releaseChannel(node)
+            lease.release()
         }
 
         // Once the active channel is closed, advancing past the idle window evicts the session cleanly
         val thirtyMinMs = 30 * 60_000L
-        val evictedAfterRelease = SshConnectionManager.evictIdleSessions(
+        val evictedAfterRelease = pool.sessions.evictIdleSessions(
             maxIdleMs = thirtyMinMs,
             nowNanos = System.nanoTime() + (thirtyMinMs + 60_000L) * 1_000_000L
         )
@@ -444,13 +444,15 @@ class SshEngineIntegrationTest {
 
     @Test
     fun `open interactive shell with zero IO is evicted at timeout while active shell traffic prevents eviction`() = runBlocking {
-        val session = SshEngine.getSession(node)
+        val lease = pool.hold(node)
+        val session = lease.session
         assertTrue(session.isConnected)
         val thirtyMinMs = 30 * 60_000L
 
-        // Simulate shell byte traffic updating recordActivity 5 minutes before the 30-minute check
-        SshConnectionManager.recordActivity(node)
-        val notEvictedWhenActive = SshConnectionManager.evictIdleSessions(
+        // Simulate shell byte traffic 5 minutes before the 30-minute check
+        lease.sawTraffic()
+        lease.release()
+        val notEvictedWhenActive = pool.sessions.evictIdleSessions(
             maxIdleMs = thirtyMinMs,
             nowNanos = System.nanoTime() + (thirtyMinMs - 5 * 60_000L) * 1_000_000L
         )
@@ -458,7 +460,7 @@ class SshEngineIntegrationTest {
         assertTrue(session.isConnected)
 
         // When 30 minutes pass with zero shell/log I/O and no active SFTP transfer, the session is evicted
-        val evictedWhenSilent = SshConnectionManager.evictIdleSessions(
+        val evictedWhenSilent = pool.sessions.evictIdleSessions(
             maxIdleMs = thirtyMinMs,
             nowNanos = System.nanoTime() + (thirtyMinMs + 1_000L) * 1_000_000L
         )
@@ -468,16 +470,16 @@ class SshEngineIntegrationTest {
 
     @Test
     fun `RealNetworkProbeEngine probeBestRoute skips raw TCP sockets when host is in anti-lockout backoff`() = runBlocking {
-        var session = SshEngine.getSession(node)
-        repeat(4) { session = SshEngine.getSession(node, replacing = session) }
+        var session = pool.sessionOf(node)
+        repeat(4) { session = pool.sessionOf(node, replacing = session) }
         session.disconnect()
         assertEquals(5, sessionsCreated.get())
 
         // Trigger the 6th acquire attempt so the slot enters anti-lockout backoff
         try {
-            SshEngine.getSession(node)
+            pool.sessionOf(node)
         } catch (_: Exception) {}
-        assertTrue(SshConnectionManager.isHostInBackoff(node))
+        assertTrue(pool.sessions.isHostInBackoff(node))
 
         val (reachable, rttMs, detail) = RealNetworkProbeEngine.probeBestRoute(node, timeoutMs = 500)
         assertFalse(reachable)
@@ -489,7 +491,7 @@ class SshEngineIntegrationTest {
     fun `writeFile generates unique staging file and cleans up orphan after mid-write connection drop`() = runBlocking {
         // First write kills the SSH connection mid-write during sudo -n cp
         killOnNextSudoCp = true
-        val firstWriteOk = SshEngine.writeFile(node, "/etc/xray/config.json", "{\"inbounds\":[]}")
+        val firstWriteOk = pool.files.writeFile(node, "/etc/xray/config.json", "{\"inbounds\":[]}").isSuccess
         assertFalse("First write must return false when connection drops mid-write", firstWriteOk)
         assertEquals("Orphaned staging file exists immediately after mid-write connection drop", 1, stagedTempFiles.size)
         val firstStagingPath = stagedTempFiles.single()
@@ -499,7 +501,7 @@ class SshEngineIntegrationTest {
         agedOrphanFiles.add(firstStagingPath)
 
         // Second write uses a fresh unique staging path, succeeds, and sweeps the aged (>10m) orphan in finally
-        val secondWriteOk = SshEngine.writeFile(node, "/etc/xray/config.json", "{\"inbounds\":[1]}")
+        val secondWriteOk = pool.files.writeFile(node, "/etc/xray/config.json", "{\"inbounds\":[1]}").isSuccess
         assertTrue("Second write must succeed on reconnect", secondWriteOk)
         val stageCommands = commands.filter { it.contains("base64 -d > '/tmp/.od_stage_") }
         assertEquals(2, stageCommands.size)
@@ -530,8 +532,8 @@ class SshEngineIntegrationTest {
             firstCleanupDoneLatch.countDown()
         }
 
-        val writeA = async(Dispatchers.IO) { SshEngine.writeFile(node, "/etc/xray/a.json", "{\"a\":1}") }
-        val writeB = async(Dispatchers.IO) { SshEngine.writeFile(node, "/etc/xray/b.json", "{\"b\":2}") }
+        val writeA = async(Dispatchers.IO) { pool.files.writeFile(node, "/etc/xray/a.json", "{\"a\":1}").isSuccess }
+        val writeB = async(Dispatchers.IO) { pool.files.writeFile(node, "/etc/xray/b.json", "{\"b\":2}").isSuccess }
 
         assertTrue("Concurrent write A must succeed", writeA.await())
         assertTrue("Concurrent write B must succeed without its staging file being deleted by write A", writeB.await())
@@ -541,16 +543,16 @@ class SshEngineIntegrationTest {
     @Test
     fun `disconnectConnectedSessions closes live sessions on demand while preserving anti-lockout login budget`() = runBlocking {
         repeat(20) {
-            val s = SshEngine.getSession(node)
+            val s = pool.sessionOf(node)
             assertTrue(s.isConnected)
-            assertEquals(1, SshConnectionManager.disconnectConnectedSessions("test_manual_disconnect"))
+            assertEquals(1, pool.disconnectConnectedSessions("test_manual_disconnect"))
             assertFalse(s.isConnected)
         }
         assertEquals(20, sessionsCreated.get())
 
         // These logins worked, so the strict limit of 5 leaves them out. The high one still ends a loop
         val error = org.junit.Assert.assertThrows(SshLoginException::class.java) {
-            runBlocking { SshEngine.getSession(node) }
+            runBlocking { pool.sessionOf(node) }
         }
         assertTrue(error.message.orEmpty().contains("paused"))
         assertTrue(error.failure is SshResult.LoginPaused)
@@ -561,30 +563,30 @@ class SshEngineIntegrationTest {
     fun `leaving the app again and again does not use up the logins`() = runBlocking {
         repeat(8) {
             assertEquals("connected", textOf(node, "echo connected"))
-            assertEquals(1, SshConnectionManager.disconnectIdleBackgroundSessions())
+            assertEquals(1, pool.sessions.disconnectIdleBackgroundSessions())
         }
         assertEquals(8, sessionsCreated.get())
     }
 
     @Test
     fun `a session on which a transfer runs survives the report of a slow channel`() = runBlocking {
-        val session = SshEngine.getSession(node)
-        SshConnectionManager.acquireChannel(node)
-        SshConnectionManager.recordActivity(node)
+        val lease = pool.hold(node)
+        val session = lease.session
+        lease.sawTraffic()
         try {
-            assertTrue("same session", SshEngine.getSession(node, replacing = session) === session)
+            assertTrue("same session", pool.sessionOf(node, replacing = session) === session)
             assertEquals(1, sessionsCreated.get())
         } finally {
-            SshConnectionManager.releaseChannel(node)
+            lease.release()
         }
-        assertFalse("nobody else needs it now", SshEngine.getSession(node, replacing = session) === session)
+        assertFalse("nobody else needs it now", pool.sessionOf(node, replacing = session) === session)
         assertEquals(2, sessionsCreated.get())
     }
 
     @Test
     fun `a pause of the app itself keeps the last known state of the server`() = runBlocking {
-        var session = SshEngine.getSession(node)
-        repeat(4) { session = SshEngine.getSession(node, replacing = session) }
+        var session = pool.sessionOf(node)
+        repeat(4) { session = pool.sessionOf(node, replacing = session) }
         session.disconnect()
         assertEquals("online", FleetDataRepository.refreshNodeTelemetry(node.copy(status = "online")).status)
         assertEquals("offline", FleetDataRepository.refreshNodeTelemetry(node.copy(status = "offline")).status)
@@ -593,13 +595,13 @@ class SshEngineIntegrationTest {
     @Test
     fun `writeFileResult returns a sanitized failure reason per call and Success on the next write`() = runBlocking {
         killOnNextSudoCp = true
-        val failed = SftpClient.writeFileResult(node, "/etc/xray/config.json", "{\"inbounds\":[]}")
+        val failed = pool.files.writeFile(node, "/etc/xray/config.json", "{\"inbounds\":[]}")
         assertFalse(failed.isSuccess)
         org.junit.Assert.assertNotNull(failed.errorOrNull)
         assertFalse(failed.errorOrNull.orEmpty().contains(privateKey))
 
         agedOrphanFiles.addAll(stagedTempFiles)
-        val succeeded = SftpClient.writeFileResult(node, "/etc/xray/config.json", "{\"inbounds\":[1]}")
+        val succeeded = pool.files.writeFile(node, "/etc/xray/config.json", "{\"inbounds\":[1]}")
         assertTrue(succeeded.isSuccess)
         org.junit.Assert.assertNull(succeeded.errorOrNull)
     }
@@ -609,43 +611,42 @@ class SshEngineIntegrationTest {
         val connected = CompletableDeferred<Unit>()
         val disconnected = CompletableDeferred<Unit>()
         val shellJob = launch {
-            SshEngine.startInteractiveShell(
+            pool.shells.start(
                 node = node,
                 onStateChange = { if (it) connected.complete(Unit) else disconnected.complete(Unit) },
                 onOutput = {}
             )
         }
         withTimeout(5_000) { connected.await() }
-        assertTrue(SshConnectionManager.disconnectNode(node, "test_shell_disconnect"))
+        assertTrue(pool.disconnectNode(node, "test_shell_disconnect"))
         withTimeout(5_000) { disconnected.await() }
         shellJob.cancelAndJoin()
-        assertEquals("SSH Disconnected", SshConnectionManager.poolSummary().statusLabel)
+        assertEquals("SSH Disconnected", pool.sessions.poolSummary().statusLabel)
     }
 
     @Test
     fun `onTransportHandOff drops idle pooled sockets when switching WiFi to 5G while protecting active channels`() = runBlocking {
         // Earlier tests in this JVM may have registered a transport; start from a clean baseline
-        SshConnectionManager.resetForTests()
-        val session = SshEngine.getSession(node)
+        val session = pool.sessionOf(node)
         assertTrue(session.isConnected)
         // Baseline transport registration does not drop the session
-        assertEquals(0, SshConnectionManager.onTransportHandOff("Wi-Fi", isVpnActive = true))
+        assertEquals(0, pool.onTransportHandOff("Wi-Fi", isVpnActive = true))
         assertTrue(session.isConnected)
 
         // Switching from Wi-Fi to 5G drops the idle pooled socket so the next command opens a clean route
-        assertEquals(1, SshConnectionManager.onTransportHandOff("Cellular", isVpnActive = true))
+        assertEquals(1, pool.onTransportHandOff("Cellular", isVpnActive = true))
         assertFalse(session.isConnected)
     }
 
     @Test
     fun `evictIdleSessions evicts sessions across deep Doze using wall clock epoch time even when nanoTime freezes`() = runBlocking {
-        val session = SshEngine.getSession(node)
+        val session = pool.sessionOf(node)
         assertTrue(session.isConnected)
         val frozenNanos = System.nanoTime()
         val thirtyMinMs = 30 * 60_000L
 
         // Simulate Android deep Doze: nanoTime has barely advanced (+1s), but wall-clock epochMs advanced by 31 minutes
-        val evicted = SshConnectionManager.evictIdleSessions(
+        val evicted = pool.sessions.evictIdleSessions(
             maxIdleMs = thirtyMinMs,
             nowNanos = frozenNanos + 1_000_000_000L,
             nowEpochMs = System.currentTimeMillis() + thirtyMinMs + 60_000L
@@ -659,47 +660,47 @@ class SshEngineIntegrationTest {
         val connected = CompletableDeferred<Unit>()
         val disconnected = CompletableDeferred<Unit>()
         val shellJob = launch {
-            SshEngine.startInteractiveShell(
+            pool.shells.start(
                 node = node,
                 onStateChange = { if (it) connected.complete(Unit) else disconnected.complete(Unit) },
                 onOutput = {}
             )
         }
         withTimeout(5_000) { connected.await() }
-        assertTrue("Active PTY shell must hold acquirePtyShell", SshConnectionManager.hasActivePtyShell(node))
+        assertTrue("Active PTY shell must hold acquirePtyShell", pool.sessions.hasActivePtyShell(node))
 
         // 1. Idle eviction must NOT disconnect an open interactive PTY shell even after 60 minutes
         val sixtyMinMs = 60 * 60_000L
-        val evicted = SshConnectionManager.evictIdleSessions(
+        val evicted = pool.sessions.evictIdleSessions(
             maxIdleMs = 1_000L,
             nowNanos = System.nanoTime() + sixtyMinMs * 1_000_000L,
             nowEpochMs = System.currentTimeMillis() + sixtyMinMs
         )
         assertEquals(0, evicted)
-        assertTrue(SshConnectionManager.hasActivePtyShell(node))
+        assertTrue(pool.sessions.hasActivePtyShell(node))
 
         // 2. Transport handoff must NOT drop the active PTY slot out from under the shell and must log PTY_NETWORK_CHANGE
-        SshConnectionManager.onTransportHandOff("Wi-Fi", isVpnActive = true)
-        val dropped = SshConnectionManager.onTransportHandOff("Cellular", isVpnActive = true)
+        pool.onTransportHandOff("Wi-Fi", isVpnActive = true)
+        val dropped = pool.onTransportHandOff("Cellular", isVpnActive = true)
         assertEquals(0, dropped)
-        assertTrue(SshConnectionManager.recentEvents().any { it.contains("PTY_NETWORK_CHANGE") })
+        assertTrue(pool.sessions.events.recent().any { it.contains("PTY_NETWORK_CHANGE") })
 
         // 3. Disconnect on a DIFFERENT server must NOT close our active PTY shell
         val otherNode = node.copy(hostname = "other-node")
-        assertFalse(SshConnectionManager.disconnectNode(otherNode, "other_node_disconnect"))
+        assertFalse(pool.disconnectNode(otherNode, "other_node_disconnect"))
         assertFalse(disconnected.isCompleted)
 
         // 4.Foreground wakeup triggers immediate PTY_HEARTBEAT verification
-        SshEngine.onAppForegrounded()
+        pool.onAppForegrounded()
         withTimeout(3_000) {
-            while (SshConnectionManager.recentEvents().none { it.contains("PTY_HEARTBEAT") && it.contains("status=ok") }) {
+            while (pool.sessions.events.recent().none { it.contains("PTY_HEARTBEAT") && it.contains("status=ok") }) {
                 delay(25)
             }
         }
 
         shellJob.cancelAndJoin()
         withTimeout(5_000) { disconnected.await() }
-        assertFalse("acquirePtyShell must be released when shell exits", SshConnectionManager.hasActivePtyShell(node))
+        assertFalse("acquirePtyShell must be released when shell exits", pool.sessions.hasActivePtyShell(node))
     }
 
     @Test
@@ -710,7 +711,7 @@ class SshEngineIntegrationTest {
         val outputBuffer = StringBuilder()
 
         val shellJob = launch {
-            SshEngine.startInteractiveShell(
+            pool.shells.start(
                 node = node,
                 autoReconnect = true,
                 onStatusChange = { status, reconnecting ->
@@ -728,8 +729,8 @@ class SshEngineIntegrationTest {
         }
 
         withTimeout(5_000) { firstConnected.await() }
-        assertTrue(SshConnectionManager.recentEvents().any { it.contains("PTY_CREATE") })
-        assertTrue(SshConnectionManager.recentEvents().any { it.contains("PTY_CONNECTED") })
+        assertTrue(pool.sessions.events.recent().any { it.contains("PTY_CREATE") })
+        assertTrue(pool.sessions.events.recent().any { it.contains("PTY_CONNECTED") })
 
         // Simulate abrupt server-side / NAT socket drop while PTY shell is open
         server.activeSessions.toList().forEach { it.close(true) }
@@ -739,7 +740,7 @@ class SshEngineIntegrationTest {
 
         withTimeout(8_000) { recoveredSeen.await() }
         delay(100)
-        val events = SshConnectionManager.recentEvents()
+        val events = pool.sessions.events.recent()
         assertTrue(events.any { it.contains("PTY_DISCONNECTED") })
         assertTrue(events.any { it.contains("PTY_RECONNECT") })
         assertTrue(events.any { it.contains("PTY_RECOVERED") })
@@ -757,27 +758,21 @@ class SshEngineIntegrationTest {
         suspend fun awaitStatus(status: String, times: Int = 1) = withTimeout(8_000) {
             while (statuses.count { it == status } < times) delay(25)
         }
-        val wasInForeground = SshEngine.isAppInForeground
-        SshInteractiveShellController.networkOf = { online }
-        SshEngine.isAppInForeground = true
-        try {
-            val shellJob = launch {
-                SshEngine.startInteractiveShell(node = node, onStatusChange = { status, _ -> statuses.add(status) }, onOutput = {})
-            }
-            awaitStatus("SSH Connected")
-            online.value = false
-            server.activeSessions.toList().forEach { it.close(true) }
-            awaitStatus(SshInteractiveShellController.WAITING_FOR_NETWORK)
-            delay(1_500)
-            assertEquals("no login while there is no network", 1, sessionsCreated.get())
-            online.value = true
-            awaitStatus("SSH Connected", times = 2)
-            assertEquals(2, sessionsCreated.get())
-            shellJob.cancelAndJoin()
-        } finally {
-            SshInteractiveShellController.networkOf = PhoneNetwork::isOnline
-            SshEngine.isAppInForeground = wasInForeground
+        pool.shells.networkOf = { online }
+        pool.isAppInForeground = true
+        val shellJob = launch {
+            pool.shells.start(node = node, onStatusChange = { status, _ -> statuses.add(status) }, onOutput = {})
         }
+        awaitStatus("SSH Connected")
+        online.value = false
+        server.activeSessions.toList().forEach { it.close(true) }
+        awaitStatus(SshInteractiveShellController.WAITING_FOR_NETWORK)
+        delay(1_500)
+        assertEquals("no login while there is no network", 1, sessionsCreated.get())
+        online.value = true
+        awaitStatus("SSH Connected", times = 2)
+        assertEquals(2, sessionsCreated.get())
+        shellJob.cancelAndJoin()
     }
 
     private class TestCommand(

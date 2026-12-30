@@ -22,9 +22,7 @@ class NodeIpMigrationTest {
     @Before
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
-        SshConnectionManager.resetTestHooks()
         targetNode = FleetDataRepository.getInitialNodes().first()
-        SshConnectionManager.recordActivity(targetNode)
     }
 
     @Test

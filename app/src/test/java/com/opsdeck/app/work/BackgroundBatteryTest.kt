@@ -1,21 +1,16 @@
 package com.opsdeck.app.work
 
 import com.jcraft.jsch.JSch
-import com.opsdeck.app.model.SshConnectionManager
-import com.opsdeck.app.model.SshEngine
 import com.opsdeck.app.model.SshPolicy
+import com.opsdeck.app.model.SshPool
 import com.opsdeck.app.vpn.VpnTrafficMonitor
 import java.io.File
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BackgroundBatteryTest {
-
-    @After
-    fun tearDown() = SshEngine.onAppBackgrounded()
 
     @Test
     fun `keepalives slow down in the background but stay inside the usual NAT timeout`() {
@@ -26,11 +21,12 @@ class BackgroundBatteryTest {
 
     @Test
     fun `switching between foreground and background is tracked`() {
-        SshEngine.onAppForegrounded()
-        assertTrue(SshEngine.isAppInForeground)
-        SshEngine.onAppBackgrounded()
-        assertFalse(SshEngine.isAppInForeground)
-        assertEquals(0, SshConnectionManager.disconnectIdleBackgroundSessions("test"))
+        val pool = SshPool()
+        pool.onAppForegrounded()
+        assertTrue(pool.isAppInForeground)
+        pool.onAppBackgrounded()
+        assertFalse(pool.isAppInForeground)
+        assertEquals(0, pool.sessions.disconnectIdleBackgroundSessions("test"))
     }
 
     @Test

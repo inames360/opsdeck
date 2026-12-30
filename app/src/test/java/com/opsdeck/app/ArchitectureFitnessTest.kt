@@ -101,7 +101,7 @@ class ArchitectureFitnessTest {
 
     @Test
     fun coreModules_arePlainKotlinWithoutAppTypes() {
-        val forbidden = Regex("""^import androidx?\.|\b(SafeLog|AppCatalog|FleetNode|SshEngine|Context)\b""")
+        val forbidden = Regex("""^import androidx?\.|\b(SafeLog|AppCatalog|FleetNode|SshEngine|SshPool|Context)\b""")
         val offenders = listOf("common", "ssh", "ops", "vpn").flatMap { module ->
             File(projectDir, "core/$module/src/main/kotlin").walkTopDown().filter { it.isFile && it.extension == "kt" }
                 .filter { file ->

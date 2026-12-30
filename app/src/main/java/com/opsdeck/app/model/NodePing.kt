@@ -14,9 +14,9 @@ internal object NodePing {
     suspend fun measure(node: FleetNode): Result = overSsh(node) ?: overNewConnection(node)
 
     internal fun overSsh(node: FleetNode): Result? {
-        val host = SshEngine.connectionStatus(node)?.takeIf { it.state == SshConnectionState.CONNECTED }
+        val host = SshEngine.pool.connectionStatus(node)?.takeIf { it.state == SshConnectionState.CONNECTED }
             ?.endpoint?.substringBeforeLast(':') ?: return null
-        val ms = SshEngine.lastRoundTripMs(node) ?: return null
+        val ms = SshEngine.pool.roundTrips.lastMs(node) ?: return null
         val route = if (host == node.tailscaleIp || RealNetworkProbeEngine.isTailscaleCgnatIp(host)) "Tailscale" else "Public IP"
         return if (validatePingSanity(node, ms, route, host)) Result(ms.toInt(), route) else null
     }

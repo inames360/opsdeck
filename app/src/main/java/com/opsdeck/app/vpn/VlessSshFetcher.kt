@@ -3,9 +3,10 @@ package com.opsdeck.app.vpn
 import android.content.Context
 import com.opsdeck.app.model.AppContainer
 import com.opsdeck.app.model.FleetNode
+import com.opsdeck.app.model.PooledCommandRunner
 import com.opsdeck.app.model.SshCommandCatalog
 import com.opsdeck.app.model.SshCommandRunner
-import com.opsdeck.app.model.SshEngineCommandRunner
+import com.opsdeck.app.model.SshEngine
 import com.opsdeck.app.model.SshResult
 
 /** The node answered, but no VPN server runs on it. */
@@ -23,7 +24,7 @@ object VlessSshFetcher {
         sshRunner: SshCommandRunner? = null
     ): Result<String> {
         val cmd = SshCommandCatalog.extractXrayVlessUri(node.hostname, node.publicIp, com.opsdeck.app.config.AppCatalog.current.dnsDomain)
-        val runner = sshRunner ?: context?.let { AppContainer.get(it).sshCommandRunner } ?: SshEngineCommandRunner
+        val runner = sshRunner ?: context?.let { AppContainer.get(it).sshCommandRunner } ?: PooledCommandRunner(SshEngine.pool)
         val res = runner.run(node = node, command = cmd, timeoutMs = 8_000L, context = context, idempotent = true)
         val output = if (res is SshResult.Failure) res.asText() else if (res.isSuccess) res.stdout else res.stderr.ifBlank { res.stdout }
         val vlessLine = output.lines().firstOrNull { it.trim().startsWith("vless://") }?.trim()

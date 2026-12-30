@@ -83,25 +83,21 @@ class PinAndSecretsAuditTest {
     @Test
     fun `a new password for a host ends the wait of the wrong one`() {
         val node = FleetNode(hostname = "adhoc.example.net", tailscaleIp = "", publicIp = "192.0.2.77", sshUser = "root", sshPort = 22)
+        val pool = SshPool()
         val slots = SshConnectionManager::class.java.getDeclaredField("slots").apply { isAccessible = true }
         @Suppress("UNCHECKED_CAST")
-        val map = slots.get(SshConnectionManager) as MutableMap<String, SshPoolSlot>
+        val map = slots.get(pool.sessions) as MutableMap<String, SshPoolSlot>
         val slot = SshPoolSlot().apply {
             lastFailureKind = SshFailureKind.AUTH
             state = SshConnectionState.AUTH_LOCKED
             retryAtNanos = System.nanoTime() + 600_000_000_000L
         }
         map[SshConnectionManager.keyFor(node)] = slot
-        try {
-            SshEngine.setAdHocPassword(node.hostname, "wrong")
-            assertEquals(null, slot.retryAtNanos)
-            slot.lastFailureKind = SshFailureKind.AUTH
-            slot.retryAtNanos = 1L
-            SshEngine.setAdHocPassword(node.hostname, "wrong")
-            assertEquals("the same password again keeps the wait", 1L, slot.retryAtNanos)
-        } finally {
-            map.remove(SshConnectionManager.keyFor(node))
-            SshEngine.clearAdHocPassword(node.hostname)
-        }
+        pool.setAdHocPassword(node.hostname, "wrong")
+        assertEquals(null, slot.retryAtNanos)
+        slot.lastFailureKind = SshFailureKind.AUTH
+        slot.retryAtNanos = 1L
+        pool.setAdHocPassword(node.hostname, "wrong")
+        assertEquals("the same password again keeps the wait", 1L, slot.retryAtNanos)
     }
 }

@@ -3,8 +3,6 @@ package com.opsdeck.app.ui
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.work.testing.WorkManagerTestInitHelper
 import com.opsdeck.app.config.AppCatalog
@@ -12,7 +10,6 @@ import com.opsdeck.app.config.BuiltInSeed
 import com.opsdeck.app.config.PersistedStoreRegistry
 import com.opsdeck.app.model.AppContainer
 import com.opsdeck.app.model.FleetDataRepository
-import com.opsdeck.app.model.SshConnectionManager
 import com.opsdeck.app.model.SshSnippetStore
 import com.opsdeck.app.ui.theme.OpsDeckTheme
 import org.junit.After
@@ -59,15 +56,13 @@ class EmptyFreshInstallTest {
         ctx.getSharedPreferences(PersistedStoreRegistry.NON_SECRET_SETTINGS, android.content.Context.MODE_PRIVATE).edit().clear().commit()
         prefs.invalidateCaches()
         AppCatalog.attach(ctx)
-        SshConnectionManager.resetTestHooks()
-        SshConnectionManager.testAcquireInterceptor = { node, _ ->
+        AppContainer.get(ctx).ssh.sessions.testAcquireInterceptor = { node, _ ->
             throw AssertionError("Unexpected automatic SSH connect to ${node.hostname}")
         }
     }
 
     @After
     fun tearDown() {
-        SshConnectionManager.resetTestHooks()
         AppContainer.resetForTests()
         savedFixtureProperty?.let { System.setProperty(AppCatalog.TEST_CATALOG_PROPERTY, it) }
         resetCaches()
@@ -115,7 +110,7 @@ class EmptyFreshInstallTest {
             if (count > 0) matchNodes[count - 1].performClick()
             composeRule.mainClock.advanceTimeBy(1_000)
             composeRule.mainClock.advanceTimeBy(1_000)
-            assertEquals("Zero SSH acquire calls expected on ${tab.title}", 0, SshConnectionManager.acquireCallCount())
+            assertEquals("Zero SSH acquire calls expected on ${tab.title}", 0, AppContainer.get(composeRule.activity).ssh.sessions.acquireCallCount())
         }
     }
 }

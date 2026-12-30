@@ -34,6 +34,7 @@ import com.opsdeck.app.model.NodeTelemetryGateway
 import com.opsdeck.app.model.RestartCheck
 import com.opsdeck.app.model.SshConnectionState
 import com.opsdeck.app.model.SshFailureKind
+import com.opsdeck.app.model.SshPool
 import com.opsdeck.app.model.SshResult
 import com.opsdeck.app.model.SshServerStatus
 import com.opsdeck.app.model.SshSessionGateway
@@ -111,7 +112,7 @@ class NodeActionFeedbackTest {
         },
         nodeTelemetryGateway = telemetry,
         dispatchers = directDispatchers,
-        sshSession = object : SshSessionGateway by DefaultSshSessionGateway {
+        sshSession = object : SshSessionGateway by DefaultSshSessionGateway(SshPool()) {
             override fun clearNetworkBackoff(node: FleetNode) = Unit
             override suspend fun executeCommandTyped(node: FleetNode, command: String, timeoutMs: Long, context: Context?, idempotent: Boolean, trim: Boolean): SshResult =
                 answer(command)
