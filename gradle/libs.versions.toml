@@ -3,6 +3,8 @@
 agp = "9.5.3"
 # Has to match the Kotlin version that comes with the Android Gradle plugin
 kotlin = "2.2.10"
+# Runs only in the checks. There is no final 2.x yet, and 1.23.8 does not know this Gradle and Java version
+detekt = "2.0.0-alpha.8"
 compose-bom = "2025.12.00"
 activity = "1.9.3"
 fragment = "1.8.5"
@@ -59,4 +61,5 @@ slf4j-simple = { module = "org.slf4j:slf4j-simple", version.ref = "slf4j" }
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
 android-library = { id = "com.android.library", version.ref = "agp" }
+detekt = { id = "dev.detekt", version.ref = "detekt" }
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
