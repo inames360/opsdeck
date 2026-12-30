@@ -1,9 +1,12 @@
 package com.opsdeck.app.config
 
+import com.opsdeck.app.model.AppSettings
+
 /**
  * Declares EVERY persisted store/key of the app and how the config engine treats it: exported through a
  * [ConfigSection], or deliberately excluded with a reason. `PersistedStoreRegistryTest` scans the sources and fails
- * when a store or key exists that is not listed here, so a new setting cannot silently miss export/import.
+ * when a store or key exists that is not listed here, so nothing new can silently miss export/import. The plain settings
+ * come from their own table, [AppSettings].
  */
 object PersistedStoreRegistry {
 
@@ -26,47 +29,27 @@ object PersistedStoreRegistry {
     private const val ENGINE = "config-engine bookkeeping"
     private const val BROKEN = "text of a saved value the app could not read, kept before a new one replaces it"
 
-    val entries: List<Entry> = listOf(
+    val entries: List<Entry> = AppSettings.all.map { Entry(SECURE, it.key, it.file?.section, it.whyNotInFile) } + listOf(
         // security
         s("user_pin_hash_v2", ConfigSection.SECURITY), s("user_pin_salt_v2", ConfigSection.SECURITY), s("user_pin_len_v2", ConfigSection.SECURITY),
         x(SECURE, "user_pin", "legacy plaintext PIN, migrated to the hash on first read"),
-        s("lock_enabled", ConfigSection.SECURITY), s("auto_lock_timeout", ConfigSection.SECURITY),
-        x(SECURE, "custom_pin_set", "app lock bookkeeping, re-derived from the imported PIN hash"),
         x(SECURE, "pin_failed_attempts", "lockout counter"), x(SECURE, "pin_lockout_until_ms", "lockout counter"),
         x(SECURE, "pin_lockout_elapsed_until", "lockout counter"), x(SECURE, "pin_lockout_boot", "lockout counter"),
         // ssh
-        s("routing_mode", ConfigSection.SSH_SETTINGS), s("ssh_idle_timeout_min", ConfigSection.SSH_SETTINGS),
         s("ssh_private_key", ConfigSection.SSH_SETTINGS), s("ssh_password", ConfigSection.SSH_SETTINGS), s("ssh_key_passphrase", ConfigSection.SSH_SETTINGS),
-        s("strict_host_key_checking", ConfigSection.SSH_KNOWN_HOSTS), s("ssh_known_hosts_json", ConfigSection.SSH_KNOWN_HOSTS),
-        x(SECURE, "ssh_server_addresses_json", "where each server was last logged in to, learned again on every phone"),
         s("host_ssh_overrides_json", ConfigSection.SSH_HOST_OVERRIDES),
-        s("ad_hoc_ssh_bookmarks_json", ConfigSection.SSH_BOOKMARKS),
-        s("host_startup_commands_json", ConfigSection.SSH_STARTUP_COMMANDS),
         // fleet / dns
-        s("custom_nodes_json", ConfigSection.FLEET_NODES),
         s("cloudflare_api_token", ConfigSection.FLEET_DNS), s("cloudflare_zone_id", ConfigSection.FLEET_DNS),
         x(SECURE, "cached_nodes_json", "$RUNTIME (legacy location, migrated to $TELEMETRY)"),
         x(SECURE, "benchmark_history", "$RUNTIME (legacy location, migrated to $TELEMETRY)"),
-        x(SECURE, "dismissed_alerts_json", "alert dismissals / snoozes ($RUNTIME)"),
-        x(SECURE, "last_critical_alert_fp", RUNTIME),
         // integrations
         s("cloud_reip_settings_json", ConfigSection.CLOUD_RE_IP),
         s("tailscale_api_settings_json", ConfigSection.TAILSCALE),
         s("xray_vpn_settings_json", ConfigSection.VPN),
         s(ConfigDeviceBridge.VPN_PRESETS_SEEDED_KEY, ConfigSection.VPN),
-        x(SECURE, "vpn_server_delays_json", "last test result of each VPN server ($RUNTIME)"),
-        x(SECURE, "custom_nodes_json_broken", BROKEN), x(SECURE, "host_ssh_overrides_json_broken", BROKEN),
+        x(SECURE, "host_ssh_overrides_json_broken", BROKEN),
         x(SECURE, "cloud_reip_settings_json_broken", BROKEN), x(SECURE, "tailscale_api_settings_json_broken", BROKEN),
         x(SECURE, "xray_vpn_settings_json_broken", BROKEN),
-        // sync / ui
-        s("periodic_sync_enabled", ConfigSection.SYNC), s("periodic_sync_interval_min", ConfigSection.SYNC),
-        s("periodic_sync_wifi_only", ConfigSection.SYNC), s("bg_notifications_enabled", ConfigSection.SYNC),
-        x(SECURE, "last_work_sync_ts", RUNTIME), x(SECURE, "last_work_sync_summary", RUNTIME),
-        s("theme_mode", ConfigSection.UI), s("live_refresh_seconds", ConfigSection.UI), s("terminal_font_size_sp", ConfigSection.UI),
-        s("show_server_tools", ConfigSection.UI), s("keep_server_checks", ConfigSection.UI), s("lock_scope", ConfigSection.SECURITY),
-        x(SECURE, "terminal_grid_size", "screen size of the terminal, chosen for this phone or tablet"),
-        x(SECURE, "vpn_setup_done", "whether the first steps of the VPN page are over on this phone"),
-        x(SECURE, "app_version_current", "written by the running app version"),
         // catalog (formerly hardcoded)
         s(AppCatalog.KEY_FLEET, ConfigSection.FLEET_NODES), s(AppCatalog.KEY_DNS_DOMAIN, ConfigSection.FLEET_DNS),
         s(AppCatalog.KEY_AI_GATEWAY, ConfigSection.AI_GATEWAY), s(AppCatalog.KEY_PORT_FORWARD, ConfigSection.PORT_FORWARD_PRESETS),

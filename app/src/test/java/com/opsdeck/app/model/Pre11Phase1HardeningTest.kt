@@ -53,10 +53,10 @@ class Pre11Phase1HardeningTest {
         val fakeEncrypted = ctx.getSharedPreferences("test_fake_encrypted", Context.MODE_PRIVATE)
         var attempts = 0
 
-        val result = SecurityPreferences.createPrefsWithRetry(
+        val result = SecureStorage.createWithRetry(
             context = ctx,
             isTestEnvironment = false,
-            encryptedFactory = {
+            factory = {
                 attempts++
                 if (attempts == 1) throw IllegalStateException("Transient Keystore error")
                 fakeEncrypted
@@ -76,10 +76,10 @@ class Pre11Phase1HardeningTest {
         fallbackRaw.edit().clear().commit()
 
         var attempts = 0
-        val result = SecurityPreferences.createPrefsWithRetry(
+        val result = SecureStorage.createWithRetry(
             context = ctx,
             isTestEnvironment = false,
-            encryptedFactory = {
+            factory = {
                 attempts++
                 throw IllegalStateException("Permanent Keystore failure")
             }

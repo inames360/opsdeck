@@ -1,5 +1,8 @@
 package com.opsdeck.app.config
 
+import com.opsdeck.app.model.Setting
+import com.opsdeck.app.model.AppSettings
+import com.google.gson.JsonObject
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.opsdeck.app.model.AppContainer
@@ -70,8 +73,16 @@ class PrivateSeedVerificationTest {
     /** Section data decoded through the current section class and re-encoded: defaults applied, field order normalized. */
     private fun typed(section: ConfigSection, wrapper: JsonElement?): JsonElement? {
         val data = wrapper?.takeIf { it.isJsonObject }?.asJsonObject?.get("data") ?: return wrapper
-        val cls = ConfigResidue.dataClassFor(section)
+        val cls = ConfigResidue.dataClassFor(section) ?: return withDefaults(section, data.asJsonObject)
         return gson.toJsonTree(gson.fromJson(data, cls))
+    }
+
+    private fun withDefaults(section: ConfigSection, data: JsonObject): JsonObject {
+        fun <T : Any> add(setting: Setting<T>) {
+            if (!data.has(setting.file?.name)) data.add(setting.file?.name, setting.toJson(setting.default))
+        }
+        AppSettings.inFile(section).forEach { add(it) }
+        return data
     }
 
     @Test

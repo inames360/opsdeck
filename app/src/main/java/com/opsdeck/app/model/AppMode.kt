@@ -17,11 +17,11 @@ object AppMode {
      */
     fun setUp(context: Context, isFresh: Boolean) {
         val prefs = AppContainer.get(context).securityPreferences
-        if (prefs.nonSecretStore.contains(NonSecretSettingsStore.KEY_SHOW_SERVER_TOOLS)) return
+        if (prefs.nonSecretStore.contains(AppSettings.SHOW_SERVER_TOOLS.key)) return
         // The phone does not hand out the saved logins right now. Everything stays as it was, and the next start decides
         if (prefs.areSecretsUnreadable() && !(isFresh && hasNoSecrets(context))) return
         val managesServers = managesServers(context, prefs)
-        if (isFresh && !managesServers && prefs.pinState == SecurityPreferences.PinState.DEFAULT_PIN) {
+        if (isFresh && !managesServers && prefs.pinState == PinState.DEFAULT_PIN) {
             // Nothing to protect yet, and a lock with the default PIN protects nothing. Showing the tools offers a PIN.
             prefs.isLockEnabled = false
         }

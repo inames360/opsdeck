@@ -1,5 +1,6 @@
 package com.opsdeck.app.config
 
+import com.opsdeck.app.model.AppSettings
 import com.opsdeck.app.vpn.VpnSettings
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
@@ -27,7 +28,8 @@ object ConfigResidue {
     /** Known keys of the free-form `vpn.data.settings` object = VpnSettings' serialized fields. */
     private val VPN_SETTINGS_KNOWN: Set<String> by lazy { serializedNames(VpnSettings::class.java) }
 
-    fun dataClassFor(section: ConfigSection): Class<*> = when (section) {
+    /** Null for the sections that hold plain settings, see [AppSettings]. */
+    fun dataClassFor(section: ConfigSection): Class<*>? = when (section) {
         ConfigSection.FLEET_NODES -> NodesSectionData::class.java
         ConfigSection.FLEET_DNS -> DnsSectionData::class.java
         ConfigSection.AI_GATEWAY -> AiGatewaySectionData::class.java
@@ -42,14 +44,22 @@ object ConfigResidue {
         ConfigSection.VPN -> VpnSectionData::class.java
         ConfigSection.CLOUD_RE_IP -> CloudReIpConfigData::class.java
         ConfigSection.TAILSCALE -> TailscaleSectionData::class.java
-        ConfigSection.SECURITY -> SecuritySectionData::class.java
-        ConfigSection.SYNC -> SyncSectionData::class.java
-        ConfigSection.UI -> UiSectionData::class.java
+        ConfigSection.SECURITY, ConfigSection.SYNC, ConfigSection.UI -> null
     }
 
     /** Returns the residue of [data] for [section], or null when everything is understood. */
-    fun extract(section: ConfigSection, data: JsonElement?): JsonObject? =
-        if (data == null || !data.isJsonObject) null else extractObject(dataClassFor(section), data.asJsonObject, section)
+    fun extract(section: ConfigSection, data: JsonElement?): JsonObject? {
+        if (data == null || !data.isJsonObject) return null
+        val type = dataClassFor(section) ?: return unknownSettings(section, data.asJsonObject)
+        return extractObject(type, data.asJsonObject, section)
+    }
+
+    private fun unknownSettings(section: ConfigSection, data: JsonObject): JsonObject? {
+        val known = AppSettings.inFile(section).map { it.file?.name }
+        val unknown = JsonObject()
+        data.entrySet().filter { it.key !in known }.forEach { unknown.add(it.key, it.value.deepCopy()) }
+        return if (unknown.size() == 0) null else JsonObject().apply { add(UNKNOWN, unknown) }
+    }
 
     /** Deep-merges [residue] into [exported] (in place) and returns it. Known exported values always win. */
     fun restore(exported: JsonElement, residue: JsonObject?): JsonElement {

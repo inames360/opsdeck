@@ -1,5 +1,6 @@
 package com.opsdeck.app.ui
 
+import com.opsdeck.app.model.PinStore
 import android.content.Context
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -12,7 +13,7 @@ import com.opsdeck.app.config.BuiltInSeed
 import com.opsdeck.app.config.PersistedStoreRegistry
 import com.opsdeck.app.model.AppContainer
 import com.opsdeck.app.model.SecurityPreferences
-import com.opsdeck.app.model.SecurityPreferences.PinState
+import com.opsdeck.app.model.PinState
 import com.opsdeck.app.model.SshConnectionManager
 import com.opsdeck.app.ui.screens.SecurityLockScreen
 import com.opsdeck.app.ui.theme.OpsDeckTheme
@@ -106,8 +107,8 @@ class Rc4AppLockTest {
         assertFalse(prefs.setNewPin("1234"))
         assertFalse(prefs.updatePin("1234", "1234"))
         assertEquals(PinState.DEFAULT_PIN, prefs.pinState)
-        assertTrue(SecurityPreferences.isAcceptableNewPin("2468"))
-        assertFalse(SecurityPreferences.isAcceptableNewPin("1234"))
+        assertTrue(PinStore.isAcceptableNewPin("2468"))
+        assertFalse(PinStore.isAcceptableNewPin("1234"))
     }
 
     @Test

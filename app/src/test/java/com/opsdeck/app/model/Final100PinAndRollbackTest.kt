@@ -50,7 +50,7 @@ class Final100PinAndRollbackTest {
         assertTrue(restarted().setNewPin("2468"))
         isBusy = true
         val prefs = restarted()
-        assertEquals(SecurityPreferences.PinState.UNAVAILABLE, prefs.pinState)
+        assertEquals(PinState.UNAVAILABLE, prefs.pinState)
         isBusy = false
         assertTrue(prefs.setNewPin("13579"))
         assertTrue(restarted().verifyPin("13579"))

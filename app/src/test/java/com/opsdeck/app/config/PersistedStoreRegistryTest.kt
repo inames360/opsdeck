@@ -11,6 +11,10 @@ import java.io.File
  * written to the secure store, and checks each against [PersistedStoreRegistry].
  */
 class PersistedStoreRegistryTest {
+    /** Everything that writes into the secure storage. The plain settings are registered from their own table. */
+    private val SECRET_STORES = setOf(
+        "SecurityPreferences.kt", "PinStore.kt", "PinLockoutStore.kt", "SshLoginStore.kt", "CloudAccountStore.kt", "VpnSettingsStore.kt"
+    )
 
     private val mainDir: File = generateSequence(File("").absoluteFile) { it.parentFile }
         .map { File(it, "app/src/main/java") }.firstOrNull { it.isDirectory }
@@ -38,13 +42,14 @@ class PersistedStoreRegistryTest {
 
     @Test
     fun everySecureStoreKeyIsRegistered() {
-        val secPrefs = sources.entries.filter { it.key.name in setOf("SecurityPreferences.kt", "NonSecretSettingsStore.kt") }.joinToString("\n") { it.value }
+        val secPrefs = sources.entries.filter { it.key.name in SECRET_STORES }.joinToString("\n") { it.value }
         val keys = mutableSetOf<String>()
         Regex("""(?:prefs|telemetryCachePrefs)\.(?:get\w+|contains)\(\s*"([a-z0-9_]+)"""").findAll(secPrefs).forEach { keys += it.groupValues[1] }
         Regex("""\.(?:put\w+|remove)\(\s*"([a-z0-9_]+)"""").findAll(secPrefs).forEach { keys += it.groupValues[1] }
-        Regex("""(?:readTelemetryCache|readString|readBoolean|readInt|readLong)\(\s*"([a-z0-9_]+)"""").findAll(secPrefs).forEach { keys += it.groupValues[1] }
-        Regex("""const val KEY_\w+ = "([a-z0-9_]+)"""").findAll(secPrefs).forEach { keys += it.groupValues[1] }
-        assertTrue("scan found too few keys - scanner broken", keys.size >= 30)
+        Regex("""(?:readMeasurement|Secret)\(\s*"([a-z0-9_]+)"""").findAll(secPrefs).forEach { keys += it.groupValues[1] }
+        Regex("""secrets\[\s*"([a-z0-9_]+)"""").findAll(secPrefs).forEach { keys += it.groupValues[1] }
+        Regex("""const val KEY(?:_\w+)? = "([a-z0-9_]+)"""").findAll(secPrefs).forEach { keys += it.groupValues[1] }
+        assertTrue("scan found too few keys - scanner broken", keys.size >= 18)
         // Engine-owned keys written through getConfigValue / putConfig
         val engineKeys = AppCatalog.ALL_KEYS + listOf(
             ConfigDeviceBridge.KEY_IDS, ConfigDeviceBridge.KEY_PASSTHROUGH, ConfigDeviceBridge.KEY_LAST_IMPORT, ConfigDeviceBridge.KEY_SEED_VERSION
@@ -55,6 +60,14 @@ class PersistedStoreRegistryTest {
                 !(key in telemetryKeys && PersistedStoreRegistry.entry(PersistedStoreRegistry.TELEMETRY, key) != null)
         }
         if (missing.isNotEmpty()) fail("Secure-store keys not in PersistedStoreRegistry: $missing")
+    }
+
+    /** A key made up outside of the table would be missing in the export file without anybody noticing. */
+    @Test
+    fun plainSettingsAreOnlySavedThroughTheirTable() {
+        val store = sources.entries.single { it.key.name == "NonSecretSettingsStore.kt" }.value.substringAfter("class NonSecretSettingsStore(")
+        val direct = Regex("""store\.(?:put|get)\w+\(\s*"([^"]+)"""").findAll(store).map { it.groupValues[1] }.toList()
+        assertTrue("saved past AppSettings: $direct", direct.isEmpty())
     }
 
     @Test

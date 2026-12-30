@@ -1,5 +1,7 @@
 package com.opsdeck.app.ui.components
 
+import com.opsdeck.app.model.PinStore
+import com.opsdeck.app.model.PinLockoutStore
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
@@ -75,7 +77,7 @@ fun ChangePinDialog(
                 if (!requireCurrentPin) {
                     when {
                         newValue.length !in 4..8 -> fail(PinField.NEW, "PIN must be 4 to 8 digits")
-                        newValue == SecurityPreferences.DEFAULT_PIN -> fail(PinField.NEW, "Choose a PIN other than the default ${SecurityPreferences.DEFAULT_PIN}")
+                        newValue == PinStore.DEFAULT_PIN -> fail(PinField.NEW, "Choose a PIN other than the default ${PinStore.DEFAULT_PIN}")
                         newValue != confirmValue -> fail(PinField.CONFIRM, "PINs don't match")
                         withContext(Dispatchers.Default) { securityPrefs.setNewPin(newValue) } -> {
                             securityPrefs.resetPinLockout()
@@ -101,7 +103,7 @@ fun ChangePinDialog(
                 }
                 when {
                     !oldOk -> {
-                        val cooldownMs = SecurityPreferences.computePinLockoutDurationMs(attempts)
+                        val cooldownMs = PinLockoutStore.lockoutMs(attempts)
                         if (cooldownMs > 0L) {
                             fail(PinField.CURRENT, "Too many failed attempts. Locked for ${cooldownMs / 1000L}s.")
                         } else {
@@ -109,7 +111,7 @@ fun ChangePinDialog(
                         }
                     }
                     newValue.length !in 4..8 -> fail(PinField.NEW, "PIN must be 4 to 8 digits")
-                    newValue == SecurityPreferences.DEFAULT_PIN -> fail(PinField.NEW, "Choose a PIN other than the default ${SecurityPreferences.DEFAULT_PIN}")
+                    newValue == PinStore.DEFAULT_PIN -> fail(PinField.NEW, "Choose a PIN other than the default ${PinStore.DEFAULT_PIN}")
                     newValue != confirmValue -> fail(PinField.CONFIRM, "PINs don't match")
                     withContext(Dispatchers.Default) { securityPrefs.updatePin(oldValue, newValue) } -> {
                         securityPrefs.resetPinLockout()

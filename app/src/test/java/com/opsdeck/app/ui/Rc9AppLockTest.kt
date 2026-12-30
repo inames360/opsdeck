@@ -10,7 +10,7 @@ import com.opsdeck.app.config.BuiltInSeed
 import com.opsdeck.app.config.PersistedStoreRegistry
 import com.opsdeck.app.model.AppContainer
 import com.opsdeck.app.model.SecurityPreferences
-import com.opsdeck.app.model.SecurityPreferences.PinState
+import com.opsdeck.app.model.PinState
 import com.opsdeck.app.model.SshConnectionManager
 import com.opsdeck.app.ui.screens.OPEN_SCREEN_LOCK_SETTINGS_LABEL
 import com.opsdeck.app.ui.screens.SecurityLockScreen

@@ -76,11 +76,11 @@ class NodeDataTest {
 
     @Test
     fun `the AI gateway follows a rename`() {
-        prefs.rawPrefs().edit().putString(AppCatalog.KEY_AI_GATEWAY, """{"liteLlm":{"hostname":"ai-old","port":4000},"ollama":{"hostname":"other","port":1}}""").commit()
+        prefs.putConfigValue(AppCatalog.KEY_AI_GATEWAY, """{"liteLlm":{"hostname":"ai-old","port":4000},"ollama":{"hostname":"other","port":1}}""")
         AppCatalog.reload(context)
         NodeData.rename(context, "AI-old", "ai-new")
         assertEquals("ai-new" to "other", AppCatalog.current.aiGateway.let { it.liteLlm.hostname to it.ollama.hostname })
-        prefs.rawPrefs().edit().remove(AppCatalog.KEY_AI_GATEWAY).commit()
+        prefs.putConfigValue(AppCatalog.KEY_AI_GATEWAY, "")
         AppCatalog.reload(context)
     }
 

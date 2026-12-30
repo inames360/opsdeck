@@ -11,17 +11,9 @@ import org.junit.Test
 class ResourceLeakAndHardeningTest {
 
     @Test
-    fun `no credentials are compiled into the app`() {
-        // Keys, passwords and tokens come only from the first-launch seed or a config import
-        assertTrue(SecurityPreferences.DEFAULT_SSH_PRIVATE_KEY.isEmpty())
-        assertTrue(SecurityPreferences.DEFAULT_CF_TOKEN.isEmpty())
-        assertTrue(SecurityPreferences.DEFAULT_CF_ZONE_ID.isEmpty())
-    }
-
-    @Test
     fun `ssh credentials masking produces sanitized debug string`() {
         val creds = SshCredentials(
-            privateKey = SecurityPreferences.DEFAULT_SSH_PRIVATE_KEY,
+            privateKey = "",
             password = "SecretPassword123",
             passphrase = ""
         )

@@ -1,5 +1,7 @@
 package com.opsdeck.app.config
 
+import com.opsdeck.app.model.AppSettings
+import com.opsdeck.app.model.PinState
 import android.content.Context
 import com.opsdeck.app.model.SecurityPreferences
 import com.opsdeck.app.model.LockScope
@@ -149,8 +151,10 @@ object ConfigImporter {
     /** Typed decoding + semantic checks. Throws [ConfigFormatException] naming the section. */
     @Suppress("USELESS_ELVIS", "SENSELESS_COMPARISON")
     internal fun validateSection(section: ConfigSection, data: JsonObject) {
+        val type = ConfigResidue.dataClassFor(section)
         val decoded: Any = try {
-            ConfigJson.compact.fromJson(data, ConfigResidue.dataClassFor(section))
+            if (type == null) AppSettings.findMistake(section, data)?.let { throw ConfigFormatException("Section '${section.key}': $it") }
+            (if (type == null) data else ConfigJson.compact.fromJson(data, type))
                 ?: throw ConfigFormatException("Section '${section.key}' is empty")
         } catch (e: ConfigFormatException) {
             throw e
@@ -206,8 +210,6 @@ object ConfigImporter {
             is PortForwardSectionData -> (decoded.rules ?: emptyList()).filterNotNull().forEach { checkPort(it.remotePort, "preset '${it.label}'") }
             is HostOverridesSectionData -> checkUnique((decoded.items ?: emptyList()).filterNotNull(), "host") { it.hostname }
             is CloudReIpConfigData -> checkUnique((decoded.ociAccounts ?: emptyList()).filterNotNull(), "OCI account key") { it.key }
-            is SyncSectionData -> if (decoded.intervalMinutes !in 15..1440) fail("intervalMinutes must be 15..1440")
-            is SecuritySectionData -> if (decoded.autoLockTimeoutSeconds !in 0..3600) fail("autoLockTimeoutSeconds must be 0..3600")
             else -> Unit
         }
     }
@@ -251,7 +253,7 @@ object ConfigImporter {
             selected.any { it in CREDENTIAL_SECTIONS || secretsFor(it, plan.secrets) != null }
         ) {
             throw ImportFailedException(
-                "Cannot import credentials while Android Keystore is unavailable — unlock device and restart OpsDeck, or skip the VPN and credential sections",
+                "Cannot import credentials while Android Keystore is unavailable — unlock the phone and try again in a minute, or skip the VPN and credential sections",
                 null
             )
         }
@@ -313,7 +315,7 @@ object ConfigImporter {
             prefs.showServerTools = true
         }
         if (ConfigSection.SECURITY !in selected || wasLocked || !prefs.isLockEnabled) return null
-        if (prefs.pinState == SecurityPreferences.PinState.DEFAULT_PIN) {
+        if (prefs.pinState == PinState.DEFAULT_PIN) {
             // Nobody chose a PIN here, so the user would stand in front of a lock without knowing the number
             prefs.isLockEnabled = false
             return "The app lock stays off: the file has no PIN. Turn it on in Settings > App lock"

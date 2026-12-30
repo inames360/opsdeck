@@ -321,14 +321,14 @@ internal fun SshSignInPage(
     )
 }
 
-private const val KEYSTORE_BLOCKED_MESSAGE = "Not saved: the secure storage of this phone is not available. Unlock the phone and restart OpsDeck."
+private const val KEYSTORE_BLOCKED_MESSAGE = "Not saved: the secure storage of this phone is not available. Unlock the phone and try again in a minute."
 
 @Composable
 private fun KeystoreWarning() {
     if (!SecurityPreferences.isPlaintextFallbackActive) return
     Text(
         text = if (SecurityPreferences.isSecretWriteBlocked) {
-            "The secure storage of this phone (Android Keystore) is not available, so keys and passwords cannot be saved. Unlock the phone and restart OpsDeck."
+            "The secure storage of this phone (Android Keystore) is not available, so keys and passwords cannot be saved. Unlock the phone; OpsDeck tries again by itself."
         } else {
             "The secure storage of this phone (Android Keystore) is not available. Settings are kept in the private storage of the app without extra encryption."
         },

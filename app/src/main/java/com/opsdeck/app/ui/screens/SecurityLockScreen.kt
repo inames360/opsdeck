@@ -1,5 +1,7 @@
 package com.opsdeck.app.ui.screens
 
+import com.opsdeck.app.model.PinState
+import com.opsdeck.app.model.PinLockoutStore
 import kotlinx.coroutines.launch
 import android.content.Context
 import android.os.SystemClock
@@ -102,7 +104,7 @@ fun SecurityLockScreen(
     // Fail closed: a custom PIN whose hash/length can't be read never falls back to the default PIN
     val pinDataUnavailable = remember(context, pinUnavailable) {
         pinUnavailable ?: (onVerifyPin != null &&
-            securityPrefs.pinState == com.opsdeck.app.model.SecurityPreferences.PinState.UNAVAILABLE)
+            securityPrefs.pinState == PinState.UNAVAILABLE)
     }
     val targetPinLength = (expectedPinLength ?: if (onVerifyPin != null) securityPrefs.pinLength else correctPin.length).coerceIn(4, 8)
     val currentOnUnlockSuccess by rememberUpdatedState(onUnlockSuccess)
@@ -218,7 +220,7 @@ fun SecurityLockScreen(
                     currentOnUnlockSuccess()
                 } else {
                     failedAttempts = tries
-                    val cooldownMs = com.opsdeck.app.model.SecurityPreferences.computePinLockoutDurationMs(tries)
+                    val cooldownMs = PinLockoutStore.lockoutMs(tries)
                     if (cooldownMs > 0L) lockoutUntilMs = SystemClock.elapsedRealtime() + cooldownMs
                     isError = true
                     statusMessage = null

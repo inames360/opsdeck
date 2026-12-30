@@ -1,5 +1,7 @@
 package com.opsdeck.app.ui
 
+import com.opsdeck.app.model.PinStore
+import com.opsdeck.app.model.PinState
 import androidx.compose.runtime.Composable
 import com.opsdeck.app.model.SecurityPreferences
 import com.opsdeck.app.ui.components.ChangePinDialog
@@ -13,8 +15,8 @@ internal enum class PinSetupReason {
 }
 
 /** After a successful unlock, ask for a new PIN unless a readable custom PIN already guards the lock. */
-internal fun pinSetupAfterUnlock(state: SecurityPreferences.PinState): PinSetupReason? =
-    if (state == SecurityPreferences.PinState.CUSTOM_PIN) null else PinSetupReason.AFTER_UNLOCK
+internal fun pinSetupAfterUnlock(state: PinState): PinSetupReason? =
+    if (state == PinState.CUSTOM_PIN) null else PinSetupReason.AFTER_UNLOCK
 
 /** App-lock enable / post-unlock PIN rules, kept out of the Composables so they are unit tested. */
 internal object AppLockSetupFlow {
@@ -24,7 +26,7 @@ internal object AppLockSetupFlow {
      */
     fun onToggleRequested(prefs: SecurityPreferences, enable: Boolean): PinSetupReason? {
         if (enable) {
-            if (prefs.pinState == SecurityPreferences.PinState.CUSTOM_PIN) {
+            if (prefs.pinState == PinState.CUSTOM_PIN) {
                 prefs.isLockEnabled = true
                 return null
             }
@@ -38,11 +40,11 @@ internal object AppLockSetupFlow {
 
     /** Servers are worth a lock. Only offered: closing the dialog leaves it off. */
     fun onServerToolsShown(prefs: SecurityPreferences): PinSetupReason? =
-        if (prefs.isLockEnabled || prefs.pinState == SecurityPreferences.PinState.CUSTOM_PIN) null else PinSetupReason.ENABLE_LOCK
+        if (prefs.isLockEnabled || prefs.pinState == PinState.CUSTOM_PIN) null else PinSetupReason.ENABLE_LOCK
 
     /** The dialog saved a new PIN. Turns the lock on for [PinSetupReason.ENABLE_LOCK]; returns the new lock state. */
     fun onPinSet(prefs: SecurityPreferences, reason: PinSetupReason): Boolean {
-        if (reason == PinSetupReason.ENABLE_LOCK && prefs.pinState == SecurityPreferences.PinState.CUSTOM_PIN) {
+        if (reason == PinSetupReason.ENABLE_LOCK && prefs.pinState == PinState.CUSTOM_PIN) {
             prefs.isLockEnabled = true
         }
         return prefs.isLockEnabled
@@ -64,10 +66,10 @@ internal fun AppLockPinSetupDialog(
         requireCurrentPin = false,
         title = if (enabling) "Set a PIN for the app lock" else "Set a new security PIN",
         body = if (enabling) {
-            "Choose a 4 to 8-digit PIN other than ${SecurityPreferences.DEFAULT_PIN}. The app lock turns on once the PIN is saved."
+            "Choose a 4 to 8-digit PIN other than ${PinStore.DEFAULT_PIN}. The app lock turns on once the PIN is saved."
         } else {
             "The app lock still uses the default PIN or its PIN data could not be read. Choose a new 4 to 8-digit PIN " +
-                "other than ${SecurityPreferences.DEFAULT_PIN}."
+                "other than ${PinStore.DEFAULT_PIN}."
         },
         dismissLabel = if (enabling) "Cancel" else "Later"
     )

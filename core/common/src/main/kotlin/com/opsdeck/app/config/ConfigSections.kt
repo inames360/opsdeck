@@ -248,31 +248,7 @@ data class TailscaleSectionData(
     @SerializedName("oauthClientId") val oauthClientId: String = ""
 )
 
-// ---------- security ----------
-data class SecuritySectionData(
-    @SerializedName("lockEnabled") val lockEnabled: Boolean = true,
-    @SerializedName("autoLockTimeoutSeconds") val autoLockTimeoutSeconds: Int = 120,
-    /** `APP` or `SERVER_TOOLS`; null in files before 1.1.0-rc.3, which leaves the setting alone. */
-    @SerializedName("lockScope") val lockScope: String? = null
-)
-
-// ---------- sync ----------
-data class SyncSectionData(
-    @SerializedName("periodicSyncEnabled") val periodicSyncEnabled: Boolean = false,
-    @SerializedName("intervalMinutes") val intervalMinutes: Int = 15,
-    @SerializedName("wifiOnly") val wifiOnly: Boolean = false,
-    @SerializedName("backgroundNotificationsEnabled") val backgroundNotificationsEnabled: Boolean = true
-)
-
-// ---------- ui ----------
-data class UiSectionData(
-    @SerializedName("themeMode") val themeMode: String = "SYSTEM",
-    @SerializedName("liveRefreshSeconds") val liveRefreshSeconds: Int = 0,
-    @SerializedName("terminalFontSizeSp") val terminalFontSizeSp: Int = 12,
-    /** Null in files before 1.1.0-rc.3, which leaves both settings alone. */
-    @SerializedName("showServerTools") val showServerTools: Boolean? = null,
-    @SerializedName("keepServerChecks") val keepServerChecks: Boolean? = null
-)
+// ---------- security, sync and ui are plain settings, see AppSettings in the app ----------
 
 // ---------- secrets (decrypted) ----------
 data class ConfigSecretsPayload(

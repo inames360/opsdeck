@@ -67,7 +67,7 @@ class Pre28SettingsIsolationTest {
             .commit()
 
         val backing = InMemoryKeyValueStore()
-        val store = NonSecretSettingsStore(backing, legacyPrefs = legacy)
+        val store = NonSecretSettingsStore(backing, oldPrefs = { legacy })
 
         assertEquals("DARK", store.themeMode)
         assertEquals(600, store.liveRefreshSeconds)
@@ -106,10 +106,10 @@ class Pre28SettingsIsolationTest {
     @Test
     fun keystoreFailureOnRealDevice_remainsFailClosedWithSecretBlocking() {
         val ctx = ApplicationProvider.getApplicationContext<Context>()
-        val blockedPrefs = SecurityPreferences.createPrefsWithRetry(
+        val blockedPrefs = SecureStorage.createWithRetry(
             context = ctx,
             isTestEnvironment = false,
-            encryptedFactory = { throw IllegalStateException("Simulated Keystore failure") }
+            factory = { throw IllegalStateException("Simulated Keystore failure") }
         )
 
         assertTrue(SecurityPreferences.isPlaintextFallbackActive)

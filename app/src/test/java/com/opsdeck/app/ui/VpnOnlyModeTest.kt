@@ -15,6 +15,7 @@ import androidx.compose.ui.test.performClick
 import androidx.work.WorkManager
 import androidx.work.testing.WorkManagerTestInitHelper
 import com.opsdeck.app.MainActivity
+import com.google.gson.JsonObject
 import com.opsdeck.app.config.AppCatalog
 import com.opsdeck.app.config.BuiltInSeed
 import com.opsdeck.app.config.ConfigImporter
@@ -22,11 +23,10 @@ import com.opsdeck.app.config.ConfigDeviceBridge
 import com.opsdeck.app.config.ConfigSection
 import com.opsdeck.app.config.ImportMode
 import com.opsdeck.app.config.PersistedStoreRegistry
-import com.opsdeck.app.config.SecuritySectionData
-import com.opsdeck.app.config.UiSectionData
 import com.opsdeck.app.model.AppContainer
 import com.opsdeck.app.model.AppMode
 import com.opsdeck.app.model.LockScope
+import com.opsdeck.app.model.SecureStorage
 import com.opsdeck.app.model.SecurityPreferences
 import com.opsdeck.app.ui.theme.OpsDeckTheme
 import com.opsdeck.app.ui.vpn.VpnSetupState
@@ -450,7 +450,7 @@ class VpnOnlyModeTest {
 
     @Test
     fun `a new phone without a working Keystore starts without a lock, one with saved secrets keeps it`() {
-        fun set(value: Boolean) = SecurityPreferences::class.java.getDeclaredField("isSecretWriteBlocked").apply { isAccessible = true }.setBoolean(null, value)
+        fun set(value: Boolean) = SecureStorage::class.java.getDeclaredField("isWriteBlocked").apply { isAccessible = true }.setBoolean(null, value)
         val secure = ctx.getSharedPreferences(PersistedStoreRegistry.SECURE, Context.MODE_PRIVATE)
         try {
             set(true)
@@ -543,9 +543,9 @@ class VpnOnlyModeTest {
         prefs.keepServerChecks = true
         prefs.lockScope = LockScope.SERVER_TOOLS
         val bridge = ConfigDeviceBridge(ctx)
-        val ui = bridge.exportSection(ConfigSection.UI) as UiSectionData
-        assertEquals(false to true, ui.showServerTools to ui.keepServerChecks)
-        assertEquals("SERVER_TOOLS", (bridge.exportSection(ConfigSection.SECURITY) as SecuritySectionData).lockScope)
+        val ui = bridge.exportSection(ConfigSection.UI) as JsonObject
+        assertEquals(false to true, ui["showServerTools"].asBoolean to ui["keepServerChecks"].asBoolean)
+        assertEquals("SERVER_TOOLS", (bridge.exportSection(ConfigSection.SECURITY) as JsonObject)["lockScope"].asString)
 
         import(""""ui":{"version":1,"data":{"showServerTools":true,"keepServerChecks":false}},"security":{"version":1,"data":{"lockEnabled":true,"lockScope":"APP"}}""")
         assertTrue(prefs.showServerTools)

@@ -204,16 +204,16 @@ class Rc37FilesAndCloudTest {
     fun `a PIN the secure storage did not take is not reported as set`() = runBlocking {
         val field = SecurityPreferences::class.java.getDeclaredField("prefs").apply { isAccessible = true }
         fun open(works: Boolean) = SecurityPreferences(context).also { prefs ->
-            field.set(prefs, SecurityPreferences.createPrefsWithRetry(context, isTestEnvironment = works) { throw IOException("no Keystore") })
+            field.set(prefs, SecureStorage.createWithRetry(context, isTestEnvironment = works) { throw IOException("no Keystore") })
         }
         try {
             val blocked = open(works = false)
             assertFalse(blocked.setNewPin("2468"))
-            assertEquals(SecurityPreferences.PinState.DEFAULT_PIN, blocked.pinState)
+            assertEquals(PinState.DEFAULT_PIN, blocked.pinState)
         } finally {
             val working = open(works = true)
             assertTrue(working.setNewPin("2468"))
-            assertEquals(SecurityPreferences.PinState.CUSTOM_PIN, working.pinState)
+            assertEquals(PinState.CUSTOM_PIN, working.pinState)
             working.resetPinToDefault()
         }
     }

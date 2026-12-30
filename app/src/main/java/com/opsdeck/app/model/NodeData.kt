@@ -1,7 +1,6 @@
 package com.opsdeck.app.model
 
 import android.content.Context
-import androidx.core.content.edit
 import com.opsdeck.app.config.AiEndpoint
 import com.opsdeck.app.config.AppCatalog
 import com.opsdeck.app.config.ConfigJson
@@ -92,7 +91,7 @@ internal object NodeData {
         val gateway = AppCatalog.current.aiGateway
         val renamed = gateway.copy(liteLlm = moved(gateway.liteLlm), ollama = moved(gateway.ollama))
         if (renamed == gateway) return
-        app.securityPreferences.rawPrefs().edit { putString(AppCatalog.KEY_AI_GATEWAY, ConfigJson.compact.toJson(renamed)) }
+        app.securityPreferences.putConfigValue(AppCatalog.KEY_AI_GATEWAY, ConfigJson.compact.toJson(renamed))
         AppCatalog.reload(app.appContext)
     }
 }

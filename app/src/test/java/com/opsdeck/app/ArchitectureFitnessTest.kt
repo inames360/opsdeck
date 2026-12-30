@@ -39,10 +39,10 @@ class ArchitectureFitnessTest {
 
     @Test
     fun keystoreFallback_remainsFailClosedWithSecretBlockingWrapper() {
-        val secPrefs = File(appMainDir, "com/opsdeck/app/model/SecurityPreferences.kt").readText()
+        val secPrefs = File(appMainDir, "com/opsdeck/app/model/SecureStorage.kt").readText()
         assertTrue(
-            "SecurityPreferences must wrap real-device fallback in SecretBlockingSharedPreferences",
-            secPrefs.contains("SecretBlockingSharedPreferences(") && secPrefs.contains("isSecretWriteBlocked")
+            "SecureStorage must wrap real-device fallback in SecretBlockingSharedPreferences",
+            secPrefs.contains("SecretBlockingSharedPreferences(") && secPrefs.contains("isWriteBlocked")
         )
     }
 

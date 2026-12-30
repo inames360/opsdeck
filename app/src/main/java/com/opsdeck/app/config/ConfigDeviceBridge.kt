@@ -82,13 +82,7 @@ class ConfigDeviceBridge internal constructor(context: Context) {
                 prefs.loadCloudReIpSettings(), catalog.gcp.nodeHostnames, catalog.gcp.nodeRegions
             ).first
             ConfigSection.TAILSCALE -> SectionMappers.tailscaleToSection(prefs.loadTailscaleApiSettings()).first
-            ConfigSection.SECURITY -> SecuritySectionData(prefs.isLockEnabled, prefs.autoLockTimeoutSeconds, prefs.lockScope.name)
-            ConfigSection.SYNC -> SyncSectionData(
-                prefs.periodicSyncEnabled, prefs.periodicSyncIntervalMinutes, prefs.periodicSyncWifiOnly, prefs.backgroundNotificationsEnabled
-            )
-            ConfigSection.UI -> UiSectionData(
-                prefs.themeMode, prefs.liveRefreshSeconds, prefs.terminalFontSizeSp, prefs.showServerTools, prefs.keepServerChecks
-            )
+            ConfigSection.SECURITY, ConfigSection.SYNC, ConfigSection.UI -> prefs.nonSecretStore.toFile(section)
         }
     }
 
@@ -296,18 +290,11 @@ class ConfigDeviceBridge internal constructor(context: Context) {
                 ApplyNote(section, 1)
             }
             ConfigSection.SECURITY -> {
-                val d = decode(SecuritySectionData::class.java)
-                prefs.isLockEnabled = d.lockEnabled
-                prefs.autoLockTimeoutSeconds = d.autoLockTimeoutSeconds
-                com.opsdeck.app.model.LockScope.entries.find { it.name == d.lockScope }?.let { prefs.lockScope = it }
+                prefs.nonSecretStore.takeFromFile(section, data.asJsonObject)
                 val msgs = mutableListOf<String>()
                 secrets?.security?.let { s ->
                     if (isValidPinMaterial(s.pinHash, s.pinSalt, s.pinLength)) {
-                        val editor = prefs.rawPrefs().edit()
-                        prefs.importPinMaterial(editor, s.pinHash, s.pinSalt, s.pinLength)
-                        editor.apply()
-                        // Without this the default PIN would open the app when the hash cannot be read at the next start
-                        prefs.nonSecretStore.customPinSet = true
+                        prefs.importPinMaterial(s.pinHash, s.pinSalt, s.pinLength)
                         msgs += "App PIN restored"
                     } else if (!s.pinHash.isNullOrBlank() || !s.pinSalt.isNullOrBlank()) {
                         msgs += "Skipped malformed PIN material in secrets"
@@ -315,21 +302,8 @@ class ConfigDeviceBridge internal constructor(context: Context) {
                 }
                 ApplyNote(section, 1, msgs)
             }
-            ConfigSection.SYNC -> {
-                val d = decode(SyncSectionData::class.java)
-                prefs.periodicSyncEnabled = d.periodicSyncEnabled
-                prefs.periodicSyncIntervalMinutes = d.intervalMinutes
-                prefs.periodicSyncWifiOnly = d.wifiOnly
-                prefs.backgroundNotificationsEnabled = d.backgroundNotificationsEnabled
-                ApplyNote(section, 1)
-            }
-            ConfigSection.UI -> {
-                val d = decode(UiSectionData::class.java)
-                prefs.themeMode = (d.themeMode ?: "SYSTEM").uppercase().takeIf { it in setOf("SYSTEM", "LIGHT", "DARK") } ?: "SYSTEM"
-                prefs.liveRefreshSeconds = d.liveRefreshSeconds
-                prefs.terminalFontSizeSp = d.terminalFontSizeSp
-                d.showServerTools?.let { prefs.showServerTools = it }
-                d.keepServerChecks?.let { prefs.keepServerChecks = it }
+            ConfigSection.SYNC, ConfigSection.UI -> {
+                prefs.nonSecretStore.takeFromFile(section, data.asJsonObject)
                 ApplyNote(section, 1)
             }
         }
@@ -395,9 +369,7 @@ class ConfigDeviceBridge internal constructor(context: Context) {
 
     private fun snippetPrefs(): SharedPreferences = appContext.getSharedPreferences(SshSnippetStore.PREFS_NAME, Context.MODE_PRIVATE)
 
-    private fun putConfig(key: String, value: String) {
-        prefs.rawPrefs().edit { putString(key, value) }
-    }
+    private fun putConfig(key: String, value: String) = prefs.putConfigValue(key, value)
 
     private fun readCatalogFleet(): CatalogFleet =
         prefs.getConfigValue(AppCatalog.KEY_FLEET)?.let { runCatching { ConfigJson.compact.fromJson(it, CatalogFleet::class.java) }.getOrNull() }

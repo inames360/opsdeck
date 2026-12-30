@@ -27,7 +27,7 @@ object ConfigExporter {
         }
         // The store cannot be read now, so the file would silently hold defaults instead of the user's data
         check(!com.opsdeck.app.model.SecurityPreferences.isSecretWriteBlocked) {
-            "Cannot export while Android Keystore is unavailable — unlock the device and restart OpsDeck"
+            "Cannot export while Android Keystore is unavailable — unlock the phone and try again in a minute"
         }
         val bridge = ConfigDeviceBridge(context)
         val passthrough = bridge.readPassthrough()

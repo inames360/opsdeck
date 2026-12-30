@@ -150,6 +150,16 @@ internal class VpnSettingsStore(
             isLost = false
         }
 
+        /** The storage opened late, and what was read so far are defaults. No change may be made to those meanwhile. */
+        fun replaceStorage(replace: () -> Unit) {
+            synchronized(lock) {
+                finishWriting()
+                replace()
+                forget()
+            }
+            onChanged()
+        }
+
         /** Returns when everything changed so far is in the preferences. */
         fun finishWriting() {
             synchronized(writeLock) {

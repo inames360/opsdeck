@@ -3,7 +3,10 @@ package com.opsdeck.app.model
 import android.content.Context
 import androidx.core.content.edit
 import android.content.SharedPreferences
+import com.google.gson.JsonObject
+import com.opsdeck.app.config.ConfigSection
 import com.opsdeck.app.config.PersistedStoreRegistry
+import kotlin.reflect.KProperty
 
 /**
  * Android [SharedPreferences] adapter implementing the DataStore-ready [KeyValueStore] seam.
@@ -60,156 +63,99 @@ class SharedPreferencesKeyValueStore(
 }
 
 /**
- * Typed, DataStore-ready store for all non-secret UI, fleet sync, and operational preferences.
- * Decoupled from Keystore-backed [SecurityPreferences] so non-sensitive flags and cached JSON
- * lists never contend with hardware Keystore I/O, while performing one-time non-destructive
- * migration from legacy [EncryptedSharedPreferences] entries on first read.
+ * Every setting that is not a secret, see [AppSettings] for the list. It is a plain file, so reading a switch never waits
+ * for the Android Keystore. Old versions kept all of this encrypted; a value is copied from there when it is first read.
  */
 class NonSecretSettingsStore(
     private val store: KeyValueStore,
-    private val legacyPrefs: SharedPreferences? = null
+    private val oldPrefs: () -> SharedPreferences? = { null }
 ) {
     private val knownHostsLock = Any()
 
     @Volatile
     private var cachedKnownHosts: List<String>? = null
 
-    private fun readString(key: String, default: String): String {
-        if (store.contains(key)) return store.getString(key, default)
-        val legacy = legacyPrefs?.takeIf { it.contains(key) }?.getString(key, null)
-        if (legacy != null) {
-            store.putString(key, legacy)
-            return legacy
-        }
-        return default
-    }
+    operator fun <T : Any> get(setting: Setting<T>): T = setting.read(store, oldPrefs())
 
-    private fun readBoolean(key: String, default: Boolean): Boolean {
-        if (store.contains(key)) return store.getBoolean(key, default)
-        val legacy = legacyPrefs?.takeIf { it.contains(key) }?.getBoolean(key, default)
-        if (legacy != null) {
-            store.putBoolean(key, legacy)
-            return legacy
-        }
-        return default
-    }
+    operator fun <T : Any> set(setting: Setting<T>, value: T) = setting.write(store, value)
 
-    private fun readInt(key: String, default: Int): Int {
-        if (store.contains(key)) return store.getInt(key, default)
-        val legacy = legacyPrefs?.takeIf { it.contains(key) }?.getInt(key, default)
-        if (legacy != null) {
-            store.putInt(key, legacy)
-            return legacy
-        }
-        return default
-    }
+    private operator fun <T : Any> Setting<T>.getValue(owner: NonSecretSettingsStore, property: KProperty<*>): T = this@NonSecretSettingsStore[this]
 
-    private fun readLong(key: String, default: Long): Long {
-        if (store.contains(key)) return store.getLong(key, default)
-        val legacy = legacyPrefs?.takeIf { it.contains(key) }?.getLong(key, default)
-        if (legacy != null) {
-            store.putLong(key, legacy)
-            return legacy
-        }
-        return default
-    }
+    private operator fun <T : Any> Setting<T>.setValue(owner: NonSecretSettingsStore, property: KProperty<*>, value: T) = this@NonSecretSettingsStore.set(this, value)
 
-    var isLockEnabled: Boolean
-        get() = readBoolean("lock_enabled", true)
-        set(value) = store.putBoolean("lock_enabled", value)
+    // The names the rest of the app knows. A new setting does not need one: read it as store[AppSettings.NAME]
+    var isLockEnabled by AppSettings.LOCK_ENABLED
+    var customPinSet by AppSettings.CUSTOM_PIN_SET
+    var autoLockTimeoutSeconds by AppSettings.AUTO_LOCK_SECONDS
+    var lockScope by AppSettings.LOCK_SCOPE
+    var routingMode by AppSettings.ROUTING_MODE
+    var sshIdleTimeoutMinutes by AppSettings.SSH_IDLE_MINUTES
+    var strictHostKeyChecking by AppSettings.STRICT_HOST_KEYS
+    var customNodesJson by AppSettings.CUSTOM_NODES
+    var adHocSshBookmarksJson by AppSettings.BOOKMARKS
+    var hostStartupCommandsJson by AppSettings.STARTUP_COMMANDS
+    var dismissedAlertsJson by AppSettings.DISMISSED_ALERTS
+    var lastCriticalAlertFingerprint by AppSettings.LAST_CRITICAL_ALERT
+    var periodicSyncEnabled by AppSettings.SYNC_ENABLED
+    var periodicSyncIntervalMinutes by AppSettings.SYNC_MINUTES
+    var periodicSyncWifiOnly by AppSettings.SYNC_WIFI_ONLY
+    var backgroundNotificationsEnabled by AppSettings.NOTIFICATIONS
+    var lastWorkSyncTimestamp by AppSettings.LAST_SYNC_TIME
+    var lastWorkSyncSummary by AppSettings.LAST_SYNC_SUMMARY
+    var themeMode by AppSettings.THEME
+    var liveRefreshSeconds by AppSettings.LIVE_REFRESH_SECONDS
+    var terminalFontSizeSp by AppSettings.TERMINAL_FONT_SP
+    var terminalGridSize by AppSettings.TERMINAL_GRID
+    var savedAppVersion by AppSettings.APP_VERSION
+    var showServerTools by AppSettings.SHOW_SERVER_TOOLS
+    var keepServerChecks by AppSettings.KEEP_SERVER_CHECKS
+    var isVpnSetupDone by AppSettings.VPN_SETUP_DONE
 
-    /** Non-secret marker that a custom PIN exists, so an unreadable hash can never fall back to the default PIN. */
-    var customPinSet: Boolean
-        get() = store.getBoolean("custom_pin_set", false)
-        set(value) = store.putBoolean("custom_pin_set", value)
-
-    var autoLockTimeoutSeconds: Int
-        get() = readInt("auto_lock_timeout", 120).coerceIn(0, 3600)
-        set(value) = store.putInt("auto_lock_timeout", value.coerceIn(0, 3600))
-
-    var routingMode: String
-        get() = SshRuntimeContext.normalizeRoutingMode(readString("routing_mode", "dual"))
-        set(value) = store.putString("routing_mode", SshRuntimeContext.normalizeRoutingMode(value))
-
-    var customNodesJson: String
-        get() = readString("custom_nodes_json", "[]")
-        set(value) = store.putString("custom_nodes_json", value)
+    /** See [VpnDelayStore]. */
+    var vpnServerDelaysJson by AppSettings.VPN_DELAYS
 
     /** The text of a node list that could not be read, before a new list is saved over it. */
     internal fun keepBrokenNodes(raw: String) {
-        if (store.getString("custom_nodes_json_broken", "") != raw) store.putString("custom_nodes_json_broken", raw)
+        if (this[AppSettings.BROKEN_NODES] != raw) this[AppSettings.BROKEN_NODES] = raw
     }
 
-    var adHocSshBookmarksJson: String
-        get() = readString("ad_hoc_ssh_bookmarks_json", "[]")
-        set(value) = store.putString("ad_hoc_ssh_bookmarks_json", value)
-
-    var hostStartupCommandsJson: String
-        get() = readString("host_startup_commands_json", "{}")
-        set(value) = store.putString("host_startup_commands_json", value)
-
-    var dismissedAlertsJson: String
-        get() = readString("dismissed_alerts_json", "[]")
-        set(value) = store.putString("dismissed_alerts_json", value)
-
-    var periodicSyncEnabled: Boolean
-        get() = readBoolean("periodic_sync_enabled", false)
-        set(value) = store.putBoolean("periodic_sync_enabled", value)
-
-    var periodicSyncIntervalMinutes: Int
-        get() = readInt("periodic_sync_interval_min", 15).coerceIn(15, 1440)
-        set(value) = store.putInt("periodic_sync_interval_min", value.coerceIn(15, 1440))
-
-    var periodicSyncWifiOnly: Boolean
-        get() = readBoolean("periodic_sync_wifi_only", false)
-        set(value) = store.putBoolean("periodic_sync_wifi_only", value)
-
-    var backgroundNotificationsEnabled: Boolean
-        get() = readBoolean("bg_notifications_enabled", true)
-        set(value) = store.putBoolean("bg_notifications_enabled", value)
-
-    var lastWorkSyncTimestamp: Long
-        get() = readLong("last_work_sync_ts", 0L)
-        set(value) = store.putLong("last_work_sync_ts", value)
-
-    var lastWorkSyncSummary: String
-        get() = readString("last_work_sync_summary", "Not checked in the background yet")
-        set(value) = store.putString("last_work_sync_summary", value)
-
-    var themeMode: String
-        get() = readString("theme_mode", "SYSTEM")
-        set(value) = store.putString("theme_mode", value)
-
-    var liveRefreshSeconds: Int
-        get() = readInt("live_refresh_seconds", 0).let { if (it <= 0) 0 else it.coerceIn(5, 3600) }
-        set(value) = store.putInt("live_refresh_seconds", if (value <= 0) 0 else value.coerceIn(5, 3600))
-
-    var sshIdleTimeoutMinutes: Int
-        get() = readInt("ssh_idle_timeout_min", 30).let { if (it <= 0) 0 else it.coerceIn(1, 240) }
-        set(value) = store.putInt("ssh_idle_timeout_min", if (value <= 0) 0 else value.coerceIn(1, 240))
-
-    var strictHostKeyChecking: Boolean
-        get() = readBoolean("strict_host_key_checking", false)
-        set(value) = store.putBoolean("strict_host_key_checking", value)
-
     var knownHostsJson: String
-        get() = readString("ssh_known_hosts_json", "[]")
+        get() = this[AppSettings.KNOWN_HOSTS]
         set(value) {
             synchronized(knownHostsLock) {
-                store.putString("ssh_known_hosts_json", value)
+                this[AppSettings.KNOWN_HOSTS] = value
                 cachedKnownHosts = null
             }
         }
 
     val sshServerAddresses = SshServerAddresses(
-        read = { store.getString("ssh_server_addresses_json", "{}") },
-        write = { store.putString("ssh_server_addresses_json", it) }
+        read = { this[AppSettings.SERVER_ADDRESSES] },
+        write = { this[AppSettings.SERVER_ADDRESSES] = it }
     )
 
-    /** See [VpnDelayStore]. */
-    var vpnServerDelaysJson: String
-        get() = store.getString("vpn_server_delays_json", "{}")
-        set(value) = store.putString("vpn_server_delays_json", value)
+    /** The settings of [section] as they stand in an export file. */
+    internal fun toFile(section: ConfigSection): JsonObject = JsonObject().apply {
+        fun <T : Any> put(setting: Setting<T>) = add(setting.file?.name, setting.toJson(this@NonSecretSettingsStore[setting]))
+        AppSettings.inFile(section).forEach { put(it) }
+    }
+
+    /** Takes the settings of [section] from a file. What it does not say goes back to the default, unless the table keeps it. */
+    internal fun takeFromFile(section: ConfigSection, data: JsonObject) {
+        fun <T : Any> take(setting: Setting<T>) {
+            val value = setting.fromFile(data)
+            if (value == null && setting.file?.isKeptWhenMissing == true) return
+            this[setting] = value ?: setting.default
+        }
+        AppSettings.inFile(section).forEach { take(it) }
+    }
+
+    /** A text of the config engine that is no secret. Null when it was never saved, which is not the same as empty. */
+    internal fun engineText(key: String): String? {
+        if (store.contains(key)) return store.getString(key)
+        return oldPrefs()?.getString(key, null)?.also { store.putString(key, it) }
+    }
+
+    internal fun putEngineText(key: String, value: String) = store.putString(key, value)
 
     fun getKnownHostEntries(): List<String> {
         cachedKnownHosts?.let { return it }
@@ -233,7 +179,7 @@ class NonSecretSettingsStore(
         val clean = entry.trim()
         if (clean.isEmpty()) return@synchronized getKnownHostEntries()
         val updated = getKnownHostEntries().filterNot { it.equals(clean, ignoreCase = true) } + clean
-        store.putString("ssh_known_hosts_json", JsonCodecs.compact.toJson(updated))
+        this[AppSettings.KNOWN_HOSTS] = JsonCodecs.compact.toJson(updated)
         cachedKnownHosts = updated
         updated
     }
@@ -241,50 +187,15 @@ class NonSecretSettingsStore(
     fun removeKnownHostEntry(entry: String): List<String> = synchronized(knownHostsLock) {
         val clean = entry.trim()
         val updated = getKnownHostEntries().filterNot { it == clean }
-        store.putString("ssh_known_hosts_json", JsonCodecs.compact.toJson(updated))
+        this[AppSettings.KNOWN_HOSTS] = JsonCodecs.compact.toJson(updated)
         cachedKnownHosts = updated
         updated
     }
 
     fun clearKnownHostEntries() = synchronized(knownHostsLock) {
-        store.putString("ssh_known_hosts_json", "[]")
+        this[AppSettings.KNOWN_HOSTS] = "[]"
         cachedKnownHosts = emptyList()
     }
-
-    var terminalFontSizeSp: Int
-        get() = readInt("terminal_font_size_sp", 12).coerceIn(9, 18)
-        set(value) = store.putInt("terminal_font_size_sp", value.coerceIn(9, 18))
-
-    /** Label of the terminal screen size chosen last, one of [TERMINAL_GRID_SIZES]. New tabs start with it. */
-    var terminalGridSize: String
-        get() = readString("terminal_grid_size", TERMINAL_GRID_SIZES.first().first)
-        set(value) = store.putString("terminal_grid_size", value)
-
-    var savedAppVersion: String
-        get() = readString("app_version_current", AppVersion.BUILD_VERSION)
-        set(value) = store.putString("app_version_current", value)
-
-    var lastCriticalAlertFingerprint: String
-        get() = readString("last_critical_alert_fp", "")
-        set(value) = store.putString("last_critical_alert_fp", value)
-
-    /** Home, Nodes, Services and Tools. True until [AppMode.setUp] has decided. */
-    var showServerTools: Boolean
-        get() = store.getBoolean(KEY_SHOW_SERVER_TOOLS, true)
-        set(value) = store.putBoolean(KEY_SHOW_SERVER_TOOLS, value)
-
-    /** Checks the servers in the background although their tools are hidden. */
-    var keepServerChecks: Boolean
-        get() = store.getBoolean("keep_server_checks", false)
-        set(value) = store.putBoolean("keep_server_checks", value)
-
-    var lockScope: LockScope
-        get() = LockScope.entries.find { it.name == store.getString("lock_scope", LockScope.APP.name) } ?: LockScope.APP
-        set(value) = store.putString("lock_scope", value.name)
-
-    var isVpnSetupDone: Boolean
-        get() = store.getBoolean("vpn_setup_done", true)
-        set(value) = store.putBoolean("vpn_setup_done", value)
 
     fun invalidateCaches() {
         synchronized(knownHostsLock) {
@@ -304,14 +215,13 @@ class NonSecretSettingsStore(
     fun flushSync(): Boolean = (store as? SharedPreferencesKeyValueStore)?.flushSync() ?: true
 
     companion object {
-        internal const val KEY_SHOW_SERVER_TOOLS = "show_server_tools"
         @Volatile
         private var cachedStore: NonSecretSettingsStore? = null
 
         @Volatile
         private var cachedAppHash: Int = 0
 
-        fun shared(context: Context, legacyPrefs: SharedPreferences? = null): NonSecretSettingsStore {
+        fun shared(context: Context): NonSecretSettingsStore {
             val appCtx = context.applicationContext ?: context
             val hash = System.identityHashCode(appCtx)
             val existing = cachedStore
@@ -322,7 +232,7 @@ class NonSecretSettingsStore(
                     again
                 } else {
                     val sp = appCtx.getSharedPreferences(PersistedStoreRegistry.NON_SECRET_SETTINGS, Context.MODE_PRIVATE)
-                    NonSecretSettingsStore(SharedPreferencesKeyValueStore(sp), legacyPrefs).also {
+                    NonSecretSettingsStore(SharedPreferencesKeyValueStore(sp)) { SecureStorage.open(appCtx) }.also {
                         cachedStore = it
                         cachedAppHash = hash
                     }

@@ -28,7 +28,7 @@ internal class PinLockoutStore(private val context: Context, private val current
         }
         set(value) {
             val now = System.currentTimeMillis()
-            val left = if (value <= now) 0L else (value - now).coerceAtMost(SecurityPreferences.MAX_PIN_LOCKOUT_MS)
+            val left = if (value <= now) 0L else (value - now).coerceAtMost(MAX_LOCKOUT_MS)
             write { putLockout(left) }
         }
 
@@ -45,7 +45,7 @@ internal class PinLockoutStore(private val context: Context, private val current
      */
     fun countTry(atLeast: Int): Int {
         val tries = maxOf(failedAttempts, atLeast) + 1
-        val waitMs = SecurityPreferences.computePinLockoutDurationMs(tries)
+        val waitMs = lockoutMs(tries)
         write(isWaiting = true) {
             putInt("pin_failed_attempts", tries)
             if (waitMs > 0L) putLockout(waitMs)
@@ -70,8 +70,16 @@ internal class PinLockoutStore(private val context: Context, private val current
 
     companion object {
         private const val UNKNOWN_BOOT = -1
+        const val MAX_LOCKOUT_MS = 300_000L
+
+        /** How long to wait after so many wrong PINs in a row. */
+        fun lockoutMs(failedAttempts: Int): Long {
+            if (failedAttempts < 5) return 0L
+            val exponent = ((failedAttempts - 5) / 2).coerceAtMost(3)
+            return (30_000L * (1L shl exponent)).coerceAtMost(MAX_LOCKOUT_MS)
+        }
 
         internal fun remainingMs(leftOnClock: Long, leftSinceBoot: Long, isSameBoot: Boolean): Long =
-            (if (isSameBoot) leftSinceBoot else leftOnClock).coerceIn(0L, SecurityPreferences.MAX_PIN_LOCKOUT_MS)
+            (if (isSameBoot) leftSinceBoot else leftOnClock).coerceIn(0L, MAX_LOCKOUT_MS)
     }
 }
