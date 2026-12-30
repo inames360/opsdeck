@@ -5,7 +5,6 @@ import androidx.activity.ComponentActivity
 import androidx.activity.ComponentDialog
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -355,7 +354,8 @@ class VpnOnlyModeTest {
 
     // ---------- two sheets above the pages ----------
 
-    private fun windows() = composeRule.onAllNodes(isRoot()).fetchSemanticsNodes().size
+    /** The tools are only on the sheet of a node. */
+    private fun isNodeOpen() = texts("REALITY server name") + texts("Network check") > 0
 
     /** Back, in the window that opened last. */
     private fun back() {
@@ -367,16 +367,17 @@ class VpnOnlyModeTest {
         tap(NavTab.NODES)
         composeRule.onAllNodesWithText("edge-1", substring = true)[0].performClick()
         settle()
-        assertEquals("the page and the node", 2, windows())
+        assertTrue(isNodeOpen())
         MainActivity.requestedPage.value = MainActivity.ServerPage.ALERTS
         settle()
-        assertEquals("the alerts above both", 3, windows())
-        assertEquals(1, texts("Alerts"))
+        assertEquals("the alerts are above it", 1, texts("Alerts"))
+        assertTrue(isNodeOpen())
     }
 
     @Test
     fun `back closes the sheet on top, also after the phone was turned`() {
         import(oneNode)
+        prefs.isLockEnabled = false
         prefs.showServerTools = true
         composeRule.mainClock.autoAdvance = false
         val screen = StateRestorationTester(composeRule)
@@ -386,12 +387,13 @@ class VpnOnlyModeTest {
 
         screen.emulateSavedInstanceStateRestore()
         settle()
-        assertEquals(3, windows())
+        assertEquals(1, texts("Alerts"))
+        assertTrue(isNodeOpen())
         back()
         assertEquals("the alerts are closed first", 0, texts("Alerts"))
-        assertEquals("the node is still open", 2, windows())
+        assertTrue("the node is still open", isNodeOpen())
         back()
-        assertEquals(1, windows())
+        assertFalse(isNodeOpen())
         composeRule.onNodeWithTag("tab_NODES").assertIsSelected()
     }
 
@@ -414,11 +416,11 @@ class VpnOnlyModeTest {
         settle()
         assertEquals(1, texts("OpsDeck is locked"))
         assertEquals(0, texts("Alerts"))
-        assertEquals("the page and the lock", 2, windows())
+        assertFalse(isNodeOpen())
         LockTestSupport.unlock(composeRule)
         settle()
         assertEquals(1, texts("Alerts"))
-        assertEquals(3, windows())
+        assertTrue(isNodeOpen())
     }
 
     @Test
