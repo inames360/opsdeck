@@ -40,6 +40,7 @@ import android.net.VpnService
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import com.opsdeck.app.model.FleetNode
+import com.opsdeck.app.model.key
 import com.opsdeck.app.vpn.OpsDeckVpnService
 import com.opsdeck.app.vpn.VpnProfile
 import com.opsdeck.app.ui.theme.AppColors
@@ -98,16 +99,17 @@ fun ProxyConfigDialog(
         }
         val prefs = com.opsdeck.app.model.AppContainer.get(context).securityPreferences
         val labelSuffix = if (link.contains("security=reality", ignoreCase = true)) "REALITY" else "XHTTP"
-        val defaultProfileId = "node_${node.hostname.lowercase()}"
+        // By the ID: the name can belong to another node later
+        val defaultProfileId = "node_${node.key}"
         var targetId = defaultProfileId
         val updatedSettings = prefs.updateVpnSettings { current ->
-            val linked = current.profiles.filter { it.id == defaultProfileId || it.nodeHostname.equals(node.hostname, ignoreCase = true) }
+            val linked = current.profiles.filter { it.nodeHostname.equals(node.hostname, ignoreCase = true) }
             val existing = com.opsdeck.app.vpn.VlessSshFetcher.profileForLink(linked, link.trim())
             val profile = if (existing != null) {
                 existing.copy(vlessUri = link.trim(), nodeHostname = node.hostname)
             } else {
                 val draft = VpnProfile(
-                    id = if (linked.none { it.id == defaultProfileId }) defaultProfileId else "${defaultProfileId}_${java.util.UUID.randomUUID().toString().take(8)}",
+                    id = if (current.profiles.none { it.id == defaultProfileId }) defaultProfileId else "${defaultProfileId}_${java.util.UUID.randomUUID().toString().take(8)}",
                     name = "${node.hostname} ($labelSuffix)",
                     vlessUri = link.trim(),
                     nodeHostname = node.hostname
