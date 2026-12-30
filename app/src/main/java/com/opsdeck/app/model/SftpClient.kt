@@ -16,9 +16,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.ByteArrayOutputStream
 import java.io.IOException
-import java.nio.ByteBuffer
-import java.nio.charset.CharacterCodingException
-import java.nio.charset.CodingErrorAction
 
 /**
  * Single-responsibility SFTP file browser and editor extracted from [SshEngine]. [SftpTransfers] moves whole files.
@@ -28,8 +25,6 @@ import java.nio.charset.CodingErrorAction
  * under [cancellable] so a timeout/cancel disconnects the channel and actually stops the operation.
  */
 object SftpClient {
-    private val MULTI_SLASH_REGEX = Regex("/+")
-
     const val MAX_READ_FILE_BYTES = 1_048_576
 
     /**
@@ -38,33 +33,10 @@ object SftpClient {
      */
     private class FileTooLargeForEditorException(message: String) : IllegalStateException(message)
 
-    /** The editor would change every byte it cannot show, so such a file is not opened. */
-    private class NotTextException : IllegalStateException("This file is not UTF-8 text, and saving it here would damage it. Use Download instead")
-
-    internal fun decodeText(bytes: ByteArray): String = try {
-        Charsets.UTF_8.newDecoder()
-            .onMalformedInput(CodingErrorAction.REPORT)
-            .onUnmappableCharacter(CodingErrorAction.REPORT)
-            .decode(ByteBuffer.wrap(bytes)).toString()
-    } catch (e: CharacterCodingException) {
-        throw NotTextException().apply { initCause(e) }
-    }
-
     /** Budget for SFTP operations without a known payload size (listing, mkdir, rename, delete). Excludes login. */
     private const val SFTP_OP_TIMEOUT_MS = 9_000L
     /** A folder with many files, such as node_modules, takes the server minutes to delete. */
     private const val DELETE_FOLDER_TIMEOUT_MS = 10L * 60_000L
-    private const val TRANSFER_BASE_TIMEOUT_MS = 10_000L
-    /** About 0.25 Mbit/s. A connection that is dead ends earlier through the SSH keepalive. */
-    private const val TRANSFER_BYTES_PER_EXTRA_SECOND = 32L * 1024L
-    private const val TRANSFER_MAX_TIMEOUT_MS = 120L * 60_000L
-
-    /** Transfer budget sized by payload: 10 s base + 1 s per 32 KB, capped at 2 hours. Excludes login. */
-    internal fun transferTimeoutMs(bytes: Long): Long {
-        val extraSeconds = bytes.coerceAtLeast(0L) / TRANSFER_BYTES_PER_EXTRA_SECOND
-        return (TRANSFER_BASE_TIMEOUT_MS + extraSeconds * 1_000L).coerceAtMost(TRANSFER_MAX_TIMEOUT_MS)
-    }
-
     /**
      * Runs blocking SFTP work on this channel; if the coroutine is cancelled or times out meanwhile, the channel is
      * disconnected so blocked reads/writes return and the caller's `finally` can release it.
@@ -94,7 +66,7 @@ object SftpClient {
                 ch.cancellable {
                     ch.connect(channelConnectMs)
                     val list = mutableListOf<ChannelSftp.LsEntry>()
-                    val vector = ch.ls(literalPath(normalizedPath))
+                    val vector = ch.ls(RemoteFiles.literalPath(normalizedPath))
                     for (i in 0 until vector.size) {
                         val entry = vector[i] as? ChannelSftp.LsEntry ?: continue
                         if (entry.filename != "." && entry.filename != "..") {
@@ -105,7 +77,7 @@ object SftpClient {
                     if (links.size <= MAX_SINGLE_LINK_LOOKUPS) {
                         links.forEach { link ->
                             val full = "${normalizedPath.trimEnd('/')}/${link.filename}"
-                            runCatching { ch.stat(literalPath(full)) }.getOrNull()?.let { link.pointsTo(it.permissions, it.size) }
+                            runCatching { ch.stat(RemoteFiles.literalPath(full)) }.getOrNull()?.let { link.pointsTo(it.permissions, it.size) }
                         }
                     }
                     list
@@ -130,20 +102,12 @@ object SftpClient {
      */
     private suspend fun lookUpLinks(node: FleetNode, folder: String, entries: List<ChannelSftp.LsEntry>, context: Context?) {
         val answer = SshEngine.executeCommandTyped(
-            node, "cd ${shellQuote(folder)} && find . -maxdepth 1 -type l -exec stat -L -c '%f %s %n' {} + 2>/dev/null",
+            node, "cd ${SshRoutingPolicy.shellQuote(folder)} && find . -maxdepth 1 -type l -exec stat -L -c '%f %s %n' {} + 2>/dev/null",
             LINK_LOOKUP_TIMEOUT_MS, context, idempotent = true
         )
         val byName = entries.filter { it.attrs.isLink }.associateBy { it.filename }
-        parseLinkTargets(answer.stdout).forEach { (name, target) -> byName[name]?.pointsTo(target.first, target.second) }
+        RemoteFiles.parseLinkTargets(answer.stdout).forEach { (name, target) -> byName[name]?.pointsTo(target.first, target.second) }
     }
-
-    /** Lines of "mode in hex, size, ./name" to the mode and size for each name. */
-    internal fun parseLinkTargets(output: String): Map<String, Pair<Int, Long>> = output.lineSequence().mapNotNull { line ->
-        val parts = line.split(' ', limit = 3)
-        val mode = parts[0].toIntOrNull(16)
-        val size = parts.getOrNull(1)?.toLongOrNull()
-        if (parts.size < 3 || mode == null || size == null) null else parts[2].removePrefix("./") to (mode to size)
-    }.toMap()
 
     private fun ChannelSftp.LsEntry.pointsTo(permissions: Int, size: Long) {
         attrs.setPERMISSIONS(permissions)
@@ -155,10 +119,10 @@ object SftpClient {
         path: String,
         context: Context? = null
     ): String = withContext(Dispatchers.IO) {
-        val cleanPath = normalizeSafeRemotePath(path)
+        val cleanPath = RemoteFiles.normalizeSafeRemotePath(path)
         require(cleanPath.isNotEmpty() && cleanPath != "/") { "Invalid SFTP file path" }
         // The editor reads at most MAX_READ_FILE_BYTES, so size the budget for that payload
-        val overallTimeoutMs = transferTimeoutMs(MAX_READ_FILE_BYTES.toLong())
+        val overallTimeoutMs = RemoteFiles.transferTimeoutMs(MAX_READ_FILE_BYTES.toLong())
         val channelConnectMs = 6_000
         val result = SshEngine.withSessionRetryTimeout(node, context, overallTimeoutMs) { session ->
             SshConnectionManager.acquireChannel(node)
@@ -168,7 +132,7 @@ object SftpClient {
                 channel = ch
                 ch.cancellable {
                     ch.connect(channelConnectMs)
-                    ch.get(literalPath(cleanPath)).use { input ->
+                    ch.get(RemoteFiles.literalPath(cleanPath)).use { input ->
                         val out = ByteArrayOutputStream()
                         val buf = ByteArray(8192)
                         while (true) {
@@ -187,7 +151,7 @@ object SftpClient {
                             }
                         }
                         ensureActive()
-                        decodeText(out.toByteArray())
+                        RemoteFiles.decodeText(out.toByteArray())
                     }
                 }
             } catch (e: CancellationException) {
@@ -197,7 +161,7 @@ object SftpClient {
             } catch (e: NotTextException) {
                 throw e
             } catch (sftpErr: Exception) {
-                val quotedPath = shellQuote(cleanPath)
+                val quotedPath = SshRoutingPolicy.shellQuote(cleanPath)
                 val headLimit = MAX_READ_FILE_BYTES + 1
                 val fallback = SshEngine.executeCommandTyped(
                     node,
@@ -213,7 +177,7 @@ object SftpClient {
                 if (bytes.size > MAX_READ_FILE_BYTES) {
                     throw FileTooLargeForEditorException("File exceeds 1 MB text editor limit — use Download instead")
                 }
-                decodeText(bytes)
+                RemoteFiles.decodeText(bytes)
             } finally {
                 try { channel?.disconnect() } catch (e: Exception) { SafeLog.w("SftpClient", "readDisconnect", e) }
                 SshConnectionManager.releaseChannel(node)
@@ -221,8 +185,6 @@ object SftpClient {
         }
         result ?: throw RuntimeException("SFTP read('$path') timed out after ${overallTimeoutMs}ms")
     }
-
-    internal fun shellQuote(path: String): String = "'" + path.replace("'", "'\\''") + "'"
 
     private fun SshResult.failureReason(fallback: String): String = problem.trim().ifEmpty { fallback }
 
@@ -259,7 +221,7 @@ object SftpClient {
         var error: String? = null
         // Login is excluded from the budget; the transfer itself is sized by payload (staging fallback adds a few
         // short remote commands, covered by the 10 s base)
-        val transferTimeoutMs = transferTimeoutMs(payload.size.toLong())
+        val transferTimeoutMs = RemoteFiles.transferTimeoutMs(payload.size.toLong())
         try {
             val ok = SshEngine.withSessionRetryTimeout(node, context, transferTimeoutMs) { session ->
                 activeSession = session
@@ -273,7 +235,7 @@ object SftpClient {
                 }
                 suspend fun putDirectly(): Boolean {
                     channel.cancellable {
-                        channel.put(literalPath(path), ChannelSftp.OVERWRITE).use { stream ->
+                        channel.put(RemoteFiles.literalPath(path), ChannelSftp.OVERWRITE).use { stream ->
                             stream.write(payload)
                             stream.flush()
                         }
@@ -328,21 +290,21 @@ object SftpClient {
                     }
                     val copyRes = SshEngine.executeCommandTyped(
                         node = node,
-                        command = stagedCopyCommand(tempPath, path),
+                        command = RemoteFiles.stagedCopyCommand(tempPath, path),
                         timeoutMs = STAGED_COPY_TIMEOUT_MS,
                         context = context
                     )
-                    when (stagedCopyOutcome(copyRes)) {
-                        StagedCopy.DONE -> {
+                    when (RemoteFiles.stagedCopyOutcome(copyRes)) {
+                        RemoteFiles.StagedCopy.DONE -> {
                             SshConnectionManager.recordActivity(node)
                             error = null
                             true
                         }
-                        StagedCopy.NO_SHELL -> if (channel.isConnected) putDirectly() else {
+                        RemoteFiles.StagedCopy.NO_SHELL -> if (channel.isConnected) putDirectly() else {
                             error = copyRes.failureReason(fallbackError)
                             false
                         }
-                        StagedCopy.FAILED -> {
+                        RemoteFiles.StagedCopy.FAILED -> {
                             error = copyRes.complaint.trim().ifEmpty { fallbackError }
                             false
                         }
@@ -397,74 +359,13 @@ object SftpClient {
     /** Linux takes no argument of a command above 128 KB, and base64 needs a third more than the file. */
     private const val MAX_INLINE_BYTES = 64 * 1024
 
-    internal enum class StagedCopy { DONE, FAILED, NO_SHELL }
-
     private const val STAGED_COPY_TIMEOUT_MS = 8_000L
-    internal const val COPY_DONE = "od_copy_done"
-    internal const val COPY_FAILED = "od_copy_failed"
-    private const val DISK_FULL = "Not enough free space on the server. Nothing was saved."
-
-    /**
-     * `cat` writes into the existing file; `cp` with sudo is for files that only root may change. The source is opened
-     * first: when it is already gone after a stalled connection, the shell must not have emptied the target yet.
-     * A folder is refused, because `cp` would put the file into it. So is a file that does not fit on the disk: both
-     * ways empty the old one first. File systems without a size, such as /sys, are not asked. A new file made with sudo
-     * gets the usual mode, because the staged one can be read only by its owner.
-     */
-    internal fun stagedCopyCommand(tempPath: String, path: String): String {
-        val source = shellQuote(tempPath)
-        val target = shellQuote(path)
-        val fits = "{ f=$target; [ -e $target ] || f=\$(dirname $target); " +
-            "free=\$(df -Pk \"\$f\" 2>/dev/null | awk 'NR==2 && \$2>0 {print \$4}' 2>/dev/null); " +
-            "new=\$(wc -c < $source); old=\$({ wc -c < $target; } 2>/dev/null || echo 0); " +
-            "case \"\$free\" in ''|*[!0-9]*) true;; *) [ \$(((new - old) / 1024)) -lt \"\$free\" ] || { echo '$DISK_FULL' >&2; false; };; esac; }"
-        val withSudo = "if sudo -n test -e $target 2>/dev/null; then sudo -n cp -- $source $target; " +
-            "else sudo -n cp -- $source $target && { sudo -n chmod 644 $target 2>/dev/null || true; }; fi"
-        return "if [ ! -d $target ] && [ -r $source ] && $fits && { { cat < $source > $target; } 2>/dev/null || $withSudo; }; then echo $COPY_DONE; else echo $COPY_FAILED; fi"
-    }
-
-    /** An account for file transfer only answers with neither word, sometimes even with exit code 0. */
-    internal fun stagedCopyOutcome(result: SshResult): StagedCopy = when {
-        result.stdout.contains(COPY_DONE) -> StagedCopy.DONE
-        result.stdout.contains(COPY_FAILED) || result is SshResult.Failure -> StagedCopy.FAILED
-        else -> StagedCopy.NO_SHELL
-    }
-
-    /**
-     * JSch reads `*` and `?` in a path as wildcards, so deleting a file named `foo*` would delete `foo1` as well.
-     * Use this for every path given to [ChannelSftp] except `mkdir`, which takes the name as it is.
-     */
-    internal fun literalPath(path: String): String = path.replace(WILDCARD_REGEX, "\\\\$0")
-
-    private val WILDCARD_REGEX = Regex("[\\\\*?]")
-
-    /**
-     * Canonicalizes a remote POSIX path by collapsing duplicate slashes, rejecting NUL bytes,
-     * and resolving `.` and `..` segments so traversal strings like `/tmp/..` or `/.` resolve
-     * to `/` and are rejected by root-deletion guards.
-     */
-    internal fun normalizeSafeRemotePath(rawPath: String): String {
-        // An absolute path comes from a listing, where a space at the end belongs to the name
-        val trimmed = if (rawPath.startsWith("/")) rawPath else rawPath.trim()
-        if (trimmed.isEmpty() || trimmed.indexOf('\u0000') >= 0) return ""
-        val collapsed = trimmed.replace(MULTI_SLASH_REGEX, "/")
-        val stack = ArrayDeque<String>()
-        collapsed.split('/').forEach { seg ->
-            when {
-                seg.isEmpty() || seg == "." -> Unit
-                seg == ".." -> if (stack.isNotEmpty()) stack.removeLast()
-                else -> stack.addLast(seg)
-            }
-        }
-        return if (stack.isEmpty()) "/" else "/" + stack.joinToString("/")
-    }
-
     suspend fun createDirectoryResult(
         node: FleetNode,
         dirPath: String,
         context: Context? = null
     ): SftpResult = withContext(Dispatchers.IO) {
-        val normalized = normalizeSafeRemotePath(dirPath)
+        val normalized = RemoteFiles.normalizeSafeRemotePath(dirPath)
         if (normalized.isEmpty() || normalized == "/") {
             return@withContext SftpResult.Failure("Invalid folder path")
         }
@@ -487,7 +388,7 @@ object SftpClient {
                 SafeLog.d("SftpClient", "L396: ${e.javaClass.simpleName}")
                 val res = SshEngine.executeCommandTyped(
                     node = node,
-                    command = createFolderCommand(normalized),
+                    command = RemoteFiles.createFolderCommand(normalized),
                     timeoutMs = 5_000L,
                     context = context
                 )
@@ -514,42 +415,7 @@ object SftpClient {
         context: Context? = null
     ): Boolean = createDirectoryResult(node, dirPath, context).isSuccess
 
-    private const val NAME_TAKEN = "A file or folder with this name already exists"
-
-    /** Shell condition: something is at the quoted path [path], also a link that leads nowhere. */
-    private fun exists(path: String): String =
-        "{ test -e $path || test -L $path || sudo -n test -e $path || sudo -n test -L $path; } 2>/dev/null"
-
-    /** Runs [command], then once more with sudo. When both fail, the last run prints the reason. */
-    private fun withSudoFallback(command: String): String =
-        "$command 2>/dev/null || sudo -n $command 2>/dev/null || $command"
-
-    /** Without `-p`, which calls a folder that is already there a success. */
-    internal fun createFolderCommand(path: String): String {
-        val folder = shellQuote(path)
-        return "if ${exists(folder)}; then echo '$NAME_TAKEN' >&2; exit 17; fi; ${withSudoFallback("mkdir -- $folder")}"
-    }
-
-    private const val NOT_FOUND =
-        "Nothing was deleted, because the server has nothing with this name. If the name shows \uFFFD, the app cannot read it. Delete it in the terminal."
-
-    /** `rm -f` calls it a success when nothing has this name, so that is checked first. */
-    internal fun deleteCommand(path: String, isDirectory: Boolean): String {
-        val target = shellQuote(path)
-        return "if ! ${exists(target)}; then echo '$NOT_FOUND' >&2; exit 18; fi; " +
-            withSudoFallback(if (isDirectory) "rm -rf -- $target" else "rm -f -- $target")
-    }
-
-    /** Never replaces anything at [newPath], also not a link that leads nowhere. */
-    internal fun renameCommand(oldPath: String, newPath: String): String {
-        val old = shellQuote(oldPath)
-        val new = shellQuote(newPath)
-        return "if ${exists(new)}; " +
-            "then echo '$NAME_TAKEN' >&2; exit 17; fi; " +
-            "mv -n -- $old $new 2>/dev/null || sudo -n mv -n -- $old $new"
-    }
-
-    private class NameTakenException : IllegalStateException(NAME_TAKEN)
+    private class NameTakenException : IllegalStateException(RemoteFiles.NAME_TAKEN)
 
     suspend fun renamePathResult(
         node: FleetNode,
@@ -557,8 +423,8 @@ object SftpClient {
         newPath: String,
         context: Context? = null
     ): SftpResult = withContext(Dispatchers.IO) {
-        val cleanOld = normalizeSafeRemotePath(oldPath)
-        val cleanNew = normalizeSafeRemotePath(newPath)
+        val cleanOld = RemoteFiles.normalizeSafeRemotePath(oldPath)
+        val cleanNew = RemoteFiles.normalizeSafeRemotePath(newPath)
         if (cleanOld.isEmpty() || cleanOld == "/" || cleanNew.isEmpty() || cleanNew == "/") {
             return@withContext SftpResult.Failure("Invalid rename path")
         }
@@ -571,21 +437,21 @@ object SftpClient {
                 channel = ch
                 ch.cancellable {
                     ch.connect(6_000)
-                    if (runCatching { ch.lstat(literalPath(cleanNew)) }.isSuccess) throw NameTakenException()
-                    ch.rename(literalPath(cleanOld), literalPath(cleanNew))
+                    if (runCatching { ch.lstat(RemoteFiles.literalPath(cleanNew)) }.isSuccess) throw NameTakenException()
+                    ch.rename(RemoteFiles.literalPath(cleanOld), RemoteFiles.literalPath(cleanNew))
                 }
                 SshConnectionManager.recordActivity(node)
                 true
             } catch (e: CancellationException) {
                 throw e
             } catch (e: NameTakenException) {
-                error = NAME_TAKEN
+                error = RemoteFiles.NAME_TAKEN
                 false
             } catch (e: Exception) {
                 SafeLog.d("SftpClient", "L447: ${e.javaClass.simpleName}")
                 val res = SshEngine.executeCommandTyped(
                     node = node,
-                    command = renameCommand(cleanOld, cleanNew),
+                    command = RemoteFiles.renameCommand(cleanOld, cleanNew),
                     timeoutMs = 5_000L,
                     context = context
                 )
@@ -619,7 +485,7 @@ object SftpClient {
         isDirectory: Boolean,
         context: Context? = null
     ): SftpResult = withContext(Dispatchers.IO) {
-        val cleanTarget = normalizeSafeRemotePath(targetPath)
+        val cleanTarget = RemoteFiles.normalizeSafeRemotePath(targetPath)
         require(cleanTarget.isNotEmpty() && cleanTarget != "/") { "Refusing to delete root path" }
         var error: String? = null
         val timeoutMs = if (isDirectory) DELETE_FOLDER_TIMEOUT_MS else SFTP_OP_TIMEOUT_MS
@@ -633,9 +499,9 @@ object SftpClient {
                     ch.cancellable {
                         ch.connect(6_000)
                         if (isDirectory) {
-                            ch.rmdir(literalPath(cleanTarget))
+                            ch.rmdir(RemoteFiles.literalPath(cleanTarget))
                         } else {
-                            ch.rm(literalPath(cleanTarget))
+                            ch.rm(RemoteFiles.literalPath(cleanTarget))
                         }
                     }
                 } ?: throw IOException("SFTP delete timed out")
@@ -647,7 +513,7 @@ object SftpClient {
                 SafeLog.d("SftpClient", "L499: ${e.javaClass.simpleName}")
                 val res = SshEngine.executeCommandTyped(
                     node = node,
-                    command = deleteCommand(cleanTarget, isDirectory),
+                    command = RemoteFiles.deleteCommand(cleanTarget, isDirectory),
                     timeoutMs = if (isDirectory) DELETE_FOLDER_TIMEOUT_MS else 5_000L,
                     context = context
                 )

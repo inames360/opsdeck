@@ -61,7 +61,7 @@ class Pre9HardeningTest {
 
     @Test
     fun `SERVER_SIDE_KEEPALIVE_COMMAND removes drop-in file if sshd config validation fails`() {
-        val cmd = SshConnectionManager.SERVER_SIDE_KEEPALIVE_COMMAND
+        val cmd = SshCommandCatalog.SERVER_SIDE_KEEPALIVE
         assertTrue(cmd.contains("sudo sshd -t || { sudo rm -f /etc/ssh/sshd_config.d/99-opsdeck-keepalive.conf; exit 1; }"))
     }
 }

@@ -32,8 +32,10 @@ import com.opsdeck.app.model.FleetNode
 import com.opsdeck.app.model.NodeNetworkSpeed
 import com.opsdeck.app.model.NodeTelemetryGateway
 import com.opsdeck.app.model.RestartCheck
-import com.opsdeck.app.model.SshConnectionManager
+import com.opsdeck.app.model.SshConnectionState
+import com.opsdeck.app.model.SshFailureKind
 import com.opsdeck.app.model.SshResult
+import com.opsdeck.app.model.SshServerStatus
 import com.opsdeck.app.model.SshSessionGateway
 import com.opsdeck.app.model.SshTransportGateway
 import com.opsdeck.app.ops.ServerTask
@@ -346,17 +348,17 @@ class NodeActionFeedbackTest {
 
     @Test
     fun `a failed check says why`() {
-        fun reasonOf(status: String, saved: String, ssh: SshConnectionManager.ServerStatus? = null) =
+        fun reasonOf(status: String, saved: String, ssh: SshServerStatus? = null) =
             node.copy(status = status, networkSpeed = NodeNetworkSpeed(vpnStatus = saved)).checkFailure(ssh)
         assertEquals("No route to host", reasonOf("offline", "Cached (No route to host)"))
         assertEquals("Command timed out after 6000ms", reasonOf("online", "TCP :22 Open (Command timed out after 6000ms)"))
         assertNull(reasonOf("online", "SSH Telemetry Verified"))
         assertNull(reasonOf("unprobed", "Saved (Unprobed)"))
-        val refused = SshConnectionManager.ServerStatus(
-            state = SshConnectionManager.State.AUTH_LOCKED,
+        val refused = SshServerStatus(
+            state = SshConnectionState.AUTH_LOCKED,
             endpoint = null,
             consecutiveFailures = 1,
-            lastFailureKind = SshConnectionManager.FailureKind.AUTH,
+            lastFailureKind = SshFailureKind.AUTH,
             lastError = "Auth fail",
             retryInMs = 0L
         )

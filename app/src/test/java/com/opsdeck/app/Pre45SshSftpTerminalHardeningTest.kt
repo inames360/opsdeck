@@ -1,7 +1,7 @@
 package com.opsdeck.app
 
-import com.opsdeck.app.model.SftpClient
-import com.opsdeck.app.model.SshEngine
+import com.opsdeck.app.model.RemoteFiles
+import com.opsdeck.app.model.StreamingUtf8Decoder
 import com.opsdeck.app.model.TerminalEmulator
 import com.opsdeck.app.model.render
 import org.junit.Assert.assertEquals
@@ -10,20 +10,20 @@ import org.junit.Test
 
 /**
  * Pure-JVM regression tests for Cycle 7/10 (1.0.0-pre.45) SSH, SFTP & Terminal hardening:
- * - [SftpClient.normalizeSafeRemotePath] resolves traversal segments (`/tmp/..`, `/.`, `/a/../..`) to `/` and rejects NUL bytes.
+ * - [RemoteFiles.normalizeSafeRemotePath] resolves traversal segments (`/tmp/..`, `/.`, `/a/../..`) to `/` and rejects NUL bytes.
  * - [TerminalEmulator] recovers cleanly from unterminated CSI escape sequences without swallowing subsequent text.
- * - [SshEngine.StreamingUtf8Decoder] decodes 3-byte CJK and 4-byte emoji split byte-by-byte across PTY chunks.
+ * - [StreamingUtf8Decoder] decodes 3-byte CJK and 4-byte emoji split byte-by-byte across PTY chunks.
  */
 class Pre45SshSftpTerminalHardeningTest {
 
     @Test
     fun sftpClient_normalizeSafeRemotePath_blocksTraversalToRootAndNullBytes() {
-        assertEquals("/", SftpClient.normalizeSafeRemotePath("/."))
-        assertEquals("/", SftpClient.normalizeSafeRemotePath("/.."))
-        assertEquals("/", SftpClient.normalizeSafeRemotePath("/tmp/.."))
-        assertEquals("/", SftpClient.normalizeSafeRemotePath("/a/b/../.."))
-        assertEquals("", SftpClient.normalizeSafeRemotePath("/tmp/bad\u0000name"))
-        assertEquals("/var/log/app.log", SftpClient.normalizeSafeRemotePath(" //var//tmp/../log/./app.log/ "))
+        assertEquals("/", RemoteFiles.normalizeSafeRemotePath("/."))
+        assertEquals("/", RemoteFiles.normalizeSafeRemotePath("/.."))
+        assertEquals("/", RemoteFiles.normalizeSafeRemotePath("/tmp/.."))
+        assertEquals("/", RemoteFiles.normalizeSafeRemotePath("/a/b/../.."))
+        assertEquals("", RemoteFiles.normalizeSafeRemotePath("/tmp/bad\u0000name"))
+        assertEquals("/var/log/app.log", RemoteFiles.normalizeSafeRemotePath(" //var//tmp/../log/./app.log/ "))
     }
 
     @Test
@@ -39,7 +39,7 @@ class Pre45SshSftpTerminalHardeningTest {
     fun streamingUtf8Decoder_handlesByteByByteSplitCjkAndEmoji() {
         val original = "你好 OpsDeck 🚀✅"
         val rawBytes = original.toByteArray(Charsets.UTF_8)
-        val decoder = SshEngine.StreamingUtf8Decoder()
+        val decoder = StreamingUtf8Decoder()
         val rebuilt = StringBuilder()
         for (i in rawBytes.indices) {
             rebuilt.append(decoder.decode(rawBytes, i, 1))

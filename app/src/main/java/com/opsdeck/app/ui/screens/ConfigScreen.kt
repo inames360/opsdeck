@@ -48,7 +48,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.opsdeck.app.model.AppContainer
 import com.opsdeck.app.model.AppVersion
 import com.opsdeck.app.model.LockScope
-import com.opsdeck.app.model.SshConnectionManager
+import com.opsdeck.app.model.SshCommandCatalog
 import com.opsdeck.app.ui.components.AppCard
 import com.opsdeck.app.ui.components.ChoiceRow
 import com.opsdeck.app.ui.components.ConfirmActionDialog
@@ -501,7 +501,7 @@ fun ConfigScreen(
                             hint = "Run it on a node that drops idle sessions",
                             icon = Icons.Default.ContentCopy,
                             showChevron = false,
-                            onClick = { onCopyText(SshConnectionManager.SERVER_SIDE_KEEPALIVE_COMMAND, "sshd keepalive command") }
+                            onClick = { onCopyText(SshCommandCatalog.SERVER_SIDE_KEEPALIVE, "sshd keepalive command") }
                         )
                     }
                 }

@@ -7,7 +7,7 @@ package com.opsdeck.app.model
  * A login whose session worked and was closed by the app itself does not count towards the strict limit. Otherwise
  * leaving the app a few times would use it up. The high limit counts all of them.
  */
-internal class SshLoginBudget {
+class SshLoginBudget {
     private val strict = ArrayDeque<Long>()
     private val recovery = ArrayDeque<Long>()
     private val all = ArrayDeque<Long>()
@@ -19,7 +19,7 @@ internal class SshLoginBudget {
     @Synchronized
     fun refusal(isPtyRecovery: Boolean, nowNanos: Long): Refusal? {
         fun check(starts: ArrayDeque<Long>, limit: Int) =
-            SshSessionPolicyHelper.budgetWaitMs(starts, nowNanos, WINDOW_MS * 1_000_000, limit)?.let { Refusal(limit, it) }
+            SshPolicy.budgetWaitMs(starts, nowNanos, WINDOW_MS * 1_000_000, limit)?.let { Refusal(limit, it) }
         return if (isPtyRecovery) check(recovery, RECOVERY_LIMIT) else check(strict, STRICT_LIMIT) ?: check(all, LIMIT)
     }
 

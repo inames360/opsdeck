@@ -3,7 +3,7 @@ package com.opsdeck.app.work
 import com.jcraft.jsch.JSch
 import com.opsdeck.app.model.SshConnectionManager
 import com.opsdeck.app.model.SshEngine
-import com.opsdeck.app.model.SshSessionPolicyHelper
+import com.opsdeck.app.model.SshPolicy
 import com.opsdeck.app.vpn.VpnTrafficMonitor
 import java.io.File
 import org.junit.After
@@ -19,8 +19,8 @@ class BackgroundBatteryTest {
 
     @Test
     fun `keepalives slow down in the background but stay inside the usual NAT timeout`() {
-        assertEquals(45_000, SshSessionPolicyHelper.keepAliveIntervalMs(isAppInForeground = true))
-        val background = SshSessionPolicyHelper.keepAliveIntervalMs(isAppInForeground = false)
+        assertEquals(45_000, SshPolicy.keepAliveIntervalMs(isAppInForeground = true))
+        val background = SshPolicy.keepAliveIntervalMs(isAppInForeground = false)
         assertTrue(background in 180_000..290_000)
     }
 

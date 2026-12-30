@@ -34,7 +34,8 @@ import com.opsdeck.app.model.NodeResources
 import com.opsdeck.app.model.NodeTelemetryParser
 import com.opsdeck.app.model.OciCloudInfo
 import com.opsdeck.app.model.ParsedUfwRule
-import com.opsdeck.app.model.SshConnectionManager
+import com.opsdeck.app.model.SshFailureKind
+import com.opsdeck.app.model.SshServerStatus
 import com.opsdeck.app.ui.theme.AppColors
 import com.opsdeck.app.ui.theme.AppTextStyles
 import com.opsdeck.app.ui.theme.Spacing
@@ -105,10 +106,10 @@ private val FAILED_CHECK_REASON = Regex("^(?:(?:TCP :\\d+ Open|Cached) \\((.+)\\
 private const val SAVED_REASON_CHARS = 36
 
 /** Why the last check brought no data over SSH, or null when it did or there was none. */
-internal fun FleetNode.checkFailure(ssh: SshConnectionManager.ServerStatus?): String? {
+internal fun FleetNode.checkFailure(ssh: SshServerStatus?): String? {
     if (isUnprobed || isOutOfReach || sshState() == SshState.CONNECTED) return null
     // The connection pool knows the whole reason, but only until the app restarts
-    if (ssh?.lastFailureKind == SshConnectionManager.FailureKind.AUTH) return "the SSH login was refused. Check the user, key or password"
+    if (ssh?.lastFailureKind == SshFailureKind.AUTH) return "the SSH login was refused. Check the user, key or password"
     ssh?.lastError?.takeIf { it.isNotBlank() }?.let { return it }
     val saved = networkSpeed.vpnStatus.trim()
     val match = FAILED_CHECK_REASON.find(saved) ?: return null

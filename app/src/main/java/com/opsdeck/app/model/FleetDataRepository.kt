@@ -272,12 +272,12 @@ object FleetDataRepository {
                         node.networkSpeed.lastMeasuredRoute
                     )
                 val isPortReachableFromSsh = when (sshStatus?.lastFailureKind) {
-                    SshConnectionManager.FailureKind.AUTH, SshConnectionManager.FailureKind.OTHER -> true
-                    SshConnectionManager.FailureKind.NETWORK -> false
-                    null -> sshStatus?.state == SshConnectionManager.State.CONNECTED
+                    SshFailureKind.AUTH, SshFailureKind.OTHER -> true
+                    SshFailureKind.NETWORK -> false
+                    null -> sshStatus?.state == SshConnectionState.CONNECTED
                 }
                 // The app itself holds back the login. That says nothing about the server, so the last known state stays
-                val isPausedByApp = sshStatus?.state == SshConnectionManager.State.BACKOFF && sshStatus.lastFailureKind == null
+                val isPausedByApp = sshStatus?.state == SshConnectionState.BACKOFF && sshStatus.lastFailureKind == null
                 return@withContext node.copy(
                     status = when {
                         isPortReachableFromSsh -> "online"
@@ -481,16 +481,6 @@ object FleetDataRepository {
             )
         } catch (e: CancellationException) {
             throw e
-        } catch (e: SshConnectionManager.SshBackoffException) {
-            val (tcpOpen, tcpPingMs, routeLabel) = RealNetworkProbeEngine.probeBestRoute(node, 2000)
-            node.copy(
-                status = if (tcpOpen) "online" else "offline",
-                networkSpeed = node.networkSpeed.copy(
-                    pingMs = if (tcpOpen && tcpPingMs > 0) tcpPingMs.toInt() else node.networkSpeed.pingMs,
-                    lastMeasuredRoute = if (tcpOpen) routeLabel else node.networkSpeed.lastMeasuredRoute,
-                    vpnStatus = if (tcpOpen) "Online (SSH cooldown)" else "Probe Error: ${e.localizedMessage ?: e.javaClass.simpleName}"
-                )
-            )
         } catch (e: Exception) {
             node.copy(
                 status = "offline",
@@ -536,7 +526,7 @@ object FleetDataRepository {
 
     /** Checks all [nodes]. [onChecked] gets each one as soon as it is known; one that seems gone gets a second try first. */
     suspend fun refreshAllNodesLive(nodes: List<FleetNode>, onChecked: (FleetNode) -> Unit = {}): List<FleetNode> =
-        checkAll(nodes, isConnected = { SshEngine.connectionStatus(it)?.state == SshConnectionManager.State.CONNECTED }, onChecked = onChecked) {
+        checkAll(nodes, isConnected = { SshEngine.connectionStatus(it)?.state == SshConnectionState.CONNECTED }, onChecked = onChecked) {
             refreshNodeTelemetry(it)
         }
 

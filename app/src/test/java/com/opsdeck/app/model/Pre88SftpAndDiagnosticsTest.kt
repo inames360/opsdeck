@@ -13,9 +13,9 @@ class Pre88SftpAndDiagnosticsTest {
 
     @Test
     fun sftpClient_normalizesRemotePathsAndRejectsNul() {
-        assertEquals("", SftpClient.normalizeSafeRemotePath("/etc/passwd\u0000"))
-        assertEquals("/etc/xray/config.json", SftpClient.normalizeSafeRemotePath("/etc//xray/../xray/config.json"))
-        assertEquals("/", SftpClient.normalizeSafeRemotePath("/tmp/.."))
+        assertEquals("", RemoteFiles.normalizeSafeRemotePath("/etc/passwd\u0000"))
+        assertEquals("/etc/xray/config.json", RemoteFiles.normalizeSafeRemotePath("/etc//xray/../xray/config.json"))
+        assertEquals("/", RemoteFiles.normalizeSafeRemotePath("/tmp/.."))
     }
 
     @Test

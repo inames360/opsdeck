@@ -167,12 +167,12 @@ interface SshSessionGateway {
 
     suspend fun streamCommandOutput(node: FleetNode, command: String, context: Context? = null, onLine: (String) -> Unit)
 
-    fun connectionStatus(node: FleetNode): SshConnectionManager.ServerStatus?
+    fun connectionStatus(node: FleetNode): SshServerStatus?
     fun onAppForegrounded()
     fun onAppBackgrounded()
 
     val stateRevision: StateFlow<Long>
-    fun poolSummary(): SshConnectionManager.PoolSummary
+    fun poolSummary(): SshPoolSummary
     fun nextIdleCheckDelayMs(): Long
     fun evictIdleSessions(): Int
     fun disconnectIdleBackgroundSessions(): Int
@@ -208,12 +208,12 @@ internal object DefaultSshSessionGateway : SshSessionGateway {
         SshEngine.streamCommandOutput(node, command, context, onLine)
     }
 
-    override fun connectionStatus(node: FleetNode): SshConnectionManager.ServerStatus? = SshEngine.connectionStatus(node)
+    override fun connectionStatus(node: FleetNode): SshServerStatus? = SshEngine.connectionStatus(node)
     override fun onAppForegrounded() = SshEngine.onAppForegrounded()
     override fun onAppBackgrounded() = SshEngine.onAppBackgrounded()
 
     override val stateRevision: StateFlow<Long> get() = SshConnectionManager.stateRevision
-    override fun poolSummary(): SshConnectionManager.PoolSummary = SshConnectionManager.poolSummary()
+    override fun poolSummary(): SshPoolSummary = SshConnectionManager.poolSummary()
     override fun nextIdleCheckDelayMs(): Long = SshConnectionManager.nextIdleCheckDelayMs()
     override fun evictIdleSessions(): Int = SshConnectionManager.evictIdleSessions()
     override fun disconnectIdleBackgroundSessions(): Int = SshConnectionManager.disconnectIdleBackgroundSessions()

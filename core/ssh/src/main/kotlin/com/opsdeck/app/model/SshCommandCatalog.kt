@@ -6,6 +6,10 @@ package com.opsdeck.app.model
  */
 object SshCommandCatalog {
 
+    /** Has the server itself ask idle connections for a sign of life, so that a router does not forget them. */
+    const val SERVER_SIDE_KEEPALIVE =
+        "printf 'ClientAliveInterval 60\\nClientAliveCountMax 3\\n' | sudo tee /etc/ssh/sshd_config.d/99-opsdeck-keepalive.conf >/dev/null && (sudo sshd -t || { sudo rm -f /etc/ssh/sshd_config.d/99-opsdeck-keepalive.conf; exit 1; }) && (sudo systemctl reload sshd 2>/dev/null || sudo systemctl reload ssh)"
+
     /** POSIX single-quote escaping so hostnames, IPs, and paths can never break remote shell scripts. */
     fun shellQuote(arg: String): String = "'" + arg.replace("'", "'\\''") + "'" 
 

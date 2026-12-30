@@ -4,7 +4,7 @@ package com.opsdeck.app.model
  * The shell side of an upload, for servers without SFTP and for folders the login may only change with sudo:
  * [prepare] finds a place for the temporary file, [receive] fills it from the standard input, [finish] puts it in place.
  */
-internal object UploadCommands {
+object UploadCommands {
     /** Where the data goes first. [target] is the file behind a link. */
     data class Place(val temp: String, val target: String, val withSudo: Boolean)
 
@@ -19,7 +19,7 @@ internal object UploadCommands {
 
     fun tempName(uploadId: String): String = ".od_upload_$uploadId"
 
-    private fun quote(path: String): String = SftpClient.shellQuote(path)
+    private fun quote(path: String): String = SshRoutingPolicy.shellQuote(path)
 
     /**
      * The temporary file is beside the target, so that the last step is only a rename. Where neither this login nor sudo
@@ -59,7 +59,7 @@ internal object UploadCommands {
     /**
      * A rename keeps the old file whole until the new one is complete. Mode and owner are copied first. Where that is not
      * allowed, the content is copied into the old file like after an edit. The temporary file is gone afterwards.
-     * The answer is that of [SftpClient.stagedCopyOutcome].
+     * The answer is that of [RemoteFiles.stagedCopyOutcome].
      */
     fun finish(place: Place, sizeBytes: Long): String {
         val temp = quote(place.temp)
@@ -69,10 +69,10 @@ internal object UploadCommands {
             "else chmod \"\$(printf %o \$((0666 & ~\$(umask))))\" \"\$1\"; fi && mv -f \"\$1\" \"\$2\"' sh $temp $target"
         val isBeside = place.temp.substringBeforeLast('/') == place.target.substringBeforeLast('/')
         val replace = if (isBeside) "{ sh -c $rename || sudo -n sh -c $rename; } 2>/dev/null" else "false"
-        val copy = SftpClient.stagedCopyCommand(place.temp, place.target)
+        val copy = RemoteFiles.stagedCopyCommand(place.temp, place.target)
         return "n=\$({ wc -c < $temp || sudo -n sh -c 'wc -c < \"\$1\"' sh $temp; } 2>/dev/null); " +
-            "if [ \"\${n:-0}\" -ne $sizeBytes ]; then echo '$INCOMPLETE' >&2; echo ${SftpClient.COPY_FAILED}; " +
-            "elif $replace; then echo ${SftpClient.COPY_DONE}; else $copy; fi; ${remove(place.temp)}"
+            "if [ \"\${n:-0}\" -ne $sizeBytes ]; then echo '$INCOMPLETE' >&2; echo ${RemoteFiles.COPY_FAILED}; " +
+            "elif $replace; then echo ${RemoteFiles.COPY_DONE}; else $copy; fi; ${remove(place.temp)}"
     }
 
     fun remove(temp: String): String = "rm -f ${quote(temp)} 2>/dev/null || sudo -n rm -f ${quote(temp)}"

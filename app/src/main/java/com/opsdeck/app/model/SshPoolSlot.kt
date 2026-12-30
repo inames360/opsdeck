@@ -12,11 +12,11 @@ import kotlinx.coroutines.sync.Mutex
 internal class SshPoolSlot {
     val mutex = Mutex()
     @Volatile var session: Session? = null
-    @Volatile var endpoint: SshConnectionManager.Endpoint? = null
-    @Volatile var state = SshConnectionManager.State.IDLE
+    @Volatile var endpoint: SshEndpoint? = null
+    @Volatile var state = SshConnectionState.IDLE
     @Volatile var consecutiveFailures = 0
     @Volatile var authFailures = 0
-    @Volatile var lastFailureKind: SshConnectionManager.FailureKind? = null
+    @Volatile var lastFailureKind: SshFailureKind? = null
     @Volatile var lastError: String? = null
     @Volatile var retryAtNanos: Long? = null
     @Volatile var lastActivityNanos: Long = System.nanoTime()
@@ -27,6 +27,8 @@ internal class SshPoolSlot {
 
     /** When the server last sent or took data. Unlike [lastActivityNanos] it does not move when a channel is only opened. */
     @Volatile var lastTrafficNanos: Long? = null
+
+    val wasRefused: Boolean get() = lastFailureKind == SshFailureKind.AUTH
 
     /** Another transfer or tunnel works on this session, so one slow channel must not end it. */
     fun carriesTraffic(nowNanos: Long): Boolean =
@@ -43,7 +45,7 @@ internal class SshPoolSlot {
         if (endedWell) loginBudget.sessionEndedWell()
         session = null
         endpoint = null
-        state = SshConnectionManager.State.IDLE
+        state = SshConnectionState.IDLE
         reuseCount = 0
     }
 
@@ -53,7 +55,7 @@ internal class SshPoolSlot {
         if (existing.isConnected) loginBudget.sessionEndedWell()
         session = null
         endpoint = null
-        if (state == SshConnectionManager.State.CONNECTED) state = SshConnectionManager.State.IDLE
+        if (state == SshConnectionState.CONNECTED) state = SshConnectionState.IDLE
         reuseCount = 0
         activeChannels.set(0)
         return existing
@@ -61,7 +63,7 @@ internal class SshPoolSlot {
 
     /** Records a successful login; the caller has already stored [session] and [endpoint]. */
     fun markConnected() {
-        state = SshConnectionManager.State.CONNECTED
+        state = SshConnectionState.CONNECTED
         consecutiveFailures = 0
         authFailures = 0
         lastFailureKind = null
@@ -73,9 +75,9 @@ internal class SshPoolSlot {
 
     /** Clears network backoff only; returns true if the slot was backing off. Callers skip AUTH lockouts. */
     fun clearNetworkBackoff(): Boolean {
-        val hadBackoff = retryAtNanos != null || state == SshConnectionManager.State.BACKOFF
+        val hadBackoff = retryAtNanos != null || state == SshConnectionState.BACKOFF
         retryAtNanos = null
-        if (state == SshConnectionManager.State.BACKOFF) state = SshConnectionManager.State.IDLE
+        if (state == SshConnectionState.BACKOFF) state = SshConnectionState.IDLE
         consecutiveFailures = 0
         return hadBackoff
     }
@@ -88,14 +90,14 @@ internal class SshPoolSlot {
         loginBudget.clear()
         lastError = null
         authFailures = 0
-        if (state == SshConnectionManager.State.BACKOFF || state == SshConnectionManager.State.AUTH_LOCKED) {
-            state = SshConnectionManager.State.IDLE
+        if (state == SshConnectionState.BACKOFF || state == SshConnectionState.AUTH_LOCKED) {
+            state = SshConnectionState.IDLE
         }
     }
 
     /** No session, because the server refused the login. [key] is the name of this slot, `user@host:port`. */
     fun isRefusedLoginOf(key: String, hostname: String): Boolean =
-        session == null && lastFailureKind == SshConnectionManager.FailureKind.AUTH &&
+        session == null && wasRefused &&
             key.substringAfter('@').substringBeforeLast(':').equals(hostname.trim(), ignoreCase = true)
 
     private companion object {

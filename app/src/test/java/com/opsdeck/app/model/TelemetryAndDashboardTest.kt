@@ -116,9 +116,9 @@ class TelemetryAndDashboardTest {
         assertEquals("4:10", compactUptime("4:10"))
         assertEquals("8.0 Mbps", formatBitRate(1_000_000))
         assertEquals("--", formatBitRate(-1))
-        assertEquals("SSH Disconnected", SshConnectionManager.PoolSummary(0, 0, 0).statusLabel)
-        assertEquals("SSH Connected (2)", SshConnectionManager.PoolSummary(2, 0, 0).statusLabel)
-        assertEquals("SSH Reusing Session (2)", SshConnectionManager.PoolSummary(2, 1, 5).statusLabel)
+        assertEquals("SSH Disconnected", SshPoolSummary(0, 0, 0).statusLabel)
+        assertEquals("SSH Connected (2)", SshPoolSummary(2, 0, 0).statusLabel)
+        assertEquals("SSH Reusing Session (2)", SshPoolSummary(2, 1, 5).statusLabel)
     }
 
     @Test

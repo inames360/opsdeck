@@ -10,7 +10,6 @@ import com.opsdeck.app.model.AppContainer
 import com.opsdeck.app.model.FleetMetricsHistory
 import com.opsdeck.app.model.FleetNode
 import com.opsdeck.app.model.RestartCheck
-import com.opsdeck.app.model.SshConnectionManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -18,6 +17,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.opsdeck.app.model.SshServerStatus
 import com.opsdeck.app.ops.ServerTask
 
 @Immutable
@@ -59,7 +59,7 @@ class NodeDetailViewModel(
     /** Changes each time [sshStatus] may have a new answer. */
     val sshStateRevision: StateFlow<Long> get() = container.sshSession.stateRevision
 
-    fun sshStatus(node: FleetNode): SshConnectionManager.ServerStatus? = container.sshSession.connectionStatus(node)
+    fun sshStatus(node: FleetNode): SshServerStatus? = container.sshSession.connectionStatus(node)
 
     fun refreshNode(
         node: FleetNode,

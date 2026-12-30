@@ -13,7 +13,7 @@ class Pre87TerminalEmulatorAndShellTest {
         val sample = "中文─┌🚀OK"
         val raw = sample.toByteArray(Charsets.UTF_8)
 
-        val decoder = SshEngine.StreamingUtf8Decoder()
+        val decoder = StreamingUtf8Decoder()
         val out = StringBuilder()
         // Feed 1 byte at a time to split every multi-byte UTF-8 sequence across read chunks.
         for (i in raw.indices) {
@@ -27,7 +27,7 @@ class Pre87TerminalEmulatorAndShellTest {
 
     @Test
     fun streamingUtf8Decoder_resetDiscardsPartialSequence() {
-        val decoder = SshEngine.StreamingUtf8Decoder()
+        val decoder = StreamingUtf8Decoder()
         val emojiBytes = "🚀".toByteArray(Charsets.UTF_8)
         assertEquals("", decoder.decode(emojiBytes, 0, 2))
         decoder.reset()

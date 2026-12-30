@@ -176,7 +176,7 @@ class SshThroughVpnTest {
         proxyReachesServer = false
         val error = assertThrows(java.net.ConnectException::class.java) { SshVpnDialer.dial(host, 22, 3_000) }
         assertTrue(error.message.orEmpty(), error.message.orEmpty().contains("Through the VPN: no connection to the server"))
-        assertEquals(SshConnectionManager.FailureKind.NETWORK, SshSessionPolicyHelper.classify(error))
+        assertEquals(SshFailureKind.NETWORK, SshPolicy.classify(error))
     }
 
     @Test

@@ -53,25 +53,25 @@ class Rc37FilesAndCloudTest {
         Files.setPosixFilePermissions(real.toPath(), mode)
         val link = File(folder.root, "link")
         Files.createSymbolicLink(link.toPath(), real.toPath())
-        assertEquals(SftpClient.StagedCopy.DONE, SftpClient.stagedCopyOutcome(shell(SftpClient.stagedCopyCommand(temp.path, link.path))))
+        assertEquals(RemoteFiles.StagedCopy.DONE, RemoteFiles.stagedCopyOutcome(shell(RemoteFiles.stagedCopyCommand(temp.path, link.path))))
         assertEquals("new", real.readText())
         assertTrue(Files.isSymbolicLink(link.toPath()))
         assertEquals(mode, Files.getPosixFilePermissions(real.toPath()))
-        val failed = shell(SftpClient.stagedCopyCommand(temp.path, "${folder.root}/missing/file"))
-        assertEquals(SftpClient.StagedCopy.FAILED, SftpClient.stagedCopyOutcome(failed))
+        val failed = shell(RemoteFiles.stagedCopyCommand(temp.path, "${folder.root}/missing/file"))
+        assertEquals(RemoteFiles.StagedCopy.FAILED, RemoteFiles.stagedCopyOutcome(failed))
     }
 
     @Test
     fun `a save that cannot work leaves the target alone`() {
         val target = folder.newFile("target").apply { writeText("old") }
-        val gone = shell(SftpClient.stagedCopyCommand("${folder.root}/gone", target.path))
-        assertEquals(SftpClient.StagedCopy.FAILED, SftpClient.stagedCopyOutcome(gone))
+        val gone = shell(RemoteFiles.stagedCopyCommand("${folder.root}/gone", target.path))
+        assertEquals(RemoteFiles.StagedCopy.FAILED, RemoteFiles.stagedCopyOutcome(gone))
         assertEquals("old", target.readText())
         val directory = folder.newFolder("directory")
         // A sudo that works would put the file into the folder
         val temp = folder.newFile("stage2").apply { writeText("new") }
-        val command = SftpClient.stagedCopyCommand(temp.path, directory.path).replace("sudo -n ", "")
-        assertEquals(SftpClient.StagedCopy.FAILED, SftpClient.stagedCopyOutcome(shell(command)))
+        val command = RemoteFiles.stagedCopyCommand(temp.path, directory.path).replace("sudo -n ", "")
+        assertEquals(RemoteFiles.StagedCopy.FAILED, RemoteFiles.stagedCopyOutcome(shell(command)))
         assertEquals(0, directory.list()?.size)
     }
 
@@ -80,22 +80,22 @@ class Rc37FilesAndCloudTest {
         val target = folder.newFile("full").apply { writeText("old") }
         val temp = folder.newFile("stage3").apply { writeText("x".repeat(5_000)) }
         // A disk with 2 KB left
-        val command = "df() { printf 'Filesystem\\n/dev/x 100 98 2 98%% /\\n'; }; " + SftpClient.stagedCopyCommand(temp.path, target.path)
+        val command = "df() { printf 'Filesystem\\n/dev/x 100 98 2 98%% /\\n'; }; " + RemoteFiles.stagedCopyCommand(temp.path, target.path)
         val result = shell(command)
-        assertEquals(SftpClient.StagedCopy.FAILED, SftpClient.stagedCopyOutcome(result))
+        assertEquals(RemoteFiles.StagedCopy.FAILED, RemoteFiles.stagedCopyOutcome(result))
         assertTrue(result.stderr, "Not enough free space" in result.stderr)
         assertEquals("old", target.readText())
         temp.writeText("fits")
-        assertEquals(SftpClient.StagedCopy.DONE, SftpClient.stagedCopyOutcome(shell(command)))
+        assertEquals(RemoteFiles.StagedCopy.DONE, RemoteFiles.stagedCopyOutcome(shell(command)))
         assertEquals("fits", target.readText())
     }
 
     @Test
     fun `an account for file transfer only is recognised`() {
-        fun outcome(exit: Int, out: String) = SftpClient.stagedCopyOutcome(SshResult.Output(out, "", exit))
-        assertEquals(SftpClient.StagedCopy.NO_SHELL, outcome(0, ""))
-        assertEquals(SftpClient.StagedCopy.NO_SHELL, outcome(1, "This service allows sftp connections only."))
-        assertEquals(SftpClient.StagedCopy.FAILED, SftpClient.stagedCopyOutcome(SshResult.TimedOut("Command timed out")))
+        fun outcome(exit: Int, out: String) = RemoteFiles.stagedCopyOutcome(SshResult.Output(out, "", exit))
+        assertEquals(RemoteFiles.StagedCopy.NO_SHELL, outcome(0, ""))
+        assertEquals(RemoteFiles.StagedCopy.NO_SHELL, outcome(1, "This service allows sftp connections only."))
+        assertEquals(RemoteFiles.StagedCopy.FAILED, RemoteFiles.stagedCopyOutcome(SshResult.TimedOut("Command timed out")))
     }
 
     @Test
@@ -105,26 +105,26 @@ class Rc37FilesAndCloudTest {
         val deadLink = File(folder.root, "dead")
         Files.createSymbolicLink(deadLink.toPath(), File(folder.root, "nowhere").toPath())
         for (target in listOf(taken, deadLink, folder.newFolder("dir"))) {
-            val result = shell(SftpClient.renameCommand(old.path, target.path))
+            val result = shell(RemoteFiles.renameCommand(old.path, target.path))
             assertEquals(17, result.exitCode)
             assertTrue(result.stderr, "already exists" in result.stderr)
         }
         assertEquals("keep", taken.readText())
-        assertEquals(0, shell(SftpClient.renameCommand(old.path, "${folder.root}/new name")).exitCode)
+        assertEquals(0, shell(RemoteFiles.renameCommand(old.path, "${folder.root}/new name")).exitCode)
         assertEquals("old", File(folder.root, "new name").readText())
     }
 
     @Test
     fun `a file that is not UTF-8 is not opened in the editor`() {
-        assertEquals("größe 中文\r\n", SftpClient.decodeText("größe 中文\r\n".toByteArray()))
-        val failure = runCatching { SftpClient.decodeText("größe".toByteArray(Charsets.ISO_8859_1)) }.exceptionOrNull()
+        assertEquals("größe 中文\r\n", RemoteFiles.decodeText("größe 中文\r\n".toByteArray()))
+        val failure = runCatching { RemoteFiles.decodeText("größe".toByteArray(Charsets.ISO_8859_1)) }.exceptionOrNull()
         assertTrue(failure?.message.orEmpty(), "Use Download" in failure?.message.orEmpty())
     }
 
     @Test
     fun `spaces at the ends of a name are kept`() {
         assertEquals("/data/ report ", SftpPathHelper.joinPath("/data", " report "))
-        assertEquals("/data/ report ", SftpClient.normalizeSafeRemotePath("/data/ report "))
+        assertEquals("/data/ report ", RemoteFiles.normalizeSafeRemotePath("/data/ report "))
     }
 
     @Test

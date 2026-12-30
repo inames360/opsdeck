@@ -4,9 +4,6 @@ import android.content.Context
 import com.jcraft.jsch.ChannelSftp
 import com.jcraft.jsch.ChannelShell
 import com.jcraft.jsch.Session
-import java.nio.ByteBuffer
-import java.nio.CharBuffer
-import java.nio.charset.CodingErrorAction
 import java.util.concurrent.atomic.AtomicReference
 import java.io.OutputStream
 import androidx.compose.runtime.getValue
@@ -240,7 +237,7 @@ object SshEngine {
         )
 
     /** Connection state, backoff and last failure for [node]'s server; null if the app has not tried it yet. */
-    fun connectionStatus(node: FleetNode): SshConnectionManager.ServerStatus? = SshConnectionManager.status(node)
+    fun connectionStatus(node: FleetNode): SshServerStatus? = SshConnectionManager.status(node)
 
     /** Latest SSH channel-open round trip to [node], or null before the first command on its session. */
     fun lastRoundTripMs(node: FleetNode): Long? = channelRoundTripMs[SshConnectionManager.keyFor(node)]
@@ -291,7 +288,7 @@ object SshEngine {
             credentialsForConnection(context, node) to SshConnectionManager.generation
         }
         val endpoints = candidateHostsForNode(node).flatMap { host ->
-            candidatePortsForNode(node, host).map { port -> SshConnectionManager.Endpoint(host, port) }
+            candidatePortsForNode(node, host).map { port -> SshEndpoint(host, port) }
         }
         if (endpoints.isEmpty()) {
             throw IllegalStateException("No candidate host IP configured for ${node.hostname}")
@@ -432,60 +429,6 @@ object SshEngine {
         terminalTabs.removeAt(idx)
         if (activeTerminalTabId == sessionId) {
             activeTerminalTabId = terminalTabs[(idx - 1).coerceAtLeast(0)].sessionId
-        }
-    }
-
-    /**
-     * Stateful streaming UTF-8 decoder that carries incomplete trailing multi-byte sequences
-     * (CJK, emoji, box-drawing characters) across TCP read boundaries without garbling.
-     */
-    internal class StreamingUtf8Decoder {
-        private val decoder = Charsets.UTF_8.newDecoder()
-            .onMalformedInput(CodingErrorAction.REPLACE)
-            .onUnmappableCharacter(CodingErrorAction.REPLACE)
-        private var pending = ByteArray(0)
-
-        fun decode(bytes: ByteArray, offset: Int, length: Int, endOfInput: Boolean = false): String {
-            if (length <= 0 && pending.isEmpty() && !endOfInput) return ""
-            val combined = if (pending.isEmpty()) {
-                ByteBuffer.wrap(bytes, offset, length.coerceAtLeast(0))
-            } else {
-                val merged = ByteArray(pending.size + length.coerceAtLeast(0))
-                System.arraycopy(pending, 0, merged, 0, pending.size)
-                if (length > 0) System.arraycopy(bytes, offset, merged, pending.size, length)
-                ByteBuffer.wrap(merged)
-            }
-            val out = CharBuffer.allocate((combined.remaining() * 2).coerceAtLeast(16))
-            val sb = StringBuilder()
-            while (true) {
-                out.clear()
-                val res = decoder.decode(combined, out, endOfInput)
-                out.flip()
-                if (out.hasRemaining()) sb.append(out)
-                if (res.isOverflow) continue
-                break
-            }
-            if (endOfInput) {
-                out.clear()
-                decoder.flush(out)
-                out.flip()
-                if (out.hasRemaining()) sb.append(out)
-                decoder.reset()
-                pending = ByteArray(0)
-            } else if (combined.hasRemaining()) {
-                pending = ByteArray(combined.remaining())
-                combined.get(pending)
-            } else {
-                pending = ByteArray(0)
-            }
-            return sb.toString()
-        }
-
-        fun flush(): String = decode(ByteArray(0), 0, 0, endOfInput = true)
-
-        fun reset() {
-            decoder.reset()
-            pending = ByteArray(0)
         }
     }
 

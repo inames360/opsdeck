@@ -11,7 +11,7 @@ import com.opsdeck.app.model.FleetNode
 import com.opsdeck.app.model.MetricsProbeGateway
 import com.opsdeck.app.model.NodeTelemetryGateway
 import com.opsdeck.app.model.PersistentTerminalSession
-import com.opsdeck.app.model.SshConnectionManager
+import com.opsdeck.app.model.SshServerStatus
 import com.opsdeck.app.model.TailscaleAclDocument
 import com.opsdeck.app.model.TailscaleAclGateway
 import com.opsdeck.app.model.TailscaleAclValidationResult
@@ -218,7 +218,7 @@ class Pre25RemainingViewModelsTest {
             override val terminalTabs: List<PersistentTerminalSession> = listOf(tab1, tab2)
             override var activeTerminalTabId: String = "tab-1"
             override val connectionStateRevision: StateFlow<Long> = revFlow
-            override fun connectionStatus(node: FleetNode): SshConnectionManager.ServerStatus? = null
+            override fun connectionStatus(node: FleetNode): SshServerStatus? = null
             override fun setAdHocPassword(hostname: String, password: String?) {
                 passwords[hostname] = password
             }

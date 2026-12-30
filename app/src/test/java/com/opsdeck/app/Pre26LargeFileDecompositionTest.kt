@@ -2,8 +2,9 @@ package com.opsdeck.app
 
 import com.opsdeck.app.model.FleetCacheAndHistoryStore
 import com.opsdeck.app.model.HealthStatus
-import com.opsdeck.app.model.SshConnectionManager
 import com.opsdeck.app.model.SshCredentials
+import com.opsdeck.app.model.SshFailureKind
+import com.opsdeck.app.model.SshPolicy
 import com.opsdeck.app.model.SshSessionPolicyHelper
 import com.opsdeck.app.model.SslCertificateInfo
 import com.opsdeck.app.vpn.ParsedVlessConfig
@@ -61,16 +62,16 @@ class Pre26LargeFileDecompositionTest {
     @Test
     fun sshSessionPolicyHelper_classifiesFailuresComputesBackoffAndIdleDelay() {
         assertEquals(
-            SshConnectionManager.FailureKind.AUTH,
-            SshSessionPolicyHelper.classify(RuntimeException("Auth fail for methods 'publickey,password'"))
+            SshFailureKind.AUTH,
+            SshPolicy.classify(RuntimeException("Auth fail for methods 'publickey,password'"))
         )
         assertEquals(
-            SshConnectionManager.FailureKind.NETWORK,
-            SshSessionPolicyHelper.classify(SocketTimeoutException("connect timed out"))
+            SshFailureKind.NETWORK,
+            SshPolicy.classify(SocketTimeoutException("connect timed out"))
         )
-        assertEquals(1_000L, SshSessionPolicyHelper.exponential(1_000L, 1, 60_000L))
-        assertEquals(4_000L, SshSessionPolicyHelper.exponential(1_000L, 3, 60_000L))
-        assertEquals(60_000L, SshSessionPolicyHelper.exponential(1_000L, 10, 60_000L))
+        assertEquals(1_000L, SshPolicy.exponential(1_000L, 1, 60_000L))
+        assertEquals(4_000L, SshPolicy.exponential(1_000L, 3, 60_000L))
+        assertEquals(60_000L, SshPolicy.exponential(1_000L, 10, 60_000L))
 
         val keyOnlyProps = SshSessionPolicyHelper.sessionConfig(
             SshCredentials(
@@ -84,14 +85,14 @@ class Pre26LargeFileDecompositionTest {
 
         val nowNanos = 100_000_000_000L
         val nowEpoch = 1_700_000_100_000L
-        val delay = SshSessionPolicyHelper.computeNextIdleCheckDelayMs(
+        val delay = SshPolicy.computeNextIdleCheckDelayMs(
             activeActivityPairs = listOf((nowNanos - 50_000_000_000L) to (nowEpoch - 50_000L)),
             maxIdleMs = 60_000L,
             nowNanos = nowNanos,
             nowEpochMs = nowEpoch
         )
         assertEquals(10_000L, delay)
-        assertEquals(300_000L, SshSessionPolicyHelper.computeNextIdleCheckDelayMs(emptyList(), 60_000L, nowNanos, nowEpoch))
+        assertEquals(300_000L, SshPolicy.computeNextIdleCheckDelayMs(emptyList(), 60_000L, nowNanos, nowEpoch))
     }
 
     @Test

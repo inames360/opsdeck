@@ -1,10 +1,10 @@
 package com.opsdeck.app
 
 import com.opsdeck.app.model.LogRedactor
-import com.opsdeck.app.model.SftpClient
-import com.opsdeck.app.model.SshEngine
+import com.opsdeck.app.model.RemoteFiles
 import com.opsdeck.app.model.SshQuickConnectParser
 import com.opsdeck.app.model.SshStreamExecutor
+import com.opsdeck.app.model.StreamingUtf8Decoder
 import com.opsdeck.app.model.TerminalEmulator
 import com.opsdeck.app.model.render
 import com.opsdeck.app.ui.components.SftpPathHelper
@@ -26,7 +26,7 @@ class Pre62TerminalAndSftpIoHardeningTest {
     fun streamingUtf8Decoder_handlesSplitMultiByteAndTerminalClearResetsParserState() {
         val original = "OK 🚀 中文測試"
         val utf8 = original.toByteArray(Charsets.UTF_8)
-        val decoder = SshEngine.StreamingUtf8Decoder()
+        val decoder = StreamingUtf8Decoder()
         val rebuilt = StringBuilder()
         // Feed 1 byte at a time so every multi-byte UTF-8 codepoint is split across chunks
         for (b in utf8) {
@@ -69,8 +69,8 @@ class Pre62TerminalAndSftpIoHardeningTest {
         assertTrue(SftpPathHelper.isValidEntryName("config.yaml"))
         assertTrue(SftpPathHelper.isValidEntryName("my_folder-01"))
 
-        assertEquals("", SftpClient.normalizeSafeRemotePath("/etc/xray\u0000/bad"))
-        assertEquals("/etc/xray", SftpClient.normalizeSafeRemotePath("/etc//foo/../xray/"))
+        assertEquals("", RemoteFiles.normalizeSafeRemotePath("/etc/xray\u0000/bad"))
+        assertEquals("/etc/xray", RemoteFiles.normalizeSafeRemotePath("/etc//foo/../xray/"))
     }
 
     @Test

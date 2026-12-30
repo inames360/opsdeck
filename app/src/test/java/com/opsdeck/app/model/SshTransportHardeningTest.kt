@@ -87,11 +87,11 @@ class SshTransportHardeningTest {
 
     @Test
     fun `SFTP transfer budget scales with payload size and is capped`() {
-        assertEquals(10_000L, SftpClient.transferTimeoutMs(0))
-        assertEquals(13_000L, SftpClient.transferTimeoutMs(100_000))
-        assertEquals(42_000L, SftpClient.transferTimeoutMs(1_048_576))
-        assertEquals(10_000L + 3_200_000L, SftpClient.transferTimeoutMs(100L * 1_048_576))
-        assertEquals(7_200_000L, SftpClient.transferTimeoutMs(10L * 1_073_741_824))
+        assertEquals(10_000L, RemoteFiles.transferTimeoutMs(0))
+        assertEquals(13_000L, RemoteFiles.transferTimeoutMs(100_000))
+        assertEquals(42_000L, RemoteFiles.transferTimeoutMs(1_048_576))
+        assertEquals(10_000L + 3_200_000L, RemoteFiles.transferTimeoutMs(100L * 1_048_576))
+        assertEquals(7_200_000L, RemoteFiles.transferTimeoutMs(10L * 1_073_741_824))
     }
 
     @Test

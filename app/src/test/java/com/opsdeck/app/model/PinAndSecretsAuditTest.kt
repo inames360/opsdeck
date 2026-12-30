@@ -87,15 +87,15 @@ class PinAndSecretsAuditTest {
         @Suppress("UNCHECKED_CAST")
         val map = slots.get(SshConnectionManager) as MutableMap<String, SshPoolSlot>
         val slot = SshPoolSlot().apply {
-            lastFailureKind = SshConnectionManager.FailureKind.AUTH
-            state = SshConnectionManager.State.AUTH_LOCKED
+            lastFailureKind = SshFailureKind.AUTH
+            state = SshConnectionState.AUTH_LOCKED
             retryAtNanos = System.nanoTime() + 600_000_000_000L
         }
         map[SshConnectionManager.keyFor(node)] = slot
         try {
             SshEngine.setAdHocPassword(node.hostname, "wrong")
             assertEquals(null, slot.retryAtNanos)
-            slot.lastFailureKind = SshConnectionManager.FailureKind.AUTH
+            slot.lastFailureKind = SshFailureKind.AUTH
             slot.retryAtNanos = 1L
             SshEngine.setAdHocPassword(node.hostname, "wrong")
             assertEquals("the same password again keeps the wait", 1L, slot.retryAtNanos)

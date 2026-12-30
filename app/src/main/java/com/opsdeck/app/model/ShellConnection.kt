@@ -65,9 +65,9 @@ internal class ShellConnection(
             isInputLost = true
             e.reason
         } catch (e: Exception) {
-            val pause = e as? SshConnectionManager.SshBackoffException
-            retryInMs = pause?.retryInMs ?: 0L
-            isRefused = (pause?.kind ?: SshConnectionManager.classify(e)) == SshConnectionManager.FailureKind.AUTH
+            val failure = (e as? SshLoginException)?.failure
+            retryInMs = (failure as? SshResult.LoginPaused)?.retryInMs ?: 0L
+            isRefused = failure is SshResult.LoginRefused || (failure as? SshResult.LoginPaused)?.afterRefusal == true
             e.localizedMessage ?: e.javaClass.simpleName
         } finally {
             closeChannel()
@@ -273,7 +273,7 @@ internal class ShellConnection(
 
     /** Collects output for a moment, so that a fast stream is not drawn packet by packet. */
     private class OutputBatch(private val onOutput: (String) -> Unit) {
-        private val decoder = SshEngine.StreamingUtf8Decoder()
+        private val decoder = StreamingUtf8Decoder()
         private val text = StringBuilder()
         private var lastFlushMs = 0L
 

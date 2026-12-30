@@ -302,7 +302,7 @@ class SshEngineIntegrationTest {
             assertTrue(textOf(wrongUser, "echo connected").contains("retries paused"))
         }
         assertEquals(1, sessionsCreated.get())
-        assertEquals(SshConnectionManager.State.AUTH_LOCKED, SshEngine.connectionStatus(wrongUser)?.state)
+        assertEquals(SshConnectionState.AUTH_LOCKED, SshEngine.connectionStatus(wrongUser)?.state)
     }
 
     @Test
@@ -353,10 +353,11 @@ class SshEngineIntegrationTest {
     fun `reconnect loops are capped by the login budget`() = runBlocking {
         var session = SshEngine.getSession(node)
         repeat(4) { session = SshEngine.getSession(node, replacing = session) }
-        val error = org.junit.Assert.assertThrows(SshConnectionManager.SshBackoffException::class.java) {
+        val error = org.junit.Assert.assertThrows(SshLoginException::class.java) {
             runBlocking { SshEngine.getSession(node, replacing = session) }
         }
         assertTrue(error.message.orEmpty().contains("paused"))
+        assertTrue(error.failure is SshResult.LoginPaused)
         assertEquals(5, sessionsCreated.get())
     }
 
@@ -367,7 +368,7 @@ class SshEngineIntegrationTest {
         }
         assertEquals(1, sessionsCreated.get())
         val status = SshEngine.connectionStatus(node)
-        assertEquals(SshConnectionManager.State.CONNECTED, status?.state)
+        assertEquals(SshConnectionState.CONNECTED, status?.state)
         assertEquals(99, status?.reuseCount)
         assertTrue(SshConnectionManager.poolSummary().statusLabel.startsWith("SSH Reusing Session"))
     }
@@ -548,10 +549,11 @@ class SshEngineIntegrationTest {
         assertEquals(20, sessionsCreated.get())
 
         // These logins worked, so the strict limit of 5 leaves them out. The high one still ends a loop
-        val error = org.junit.Assert.assertThrows(SshConnectionManager.SshBackoffException::class.java) {
+        val error = org.junit.Assert.assertThrows(SshLoginException::class.java) {
             runBlocking { SshEngine.getSession(node) }
         }
         assertTrue(error.message.orEmpty().contains("paused"))
+        assertTrue(error.failure is SshResult.LoginPaused)
         assertEquals(20, sessionsCreated.get())
     }
 

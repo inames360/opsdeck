@@ -4,7 +4,7 @@ package com.opsdeck.app.model
  * Finds out whether the server still answers. A question that the phone could send says nothing: the socket of a dead
  * connection stays open for minutes. Only bytes that come back count.
  */
-internal class ServerPulse(private val answerTimeoutMs: Long = 10_000L) {
+class ServerPulse(private val answerTimeoutMs: Long = 10_000L) {
     enum class State { QUIET, WAITING, ANSWERED, LOST }
 
     private var bytesWhenAsked: Long? = null

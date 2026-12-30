@@ -114,7 +114,7 @@ internal object SshInteractiveShellController {
                 val routes = SshEngine.candidateHostsForNode(node).joinToString(",")
                 SshConnectionManager.log("PTY_RECONNECT", "host=${node.hostname} attempt=${step.attempt}/$max pause_ms=${step.pauseMs} reason=${step.reason} routes=$routes")
                 val text = when {
-                    step.isWaitingForBudget -> "Too many logins. Next try in ${SshSessionPolicyHelper.seconds(step.pauseMs)}"
+                    step.isWaitingForBudget -> "Too many logins. Next try in ${SshPolicy.seconds(step.pauseMs)}"
                     step.attempt == 1 -> "Connection Lost — Reconnecting…"
                     else -> "Reconnecting… (${step.attempt}/$max)"
                 }

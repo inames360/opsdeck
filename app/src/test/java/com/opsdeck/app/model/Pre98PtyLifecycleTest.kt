@@ -14,20 +14,20 @@ class Pre98PtyLifecycleTest {
     @Test
     fun `budget allows starts under the limit`() {
         val starts = ArrayDeque(listOf(1L, 2L))
-        assertNull(SshSessionPolicyHelper.budgetWaitMs(starts, 3L, window, 5))
+        assertNull(SshPolicy.budgetWaitMs(starts, 3L, window, 5))
     }
 
     @Test
     fun `budget returns wait until the oldest start leaves the window`() {
         val starts = ArrayDeque(List(5) { 0L })
-        val wait = SshSessionPolicyHelper.budgetWaitMs(starts, 60_000L * 1_000_000L, window, 5)
+        val wait = SshPolicy.budgetWaitMs(starts, 60_000L * 1_000_000L, window, 5)
         assertEquals(240_000L, wait)
     }
 
     @Test
     fun `budget drops expired starts`() {
         val starts = ArrayDeque(List(5) { 0L })
-        assertNull(SshSessionPolicyHelper.budgetWaitMs(starts, window, window, 5))
+        assertNull(SshPolicy.budgetWaitMs(starts, window, window, 5))
         assertTrue(starts.isEmpty())
     }
 

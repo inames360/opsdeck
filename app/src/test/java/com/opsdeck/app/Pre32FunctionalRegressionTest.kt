@@ -7,7 +7,9 @@ import com.opsdeck.app.model.HostSshAuthMode
 import com.opsdeck.app.model.HostSshOverride
 import com.opsdeck.app.model.SecurityPreferences
 import com.opsdeck.app.model.SshConnectionManager
+import com.opsdeck.app.model.SshConnectionState
 import com.opsdeck.app.model.SshCredentials
+import com.opsdeck.app.model.SshEndpoint
 import com.opsdeck.app.model.SshSessionPolicyHelper
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
@@ -54,8 +56,8 @@ class Pre32FunctionalRegressionTest {
             SshConnectionManager.acquire(
                 node = node,
                 endpoints = listOf(
-                    SshConnectionManager.Endpoint("100.64.0.55", 22),
-                    SshConnectionManager.Endpoint("203.0.113.55", 22)
+                    SshEndpoint("100.64.0.55", 22),
+                    SshEndpoint("203.0.113.55", 22)
                 ),
                 credentials = badCreds,
                 credentialGeneration = 0L
@@ -67,7 +69,7 @@ class Pre32FunctionalRegressionTest {
         assertTrue("Invalid private key must throw immediately", threw)
         assertFalse("Invalid private key must NOT lock host into exponential backoff", SshConnectionManager.isHostInBackoff(node))
         val status = SshConnectionManager.status(node)
-        assertEquals(SshConnectionManager.State.IDLE, status?.state)
+        assertEquals(SshConnectionState.IDLE, status?.state)
     }
 
     @Test

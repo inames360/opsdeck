@@ -1,12 +1,13 @@
 package com.opsdeck.app.ui.components
 
+import com.opsdeck.app.model.SshConnectionState
+import com.opsdeck.app.model.SshServerStatus
 import com.opsdeck.app.ops.AlertSeverity
 import com.opsdeck.app.model.FleetHealthMonitor
 import com.opsdeck.app.model.FleetNode
 import com.opsdeck.app.model.MetricSample
 import com.opsdeck.app.model.OutagePolicy
 import com.opsdeck.app.model.RealNetworkProbeEngine
-import com.opsdeck.app.model.SshConnectionManager
 import com.opsdeck.app.model.TriageIncident
 import com.opsdeck.app.ops.AlertKind
 import com.opsdeck.app.ops.HealthLimits
@@ -31,15 +32,15 @@ enum class SshState(val label: String, val level: StatusLevel) {
 }
 
 /** Live pooled SSH session state for a single node ("SSH Connected", "SSH Reusing Session", "SSH Disconnected"). */
-fun FleetNode.liveSshSessionStatus(st: SshConnectionManager.ServerStatus?): Pair<String, StatusLevel> {
+fun FleetNode.liveSshSessionStatus(st: SshServerStatus?): Pair<String, StatusLevel> {
     return when {
-        st?.state == SshConnectionManager.State.CONNECTED && st.reuseCount > 0 ->
+        st?.state == SshConnectionState.CONNECTED && st.reuseCount > 0 ->
             "SSH Reusing Session (${st.reuseCount}×)" to StatusLevel.OK
-        st?.state == SshConnectionManager.State.CONNECTED ->
+        st?.state == SshConnectionState.CONNECTED ->
             "SSH Connected" to StatusLevel.OK
-        st?.state == SshConnectionManager.State.AUTH_LOCKED ->
+        st?.state == SshConnectionState.AUTH_LOCKED ->
             "SSH Auth Paused" to StatusLevel.CRITICAL
-        st?.state == SshConnectionManager.State.BACKOFF ->
+        st?.state == SshConnectionState.BACKOFF ->
             "SSH Backoff" to StatusLevel.WARNING
         else ->
             "SSH Disconnected" to StatusLevel.UNKNOWN

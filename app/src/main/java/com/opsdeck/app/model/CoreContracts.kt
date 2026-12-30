@@ -217,7 +217,7 @@ interface TerminalSessionGateway {
     val terminalTabs: List<PersistentTerminalSession>
     var activeTerminalTabId: String
     val connectionStateRevision: StateFlow<Long>
-    fun connectionStatus(node: FleetNode): SshConnectionManager.ServerStatus?
+    fun connectionStatus(node: FleetNode): SshServerStatus?
     fun setAdHocPassword(hostname: String, password: String?)
     fun writeToShell(data: String, appendCarriageReturn: Boolean, sessionId: String): Boolean
     fun openNewTerminalTab(): PersistentTerminalSession
@@ -238,7 +238,7 @@ internal object DefaultTerminalSessionGateway : TerminalSessionGateway {
             SshEngine.activeTerminalTabId = value
         }
     override val connectionStateRevision: StateFlow<Long> get() = SshConnectionManager.stateRevision
-    override fun connectionStatus(node: FleetNode): SshConnectionManager.ServerStatus? = SshEngine.connectionStatus(node)
+    override fun connectionStatus(node: FleetNode): SshServerStatus? = SshEngine.connectionStatus(node)
     override fun setAdHocPassword(hostname: String, password: String?) = SshEngine.setAdHocPassword(hostname, password)
     override fun writeToShell(data: String, appendCarriageReturn: Boolean, sessionId: String): Boolean =
         SshEngine.writeToShell(data, appendCarriageReturn = appendCarriageReturn, sessionId = sessionId)

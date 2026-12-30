@@ -15,7 +15,7 @@ import com.opsdeck.app.model.AppContainer
 import com.opsdeck.app.model.DefaultSftpGateway
 import com.opsdeck.app.model.FleetNode
 import com.opsdeck.app.model.PartialDownload
-import com.opsdeck.app.model.SftpClient
+import com.opsdeck.app.model.RemoteFiles
 import com.opsdeck.app.model.SftpDirectoryEntry
 import com.opsdeck.app.model.SftpGateway
 import com.opsdeck.app.model.SftpResult
@@ -213,13 +213,13 @@ class CommandsAndFilesTest {
         File(dir, "file").writeText("x")
         val tools = listOf("mkdir", "rm").map { tool -> tool to "exec ${listOf("/bin/$tool", "/usr/bin/$tool").first { File(it).exists() }} \"\$@\"" }.toTypedArray()
         fun shell(command: String) = run(command, Login.NEITHER, *tools)
-        val again = shell(SftpClient.createFolderCommand(dir.path))
+        val again = shell(RemoteFiles.createFolderCommand(dir.path))
         assertTrue(again.second, again.first != 0 && "already exists" in again.second)
-        assertEquals(0, shell(SftpClient.createFolderCommand("${dir.path}/it's new")).first)
+        assertEquals(0, shell(RemoteFiles.createFolderCommand("${dir.path}/it's new")).first)
         assertTrue(File(dir, "it's new").isDirectory)
-        val missing = shell(SftpClient.deleteCommand("${dir.path}/\uFFFD.txt", isDirectory = false))
+        val missing = shell(RemoteFiles.deleteCommand("${dir.path}/\uFFFD.txt", isDirectory = false))
         assertTrue(missing.second, missing.first != 0 && "Nothing was deleted" in missing.second)
-        assertEquals(0, shell(SftpClient.deleteCommand(dir.path, isDirectory = true)).first)
+        assertEquals(0, shell(RemoteFiles.deleteCommand(dir.path, isDirectory = true)).first)
         assertFalse(dir.exists())
     }
 

@@ -80,7 +80,7 @@ internal object SshStreamExecutor {
         onActivity: () -> Unit = {}
     ): String {
         val sb = StringBuilder()
-        val decoder = SshEngine.StreamingUtf8Decoder()
+        val decoder = StreamingUtf8Decoder()
         val buf = ByteArray(4096)
         var truncated = false
         try {
@@ -271,7 +271,7 @@ internal object SshStreamExecutor {
                     ) {
                         val outJob = async(readers) {
                             val buf = ByteArray(4096)
-                            val decoder = SshEngine.StreamingUtf8Decoder()
+                            val decoder = StreamingUtf8Decoder()
                             var remainder = ""
                             while (isActive) {
                                 val n = try { inS.read(buf, 0, buf.size) } catch (_: IOException) { -1 }
@@ -305,7 +305,7 @@ internal object SshStreamExecutor {
                         }
                         val errJob = async(readers) {
                             val buf = ByteArray(4096)
-                            val decoder = SshEngine.StreamingUtf8Decoder()
+                            val decoder = StreamingUtf8Decoder()
                             var remainder = ""
                             while (isActive) {
                                 val n = try { errS.read(buf, 0, buf.size) } catch (_: IOException) { -1 }

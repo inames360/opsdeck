@@ -176,9 +176,9 @@ class Rc36SafetyTest {
 
     @Test
     fun `wildcards in a remote name are only characters`() {
-        assertEquals("/x/foo\\*", SftpClient.literalPath("/x/foo*"))
-        assertEquals("/x/a\\?\\\\b", SftpClient.literalPath("/x/a?\\b"))
-        assertEquals("/x/plain.txt", SftpClient.literalPath("/x/plain.txt"))
+        assertEquals("/x/foo\\*", RemoteFiles.literalPath("/x/foo*"))
+        assertEquals("/x/a\\?\\\\b", RemoteFiles.literalPath("/x/a?\\b"))
+        assertEquals("/x/plain.txt", RemoteFiles.literalPath("/x/plain.txt"))
     }
 
     @Test

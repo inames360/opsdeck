@@ -54,7 +54,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.opsdeck.app.model.DockerContainer
 import com.opsdeck.app.model.FleetNode
-import com.opsdeck.app.model.SshConnectionManager
+import com.opsdeck.app.model.SshConnectionState
 import com.opsdeck.app.ui.theme.AppColors
 import com.opsdeck.app.ui.theme.AppTextStyles
 import com.opsdeck.app.ui.theme.DarkAppPalette
@@ -138,7 +138,7 @@ fun LiveLogSheet(
     val context = LocalContext.current
     val sshSession = remember(context) { AppContainer.get(context).sshSession }
     val sshRevision by sshSession.stateRevision.collectAsStateWithLifecycle()
-    val isConnected = remember(node, sshRevision) { sshSession.connectionStatus(node)?.state == SshConnectionManager.State.CONNECTED }
+    val isConnected = remember(node, sshRevision) { sshSession.connectionStatus(node)?.state == SshConnectionState.CONNECTED }
     val lifecycleOwner = LocalLifecycleOwner.current
     val listState = rememberLazyListState()
     val banner = rememberErrorBoundary()

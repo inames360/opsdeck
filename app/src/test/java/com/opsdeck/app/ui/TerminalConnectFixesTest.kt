@@ -16,10 +16,10 @@ import com.opsdeck.app.model.AppContainer
 import com.opsdeck.app.model.FleetNode
 import com.opsdeck.app.model.NodeTelemetryGateway
 import com.opsdeck.app.model.PersistentTerminalSession
-import com.opsdeck.app.model.SshConnectionManager
 import com.opsdeck.app.model.SshEngine
 import com.opsdeck.app.model.SshInteractiveShellController
 import com.opsdeck.app.model.SshQuickConnectTarget
+import com.opsdeck.app.model.SshServerStatus
 import com.opsdeck.app.model.TERMINAL_GRID_SIZES
 import com.opsdeck.app.model.TerminalSessionGateway
 import com.opsdeck.app.ui.screens.ActionsScreen
@@ -76,7 +76,7 @@ class TerminalConnectFixesTest {
         val written = mutableListOf<Pair<String, Boolean>>()
         override var activeTerminalTabId: String = terminalTabs.first().sessionId
         override val connectionStateRevision: StateFlow<Long> = MutableStateFlow(0L)
-        override fun connectionStatus(node: FleetNode): SshConnectionManager.ServerStatus? = null
+        override fun connectionStatus(node: FleetNode): SshServerStatus? = null
         override fun setAdHocPassword(hostname: String, password: String?) = Unit
         override fun writeToShell(data: String, appendCarriageReturn: Boolean, sessionId: String): Boolean = written.add(data to appendCarriageReturn)
         override fun openNewTerminalTab(): PersistentTerminalSession = terminalTabs.last()

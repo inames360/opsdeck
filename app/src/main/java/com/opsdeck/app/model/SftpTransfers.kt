@@ -68,7 +68,7 @@ internal object SftpTransfers {
                             // Files such as those in /proc have no size but do have content
                             val total = found?.sizeBytes?.takeIf { it > 0L } ?: UNKNOWN_SIZE
                             onProgress(have, total)
-                            val bytes = channel.get(SftpClient.literalPath(path), null, have).use { input ->
+                            val bytes = channel.get(RemoteFiles.literalPath(path), null, have).use { input ->
                                 target.file.parentFile?.mkdirs()
                                 onPhone("save") { FileOutputStream(target.file, have > 0L) }.use { output ->
                                     pump(have, total, input::read, { buffer, count -> onPhone("save") { output.write(buffer, 0, count) } }) { sum, all ->
@@ -168,7 +168,7 @@ internal object SftpTransfers {
             // From a try that was cut. The old server process may still write into it, so it must not be used again
             channel.removeIfThere(temp)
             val stream = try {
-                channel.put(SftpClient.literalPath(temp), ChannelSftp.OVERWRITE)
+                channel.put(RemoteFiles.literalPath(temp), ChannelSftp.OVERWRITE)
             } catch (e: SftpException) {
                 if (e.id == ChannelSftp.SSH_FX_NO_SUCH_FILE) throw TransferException("The folder $folder is not on the server.", e)
                 if (e.id != ChannelSftp.SSH_FX_PERMISSION_DENIED) throw e
@@ -209,7 +209,7 @@ internal object SftpTransfers {
                 val finishMs = 60_000L + sent / 10_000L
                 val finished = SshEngine.executeCommandTyped(node, UploadCommands.finish(place, sent), finishMs, context)
                 stopIfCut(session, finished)
-                if (SftpClient.stagedCopyOutcome(finished) != SftpClient.StagedCopy.DONE) throw TransferException(reasonOf(finished))
+                if (RemoteFiles.stagedCopyOutcome(finished) != RemoteFiles.StagedCopy.DONE) throw TransferException(reasonOf(finished))
                 isFinished = true
                 return sent
             } finally {
@@ -282,7 +282,7 @@ internal object SftpTransfers {
     }
 
     private fun checkedPath(remotePath: String): String {
-        val path = SftpClient.normalizeSafeRemotePath(remotePath)
+        val path = RemoteFiles.normalizeSafeRemotePath(remotePath)
         require(path.isNotEmpty() && path != "/") { "Invalid file path" }
         return path
     }
@@ -295,7 +295,7 @@ internal object SftpTransfers {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            val isRefused = SshConnectionManager.status(node)?.lastFailureKind == SshConnectionManager.FailureKind.AUTH
+            val isRefused = SshConnectionManager.status(node)?.lastFailureKind == SshFailureKind.AUTH
             val reason = e.localizedMessage ?: "No connection to ${node.hostname}"
             throw if (isRefused) TransferException(reason, e) else TransferConnectException(reason, e)
         }
@@ -402,7 +402,7 @@ internal object SftpTransfers {
     }
 
     private fun ChannelSftp.attributesOf(path: String): SftpATTRS? = try {
-        stat(SftpClient.literalPath(path))
+        stat(RemoteFiles.literalPath(path))
     } catch (e: SftpException) {
         SafeLog.d("SftpTransfers", "stat: ${e.id}")
         null
@@ -415,8 +415,8 @@ internal object SftpTransfers {
         var target = path
         try {
             var steps = 0
-            while (steps++ < MAX_LINKS && lstat(SftpClient.literalPath(target)).isLink) {
-                val next = readlink(SftpClient.literalPath(target))
+            while (steps++ < MAX_LINKS && lstat(RemoteFiles.literalPath(target)).isLink) {
+                val next = readlink(RemoteFiles.literalPath(target))
                 target = if (next.startsWith("/")) next else "${target.substringBeforeLast('/')}/$next"
             }
         } catch (e: SftpException) {
@@ -430,7 +430,7 @@ internal object SftpTransfers {
 
     /** Null when the server does not tell. */
     private fun ChannelSftp.freeBytes(folder: String): Long? = try {
-        statVFS(SftpClient.literalPath(folder)).let { if (it.blocks > 0L) it.availBlocks * it.fragmentSize else null }
+        statVFS(RemoteFiles.literalPath(folder)).let { if (it.blocks > 0L) it.availBlocks * it.fragmentSize else null }
     } catch (e: SftpException) {
         SafeLog.d("SftpTransfers", "statVFS: ${e.id}")
         null
@@ -438,7 +438,7 @@ internal object SftpTransfers {
 
     /** Gives [temp] the owner and the mode of the file it will replace. False when this login may not do that. */
     private fun ChannelSftp.takesOver(temp: String, old: SftpATTRS): Boolean = try {
-        val path = SftpClient.literalPath(temp)
+        val path = RemoteFiles.literalPath(temp)
         val mine = stat(path)
         if (mine.uId != old.uId) chown(old.uId, path)
         if (mine.gId != old.gId) chgrp(old.gId, path)
@@ -453,7 +453,7 @@ internal object SftpTransfers {
 
     private fun ChannelSftp.removeIfThere(path: String) {
         try {
-            rm(SftpClient.literalPath(path))
+            rm(RemoteFiles.literalPath(path))
         } catch (e: SftpException) {
             if (e.id != ChannelSftp.SSH_FX_NO_SUCH_FILE) SafeLog.d("SftpTransfers", "rm: ${e.id}")
         }
@@ -461,13 +461,13 @@ internal object SftpTransfers {
 
     /** Old servers refuse to rename over a file. There the old file steps aside, and comes back when the rename fails. */
     private fun ChannelSftp.replace(temp: String, target: String) {
-        val from = SftpClient.literalPath(temp)
-        val to = SftpClient.literalPath(target)
+        val from = RemoteFiles.literalPath(temp)
+        val to = RemoteFiles.literalPath(target)
         try {
             rename(from, to)
         } catch (e: SftpException) {
             if (attributesOf(target) == null) throw e
-            val aside = SftpClient.literalPath("$temp.old")
+            val aside = RemoteFiles.literalPath("$temp.old")
             rename(to, aside)
             try {
                 rename(from, to)

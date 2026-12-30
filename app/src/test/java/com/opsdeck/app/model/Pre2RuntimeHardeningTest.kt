@@ -58,7 +58,7 @@ class Pre2RuntimeHardeningTest {
 
     @Test
     fun `shellQuote safely escapes single quotes and preserves leading-dash paths`() {
-        assertEquals("'-rf'", SftpClient.shellQuote("-rf"))
-        assertEquals("'/tmp/a'\\''b'", SftpClient.shellQuote("/tmp/a'b"))
+        assertEquals("'-rf'", SshRoutingPolicy.shellQuote("-rf"))
+        assertEquals("'/tmp/a'\\''b'", SshRoutingPolicy.shellQuote("/tmp/a'b"))
     }
 }

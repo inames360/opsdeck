@@ -239,7 +239,7 @@ class FleetDataAndHealthTest {
     fun streamingUtf8DecoderHandlesSplitMultiByteCjkAndBoxDrawing() {
         val original = "中文測試 ┌──┐ 🚀 OK"
         val raw = original.toByteArray(Charsets.UTF_8)
-        val decoder = SshEngine.StreamingUtf8Decoder()
+        val decoder = StreamingUtf8Decoder()
         val sb = StringBuilder()
         // Feed 1 byte at a time to stress-test multi-byte UTF-8 boundaries
         for (i in raw.indices) {

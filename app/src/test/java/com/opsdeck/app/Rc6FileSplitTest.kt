@@ -1,6 +1,8 @@
 package com.opsdeck.app
 
-import com.opsdeck.app.model.SshConnectionManager
+import com.opsdeck.app.model.SshConnectionState
+import com.opsdeck.app.model.SshEndpoint
+import com.opsdeck.app.model.SshFailureKind
 import com.opsdeck.app.model.SshPoolSlot
 import com.opsdeck.app.ui.vpn.VpnProfileEditorFields
 import com.opsdeck.app.vpn.VpnConnectionState
@@ -92,42 +94,42 @@ class Rc6FileSplitTest {
     @Test
     fun poolSlotHelpersGroupTheSameFieldUpdates() {
         val slot = SshPoolSlot()
-        slot.state = SshConnectionManager.State.CONNECTED
+        slot.state = SshConnectionState.CONNECTED
         slot.reuseCount = 3
-        slot.endpoint = SshConnectionManager.Endpoint("203.0.113.30", 22)
+        slot.endpoint = SshEndpoint("203.0.113.30", 22)
         slot.activeChannels.set(2)
         assertNull("detach of an empty slot returns nothing", slot.detach())
         assertEquals(2, slot.activeChannels.get())
 
         slot.forgetSession()
-        assertEquals(SshConnectionManager.State.IDLE, slot.state)
+        assertEquals(SshConnectionState.IDLE, slot.state)
         assertEquals(0, slot.reuseCount)
         assertNull(slot.endpoint)
         assertEquals("forgetSession leaves open channels counted", 2, slot.activeChannels.get())
 
-        slot.state = SshConnectionManager.State.BACKOFF
+        slot.state = SshConnectionState.BACKOFF
         slot.retryAtNanos = 123L
         slot.consecutiveFailures = 4
         assertTrue(slot.clearNetworkBackoff())
-        assertEquals(SshConnectionManager.State.IDLE, slot.state)
+        assertEquals(SshConnectionState.IDLE, slot.state)
         assertNull(slot.retryAtNanos)
         assertEquals(0, slot.consecutiveFailures)
         assertFalse(slot.clearNetworkBackoff())
 
-        slot.state = SshConnectionManager.State.AUTH_LOCKED
+        slot.state = SshConnectionState.AUTH_LOCKED
         slot.authFailures = 2
-        slot.lastFailureKind = SshConnectionManager.FailureKind.AUTH
+        slot.lastFailureKind = SshFailureKind.AUTH
         repeat(5) { slot.loginBudget.loginStarts(isPtyRecovery = false, nowNanos = 1L) }
         assertNotNull(slot.loginBudget.refusal(isPtyRecovery = false, nowNanos = 2L))
         slot.resetLockout()
-        assertEquals(SshConnectionManager.State.IDLE, slot.state)
+        assertEquals(SshConnectionState.IDLE, slot.state)
         assertEquals(0, slot.authFailures)
         assertNull(slot.lastFailureKind)
         assertNull(slot.loginBudget.refusal(isPtyRecovery = false, nowNanos = 2L))
 
         slot.lastError = "x"
         slot.markConnected()
-        assertEquals(SshConnectionManager.State.CONNECTED, slot.state)
+        assertEquals(SshConnectionState.CONNECTED, slot.state)
         assertNull(slot.lastError)
         assertTrue(slot.lastActivityEpochMs > 0L)
     }

@@ -60,8 +60,8 @@ class SshLoginBudgetTest {
             budget.serverNotReached()
         }
         assertNull(budget.refusal(false, 31 * second))
-        assertTrue(SshSessionPolicyHelper.neverReachedServer(RuntimeException("x", ConnectException("Connection refused"))))
-        assertTrue(!SshSessionPolicyHelper.neverReachedServer(RuntimeException("x", SocketTimeoutException("timed out"))))
+        assertTrue(SshPolicy.neverReachedServer(RuntimeException("x", ConnectException("Connection refused"))))
+        assertTrue(!SshPolicy.neverReachedServer(RuntimeException("x", SocketTimeoutException("timed out"))))
     }
 
     @Test
@@ -86,7 +86,7 @@ class SshLoginBudgetTest {
     @Test
     fun `link targets are read from one answer`() {
         // A regular file, a folder and a name with a space
-        val targets = SftpClient.parseLinkTargets("81a4 120 ./cert.pem\n41ed 4096 ./dir\n81a4 7 ./my file\nbroken line\n")
+        val targets = RemoteFiles.parseLinkTargets("81a4 120 ./cert.pem\n41ed 4096 ./dir\n81a4 7 ./my file\nbroken line\n")
         assertEquals(setOf("cert.pem", "dir", "my file"), targets.keys)
         assertEquals(0x81a4 to 120L, targets["cert.pem"])
         assertEquals(0x41ed to 4096L, targets["dir"])
