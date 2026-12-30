@@ -122,6 +122,8 @@ object AppCatalog {
         attach(context)
         synchronized(this) { loaded = readFrom(context) }
         _revision.value = _revision.value + 1
+        // Its nodes are part of the list, and an import also wrote the nodes of the user
+        AppContainer.get(context).fleetStore.reload()
     }
 
     private val _revision = kotlinx.coroutines.flow.MutableStateFlow(0L)

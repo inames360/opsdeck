@@ -143,7 +143,7 @@ class SavedDataSafetyTest {
     @Test
     fun aLostNodeListComesBackFromTheLastRefresh() {
         val alpha = FleetNode(hostname = "alpha", publicIp = "198.51.100.1")
-        FleetDataRepository.saveNodesCache(ctx, listOf(alpha))
+        prefs.cachedNodesJson = FleetDataRepository.gson.toJson(listOf(alpha))
         prefs.customNodesJson = "[{\"hostname\":\"al"
         assertNotNull(FleetDataRepository.loadSavedNodes(ctx).find { it.hostname == "alpha" })
         FleetDataRepository.saveCustomNode(ctx, FleetNode(hostname = "bravo", publicIp = "198.51.100.2"))
@@ -154,7 +154,7 @@ class SavedDataSafetyTest {
     @Test
     fun nodesFromAFileReplaceTheOnesWithTheirName() {
         FleetDataRepository.saveCustomNode(ctx, FleetNode(hostname = "alpha", publicIp = "198.51.100.1"))
-        FleetDataRepository.importNodes(
+        OwnNodes.importAll(
             ctx, listOf(FleetNode(hostname = "Alpha", publicIp = "198.51.100.9"), FleetNode(hostname = "bravo", publicIp = "198.51.100.2"))
         )
         val nodes = FleetDataRepository.loadSavedNodes(ctx).associateBy { it.hostname.lowercase() }

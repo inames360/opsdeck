@@ -85,7 +85,7 @@ internal object DefaultWorkSchedulerGateway : WorkSchedulerGateway {
     }
 }
 
-/** Interface boundary for fleet inventory persistence (backed by [FleetDataRepository]). */
+/** Where [FleetStore] reads and writes the nodes. Everything else goes through that store. */
 interface FleetInventoryStore {
     fun loadNodes(context: Context): List<FleetNode>
     fun saveCache(context: Context, nodes: List<FleetNode>)
@@ -109,8 +109,8 @@ interface VpnEngineGateway {
 }
 
 internal object DefaultFleetInventoryStore : FleetInventoryStore {
-    override fun loadNodes(context: Context): List<FleetNode> = FleetDataRepository.loadSavedNodes(context)
-    override fun saveCache(context: Context, nodes: List<FleetNode>) = FleetDataRepository.saveNodesCache(context, nodes)
+    override fun loadNodes(context: Context): List<FleetNode> = OwnNodes.readSaved(context)
+    override fun saveCache(context: Context, nodes: List<FleetNode>) = OwnNodes.writeCache(context, nodes)
 }
 
 internal object DefaultSshTransportGateway : SshTransportGateway {

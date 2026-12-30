@@ -50,7 +50,6 @@ fun MetricsScreen(
     modifier: Modifier = Modifier,
     onRunBenchmark: (Long, Long, FleetNode?) -> Unit = { _, _, _ -> },
     onCancelBenchmark: (() -> Unit)? = null,
-    onNodeUpdated: (FleetNode) -> Unit = {},
     metricsViewModel: MetricsViewModel = viewModel()
 ) {
     val errorBoundary = rememberErrorBoundary()
@@ -94,31 +93,20 @@ fun MetricsScreen(
         }
     }
 
-    // Probes can take tens of seconds: patch the node as it is NOW, so a fleet refresh that finished meanwhile is not reverted
-    val latestNodes by rememberUpdatedState(nodes)
-    fun patchLatestNode(hostname: String, patch: (FleetNode) -> FleetNode) {
-        val current = latestNodes.firstOrNull { it.hostname.equals(hostname, ignoreCase = true) } ?: return
-        val updated = patch(current)
-        if (updated != current) onNodeUpdated(updated)
-    }
-
     fun probeAllNodesRtt() {
         metricsViewModel.probeAllNodesRtt(
             nodes = nodes,
             onClearError = { errorBoundary.clear() },
             onError = { errorBoundary.reportError(it) },
-            onLivePingUpdated = onLivePingUpdated,
-            onPatchNode = { host, patch -> patchLatestNode(host, patch) }
+            onLivePingUpdated = onLivePingUpdated
         )
     }
 
     fun traceSingleNode(node: FleetNode) {
         metricsViewModel.traceSingleNode(
             node = node,
-            currentNodes = nodes,
             onClearError = { errorBoundary.clear() },
-            onError = { errorBoundary.reportError(it) },
-            onPatchNode = { host, patch -> patchLatestNode(host, patch) }
+            onError = { errorBoundary.reportError(it) }
         )
     }
 
@@ -126,8 +114,7 @@ fun MetricsScreen(
         metricsViewModel.traceAllNodes(
             nodes = nodes,
             onClearError = { errorBoundary.clear() },
-            onError = { errorBoundary.reportError(it) },
-            onPatchNode = { host, patch -> patchLatestNode(host, patch) }
+            onError = { errorBoundary.reportError(it) }
         )
     }
 

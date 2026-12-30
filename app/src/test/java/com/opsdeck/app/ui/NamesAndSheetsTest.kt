@@ -18,7 +18,6 @@ import com.opsdeck.app.model.AppContainer
 import com.opsdeck.app.model.CloudflareDnsInfo
 import com.opsdeck.app.model.DefaultSftpGateway
 import com.opsdeck.app.model.FleetNode
-import com.opsdeck.app.model.NodeResources
 import com.opsdeck.app.model.NodeService
 import com.opsdeck.app.model.SftpDirectoryEntry
 import com.opsdeck.app.model.SftpGateway
@@ -32,7 +31,6 @@ import com.opsdeck.app.ui.screens.isNodeNameTaken
 import com.opsdeck.app.ui.theme.OpsDeckTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -109,19 +107,6 @@ class NamesAndSheetsTest {
         assertTrue(isNodeNameTaken("db", "web", names))
         assertFalse("its own name", isNodeNameTaken("Web", "web", names))
         assertFalse(isNodeNameTaken("cache", "web", names))
-    }
-
-    @Test
-    fun aLateCheckDoesNotBringBackTheOldAddress() {
-        val moved = node.copy(publicIp = "192.0.2.99", resources = NodeResources(probedAtMs = 50L))
-        val state = FleetUiState(nodes = listOf(moved))
-        val late = node.copy(resources = NodeResources(probedAtMs = 100L))
-        assertSame(state, FleetStateReducer.withNodeTelemetry(state, late))
-        val fresh = moved.copy(status = "offline", notes = "old note", resources = NodeResources(probedAtMs = 100L))
-        val after = FleetStateReducer.withNodeTelemetry(FleetUiState(nodes = listOf(moved.copy(notes = "new note"))), fresh).nodes.single()
-        assertEquals("offline" to "new note", after.status to after.notes)
-        assertEquals(100L, after.resources.probedAtMs)
-        assertSame(state, FleetStateReducer.withNodeTelemetry(state, node.copy(hostname = "gone")))
     }
 
     @Test

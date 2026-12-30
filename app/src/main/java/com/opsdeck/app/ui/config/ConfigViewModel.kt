@@ -135,7 +135,7 @@ class ConfigViewModel(
 
             val probeNode = withContext(container.dispatchers.io) {
                 container.sshSession.disconnectConnectedSessions("routing_mode_changed")
-                val nodes = container.fleetInventoryStore.loadNodes(appContext)
+                val nodes = container.fleetStore.load()
                 val probeHost = AppCatalog.current.nodes.routingProbeHostname
                 nodes.find { probeHost.isNotBlank() && it.hostname.equals(probeHost, ignoreCase = true) }
                     ?: nodes.firstOrNull { it.publicIp.isNotBlank() || it.tailscaleIp.isNotBlank() }

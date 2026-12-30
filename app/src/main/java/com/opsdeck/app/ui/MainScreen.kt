@@ -38,7 +38,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
-import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import com.opsdeck.app.ui.screens.ServerToolsSettings
 import com.opsdeck.app.model.LockScope
@@ -258,18 +257,8 @@ fun MainScreen(
         historySamples.mapValues { (_, samples) -> samples.takeLast(24).map { it.level() } }
     }
 
-    // Observe WorkManager Flow so foreground UI updates automatically when a background Worker finishes
     val workFlow = remember(context) { FleetWorkScheduler.observeFleetWorkStatus(context) }
     val workUiState by workFlow.collectAsStateWithLifecycle(initialValue = FleetWorkUiState())
-    // Periodic runs go RUNNING -> ENQUEUED (never SUCCEEDED), so a finished run is also detected by that transition
-    var wasFleetWorkRunning by remember { mutableStateOf(false) }
-    LaunchedEffect(workUiState.state, workUiState.durationMs, workUiState.isRunning) {
-        val periodicRunFinished = wasFleetWorkRunning && !workUiState.isRunning
-        wasFleetWorkRunning = workUiState.isRunning
-        if ((periodicRunFinished || workUiState.state == WorkInfo.State.SUCCEEDED) && !isRefreshingFleet) {
-            fleetViewModel.onBackgroundFleetSyncFinished()
-        }
-    }
 
     // Observe AI Gateway & SSL background Worker completion so foreground UI updates automatically
     val aiSslWorkFlow = remember(context) { FleetWorkScheduler.observeAiSslWorkTimestamp(context) }
@@ -406,7 +395,6 @@ fun MainScreen(
                 showSslSheet = true
             },
             onUpdateNode = { fleetViewModel.updateNodeTelemetry(it) },
-            onReplaceNodes = { fleetViewModel.replaceNodes(it) },
             onDismissAlert = { id ->
                 snoozeIncidentForFourHours(id)
                 // Under the id of the incident too, or the alerts do not say that one is snoozed
@@ -458,6 +446,7 @@ fun MainScreen(
 
     fun handleRemoveCustomHost(target: FleetNode) {
         fleetViewModel.removeCustomHost(target.hostname)
+        consoleState.forgetHost(target.hostname)
         if (selectedNodeHost.equals(target.hostname, ignoreCase = true)) {
             selectedNodeHost = null
         }
@@ -633,7 +622,6 @@ fun MainScreen(
                         if (showSettings) {
                             if (!hidesLockedPages) MainScreenSettingsContent(
                                 context = context,
-                                scope = scope,
                                 isLockEnabled = isLockEnabled,
                                 themeMode = themeMode,
                                 liveRefreshSeconds = liveRefreshSeconds,
@@ -659,7 +647,6 @@ fun MainScreen(
                                     liveRefreshSeconds = securityPrefs.liveRefreshSeconds
                                     routingMode = com.opsdeck.app.model.AppContainer.get(context).sshSession.routingMode
                                 },
-                                onFleetInventoryReloaded = { reloaded -> fleetViewModel.replaceNodes(reloaded) },
                                 onThemeModeChange = onThemeModeChange,
                                 onLiveRefreshChange = {
                                     liveRefreshSeconds = it

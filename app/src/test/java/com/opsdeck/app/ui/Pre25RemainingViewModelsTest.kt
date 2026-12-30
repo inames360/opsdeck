@@ -173,34 +173,33 @@ class Pre25RemainingViewModelsTest {
         assertEquals(2_097_152L, vm.defaultBenchmarkBytes())
         assertEquals(1, vm.getBenchmarkHistory(sampleNode.hostname).size)
 
-        var currentNode = sampleNode
+        val store = container.fleetStore.also { it.load() }
+        fun currentNode() = store.current().single()
         val livePings = mutableMapOf<String, Int>()
         vm.probeAllNodesRtt(
             nodes = listOf(sampleNode),
             onClearError = {},
             onError = { throw AssertionError("Unexpected error", it) },
-            onLivePingUpdated = { host, rtt -> livePings[host] = rtt },
-            onPatchNode = { _, patch -> currentNode = patch(currentNode) }
+            onLivePingUpdated = { host, rtt -> livePings[host] = rtt }
         )
         ShadowLooper.idleMainLooper()
 
         assertEquals(34, livePings[sampleNode.hostname])
         assertEquals(34, vm.uiState.value.livePingMap[sampleNode.hostname])
         // A ping does not try SSH, so the node still waits for its first check
-        assertEquals("unprobed", currentNode.status)
-        assertEquals("Direct IP", currentNode.networkSpeed.lastMeasuredRoute)
+        assertEquals("unprobed", currentNode().status)
+        assertEquals("Direct IP", currentNode().networkSpeed.lastMeasuredRoute)
 
         vm.traceSingleNode(
-            node = currentNode,
-            currentNodes = listOf(currentNode),
+            node = sampleNode,
             onClearError = {},
-            onError = { throw AssertionError("Unexpected error", it) },
-            onPatchNode = { _, patch -> currentNode = patch(currentNode) }
+            onError = { throw AssertionError("Unexpected error", it) }
         )
         ShadowLooper.idleMainLooper()
 
         assertEquals(2, vm.uiState.value.liveHopMap[sampleNode.hostname])
-        assertEquals(2, currentNode.networkSpeed.hopCount)
+        assertEquals(2, currentNode().networkSpeed.hopCount)
+        store.save()
         assertEquals(1, savedCache.size)
         assertEquals(2, savedCache.first().networkSpeed.hopCount)
     }

@@ -30,17 +30,14 @@ object FleetNodeSupport {
 /** Fleet inventory, telemetry refresh, caches and host onboarding (backed by [FleetDataRepository]). */
 interface FleetRepositoryGateway {
     fun loadSavedNodes(context: Context?): List<FleetNode>
-    fun saveNodesCache(context: Context?, nodes: List<FleetNode>?)
-    fun saveCustomNode(context: Context?, newNode: FleetNode?)
+    fun saveCustomNode(context: Context, newNode: FleetNode)
     fun importNodes(context: Context, imported: List<FleetNode>)
-    fun removeCustomNode(context: Context?, hostname: String?): List<FleetNode>
-    fun moveNodeData(context: Context?, fromHostname: String, toHostname: String)
+    fun renameCustomNode(context: Context, prior: FleetNode, renamed: FleetNode)
+    fun removeCustomNode(context: Context, hostname: String): List<FleetNode>
     fun isBuiltInNode(hostname: String?): Boolean
     suspend fun refreshNodeTelemetry(node: FleetNode): FleetNode
     /** [onChecked] gets each node as soon as its check is done. */
     suspend fun refreshAllNodesLive(nodes: List<FleetNode>, onChecked: (FleetNode) -> Unit = {}): List<FleetNode>
-    fun mergeTelemetryIntoLatest(context: Context?, refreshed: List<FleetNode>): List<FleetNode>
-    fun resolveRefreshState(previousRefreshMs: Long, updatedNodes: List<FleetNode>, wasFreshThisSession: Boolean): Pair<Long, Boolean>
     suspend fun verifyAndSyncDns(nodes: List<FleetNode>, allNodes: List<FleetNode> = nodes, onProblem: (String) -> Unit = {}): List<FleetNode>
     fun getAiGatewayCache(context: Context?): AiGatewayStatus
     fun saveAiGatewayCache(context: Context?, status: AiGatewayStatus?)
@@ -79,28 +76,14 @@ interface FleetRepositoryGateway {
 
 internal object DefaultFleetRepositoryGateway : FleetRepositoryGateway {
     override fun loadSavedNodes(context: Context?): List<FleetNode> = FleetDataRepository.loadSavedNodes(context)
-    override fun saveNodesCache(context: Context?, nodes: List<FleetNode>?) {
-        FleetDataRepository.saveNodesCache(context, nodes)
-    }
-    override fun importNodes(context: Context, imported: List<FleetNode>) = FleetDataRepository.importNodes(context, imported)
-    override fun saveCustomNode(context: Context?, newNode: FleetNode?) {
-        FleetDataRepository.saveCustomNode(context, newNode)
-    }
-    override fun removeCustomNode(context: Context?, hostname: String?): List<FleetNode> =
-        FleetDataRepository.removeCustomNode(context, hostname)
-    override fun moveNodeData(context: Context?, fromHostname: String, toHostname: String) =
-        FleetDataRepository.moveNodeData(context, fromHostname, toHostname)
+    override fun saveCustomNode(context: Context, newNode: FleetNode) = OwnNodes.put(context, newNode)
+    override fun importNodes(context: Context, imported: List<FleetNode>) = OwnNodes.importAll(context, imported)
+    override fun renameCustomNode(context: Context, prior: FleetNode, renamed: FleetNode) = OwnNodes.rename(context, prior, renamed)
+    override fun removeCustomNode(context: Context, hostname: String): List<FleetNode> = OwnNodes.remove(context, hostname)
     override fun isBuiltInNode(hostname: String?): Boolean = FleetDataRepository.isBuiltInNode(hostname)
     override suspend fun refreshNodeTelemetry(node: FleetNode): FleetNode = FleetDataRepository.refreshNodeTelemetry(node)
     override suspend fun refreshAllNodesLive(nodes: List<FleetNode>, onChecked: (FleetNode) -> Unit): List<FleetNode> =
         FleetDataRepository.refreshAllNodesLive(nodes, onChecked)
-    override fun mergeTelemetryIntoLatest(context: Context?, refreshed: List<FleetNode>): List<FleetNode> =
-        FleetDataRepository.mergeTelemetryIntoLatest(context, refreshed)
-    override fun resolveRefreshState(
-        previousRefreshMs: Long,
-        updatedNodes: List<FleetNode>,
-        wasFreshThisSession: Boolean
-    ): Pair<Long, Boolean> = FleetDataRepository.resolveRefreshState(previousRefreshMs, updatedNodes, wasFreshThisSession)
     override suspend fun verifyAndSyncDns(nodes: List<FleetNode>, allNodes: List<FleetNode>, onProblem: (String) -> Unit): List<FleetNode> =
         FleetDataRepository.verifyAndSyncDns(nodes, allNodes, onProblem)
     override fun getAiGatewayCache(context: Context?): AiGatewayStatus = FleetDataRepository.getAiGatewayCache(context)

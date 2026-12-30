@@ -51,9 +51,7 @@ import com.opsdeck.app.ui.screens.ServerToolsSettings
 import com.opsdeck.app.ui.vpn.VpnPage
 import com.opsdeck.app.ui.theme.ThemeMode
 import com.opsdeck.app.work.FleetWorkUiState
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /**
  * Primary tab router extracted from [MainScreen] to keep the top-level scaffold concise.
@@ -207,8 +205,7 @@ internal fun MainScreenTabContent(
                             livePingMap = livePingMap,
                             onLivePingUpdated = onLivePingUpdated,
                             onRunBenchmark = onRunBenchmark,
-                            onCancelBenchmark = onCancelBenchmark,
-                            onNodeUpdated = onNodeUpdated
+                            onCancelBenchmark = onCancelBenchmark
                         )
                     },
                     terminalContent = {
@@ -254,7 +251,6 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
 @Composable
 internal fun MainScreenSettingsContent(
     context: Context,
-    scope: CoroutineScope,
     isLockEnabled: Boolean,
     themeMode: ThemeMode,
     liveRefreshSeconds: Int,
@@ -264,7 +260,6 @@ internal fun MainScreenSettingsContent(
     onCopyText: (String, String) -> Unit,
     onRoutingModeSync: (String) -> Unit,
     onBackupRestored: () -> Unit,
-    onFleetInventoryReloaded: (List<FleetNode>) -> Unit,
     onThemeModeChange: (ThemeMode) -> Unit,
     onLiveRefreshChange: (Int) -> Unit,
     serverTools: ServerToolsSettings,
@@ -279,12 +274,6 @@ internal fun MainScreenSettingsContent(
         onCopyText = onCopyText,
         onCredentialsSaved = { onRoutingModeSync(AppContainer.get(context).sshSession.routingMode) },
         onBackupRestored = onBackupRestored,
-        onFleetInventoryChanged = {
-            scope.launch {
-                val reloaded = withContext(Dispatchers.IO) { AppContainer.get(context).fleetRepository.loadSavedNodes(context) }
-                onFleetInventoryReloaded(reloaded)
-            }
-        },
         themeMode = themeMode,
         onThemeModeChange = onThemeModeChange,
         liveRefreshSeconds = liveRefreshSeconds,

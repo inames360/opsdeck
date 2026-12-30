@@ -100,6 +100,11 @@ class FleetConsoleStateHolder(
         persistDismissedAlerts()
     }
 
+    /** Its node was removed. */
+    fun forgetHost(name: String) {
+        if (dismissedAlertIds.removeAll { renamedAlertEntry(it, name, "") != it }) persistDismissedAlerts()
+    }
+
     fun unmuteAllPermanent() {
         val changed = dismissedAlertIds.removeAll { entry ->
             val atIdx = entry.lastIndexOf('@')

@@ -204,9 +204,9 @@ class FleetSyncWorker(
             }
 
             // 6. Persist updated fleet cache, chart history and last sync timestamp
-            // Merge telemetry onto the latest saved list so edits made during this run (Re-IP, add/edit host) survive
-            val persistedNodes = FleetDataRepository.mergeTelemetryIntoLatest(applicationContext, finalNodes)
-            FleetDataRepository.saveNodesCache(applicationContext, persistedNodes)
+            val store = com.opsdeck.app.model.AppContainer.get(applicationContext).fleetStore
+            val persistedNodes = store.applyChecks(finalNodes)
+            store.save()
             // What the screen checked a moment ago is recorded already
             if (!recentlyProbedByForeground) FleetMetricsHistory.record(applicationContext, persistedNodes, forcePersist = true)
             val onlineCount = persistedNodes.count { it.status.equals("online", ignoreCase = true) }

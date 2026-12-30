@@ -7,6 +7,7 @@ import com.opsdeck.app.model.AiGatewayProbeEngine
 import com.opsdeck.app.model.AppContainer
 import com.opsdeck.app.model.AiGatewayStatus
 import com.opsdeck.app.model.FleetNode
+import com.opsdeck.app.model.FleetTelemetryMerger
 import com.opsdeck.app.model.SshCommands
 import com.opsdeck.app.model.SslCertificateInfo
 import com.opsdeck.app.ui.components.FeedbackLevel
@@ -19,14 +20,13 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.cancelAndJoin
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.job
@@ -36,7 +36,6 @@ import kotlinx.coroutines.withContext
 
 /** Long enough for a pull indicator to see the refresh begin and end. */
 private const val SKIPPED_REFRESH_MS = 300L
-private const val SAVE_CHECKED_EVERY_MS = 3_000L
 
 /**
  * Owns the fleet: nodes, AI gateway and TLS status, benchmark results and every operation that changes them
@@ -85,7 +84,7 @@ class FleetViewModel(
     private suspend fun restoreFromDisk() {
         val disk = withContext(Dispatchers.IO) {
             DiskSnapshot(
-                nodes = container.fleetInventoryStore.loadNodes(appContext),
+                nodes = container.fleetStore.load(),
                 ai = fleetRepo.getAiGatewayCache(appContext),
                 ssl = fleetRepo.getSslCertificatesCache(appContext),
                 benchmarks = fleetRepo.getAllBenchmarkHistory(appContext).mapNotNull { (host, records) ->
@@ -100,33 +99,14 @@ class FleetViewModel(
             )
         }
         _fleetState.update { cur ->
-            // A live refresh that finished before the disk read is newer than the cache
-            val hasSaved = disk.nodes.isNotEmpty() && !cur.isLiveRefreshedThisSession
-            cur.copy(
-                nodes = if (hasSaved) disk.nodes else cur.nodes,
-                lastFleetRefreshMs = if (hasSaved) disk.nodes.maxOfOrNull { it.resources.probedAtMs } ?: 0L else cur.lastFleetRefreshMs,
+            FleetStateReducer.withNodes(cur, container.fleetStore.current()).copy(
                 savedNodesLoaded = true,
                 aiGatewayStatus = disk.ai,
                 sslCerts = disk.ssl,
                 // A result that arrived while the disk was being read wins over the older cached one
-                liveSpeedResults = FleetStateReducer.byNodeName(disk.benchmarks, disk.nodes.ifEmpty { cur.nodes }) + cur.liveSpeedResults,
+                liveSpeedResults = FleetStateReducer.byNodeName(disk.benchmarks, disk.nodes) + cur.liveSpeedResults,
                 benchmarkVersion = cur.benchmarkVersion + 1
             )
-        }
-    }
-
-    /** A background fleet sync finished: adopt its saved nodes unless a foreground refresh is writing them now. */
-    fun onBackgroundFleetSyncFinished() {
-        if (_isRefreshingFleet.value) return
-        viewModelScope.launch {
-            val cached = withContext(Dispatchers.IO) { container.fleetInventoryStore.loadNodes(appContext) }
-            if (cached.isEmpty()) return@launch
-            _fleetState.update {
-                it.copy(
-                    nodes = cached,
-                    lastFleetRefreshMs = maxOf(it.lastFleetRefreshMs, cached.maxOfOrNull { n -> n.resources.probedAtMs } ?: 0L)
-                )
-            }
         }
     }
 
@@ -140,22 +120,17 @@ class FleetViewModel(
         }
     }
 
-    /** Replaces the node list (inventory reload, quick-fix results). The caller's source already persisted it. */
-    fun replaceNodes(updated: List<FleetNode>) {
-        _fleetState.update { it.copy(nodes = updated) }
+    /** Every change of the nodes goes through the store, and the screen then shows what the store has. */
+    private fun changeNodes(change: (List<FleetNode>) -> List<FleetNode>) {
+        var isNewer = false
+        container.fleetStore.update { nodes ->
+            change(nodes).also { isNewer = FleetStateReducer.newestProbeMs(it) > FleetStateReducer.newestProbeMs(nodes) }
+        }
+        _fleetState.update { FleetStateReducer.withNodes(it, container.fleetStore.current(), isLive = isNewer) }
     }
 
-    /** One node changed (detail sheet, quick fix, single probe): update it, its refresh stamp, and the cache. */
-    fun updateNode(updatedNode: FleetNode) {
-        _fleetState.update { FleetStateReducer.withUpdatedNode(it, updatedNode) }
-        persistNodesCacheAsync(_fleetState.value.nodes)
-    }
-
-    /** The result of a check or an action on one node, see [FleetStateReducer.withNodeTelemetry]. */
-    fun updateNodeTelemetry(refreshed: FleetNode) {
-        _fleetState.update { FleetStateReducer.withNodeTelemetry(it, refreshed) }
-        persistNodesCacheAsync(_fleetState.value.nodes)
-    }
+    /** The result of a check or an action on one node, see [com.opsdeck.app.model.FleetStore.applyChecks]. */
+    fun updateNodeTelemetry(refreshed: FleetNode) = changeNodes { FleetTelemetryMerger.mergeTelemetry(it, listOf(refreshed)) }
 
     /** The latest node list, for work that must read it at call time rather than at composition. */
     fun currentNodes(): List<FleetNode> = _fleetState.value.nodes
@@ -201,13 +176,11 @@ class FleetViewModel(
 
     init {
         viewModelScope.launch { restoreFromDisk() }
-        // The dialog may be closed by the app lock when the new IP arrives; an old address in this list would be saved again
-        viewModelScope.launch { container.ipChanges.changedNodes.collect { updateNode(it) } }
-    }
-
-    private fun persistNodesCacheAsync(snapshot: List<FleetNode>) {
-        viewModelScope.launch(persistDispatcher) {
-            container.fleetInventoryStore.saveCache(appContext, snapshot)
+        // Also what the background check, an IP change or an import does
+        viewModelScope.launch {
+            container.fleetStore.nodes.filterNotNull().collect {
+                _fleetState.update { FleetStateReducer.withNodes(it, container.fleetStore.current()) }
+            }
         }
     }
 
@@ -218,13 +191,8 @@ class FleetViewModel(
             try {
                 var problem = ""
                 val synced = fleetRepo.verifyAndSyncDns(_fleetState.value.nodes) { problem = it }
-                val merged = withContext(Dispatchers.IO) {
-                    val latest = container.fleetInventoryStore.loadNodes(appContext)
-                    val out = if (latest.isEmpty()) synced else FleetStateReducer.withDnsResults(latest, synced)
-                    container.fleetInventoryStore.saveCache(appContext, out)
-                    out
-                }
-                replaceNodes(merged)
+                changeNodes { FleetStateReducer.withDnsResults(it, synced) }
+                val merged = currentNodes()
                 val dnsTotal = merged.count { it.cloudflareDns.record.isNotBlank() }
                 val matches = merged.count { it.cloudflareDns.record.isNotBlank() && it.cloudflareDns.isVerifiedMatch }
                 val allMatch = dnsTotal > 0 && matches == dnsTotal
@@ -281,10 +249,10 @@ class FleetViewModel(
 
     fun removeCustomHost(hostname: String) {
         viewModelScope.launch {
-            val updated = withContext(Dispatchers.IO) {
-                fleetRepo.removeCustomNode(appContext, hostname)
+            withContext(Dispatchers.IO) { fleetRepo.removeCustomNode(appContext, hostname) }
+            _fleetState.update {
+                FleetStateReducer.withMovedResults(FleetStateReducer.withNodes(it, container.fleetStore.current()), hostname, null)
             }
-            _fleetState.update { FleetStateReducer.withMovedResults(it.copy(nodes = updated), hostname, null) }
             feedback("Removed custom host $hostname", FeedbackLevel.INFO)
         }
     }
@@ -300,12 +268,9 @@ class FleetViewModel(
                 )
             } else {
                 sshSession.disconnectNode(node, "reboot")
-                updateNode(
-                    node.copy(
-                        status = "offline",
-                        resources = node.resources.copy(rebootRequired = false)
-                    )
-                )
+                container.fleetStore.updateNode(node.hostname) {
+                    it.copy(status = "offline", resources = it.resources.copy(rebootRequired = false))
+                }
                 feedback(
                     "Reboot scheduled on ${node.hostname}; it should be back within a few minutes",
                     FeedbackLevel.SUCCESS
@@ -358,22 +323,10 @@ class FleetViewModel(
         serverCheckScope.launch {
             try {
                 if (!isAutomatic) sshSession.clearAllNetworkBackoffs()
-                val refreshed = refreshAndShowEach(_fleetState.value.nodes)
-                // Apply telemetry onto the latest saved list so edits made during the probe (Re-IP, add/edit) survive
-                val updated = withContext(Dispatchers.IO) {
-                    val merged = fleetRepo.mergeTelemetryIntoLatest(appContext, refreshed)
-                    container.fleetInventoryStore.saveCache(appContext, merged)
-                    FleetMetricsHistory.record(appContext, merged)
-                    merged
-                }
-                _fleetState.update { cur ->
-                    val (refreshMs, fresh) = fleetRepo.resolveRefreshState(
-                        previousRefreshMs = cur.lastFleetRefreshMs,
-                        updatedNodes = updated,
-                        wasFreshThisSession = cur.isLiveRefreshedThisSession
-                    )
-                    cur.copy(nodes = updated, lastFleetRefreshMs = refreshMs, isLiveRefreshedThisSession = fresh)
-                }
+                val refreshed = fleetRepo.refreshAllNodesLive(_fleetState.value.nodes) { updateNodeTelemetry(it) }
+                changeNodes { FleetTelemetryMerger.mergeTelemetry(it, refreshed) }
+                // All at once: the nodes of one round have the same time in the charts
+                withContext(Dispatchers.IO) { FleetMetricsHistory.record(appContext, currentNodes()) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -381,29 +334,6 @@ class FleetViewModel(
             } finally {
                 _isRefreshingFleet.value = false
             }
-        }
-    }
-
-    /** Also saves what is known every few seconds: the user may leave before the last node answers. */
-    private suspend fun refreshAndShowEach(nodes: List<FleetNode>): List<FleetNode> = coroutineScope {
-        val done = java.util.concurrent.ConcurrentLinkedQueue<FleetNode>()
-        val saving = launch(Dispatchers.IO) {
-            var saved = 0
-            while (true) {
-                delay(SAVE_CHECKED_EVERY_MS)
-                val known = done.toList()
-                if (known.size == saved) continue
-                saved = known.size
-                container.fleetInventoryStore.saveCache(appContext, fleetRepo.mergeTelemetryIntoLatest(appContext, known))
-            }
-        }
-        try {
-            fleetRepo.refreshAllNodesLive(nodes) { node ->
-                done += node
-                _fleetState.update { FleetStateReducer.withNodeTelemetry(it, node) }
-            }
-        } finally {
-            saving.cancelAndJoin()
         }
     }
 
@@ -423,7 +353,6 @@ class FleetViewModel(
                 FleetBenchmarkRunner.runSuite(
                     context = appContext,
                     targets = targets,
-                    allNodesSnapshot = allNodes,
                     targetBytes = targetBytes,
                     timeoutMs = timeoutMs,
                     existingPings = existingPings,
@@ -446,7 +375,6 @@ class FleetViewModel(
                     .filter { it.value.appToServerMbps != null || it.value.serverToAppMbps != null }
                     .maxByOrNull { maxOf(it.value.appToServerMbps ?: -1.0, it.value.serverToAppMbps ?: -1.0) }
                     ?.key
-                persistNodesCacheAsync(_fleetState.value.nodes)
                 val (msg, level) = benchmarkMessage(singleNode?.hostname, winnerHostname)
                 feedback(msg, level)
             } catch (e: CancellationException) {
@@ -474,7 +402,6 @@ class FleetViewModel(
         _isBenchmarking.value = false
         _testingHostName.value = ""
         _liveAppToServerMbps.value = 0f
-        persistNodesCacheAsync(_fleetState.value.nodes)
     }
 
     fun isBuiltInNode(hostname: String?): Boolean = fleetRepo.isBuiltInNode(hostname)
@@ -517,13 +444,15 @@ class FleetViewModel(
         }
         val existing = _fleetState.value.nodeByHost(newNode.hostname)
         val nodeToSave = if (existing != null) mergePreservedTelemetry(existing, newNode) else newNode
-        _fleetState.update { cur ->
-            val next = cur.copy(nodes = FleetStateReducer.withUpsertedNode(cur.nodes, nodeToSave))
-            // Only upper or lower case changed
-            if (existing == null || existing.hostname == nodeToSave.hostname) next
-            else FleetStateReducer.withMovedResults(next, existing.hostname, nodeToSave.hostname)
+        changeNodes { FleetStateReducer.withUpsertedNode(it, nodeToSave) }
+        // Only upper or lower case changed
+        if (existing != null && existing.hostname != nodeToSave.hostname) {
+            _fleetState.update { FleetStateReducer.withMovedResults(it, existing.hostname, nodeToSave.hostname) }
         }
-        persistCustomHost(nodeToSave, _fleetState.value.nodes)
+        viewModelScope.launch(persistDispatcher) {
+            sshSession.disconnectNode(nodeToSave, "host_config_updated", resetAuthLockout = true)
+            fleetRepo.saveCustomNode(appContext, nodeToSave)
+        }
     }
 
     /** Renames a custom host. Returns the saved hostname, or null when the rename was refused. */
@@ -533,32 +462,14 @@ class FleetViewModel(
             return null
         }
         val nodeToSave = mergePreservedTelemetry(prior, newNode)
-        _fleetState.update {
-            FleetStateReducer.withMovedResults(
-                it.copy(nodes = FleetStateReducer.withRenamedNode(it.nodes, prior, nodeToSave)), prior.hostname, nodeToSave.hostname
-            )
-        }
-        persistRenamedCustomHost(prior, nodeToSave, _fleetState.value.nodes)
-        return nodeToSave.hostname
-    }
-
-    private fun persistCustomHost(nodeToSave: FleetNode, snapshot: List<FleetNode>) {
-        viewModelScope.launch(persistDispatcher) {
-            sshSession.disconnectNode(nodeToSave, "host_config_updated", resetAuthLockout = true)
-            fleetRepo.saveCustomNode(appContext, nodeToSave)
-            container.fleetInventoryStore.saveCache(appContext, snapshot)
-        }
-    }
-
-    private fun persistRenamedCustomHost(prior: FleetNode, nodeToSave: FleetNode, snapshot: List<FleetNode>) {
+        changeNodes { FleetStateReducer.withRenamedNode(it, prior, nodeToSave) }
+        _fleetState.update { FleetStateReducer.withMovedResults(it, prior.hostname, nodeToSave.hostname) }
         viewModelScope.launch(persistDispatcher) {
             sshSession.disconnectNode(prior, "host_renamed", resetAuthLockout = true)
             sshSession.disconnectNode(nodeToSave, "host_config_updated", resetAuthLockout = true)
-            fleetRepo.moveNodeData(appContext, prior.hostname, nodeToSave.hostname)
-            fleetRepo.removeCustomNode(appContext, prior.hostname)
-            fleetRepo.saveCustomNode(appContext, nodeToSave)
-            container.fleetInventoryStore.saveCache(appContext, snapshot)
+            fleetRepo.renameCustomNode(appContext, prior, nodeToSave)
         }
+        return nodeToSave.hostname
     }
 
     fun mergePreservedTelemetry(existing: FleetNode, incoming: FleetNode): FleetNode {

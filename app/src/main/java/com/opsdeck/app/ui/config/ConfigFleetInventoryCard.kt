@@ -22,7 +22,7 @@ import kotlinx.coroutines.withContext
 
 /** Only the list of nodes as a file, for example to hand it to someone else. */
 @Composable
-internal fun NodeListFileGroup(onFleetChanged: () -> Unit) {
+internal fun NodeListFileGroup() {
     val context = LocalContext.current
     val gateways = remember(context) { AppContainer.get(context) }
     val scope = rememberCoroutineScope()
@@ -64,7 +64,6 @@ internal fun NodeListFileGroup(onFleetChanged: () -> Unit) {
             }
             res.onSuccess { count ->
                 messenger.notify(context, "Added or updated $count nodes", FeedbackLevel.SUCCESS)
-                onFleetChanged()
             }.onFailure { err ->
                 messenger.notify(context, err.message ?: "Could not read the list", FeedbackLevel.ERROR)
             }

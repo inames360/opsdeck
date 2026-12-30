@@ -25,7 +25,6 @@ internal object IncidentQuickFixRunner {
         onOpenNode: (FleetNode) -> Unit,
         onOpenSsl: () -> Unit,
         onUpdateNode: (FleetNode) -> Unit,
-        onReplaceNodes: (List<FleetNode>) -> Unit,
         onDismissAlert: (String) -> Unit,
         onOpenTerminal: (FleetNode) -> Unit
     ): String {
@@ -91,16 +90,8 @@ internal object IncidentQuickFixRunner {
                 val res = gateways.sshTransportGateway.execute(target, SshCommands.SAFE_REBOOT_COMMAND, 6000L, context).toLegacyString()
                 if (!res.startsWith("ERROR:")) {
                     gateways.sshSession.disconnectNode(target, "quickfix_reboot")
-                    val offlineNode = target.copy(
-                        status = "offline",
-                        resources = target.resources.copy(rebootRequired = false)
-                    )
-                    onUpdateNode(offlineNode)
-                    withContext(Dispatchers.IO) {
-                        val merged = gateways.fleetInventoryStore.loadNodes(context).map { n ->
-                            if (n.hostname.equals(target.hostname, ignoreCase = true)) offlineNode else n
-                        }
-                        gateways.fleetInventoryStore.saveCache(context, merged)
+                    gateways.fleetStore.updateNode(target.hostname) {
+                        it.copy(status = "offline", resources = it.resources.copy(rebootRequired = false))
                     }
                     "Triggered kernel reboot on ${target.hostname}."
                 } else {
@@ -123,9 +114,7 @@ internal object IncidentQuickFixRunner {
                 // Only the node of this alert: a check with a token also writes the record
                 var problem: String? = null
                 val checked = gateways.fleetRepository.verifyAndSyncDns(listOf(target), allNodes = currentNodes()) { problem = it }
-                val merged = FleetStateReducer.withDnsResults(currentNodes(), checked)
-                onReplaceNodes(merged)
-                withContext(Dispatchers.IO) { gateways.fleetInventoryStore.saveCache(context, merged) }
+                gateways.fleetStore.update { FleetStateReducer.withDnsResults(it, checked) }
                 val updatedTarget = checked.firstOrNull()
                 problem
                     ?: "Resolved ${target.cloudflareDns.record} ➔ ${updatedTarget?.cloudflareDns?.dnsIp ?: "Unresolved"} (${updatedTarget?.cloudflareDns?.status ?: "missing"})"

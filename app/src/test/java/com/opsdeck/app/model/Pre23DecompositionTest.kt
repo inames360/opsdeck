@@ -32,34 +32,6 @@ class Pre23DecompositionTest {
     )
 
     @Test
-    fun fleetTelemetryMerger_resolveRefreshStateAdvancesOnlyOnNewerProbe() {
-        val stale = listOf(node("node-tokyo-1", probedAtMs = 1_000L))
-        assertEquals(2_000L to false, FleetTelemetryMerger.resolveRefreshState(2_000L, stale, wasFreshThisSession = false))
-
-        val fresh = listOf(node("node-tokyo-1", probedAtMs = 3_000L))
-        assertEquals(3_000L to true, FleetTelemetryMerger.resolveRefreshState(2_000L, fresh, wasFreshThisSession = false))
-
-        assertEquals(
-            2_000L to false,
-            FleetTelemetryMerger.resolveSingleNodeRefreshState(
-                previousNodeProbedAtMs = 1_000L,
-                updatedNodeProbedAtMs = 1_000L,
-                previousFleetRefreshMs = 2_000L,
-                wasFreshThisSession = false
-            )
-        )
-        assertEquals(
-            2_500L to true,
-            FleetTelemetryMerger.resolveSingleNodeRefreshState(
-                previousNodeProbedAtMs = 1_000L,
-                updatedNodeProbedAtMs = 2_500L,
-                previousFleetRefreshMs = 2_000L,
-                wasFreshThisSession = false
-            )
-        )
-    }
-
-    @Test
     fun fleetTelemetryMerger_overlayCustomConfigPreservesTelemetryWhileApplyingUserEdits() {
         val cached = node("node-tokyo-1", publicIp = "203.0.113.20", cpuPercent = 42.0, probedAtMs = 9_000L)
         val custom = node("node-tokyo-1", publicIp = "203.0.113.21", status = "unprobed", cpuPercent = 0.0, probedAtMs = 0L)

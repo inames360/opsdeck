@@ -18,7 +18,6 @@ object FleetBenchmarkRunner {
     suspend fun runSuite(
         context: Context,
         targets: List<FleetNode>,
-        allNodesSnapshot: List<FleetNode>,
         targetBytes: Long,
         timeoutMs: Long,
         existingPings: Map<String, Int>,
@@ -33,7 +32,6 @@ object FleetBenchmarkRunner {
 
         // Bandwidth tests run one at a time so concurrent transfers don't skew each other's throughput
         val gate = Semaphore(1)
-        val measuredPings = java.util.concurrent.ConcurrentHashMap<String, Int>()
         coroutineScope {
             targets.map { node ->
                 async(Dispatchers.IO) {
@@ -70,7 +68,9 @@ object FleetBenchmarkRunner {
                                 }
                             }
 
-                            if (pingMsRes > 0) measuredPings[node.hostname] = pingMsRes
+                            if (pingMsRes > 0) {
+                                AppContainer.get(context).fleetStore.updateNode(node.hostname) { it.copy(networkSpeed = it.networkSpeed.copy(pingMs = pingMsRes)) }
+                            }
 
                             if (benchResult.appToServerMbps != null || benchResult.serverToAppMbps != null) {
                                 val record = BenchmarkRecord(
@@ -92,14 +92,6 @@ object FleetBenchmarkRunner {
                     }
                 }
             }.awaitAll()
-        }
-        if (measuredPings.isNotEmpty()) {
-            val latestSaved = FleetDataRepository.loadSavedNodes(context).ifEmpty { allNodesSnapshot }
-            val merged = latestSaved.map { n ->
-                val p = measuredPings[n.hostname]
-                if (p != null) n.copy(networkSpeed = n.networkSpeed.copy(pingMs = p)) else n
-            }
-            FleetDataRepository.saveNodesCache(context, merged)
         }
     }
 }

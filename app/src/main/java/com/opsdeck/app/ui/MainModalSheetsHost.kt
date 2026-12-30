@@ -153,8 +153,7 @@ internal fun MainModalSheetsHost(
     if (!isLocked && showDiagnosticsSheet) {
         NetworkDiagnosticsSheet(
             initialNode = diagnosticsTargetNode ?: selectedNode,
-            onDismiss = onDismissDiagnostics,
-            onNodeUpdated = onUpdateNode
+            onDismiss = onDismissDiagnostics
         )
     }
 

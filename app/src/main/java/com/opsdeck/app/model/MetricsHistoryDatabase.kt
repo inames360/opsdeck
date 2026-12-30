@@ -44,24 +44,11 @@ internal class MetricsHistoryDatabase(context: Context) :
         db.execSQL(
             "CREATE INDEX IF NOT EXISTS idx_metric_samples_host_ts ON $TABLE_SAMPLES(hostname, timestamp_ms)"
         )
-        db.execSQL(
-            """
-            CREATE TABLE IF NOT EXISTS $TABLE_VPN_LATENCY (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                profile_id TEXT NOT NULL,
-                timestamp_ms INTEGER NOT NULL,
-                delay_ms INTEGER NOT NULL
-            )
-            """.trimIndent()
-        )
-        db.execSQL(
-            "CREATE INDEX IF NOT EXISTS idx_vpn_latency_profile_ts ON $TABLE_VPN_LATENCY(profile_id, timestamp_ms)"
-        )
+        createVpnLatency(db)
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        onCreate(db)
-    }
+    /** Each version adds its own step, so a new column reaches phones that already have the tables. */
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = upgrade(db, oldVersion, newVersion, STEPS)
 
     override fun onDowngrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         db.execSQL("DROP TABLE IF EXISTS $TABLE_SAMPLES")
@@ -169,11 +156,8 @@ internal class MetricsHistoryDatabase(context: Context) :
                     arrayOf(host, host, limitStr)
                 )
             }
-            db.execSQL(
-                "DELETE FROM $TABLE_SAMPLES WHERE hostname NOT IN " +
-                    "(SELECT hostname FROM $TABLE_SAMPLES GROUP BY hostname ORDER BY MAX(timestamp_ms) DESC LIMIT ?)",
-                arrayOf(MAX_TRACKED_HOSTS.toString())
-            )
+            val oldest = batch.maxOf { it.second.timestampMs } - KEEP_MS
+            db.delete(TABLE_SAMPLES, "timestamp_ms < ?", arrayOf(oldest.toString()))
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
@@ -302,9 +286,33 @@ internal class MetricsHistoryDatabase(context: Context) :
 
         private const val DB_NAME = "opsdeck_metrics.db"
         private const val DB_VERSION = 2
-        private const val MAX_TRACKED_HOSTS = 64
+        /** By age and not by the number of nodes, or a big fleet would lose the charts of some of them. */
+        private const val KEEP_MS = 30L * 24 * 60 * 60_000L
         private const val TABLE_SAMPLES = "metric_samples"
         private const val TABLE_VPN_LATENCY = "vpn_latency_samples"
+
+        private fun createVpnLatency(db: SQLiteDatabase) {
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS $TABLE_VPN_LATENCY (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    profile_id TEXT NOT NULL,
+                    timestamp_ms INTEGER NOT NULL,
+                    delay_ms INTEGER NOT NULL
+                )
+                """.trimIndent()
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS idx_vpn_latency_profile_ts ON $TABLE_VPN_LATENCY(profile_id, timestamp_ms)"
+            )
+        }
+
+        /** What leads to each version. Never change a step that was released; a new table or column is a new version. */
+        private val STEPS: Map<Int, (SQLiteDatabase) -> Unit> = mapOf(2 to ::createVpnLatency)
+
+        internal fun upgrade(db: SQLiteDatabase, from: Int, to: Int, steps: Map<Int, (SQLiteDatabase) -> Unit>) {
+            for (version in from + 1..to) steps.getValue(version)(db)
+        }
 
         @Volatile
         private var instance: MetricsHistoryDatabase? = null

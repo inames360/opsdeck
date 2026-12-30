@@ -9,7 +9,6 @@ import com.opsdeck.app.model.BenchmarkRecord
 import com.opsdeck.app.model.FleetNode
 import com.opsdeck.app.ui.components.TracerouteHop
 import com.opsdeck.app.ui.components.hopsToTarget
-import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -61,8 +60,7 @@ class MetricsViewModel(
         nodes: List<FleetNode>,
         onClearError: () -> Unit,
         onError: (Throwable) -> Unit,
-        onLivePingUpdated: (hostname: String, rttMs: Int) -> Unit = { _, _ -> },
-        onPatchNode: (hostname: String, patch: (FleetNode) -> FleetNode) -> Unit
+        onLivePingUpdated: (hostname: String, rttMs: Int) -> Unit = { _, _ -> }
     ) {
         if (_uiState.value.isPingingAll) return
         _uiState.update { it.copy(isPingingAll = true) }
@@ -95,7 +93,7 @@ class MetricsViewModel(
                 updatedNodes.forEach { (hostname, finalRtt, routeAndReachable) ->
                     val (nextRoute, reachable) = routeAndReachable
                     // The status stays: a ping does not try SSH, so it cannot say that a node was checked
-                    onPatchNode(hostname) { current ->
+                    container.fleetStore.updateNode(hostname) { current ->
                         current.copy(
                             networkSpeed = current.networkSpeed.copy(
                                 pingMs = finalRtt,
@@ -116,10 +114,8 @@ class MetricsViewModel(
 
     fun traceSingleNode(
         node: FleetNode,
-        currentNodes: List<FleetNode>,
         onClearError: () -> Unit,
-        onError: (Throwable) -> Unit,
-        onPatchNode: (hostname: String, patch: (FleetNode) -> FleetNode) -> Unit
+        onError: (Throwable) -> Unit
     ) {
         if (node.hostname in _uiState.value.tracingHosts) return
         viewModelScope.launch {
@@ -135,18 +131,7 @@ class MetricsViewModel(
                         liveTraceDetailsMap = cur.liveTraceDetailsMap + (node.hostname to Pair(hops, notice))
                     )
                 }
-                onPatchNode(node.hostname) { it.copy(networkSpeed = it.networkSpeed.copy(hopCount = hopCount)) }
-                withContext(container.dispatchers.io) {
-                    val saved = container.fleetInventoryStore.loadNodes(appContext).ifEmpty { currentNodes }
-                    val merged = saved.map { n ->
-                        if (n.hostname.equals(node.hostname, ignoreCase = true)) {
-                            n.copy(networkSpeed = n.networkSpeed.copy(hopCount = hopCount))
-                        } else {
-                            n
-                        }
-                    }
-                    container.fleetInventoryStore.saveCache(appContext, merged)
-                }
+                container.fleetStore.updateNode(node.hostname) { it.copy(networkSpeed = it.networkSpeed.copy(hopCount = hopCount)) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -160,8 +145,7 @@ class MetricsViewModel(
     fun traceAllNodes(
         nodes: List<FleetNode>,
         onClearError: () -> Unit,
-        onError: (Throwable) -> Unit,
-        onPatchNode: (hostname: String, patch: (FleetNode) -> FleetNode) -> Unit
+        onError: (Throwable) -> Unit
     ) {
         if (_uiState.value.isTracingAll || nodes.isEmpty()) return
         viewModelScope.launch {
@@ -169,7 +153,6 @@ class MetricsViewModel(
             onClearError()
             val gate = Semaphore(3)
             try {
-                val measuredHops = ConcurrentHashMap<String, Int>()
                 coroutineScope {
                     nodes.map { node ->
                         async(container.dispatchers.io) {
@@ -179,32 +162,19 @@ class MetricsViewModel(
                                     val targetHost = node.publicIp.ifBlank { node.tailscaleIp }
                                     val (hops, notice) = container.metricsProbeGateway.probeTraceroute(targetHost)
                                     val hopCount = hops.hopsToTarget() ?: -1
-                                    measuredHops[node.hostname.lowercase()] = hopCount
                                     _uiState.update { cur ->
                                         cur.copy(
                                             liveHopMap = cur.liveHopMap + (node.hostname to hopCount),
                                             liveTraceDetailsMap = cur.liveTraceDetailsMap + (node.hostname to Pair(hops, notice))
                                         )
                                     }
-                                    withContext(container.dispatchers.main) {
-                                        onPatchNode(node.hostname) { it.copy(networkSpeed = it.networkSpeed.copy(hopCount = hopCount)) }
-                                    }
+                                    container.fleetStore.updateNode(node.hostname) { it.copy(networkSpeed = it.networkSpeed.copy(hopCount = hopCount)) }
                                 } finally {
                                     _uiState.update { it.copy(tracingHosts = it.tracingHosts - node.hostname) }
                                 }
                             }
                         }
                     }.awaitAll()
-                }
-                if (measuredHops.isNotEmpty()) {
-                    withContext(container.dispatchers.io) {
-                        val saved = container.fleetInventoryStore.loadNodes(appContext).ifEmpty { nodes }
-                        val merged = saved.map { n ->
-                            val h = measuredHops[n.hostname.lowercase()]
-                            if (h != null) n.copy(networkSpeed = n.networkSpeed.copy(hopCount = h)) else n
-                        }
-                        container.fleetInventoryStore.saveCache(appContext, merged)
-                    }
                 }
             } catch (e: CancellationException) {
                 throw e

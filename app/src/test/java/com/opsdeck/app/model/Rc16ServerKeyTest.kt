@@ -96,7 +96,7 @@ class Rc16ServerKeyTest {
         assertNull(addresses.previous(SshServerAddresses.slotOf(node, "100.64.0.5", 22)))
         assertNull(addresses.previous(SshServerAddresses.slotOf(node, "192.0.2.1", 2222)))
 
-        FleetDataRepository.moveNodeData(ctx, "alpha", "beta")
+        NodeData.rename(ctx, "alpha", "beta")
         assertNull(addresses.previous(publicSlot))
         val renamed = SshServerAddresses.slotOf(node.copy(hostname = "beta"), "192.0.2.1", 22)
         assertEquals("192.0.2.1", addresses.previous(renamed))

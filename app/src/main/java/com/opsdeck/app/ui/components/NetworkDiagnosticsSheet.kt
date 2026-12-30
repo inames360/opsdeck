@@ -133,11 +133,9 @@ fun NetworkDiagnosticsSheet(
     initialNode: FleetNode? = null,
     onDismiss: () -> Unit,
     // Disabled by default (Invariant 1): opening the sheet never probes TCP/traceroute until the user taps Run test
-    autoRun: Boolean = false,
-    onNodeUpdated: ((FleetNode) -> Unit)? = null
+    autoRun: Boolean = false
 ) {
     val context = LocalContext.current
-    val fleetRepo = remember(context) { AppContainer.get(context).fleetRepository }
     val scope = rememberCoroutineScope()
     val banner = rememberErrorBoundary()
     val scrollState = rememberScrollState()
@@ -192,27 +190,12 @@ fun NetworkDiagnosticsSheet(
 
                 // The time and number of a router on the way say nothing about the server
                 if (realHops.lastOrNull()?.isTarget == true) {
-                    val savedNodes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                        fleetRepo.loadSavedNodes(context)
-                    }
-                    // Prefer the live in-memory node passed to the sheet so fresh telemetry isn't reverted to the disk copy
-                    val matchedNode = initialNode?.takeIf {
-                        cleanTarget.equals(it.publicIp, ignoreCase = true) ||
-                            cleanTarget.equals(it.tailscaleIp, ignoreCase = true) ||
-                            cleanTarget.equals(it.hostname, ignoreCase = true) ||
-                            cleanTarget.equals(it.cloudflareDns.record, ignoreCase = true) ||
-                            dnsResolvedIp.equals(it.publicIp, ignoreCase = true) ||
-                            dnsResolvedIp.equals(it.tailscaleIp, ignoreCase = true)
-                    } ?: savedNodes.find {
-                        cleanTarget.equals(it.publicIp, ignoreCase = true) ||
-                            cleanTarget.equals(it.tailscaleIp, ignoreCase = true) ||
-                            cleanTarget.equals(it.hostname, ignoreCase = true) ||
-                            cleanTarget.equals(it.cloudflareDns.record, ignoreCase = true) ||
-                            dnsResolvedIp.equals(it.publicIp, ignoreCase = true) ||
-                            dnsResolvedIp.equals(it.tailscaleIp, ignoreCase = true)
-                    }?.let { diskNode ->
-                        initialNode?.takeIf { it.hostname.equals(diskNode.hostname, ignoreCase = true) } ?: diskNode
-                    }
+                    fun isTarget(node: FleetNode): Boolean =
+                        listOf(node.publicIp, node.tailscaleIp, node.hostname, node.cloudflareDns.record).any { cleanTarget.equals(it, ignoreCase = true) } ||
+                            listOf(node.publicIp, node.tailscaleIp).any { dnsResolvedIp.equals(it, ignoreCase = true) }
+                    val store = AppContainer.get(context).fleetStore
+                    val matchedNode = initialNode?.takeIf(::isTarget)
+                        ?: kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { store.load() }.find(::isTarget)
                     if (matchedNode != null) {
                         val lastRtt = realHops.last().rttMs
                         val validPing = lastRtt > 0 &&
@@ -222,18 +205,13 @@ fun NetworkDiagnosticsSheet(
                                 matchedNode.networkSpeed.lastMeasuredRoute,
                                 dnsResolvedIp
                             )
-                        val updatedNode = matchedNode.copy(
-                            networkSpeed = matchedNode.networkSpeed.copy(
-                                hopCount = realHops.hopsToTarget() ?: matchedNode.networkSpeed.hopCount,
-                                pingMs = if (validPing) lastRtt else matchedNode.networkSpeed.pingMs
+                        store.updateNode(matchedNode.hostname) { node ->
+                            node.copy(
+                                networkSpeed = node.networkSpeed.copy(
+                                    hopCount = realHops.hopsToTarget() ?: node.networkSpeed.hopCount,
+                                    pingMs = if (validPing) lastRtt else node.networkSpeed.pingMs
+                                )
                             )
-                        )
-                        onNodeUpdated?.invoke(updatedNode)
-                        val updatedList = savedNodes.map {
-                            if (it.hostname.equals(updatedNode.hostname, ignoreCase = true)) updatedNode else it
-                        }
-                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                            fleetRepo.saveNodesCache(context, updatedList)
                         }
                     }
                 }

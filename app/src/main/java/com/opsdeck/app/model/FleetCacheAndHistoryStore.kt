@@ -15,6 +15,8 @@ internal object FleetCacheAndHistoryStore {
     private val BENCHMARK_HISTORY_MAP_TYPE = object : TypeToken<Map<String, List<BenchmarkRecord>>>() {}.type
     private val SSL_CERT_LIST_TYPE = object : TypeToken<List<SslCertificateInfo?>>() {}.type
 
+    private val lock = ReentrantLock()
+
     @Volatile
     private var cachedAiGateway: AiGatewayStatus? = null
 
@@ -79,12 +81,12 @@ internal object FleetCacheAndHistoryStore {
         }
     }
 
-    fun saveBenchmarkRecord(context: Context?, hostname: String?, record: BenchmarkRecord?, persistLock: ReentrantLock) {
+    fun saveBenchmarkRecord(context: Context?, hostname: String?, record: BenchmarkRecord?) {
         if (context == null || hostname.isNullOrBlank() || record == null) return
         val prefs = AppContainer.get(context).securityPreferences
         val cleanHost = hostname.trim()
         val key = cleanHost.lowercase()
-        persistLock.withLock {
+        lock.withLock {
             val json = prefs.benchmarkHistoryJson
             val map = try {
                 gson.fromJson<Map<String, List<BenchmarkRecord>>>(json, BENCHMARK_HISTORY_MAP_TYPE)?.toMutableMap() ?: mutableMapOf()
@@ -105,8 +107,8 @@ internal object FleetCacheAndHistoryStore {
     }
 
     /** The speed tests of a node that was renamed. Older ones of a former node with the new name go. */
-    fun renameBenchmarkHistory(context: Context, oldName: String, newName: String, persistLock: ReentrantLock) =
-        editBenchmarkHistory(context, persistLock) { map ->
+    fun renameBenchmarkHistory(context: Context, oldName: String, newName: String) =
+        editBenchmarkHistory(context) { map ->
             val moved = map.keys.filter { it.trim().equals(oldName, ignoreCase = true) }.mapNotNull { map.remove(it) }.firstOrNull()
             if (moved != null) {
                 map.keys.removeAll { it.trim().equals(newName, ignoreCase = true) }
@@ -115,17 +117,16 @@ internal object FleetCacheAndHistoryStore {
             moved != null
         }
 
-    fun removeBenchmarkHistory(context: Context, hostname: String, persistLock: ReentrantLock) =
-        editBenchmarkHistory(context, persistLock) { map -> map.keys.removeAll { it.trim().equals(hostname, ignoreCase = true) } }
+    fun removeBenchmarkHistory(context: Context, hostname: String) =
+        editBenchmarkHistory(context) { map -> map.keys.removeAll { it.trim().equals(hostname, ignoreCase = true) } }
 
     /** [edit] returns whether it changed something. */
     private fun editBenchmarkHistory(
         context: Context,
-        persistLock: ReentrantLock,
         edit: (MutableMap<String, List<BenchmarkRecord>>) -> Boolean
     ) {
         val prefs = AppContainer.get(context).securityPreferences
-        persistLock.withLock {
+        lock.withLock {
             try {
                 val map = gson.fromJson<Map<String, List<BenchmarkRecord>>>(prefs.benchmarkHistoryJson, BENCHMARK_HISTORY_MAP_TYPE)
                     ?.toMutableMap() ?: return

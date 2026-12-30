@@ -1,11 +1,6 @@
 package com.opsdeck.app.model
 
-import com.opsdeck.app.domain.HostStartupCommandPolicy
-import java.util.concurrent.locks.ReentrantLock
-import kotlin.concurrent.withLock
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import com.google.gson.reflect.TypeToken
 import java.lang.reflect.Type
@@ -571,27 +566,6 @@ object FleetDataRepository {
     }
 
     /**
-     * Computes the post-refresh timestamp and freshness state after a fleet refresh completes.
-     * Advances [previousRefreshMs] and marks data as fresh (`true`) ONLY if at least one node
-     * actually recorded a newer [NodeResources.probedAtMs] during this refresh; a completely failed
-     * offline refresh preserves [previousRefreshMs] and keeps data marked as Cached (`false`).
-     */
-    fun resolveRefreshState(
-        previousRefreshMs: Long,
-        updatedNodes: List<FleetNode>,
-        wasFreshThisSession: Boolean
-    ): Pair<Long, Boolean> = FleetTelemetryMerger.resolveRefreshState(previousRefreshMs, updatedNodes, wasFreshThisSession)
-
-    fun resolveSingleNodeRefreshState(
-        previousNodeProbedAtMs: Long,
-        updatedNodeProbedAtMs: Long,
-        previousFleetRefreshMs: Long,
-        wasFreshThisSession: Boolean
-    ): Pair<Long, Boolean> = FleetTelemetryMerger.resolveSingleNodeRefreshState(
-        previousNodeProbedAtMs, updatedNodeProbedAtMs, previousFleetRefreshMs, wasFreshThisSession
-    )
-
-    /**
      * Live Cloudflare DNS verification & auto-upsert across all nodes:
      * 1. Queries Cloudflare Zone API (if reachable) to inspect/upsert missing A records.
      * 2. Performs native DNS resolution fallback and updates each node's CloudflareDnsInfo.
@@ -605,171 +579,21 @@ object FleetDataRepository {
     internal fun parseCloudflareDnsRecordsJson(rawJson: String?): Map<String, String> =
         CloudflareDnsClient.parseDnsRecordsJson(rawJson)
 
-    /**
-     * Loads saved nodes merging the built-in catalog nodes (if any), any cached telemetry, and any custom/updated nodes.
-     */
-    fun loadSavedNodes(context: android.content.Context?): List<FleetNode> {
-        val baseNodes = INITIAL_NODES
-        if (context == null) return baseNodes
-
-        val prefs = com.opsdeck.app.model.AppContainer.get(context).securityPreferences
-
-        val cachedMap = try {
-            val list: List<FleetNode?> = gson.fromJson(prefs.cachedNodesJson, FLEET_NODE_LIST_TYPE) ?: emptyList()
-            list.mapNotNull { sanitizeDecodedNode(it) }.associateBy { it.hostname.lowercase() }
-        } catch (e: Exception) {
-            SafeLog.d("FleetDataRepository", "L603: ${e.javaClass.simpleName}")
-            emptyMap()
-        }
-
-        val customList = CustomNodeStore.load(prefs)
-        val customMap = customList.associateBy { it.hostname.lowercase() }
-
-        val mergedBase = baseNodes.map { base ->
-            val key = base.hostname.lowercase()
-            val node = customMap[key]?.let { overlayCustomConfig(cachedMap[key], it) } ?: cachedMap[key] ?: base
-            val fixup = com.opsdeck.app.config.AppCatalog.current.nodes.tailscaleIpFixups.firstOrNull { f ->
-                f.hostname.equals(node.hostname, ignoreCase = true) && f.replacementIp.isNotBlank() &&
-                    f.staleIps.any { stale -> stale == node.tailscaleIp || (stale.isBlank() && node.tailscaleIp.isBlank()) }
-            }
-            if (fixup != null) node.copy(tailscaleIp = fixup.replacementIp) else node
-        }
-        val baseKeys = BASE_HOSTNAME_KEYS
-        val extraCustom = customList
-            .filter { it.hostname.lowercase() !in baseKeys }
-            .distinctBy { it.hostname.lowercase() }
-            .map { custom -> overlayCustomConfig(cachedMap[custom.hostname.lowercase()], custom) }
-        return mergedBase + extraCustom
-    }
-
-    private fun overlayCustomConfig(cached: FleetNode?, custom: FleetNode): FleetNode =
-        FleetTelemetryMerger.overlayCustomConfig(cached, custom)
+    /** The nodes with their last numbers, see [FleetStore]. */
+    fun loadSavedNodes(context: android.content.Context?): List<FleetNode> =
+        if (context == null) FleetInventory.INITIAL_NODES else AppContainer.get(context).fleetStore.load()
 
     internal fun sanitizeDecodedNode(raw: FleetNode?): FleetNode? =
         FleetTelemetryMerger.sanitizeDecodedNode(raw)
 
-    private val persistLock = ReentrantLock()
-    private val persistMutex = Mutex()
-
-    fun saveNodesCache(context: android.content.Context?, nodes: List<FleetNode>?) {
-        if (context == null || nodes == null) return
-        try {
-            val serialized = gson.toJson(nodes)
-            val prefs = com.opsdeck.app.model.AppContainer.get(context).securityPreferences
-            persistLock.withLock {
-                prefs.cachedNodesJson = serialized
-            }
-        } catch (e: Exception) { SafeLog.w("FleetDataRepository", "catch", e) }
-    }
-
-    /** Coroutine-friendly non-blocking cache persistence guarded by [persistMutex]. */
-    suspend fun saveNodesCacheAsync(context: android.content.Context?, nodes: List<FleetNode>?) {
-        if (context == null || nodes == null) return
-        withContext(Dispatchers.IO) {
-            val serialized = gson.toJson(nodes)
-            val prefs = com.opsdeck.app.model.AppContainer.get(context).securityPreferences
-            persistMutex.withLock {
-                persistLock.withLock {
-                    prefs.cachedNodesJson = serialized
-                }
-            }
-        }
-    }
-
     /** Returns true if [hostname] is one of the protected built-in catalog nodes (imported from a seed/config file). */
     fun isBuiltInNode(hostname: String?): Boolean =
-        !hostname.isNullOrBlank() && hostname.trim().lowercase() in BASE_HOSTNAME_KEYS
+        !hostname.isNullOrBlank() && hostname.trim().lowercase() in FleetInventory.BASE_HOSTNAME_KEYS
 
-    /**
-     * Copies probe telemetry from [refreshed] onto the latest persisted node list (matched by hostname), so a long
-     * background/foreground probe never writes back a stale snapshot over edits made while it ran (Re-IP, add/edit).
-     * Nodes removed meanwhile stay removed; nodes added meanwhile are kept untouched.
-     */
-    fun mergeTelemetryIntoLatest(context: android.content.Context?, refreshed: List<FleetNode>): List<FleetNode> {
-        if (context == null) return refreshed
-        return FleetTelemetryMerger.mergeTelemetry(loadSavedNodes(context), refreshed)
-    }
+    fun saveCustomNode(context: android.content.Context, newNode: FleetNode) = OwnNodes.put(context, newNode)
 
-    fun saveCustomNode(context: android.content.Context?, newNode: FleetNode?) {
-        if (context == null || newNode == null || newNode.hostname.isBlank()) return
-        val prefs = com.opsdeck.app.model.AppContainer.get(context).securityPreferences
-        CustomNodeStore.put(prefs, newNode)
-    }
-
-    /** Nodes from a file: one that is known gets the values of the file, the others are added. */
-    fun importNodes(context: android.content.Context, imported: List<FleetNode>) {
-        fun merge(current: List<FleetNode>, added: List<FleetNode>): List<FleetNode> {
-            val byName = imported.associateBy { it.hostname.lowercase() }
-            val names = current.map { it.hostname.lowercase() }.toSet()
-            return current.map { byName[it.hostname.lowercase()] ?: it } + added.filter { it.hostname.lowercase() !in names }
-        }
-        val prefs = com.opsdeck.app.model.AppContainer.get(context).securityPreferences
-        val all = merge(loadSavedNodes(context), imported)
-        CustomNodeStore.update(prefs) { nodes -> merge(nodes, imported.filterNot { isBuiltInNode(it.hostname) }) }
-        saveNodesCache(context, all)
-    }
-
-    /**
-     * Removes a user-added custom host from `custom_nodes_json` (and `cached_nodes_json` if it is not one of the
-     * built-in (protected) nodes), closes any pooled SSH session to it, and returns the updated node inventory.
-     */
-    fun removeCustomNode(context: android.content.Context?, hostname: String?): List<FleetNode> {
-        if (context == null || hostname.isNullOrBlank()) return loadSavedNodes(context)
-        val cleanHost = hostname.trim()
-        val prefs = com.opsdeck.app.model.AppContainer.get(context).securityPreferences
-        val targetNode = persistLock.withLock {
-            var found: FleetNode? = null
-            CustomNodeStore.update(prefs) { nodes ->
-                found = nodes.find { it.hostname.equals(cleanHost, ignoreCase = true) }
-                nodes.filterNot { it.hostname.equals(cleanHost, ignoreCase = true) }
-            }
-            prefs.removeHostSshOverride(cleanHost)
-            prefs.sshServerAddresses.forget(cleanHost)
-            if (!isBuiltInNode(cleanHost)) {
-                val existingCached = try {
-                    gson.fromJson<List<FleetNode?>>(prefs.cachedNodesJson, FLEET_NODE_LIST_TYPE).orEmpty().mapNotNull { sanitizeDecodedNode(it) }
-                } catch (e: Exception) {
-                    SafeLog.d("FleetDataRepository", "L856: ${e.javaClass.simpleName}")
-                    emptyList()
-                }
-                prefs.cachedNodesJson = gson.toJson(existingCached.filter { !it.hostname.equals(cleanHost, ignoreCase = true) })
-                FleetMetricsHistory.removeHost(context, cleanHost)
-                FleetCacheAndHistoryStore.removeBenchmarkHistory(context, cleanHost, persistLock)
-            }
-            found
-        }
-        // Tear down pooled SSH session outside persistLock so network I/O never stalls repository writes.
-        if (targetNode != null) {
-            SshConnectionManager.disconnectNode(targetNode, "custom_node_removed")
-        }
-        return loadSavedNodes(context)
-    }
-
-    /**
-     * What this phone keeps under the name of a node goes to its new name: charts, speed tests, the startup command and
-     * the VPN servers that run on it. Call it before the old name is removed.
-     */
-    fun moveNodeData(context: android.content.Context?, fromHostname: String, toHostname: String) {
-        val oldName = fromHostname.trim()
-        val newName = toHostname.trim()
-        if (context == null || oldName.isEmpty() || newName.isEmpty() || oldName.equals(newName, ignoreCase = true)) return
-        FleetMetricsHistory.renameHost(context, oldName, newName)
-        FleetCacheAndHistoryStore.renameBenchmarkHistory(context, oldName, newName, persistLock)
-        val prefs = com.opsdeck.app.model.AppContainer.get(context).securityPreferences
-        prefs.sshServerAddresses.rename(oldName, newName)
-        val commands = HostStartupCommandPolicy.decode(prefs.hostStartupCommandsJson)
-        commands[oldName.lowercase()]?.let { command ->
-            val moved = HostStartupCommandPolicy.updateForHost(commands - oldName.lowercase(), newName, command)
-            prefs.hostStartupCommandsJson = HostStartupCommandPolicy.encode(moved)
-        }
-        if (prefs.loadVpnSettings().profiles.any { it.nodeHostname.equals(oldName, ignoreCase = true) }) {
-            prefs.updateVpnSettings { settings ->
-                settings.copy(
-                    profiles = settings.profiles.map { if (it.nodeHostname.equals(oldName, ignoreCase = true)) it.copy(nodeHostname = newName) else it }
-                )
-            }
-        }
-    }
+    /** Removes a node of the user with everything kept under its name. Returns the nodes that are left. */
+    fun removeCustomNode(context: android.content.Context, hostname: String): List<FleetNode> = OwnNodes.remove(context, hostname)
 
     fun getBenchmarkHistory(context: android.content.Context?, hostname: String?): List<BenchmarkRecord> =
         FleetCacheAndHistoryStore.getBenchmarkHistory(context, hostname)
@@ -779,7 +603,7 @@ object FleetDataRepository {
         FleetCacheAndHistoryStore.getAllBenchmarkHistory(context)
 
     fun saveBenchmarkRecord(context: android.content.Context?, hostname: String?, record: BenchmarkRecord?) =
-        FleetCacheAndHistoryStore.saveBenchmarkRecord(context, hostname, record, persistLock)
+        FleetCacheAndHistoryStore.saveBenchmarkRecord(context, hostname, record)
 
     fun saveAiGatewayCache(context: android.content.Context?, status: AiGatewayStatus?) =
         FleetCacheAndHistoryStore.saveAiGatewayCache(context, status)
@@ -799,10 +623,7 @@ object FleetDataRepository {
     fun getSslCertificatesCache(context: android.content.Context?): List<SslCertificateInfo> =
         FleetCacheAndHistoryStore.getSslCertificatesCache(context)
 
-    private val INITIAL_NODES: List<FleetNode> get() = FleetInventory.INITIAL_NODES
-    private val BASE_HOSTNAME_KEYS: Set<String> get() = FleetInventory.BASE_HOSTNAME_KEYS
-
-    fun getInitialNodes(): List<FleetNode> = INITIAL_NODES
+    fun getInitialNodes(): List<FleetNode> = FleetInventory.INITIAL_NODES
 
     suspend fun migrateNodeIp(
         context: android.content.Context,

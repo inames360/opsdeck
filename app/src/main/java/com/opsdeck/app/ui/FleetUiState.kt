@@ -43,29 +43,14 @@ enum class FleetCheck { NODES, DNS, AI_GATEWAY, CERTIFICATES }
 /** Pure state transitions for [FleetUiState], kept free of Android so they run in plain JVM tests. */
 internal object FleetStateReducer {
 
-    /** Replaces [updatedNode] by hostname and resolves the "last refreshed" stamp the way a single-node probe should. */
-    fun withUpdatedNode(state: FleetUiState, updatedNode: FleetNode): FleetUiState {
-        val idx = state.nodes.indexOfFirst { it.hostname.equals(updatedNode.hostname, ignoreCase = true) }
-        val previousProbedAtMs = if (idx >= 0) state.nodes[idx].resources.probedAtMs else 0L
-        val nodes = if (idx >= 0) state.nodes.toMutableList().also { it[idx] = updatedNode } else state.nodes
-        val (refreshMs, fresh) = com.opsdeck.app.model.FleetTelemetryMerger.resolveSingleNodeRefreshState(
-            previousProbedAtMs,
-            updatedNode.resources.probedAtMs,
-            state.lastFleetRefreshMs,
-            state.isLiveRefreshedThisSession
-        )
-        return state.copy(nodes = nodes, lastFleetRefreshMs = refreshMs, isLiveRefreshedThisSession = fresh)
-    }
+    /** [nodes] as they are now. [isLive]: a check of this session found new numbers, not the background or the disk. */
+    fun withNodes(state: FleetUiState, nodes: List<FleetNode>, isLive: Boolean = false): FleetUiState = state.copy(
+        nodes = nodes,
+        lastFleetRefreshMs = maxOf(state.lastFleetRefreshMs, newestProbeMs(nodes)),
+        isLiveRefreshedThisSession = state.isLiveRefreshedThisSession || isLive
+    )
 
-    /**
-     * What a check of one node found, put onto the node as it is now. The check can take minutes, and meanwhile the node
-     * may have got a new IP or newer values.
-     */
-    fun withNodeTelemetry(state: FleetUiState, refreshed: FleetNode): FleetUiState {
-        val current = state.nodeByHost(refreshed.hostname) ?: return state
-        val merged = com.opsdeck.app.model.FleetTelemetryMerger.mergeTelemetry(listOf(current), listOf(refreshed)).first()
-        return if (merged === current) state else withUpdatedNode(state, merged)
-    }
+    fun newestProbeMs(nodes: List<FleetNode>): Long = nodes.maxOfOrNull { it.resources.probedAtMs } ?: 0L
 
     /**
      * What a DNS check found, put onto the nodes as they are now. The check can take a while, and meanwhile a node may
@@ -128,18 +113,10 @@ internal object FleetStateReducer {
         return results.mapKeys { (host, _) -> names[host.trim().lowercase()] ?: host }
     }
 
-    /** Records one finished benchmark node: result, live ping (or its removal) and the node's ping field. */
-    fun withBenchmarkResult(state: FleetUiState, hostname: String, result: NodeBenchmarkResult, pingMs: Int): FleetUiState {
-        val nodes = if (pingMs > 0) {
-            state.nodes.map { if (it.hostname == hostname) it.copy(networkSpeed = it.networkSpeed.copy(pingMs = pingMs)) else it }
-        } else {
-            state.nodes
-        }
-        return state.copy(
-            nodes = nodes,
-            liveSpeedResults = state.liveSpeedResults + (hostname to result),
-            livePingMap = if (pingMs > 0) state.livePingMap + (hostname to pingMs) else state.livePingMap - hostname,
-            benchmarkVersion = state.benchmarkVersion + 1
-        )
-    }
+    /** Records one finished benchmark node: its result, and its live ping or that there is none. */
+    fun withBenchmarkResult(state: FleetUiState, hostname: String, result: NodeBenchmarkResult, pingMs: Int): FleetUiState = state.copy(
+        liveSpeedResults = state.liveSpeedResults + (hostname to result),
+        livePingMap = if (pingMs > 0) state.livePingMap + (hostname to pingMs) else state.livePingMap - hostname,
+        benchmarkVersion = state.benchmarkVersion + 1
+    )
 }

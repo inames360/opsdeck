@@ -10,12 +10,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.channels.BufferOverflow
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -51,10 +47,6 @@ class IpChangeRunner internal constructor(
 ) {
     private val _state = MutableStateFlow<IpChange?>(null)
     val state: StateFlow<IpChange?> = _state.asStateFlow()
-
-    private val _changedNodes = MutableSharedFlow<FleetNode>(extraBufferCapacity = 8, onBufferOverflow = BufferOverflow.DROP_OLDEST)
-    /** Nodes with their new IP, for whoever holds a list of nodes in memory. */
-    val changedNodes: SharedFlow<FleetNode> = _changedNodes.asSharedFlow()
 
     /** The user has seen the result. */
     fun forget(hostname: String) = _state.update { cur -> cur?.takeIf { it.isRunning || !it.hostname.equals(hostname, ignoreCase = true) } }
@@ -172,7 +164,6 @@ class IpChangeRunner internal constructor(
                     val oldIps = setOfNotNull(node.publicIp, _state.value?.fromIp)
                     oldIps.forEach { AppContainer.get(context).pendingIpRotations.forget(it) }
                 }
-                _changedNodes.emit(result.updatedNode)
             }
             _state.update { it?.copy(isRequestingCloudIp = false, result = result) }
         }

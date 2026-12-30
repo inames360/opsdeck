@@ -9,7 +9,7 @@ import android.content.Context
  */
 class AppContainer(
     applicationContext: Context,
-    val fleetInventoryStore: FleetInventoryStore = DefaultFleetInventoryStore,
+    fleetInventoryStore: FleetInventoryStore = DefaultFleetInventoryStore,
     val sshTransportGateway: SshTransportGateway = DefaultSshTransportGateway,
     val vpnEngineGateway: VpnEngineGateway = DefaultVpnEngineGateway,
     val adBlockGateway: AdBlockGateway = DefaultAdBlockGateway,
@@ -26,6 +26,7 @@ class AppContainer(
     val sshSession: SshSessionGateway = DefaultSshSessionGateway
 ) {
     val appContext: Context = applicationContext.applicationContext
+    val fleetStore: FleetStore by lazy { FleetStore(appContext, fleetInventoryStore, dispatchers.io) }
     val securityPreferences: SecurityPreferences by lazy { SecurityPreferences(appContext) }
     val cloudflareDnsClient: CloudflareDnsClient = CloudflareDnsClient
     val sftpClient: SftpClient = SftpClient

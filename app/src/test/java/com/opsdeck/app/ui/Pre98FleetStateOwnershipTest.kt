@@ -21,26 +21,15 @@ class Pre98FleetStateOwnershipTest {
     )
 
     @Test
-    fun `single node update with newer probe marks fleet fresh`() {
-        val state = FleetUiState(nodes = listOf(node("a.example.net", 100L), node("b.example.net", 100L)), lastFleetRefreshMs = 100L)
-        val out = FleetStateReducer.withUpdatedNode(state, node("a.example.net", 200L))
-        assertEquals(200L, out.lastFleetRefreshMs)
-        assertTrue(out.isLiveRefreshedThisSession)
-        assertEquals(200L, out.nodeByHost("A.EXAMPLE.NET")?.resources?.probedAtMs)
-    }
-
-    @Test
-    fun `failed single node probe never promotes cached data to fresh`() {
-        val state = FleetUiState(nodes = listOf(node("a.example.net", 100L)), lastFleetRefreshMs = 100L)
-        val out = FleetStateReducer.withUpdatedNode(state, node("a.example.net", 100L))
-        assertEquals(100L, out.lastFleetRefreshMs)
-        assertFalse(out.isLiveRefreshedThisSession)
-    }
-
-    @Test
-    fun `update for unknown host leaves the list unchanged`() {
-        val state = FleetUiState(nodes = listOf(node("a.example.net")))
-        assertEquals(state.nodes, FleetStateReducer.withUpdatedNode(state, node("z.example.net", 5L)).nodes)
+    fun `only new numbers of this session make the fleet fresh`() {
+        val nodes = listOf(node("a.example.net", 100L), node("b.example.net", 200L))
+        val state = FleetUiState(nodes = nodes, lastFleetRefreshMs = 100L)
+        val background = FleetStateReducer.withNodes(state, nodes)
+        assertEquals(200L to false, background.lastFleetRefreshMs to background.isLiveRefreshedThisSession)
+        val live = FleetStateReducer.withNodes(state, nodes, isLive = true)
+        assertEquals(200L to true, live.lastFleetRefreshMs to live.isLiveRefreshedThisSession)
+        val later = FleetStateReducer.withNodes(live, listOf(node("a.example.net", 100L)))
+        assertEquals("the newest node went away", 200L to true, later.lastFleetRefreshMs to later.isLiveRefreshedThisSession)
     }
 
     @Test
@@ -68,11 +57,9 @@ class Pre98FleetStateOwnershipTest {
         val state = FleetUiState(nodes = listOf(node("a.example.net")), livePingMap = mapOf("a.example.net" to 50))
         val ok = FleetStateReducer.withBenchmarkResult(state, "a.example.net", result, 12)
         assertEquals(12, ok.livePingMap["a.example.net"])
-        assertEquals(12, ok.nodes[0].networkSpeed.pingMs)
         assertEquals(result, ok.liveSpeedResults["a.example.net"])
         assertEquals(1, ok.benchmarkVersion)
         val failed = FleetStateReducer.withBenchmarkResult(state, "a.example.net", result, -1)
         assertNull(failed.livePingMap["a.example.net"])
-        assertEquals(-1, failed.nodes[0].networkSpeed.pingMs)
     }
 }

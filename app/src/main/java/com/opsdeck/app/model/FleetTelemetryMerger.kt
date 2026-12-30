@@ -3,45 +3,10 @@ package com.opsdeck.app.model
 import com.opsdeck.app.config.AppCatalog
 
 /**
- * Pure, stateless telemetry merge, refresh-state resolution, and JSON-decoded node sanitization
+ * Pure, stateless telemetry merge and JSON-decoded node sanitization
  * extracted from [FleetDataRepository].
  */
 object FleetTelemetryMerger {
-
-    /**
-     * Resolves updated fleet refresh state (`lastFleetRefreshMs` and `isLiveRefreshedThisSession`).
-     * Only a probe that actually refreshed at least one node advances the timestamp; a failed or
-     * offline refresh preserves [previousRefreshMs] and keeps data marked as Cached (`false`).
-     */
-    fun resolveRefreshState(
-        previousRefreshMs: Long,
-        updatedNodes: List<FleetNode>,
-        wasFreshThisSession: Boolean
-    ): Pair<Long, Boolean> {
-        val newestProbeMs = updatedNodes.maxOfOrNull { it.resources.probedAtMs } ?: 0L
-        return if (newestProbeMs > previousRefreshMs) {
-            newestProbeMs to true
-        } else {
-            previousRefreshMs to wasFreshThisSession
-        }
-    }
-
-    /**
-     * Resolves single-node refresh state (`lastFleetRefreshMs` and `isLiveRefreshedThisSession`)
-     * so a failed single-node refresh never falsely promotes `"Cached Data"` to `"Fresh Data"`.
-     */
-    fun resolveSingleNodeRefreshState(
-        previousNodeProbedAtMs: Long,
-        updatedNodeProbedAtMs: Long,
-        previousFleetRefreshMs: Long,
-        wasFreshThisSession: Boolean
-    ): Pair<Long, Boolean> {
-        return if (updatedNodeProbedAtMs > previousNodeProbedAtMs && updatedNodeProbedAtMs >= previousFleetRefreshMs) {
-            updatedNodeProbedAtMs to true
-        } else {
-            previousFleetRefreshMs to wasFreshThisSession
-        }
-    }
 
     /**
      * Custom entries hold the user-owned connection config (IPs, port, user, roles, region, provider),
@@ -80,7 +45,6 @@ object FleetTelemetryMerger {
      * (Re-IP, add/edit). Nodes removed meanwhile stay removed; nodes added meanwhile are kept untouched.
      */
     fun mergeTelemetry(latest: List<FleetNode>, refreshed: List<FleetNode>): List<FleetNode> {
-        if (latest.isEmpty()) return refreshed
         val byHost = refreshed.associateBy { it.hostname.lowercase() }
         return latest.map { current ->
             val fresh = byHost[current.hostname.lowercase()] ?: return@map current

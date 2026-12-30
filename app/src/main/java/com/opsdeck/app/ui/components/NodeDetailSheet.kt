@@ -108,8 +108,7 @@ fun NodeDetailSheet(
     if (showDiagnosticsSheet) {
         NetworkDiagnosticsSheet(
             initialNode = node,
-            onDismiss = { showDiagnosticsSheet = false },
-            onNodeUpdated = onNodeUpdated
+            onDismiss = { showDiagnosticsSheet = false }
         )
         return
     }

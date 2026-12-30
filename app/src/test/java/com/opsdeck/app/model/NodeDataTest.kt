@@ -2,6 +2,7 @@ package com.opsdeck.app.model
 
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
+import com.opsdeck.app.config.AppCatalog
 import com.opsdeck.app.domain.HostStartupCommandPolicy
 import com.opsdeck.app.ui.FleetStateReducer
 import com.opsdeck.app.ui.FleetUiState
@@ -46,8 +47,7 @@ class NodeDataTest {
         val server = VpnProfile(id = "nd-1", name = "nd-1", nodeHostname = "oldbox", vlessUri = "vless://u@192.0.2.1:443?type=tcp#x")
         prefs.updateVpnSettings { it.copy(profiles = it.profiles + server) }
 
-        FleetDataRepository.moveNodeData(context, "OldBox", "NewBox")
-        FleetDataRepository.removeCustomNode(context, "OldBox")
+        OwnNodes.rename(context, FleetNode(hostname = "OldBox"), FleetNode(hostname = "NewBox"))
 
         assertEquals(1, FleetMetricsHistory.nodeSamples(context, "newbox").size)
         assertTrue(FleetMetricsHistory.nodeSamples(context, "oldbox").isEmpty())
@@ -58,12 +58,30 @@ class NodeDataTest {
     }
 
     @Test
-    fun `removing a node removes its speed tests`() {
+    fun `removing a node removes everything kept under its name`() {
         prefs.benchmarkHistoryJson = "{}"
         FleetDataRepository.saveBenchmarkRecord(context, "Gone", record)
         FleetDataRepository.saveBenchmarkRecord(context, "Stays", record)
+        prefs.hostStartupCommandsJson = HostStartupCommandPolicy.encode(mapOf("gone" to "htop", "stays" to "top"))
+        val server = VpnProfile(id = "nd-2", name = "nd-2", nodeHostname = "Gone", vlessUri = "vless://u@192.0.2.1:443?type=tcp#x")
+        prefs.updateVpnSettings { it.copy(profiles = it.profiles + server) }
+        FleetDataRepository.saveCustomNode(context, FleetNode(hostname = "Gone", publicIp = "192.0.2.1"))
+
         FleetDataRepository.removeCustomNode(context, "gone")
         assertEquals(setOf("stays"), FleetDataRepository.getAllBenchmarkHistory(context).keys)
+        assertEquals("a new server with this name must not run it", mapOf("stays" to "top"), HostStartupCommandPolicy.decode(prefs.hostStartupCommandsJson))
+        assertEquals("", prefs.loadVpnSettings().profiles.single { it.id == "nd-2" }.nodeHostname)
+        assertTrue(FleetDataRepository.loadSavedNodes(context).none { it.hostname == "Gone" })
+    }
+
+    @Test
+    fun `the AI gateway follows a rename`() {
+        prefs.rawPrefs().edit().putString(AppCatalog.KEY_AI_GATEWAY, """{"liteLlm":{"hostname":"ai-old","port":4000},"ollama":{"hostname":"other","port":1}}""").commit()
+        AppCatalog.reload(context)
+        NodeData.rename(context, "AI-old", "ai-new")
+        assertEquals("ai-new" to "other", AppCatalog.current.aiGateway.let { it.liteLlm.hostname to it.ollama.hostname })
+        prefs.rawPrefs().edit().remove(AppCatalog.KEY_AI_GATEWAY).commit()
+        AppCatalog.reload(context)
     }
 
     @Test

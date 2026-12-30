@@ -48,6 +48,7 @@ data class FleetPoint(
 object FleetMetricsHistory {
 
     const val MAX_SAMPLES_PER_NODE = 120
+    private const val MAX_PENDING_SAMPLES = 10_000
     private const val PREFS_NAME = "fleet_metrics_history"
     private const val KEY_PREFIX = "node_"
     private const val PERSIST_INTERVAL_MS = 3 * 60_000L
@@ -129,8 +130,8 @@ object FleetMetricsHistory {
                 while (queue.size > MAX_SAMPLES_PER_NODE) queue.removeFirst()
                 pendingSamples.add(hostKey to sample)
             }
-            if (pendingSamples.size > MAX_SAMPLES_PER_NODE * 32) {
-                pendingSamples.subList(0, pendingSamples.size - MAX_SAMPLES_PER_NODE * 32).clear()
+            if (pendingSamples.size > MAX_PENDING_SAMPLES) {
+                pendingSamples.subList(0, pendingSamples.size - MAX_PENDING_SAMPLES).clear()
             }
             if (forcePersist || nowMs < lastPersistMs || nowMs - lastPersistMs >= PERSIST_INTERVAL_MS) {
                 persistLocked(context, map)

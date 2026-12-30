@@ -131,7 +131,6 @@ fun ConfigScreen(
     onChangePinRequested: () -> Unit = {},
     onCopyText: (String, String) -> Unit = { _, _ -> },
     onCredentialsSaved: () -> Unit = {},
-    onFleetInventoryChanged: () -> Unit = {},
     themeMode: ThemeMode = ThemeMode.SYSTEM,
     onThemeModeChange: (ThemeMode) -> Unit = {},
     liveRefreshSeconds: Int = 0,
@@ -211,8 +210,6 @@ fun ConfigScreen(
         ThemeMode.entries.find { it.name.equals(securityPrefs.themeMode, ignoreCase = true) }?.let { onThemeModeChange(it) }
         onBackupRestored()
         onCredentialsSaved()
-        // Reload fleet nodes so restored custom hosts show up
-        onFleetInventoryChanged()
     }
 
     LazyColumn(
@@ -549,7 +546,7 @@ fun ConfigScreen(
 
             SettingsPage.BACKUP -> {
                 item(key = "export_import") { ExportImportPage(onImported = onConfigRestored) }
-                if (serverTools.isShown) item(key = "node_list") { NodeListFileGroup(onFleetChanged = onFleetInventoryChanged) }
+                if (serverTools.isShown) item(key = "node_list") { NodeListFileGroup() }
             }
 
             SettingsPage.LOG -> item(key = "log") { SafeLogWarningsCard() }

@@ -123,17 +123,18 @@ class HomeAlertsScreenTest {
                 return nodes.map { it.copy(cloudflareDns = it.cloudflareDns.copy(status = "match")) }
             }
         }
-        AppContainer.setForTests(AppContainer(app, fleetRepository = repo))
+        val container = AppContainer(app, fleetRepository = repo)
+        AppContainer.setForTests(container)
         val nodes = listOf(node("edge-1"), node("edge-2"))
-        var shown = nodes
+        container.fleetStore.update { nodes }
         runBlocking {
             IncidentQuickFixRunner.execute(
                 alert = dnsAlert, target = nodes[0], context = app, currentNodes = { nodes },
-                onOpenNode = {}, onOpenSsl = {}, onUpdateNode = {}, onReplaceNodes = { shown = it }, onDismissAlert = {}, onOpenTerminal = {}
+                onOpenNode = {}, onOpenSsl = {}, onUpdateNode = {}, onDismissAlert = {}, onOpenTerminal = {}
             )
         }
         assertEquals(listOf("edge-1"), sent)
-        assertEquals(listOf(true, false), shown.map { it.cloudflareDns.isVerifiedMatch })
+        assertEquals(listOf(true, false), container.fleetStore.current().map { it.cloudflareDns.isVerifiedMatch })
     }
 
     @Test

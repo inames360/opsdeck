@@ -121,7 +121,6 @@ class Rc5UiEngineBoundaryTest {
                 onOpenNode = {},
                 onOpenSsl = {},
                 onUpdateNode = { updated += it },
-                onReplaceNodes = {},
                 onDismissAlert = { dismissed += it },
                 onOpenTerminal = {}
             )

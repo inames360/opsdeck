@@ -154,35 +154,6 @@ class TelemetryAndDashboardTest {
     }
 
     @Test
-    fun `failed refresh preserves cached timestamp and does not mark data as Fresh Data`() {
-        val base = FleetDataRepository.getInitialNodes().first()
-        val cachedNode = base.copy(
-            status = "online",
-            resources = NodeResources(probedAtMs = 1_700_000_000_000L)
-        )
-        // Simulate a failed refresh where probedAtMs did not advance
-        val (tsAfterFail, freshAfterFail) = FleetDataRepository.resolveRefreshState(
-            previousRefreshMs = 1_700_000_000_000L,
-            updatedNodes = listOf(cachedNode),
-            wasFreshThisSession = false
-        )
-        assertEquals(1_700_000_000_000L, tsAfterFail)
-        assertFalse(freshAfterFail)
-
-        // Simulate a successful refresh where at least one node recorded a newer probedAtMs
-        val refreshedNode = cachedNode.copy(
-            resources = cachedNode.resources.copy(probedAtMs = 1_700_000_060_000L)
-        )
-        val (tsAfterSuccess, freshAfterSuccess) = FleetDataRepository.resolveRefreshState(
-            previousRefreshMs = 1_700_000_000_000L,
-            updatedNodes = listOf(refreshedNode),
-            wasFreshThisSession = false
-        )
-        assertEquals(1_700_000_060_000L, tsAfterSuccess)
-        assertTrue(freshAfterSuccess)
-    }
-
-    @Test
     fun `consuming initialTargetNode clears one-tap target so subsequent Terminal tab switches do not auto-connect`() {
         var sshTargetHostname: String? = "charlie"
         var lastAutoConnectedHost: String? = null
@@ -199,29 +170,6 @@ class TelemetryAndDashboardTest {
         // Tapping the 1-tap Terminal shortcut on charlie a second time works cleanly
         sshTargetHostname = "charlie"
         assertTrue(shouldAutoConnectTerminal(sshTargetHostname, lastAutoConnectedHost))
-    }
-
-    @Test
-    fun `resolveSingleNodeRefreshState only marks Fresh Data when single node probe timestamp advances`() {
-        // Failed single-node refresh (probedAtMs unchanged) preserves Cached Data
-        val (tsAfterFail, freshAfterFail) = FleetDataRepository.resolveSingleNodeRefreshState(
-            previousNodeProbedAtMs = 1_700_000_000_000L,
-            updatedNodeProbedAtMs = 1_700_000_000_000L,
-            previousFleetRefreshMs = 1_699_999_000_000L,
-            wasFreshThisSession = false
-        )
-        assertEquals(1_699_999_000_000L, tsAfterFail)
-        assertFalse(freshAfterFail)
-
-        // Successful single-node refresh (probedAtMs advanced) promotes to Fresh Data
-        val (tsAfterSuccess, freshAfterSuccess) = FleetDataRepository.resolveSingleNodeRefreshState(
-            previousNodeProbedAtMs = 1_700_000_000_000L,
-            updatedNodeProbedAtMs = 1_700_000_090_000L,
-            previousFleetRefreshMs = 1_700_000_000_000L,
-            wasFreshThisSession = false
-        )
-        assertEquals(1_700_000_090_000L, tsAfterSuccess)
-        assertTrue(freshAfterSuccess)
     }
 
     @Test
