@@ -160,6 +160,6 @@ internal object NodeData {
     /** Another server that gets this name must not be compared with it, and must not get its password. */
     private fun forgetInMemory(name: String) {
         NodeProbeScriptBuilder.clearHost(name)
-        SshEngine.clearAdHocPassword(name)
+        SshEngine.pool.identity.resolver.clearAdHocPassword(name)
     }
 }

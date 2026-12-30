@@ -54,8 +54,9 @@ object TerminalTabLayoutStore {
     /** A tab of a node with a new name, or of one that was removed: then [to] is null. */
     fun renameHost(context: Context, from: String, to: String?) {
         fun changed(tab: SavedTab) = if (!tab.host.equals(from, ignoreCase = true)) tab else tab.copy(host = to, wantsConnection = to != null && tab.wantsConnection)
-        SshEngine.restoredTabHosts.replaceAll { _, tab -> changed(tab) }
-        SshEngine.terminalTabs.forEach { it.renameTarget(from, to) }
+        val open = AppContainer.get(context).ssh.tabs
+        open.restoredHosts.replaceAll { _, tab -> changed(tab) }
+        open.all.forEach { it.renameTarget(from, to) }
         val saved = load(context) ?: return
         val layout = saved.copy(tabs = saved.tabs.map(::changed))
         if (layout != saved) save(context, layout)
