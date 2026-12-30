@@ -7,7 +7,7 @@ import com.opsdeck.app.domain.HostStartupCommandPolicy
  * What this phone keeps for each node, one entry for each place. The nodes themselves are in [FleetStore].
  *
  * Only the addresses of the SSH host key go by the ID of the node, see [SshServerAddresses]. The other places keep the
- * name as their key, because export files and versions up to 1.1.0-rc.17 know them by it. So a new name is written
+ * name as their key, because export files and versions up to 1.1.0-rc.19 know them by it. So a new name is written
  * into all of them here, and a removal leaves nothing, or a new server with the same name would get it.
  */
 internal object NodeData {

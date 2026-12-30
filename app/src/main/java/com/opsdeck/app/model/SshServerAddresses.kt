@@ -13,7 +13,7 @@ internal class SshKnownServer(
  * to a new IP would be trusted there without a look at its key.
  *
  * It is kept for the server, by the ID of its node, so a new name or a new address changes nothing. A second entry under the
- * name serves a node that has no ID yet, and versions up to 1.1.0-rc.17. The public address, the Tailscale address and
+ * name serves a node that has no ID yet, and versions up to 1.1.0-rc.19. The public address, the Tailscale address and
  * every port are kept apart, because each can lead to another SSH server.
  */
 class SshServerAddresses(private val read: () -> String, private val write: (String) -> Unit) {

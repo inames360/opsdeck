@@ -13,7 +13,7 @@ internal object NodeIds {
     fun clean(id: String?): String =
         id.orEmpty().trim().lowercase().takeIf { text -> text.length <= MAX_LENGTH && text.none { it.isISOControl() } }.orEmpty()
 
-    /** The ID that a file gives a node, or blank. Versions up to 1.1.0-rc.17 made it from the name, so it said nothing more. */
+    /** The ID that a file gives a node, or blank. Versions up to 1.1.0-rc.19 made it from the name, so it said nothing more. */
     fun fromFile(id: String?, hostname: String): String = clean(id).takeIf { it != StableIds.forNode(hostname) }.orEmpty()
 
     /** The built-in nodes. Theirs come from the catalog, so the next version of the app still knows them. */

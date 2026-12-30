@@ -14,7 +14,7 @@ internal object CustomNodeStore {
 
     /**
      * When the list itself is lost, the nodes of the last refresh take its place. Nodes saved by a version up to
-     * 1.1.0-rc.17 get their ID here, once. It is only added to them, so that version can still read the list.
+     * 1.1.0-rc.19 get their ID here, once. It is only added to them, so that version can still read the list.
      */
     fun load(prefs: SecurityPreferences): List<FleetNode> = lock.withLock {
         val raw = prefs.customNodesJson

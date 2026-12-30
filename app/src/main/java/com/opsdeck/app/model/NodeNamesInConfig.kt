@@ -88,7 +88,7 @@ internal object NodeNamesInConfig {
         prefs.putConfigValue(ConfigDeviceBridge.KEY_PASSTHROUGH, ConfigJson.compact.toJson(all))
     }
 
-    /** Up to 1.1.0-rc.17 the ID that a file gave a node was noted under its name. */
+    /** Up to 1.1.0-rc.19 the ID that a file gave a node was noted under its name. */
     private fun forgetOldId(prefs: SecurityPreferences, name: String) {
         val key = "node:" + name.lowercase()
         val ids = prefs.getConfigValue(ConfigDeviceBridge.KEY_IDS)?.let { ConfigJson.compact.fromJson(it, JsonObject::class.java) } ?: return
