@@ -8,6 +8,7 @@ import com.opsdeck.app.model.AppContainer
 import com.opsdeck.app.model.FleetNode
 import com.opsdeck.app.model.NodeCapabilities
 import com.opsdeck.app.model.QuickMaintenanceResult
+import com.opsdeck.app.model.RestartCheck
 import com.opsdeck.app.model.SshCommandCatalog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -150,8 +151,13 @@ class MaintenanceViewModel(
             try {
                 val res = container.sshTransportGateway.execute(node, command, timeoutMs(command), appContext)
                 val out = res.toLegacyString()
-                val isOk = res.isSuccess && !out.startsWith("ERROR:")
-                val finalOutput = if (isOk) {
+                // SSH may run through this Xray, and then the restart also cuts off its own answer
+                val isConfirmed = command == SshCommandCatalog.RESTART_XRAY && RestartCheck.isAnswerLost(res) &&
+                    RestartCheck.confirm(container.sshSession, node, RestartCheck.XRAY_STATUS, appContext, RestartCheck::hasJustStarted)
+                val isOk = isConfirmed || res.isSuccess && !out.startsWith("ERROR:")
+                val finalOutput = if (isConfirmed) {
+                    "[OK - The restart ended this connection. Asked again: Xray has just started]"
+                } else if (isOk) {
                     out.ifEmpty { "[OK - Command executed successfully with exit status 0]" }
                 } else {
                     out
