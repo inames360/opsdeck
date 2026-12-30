@@ -23,7 +23,7 @@ class MainServersTest {
 
     private fun server(id: String, country: String = "", delay: Long = 0L, uri: String = "security=tls&type=ws&sni=$id.example.net") = VpnProfile(
         id = id, name = id, countryCode = country, lastRealDelayMs = delay,
-        vlessUri = "vless://00000000-0000-0000-0000-000000000000@$id.example.net:443?$uri"
+        vlessUri = "vless://11111111-2222-3333-4444-555555555555@$id.example.net:443?$uri"
     )
 
     private val servers = listOf(

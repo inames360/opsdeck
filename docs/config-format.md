@@ -80,7 +80,7 @@ through an import is adopted and kept.
 
 The `uuid` of a node is its ID, which stays the same when the node gets another name:
 
-- A new node gets a random one. Only built-in nodes have the name-based one. Up to 1.1.0-rc.17 every node had it, so a
+- A new node gets a random one. Only built-in nodes have the name-based one. Up to 1.1.0-rc.19 every node had it, so a
   name-based `uuid`, or none, says no more than the name, and such an item is matched by `hostname`.
 - An item is the node with its `uuid`, else the one with its `hostname`, else a new one. In the second case the phone
   takes the `uuid` of the file, so that two phones agree from then on. A node whose name changed takes along what is

@@ -5,6 +5,13 @@ All notable changes to OpsDeck are documented here. Versions follow `MAJOR.MINOR
 stage*100 + N` (stage 0 = pre, 1 = rc, 2 = final). Pre-releases up to 1.0.0-pre.99 used
 `major*1_000_000 + minor*10_000 + patch*100 + N`, which had no room after pre.99.
 
+## 1.1.0-rc.20 (versionCode 10100120) — 2026-12-31 — RELEASE CANDIDATE
+The big changes inside the app: the VPN, SSH and the nodes each have one part that is in charge. Your nodes get an ID that never changes. Export files of older versions still open. Checked in tests and on an emulator, not on a physical device or with real servers.
+- Nodes: a node keeps everything under a new name, also muted alerts, open terminal tabs, unfinished IP changes and the AI gateway. A check or a speed test that ends after a rename finds its node. Export files carry the ID, so an import finds a node that has another name by now.
+- VPN: one part decides about every start, stop, retry and change of server, so fast taps can't leave it halfway. The app, the tile and the widget say when the VPN is disconnecting or waits before it tries again.
+- SSH: changing from a server that does not answer to another one no longer waits for the first login to end. Pages that need the same server at the same time share one login.
+- SSH: whether a command worked no longer depends on the words it prints.
+
 ## 1.1.0-rc.19 (versionCode 10100119) — 2026-12-31 — RELEASE CANDIDATE
 A terminal you can scroll back in, and uploads and downloads that show how far they are. Saved settings and configuration files stay as they are. Checked in tests and on an emulator, not on a physical device or with real servers.
 - Terminal: the last 2,000 lines that left the screen can be read again. The view follows the output until you scroll up, and "Jump to end" goes back. Bold, underlined and marked text and all colours are shown, such as the selected line in htop.
