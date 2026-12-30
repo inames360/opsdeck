@@ -1,5 +1,6 @@
 package com.opsdeck.app.ui.components
 
+import com.opsdeck.app.model.TracerouteHop
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box

@@ -99,6 +99,27 @@ class ArchitectureFitnessTest {
         assertEquals("Use collectAsStateWithLifecycle() instead of raw collectAsState()", emptyList<String>(), rawCollectOffenders)
     }
 
+    private fun filesThatName(packageName: String, among: List<File>): List<String> = among.filter { file ->
+        file.readLines().map { it.trim() }.filterNot { it.startsWith("*") || it.startsWith("//") || it.startsWith("/*") }.any { packageName in it }
+    }.map { it.name }
+
+    @Test
+    fun theLowerParts_doNotKnowTheScreens() {
+        val files = listOf("model", "vpn", "config", "domain", "work").flatMap { part ->
+            File(appMainDir, "com/opsdeck/app/$part").walkTopDown().filter { it.extension == "kt" }.toList()
+        }
+        assertEquals(emptyList<String>(), filesThatName("com.opsdeck.app.ui.", files))
+    }
+
+    @Test
+    fun webRequestsSshAndTheLog_askOwnVpnAndNotTheVpnService() {
+        val files = File(appMainDir, "com/opsdeck/app/model").listFiles().orEmpty().filter { file ->
+            file.name in setOf("HttpTransport.kt", "SafeLog.kt", "OutagePolicy.kt") || file.name.startsWith("Ssh") || file.name.startsWith("Sftp")
+        }
+        assertTrue(files.size > 10)
+        assertEquals(emptyList<String>(), filesThatName("com.opsdeck.app.vpn.", files))
+    }
+
     @Test
     fun coreModules_arePlainKotlinWithoutAppTypes() {
         val forbidden = Regex("""^import androidx?\.|\b(SafeLog|AppCatalog|FleetNode|SshEngine|SshPool|Context)\b""")

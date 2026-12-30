@@ -2,6 +2,7 @@ package com.opsdeck.app.model
 
 import com.google.gson.JsonParser
 import com.jcraft.jsch.JSch
+import com.opsdeck.app.vpn.isProxyTunnelConnected
 import com.opsdeck.app.vpn.VpnConnectionState
 import com.opsdeck.app.vpn.VpnRoutingMode
 import com.opsdeck.app.vpn.VpnRuntimeSnapshot
@@ -189,9 +190,9 @@ class SshThroughVpnTest {
 
     @Test
     fun `without a VPN server in use there is no VPN way`() {
-        assertFalse(HttpTransport.isProxyTunnelConnected(VpnRuntimeSnapshot(state = VpnConnectionState.DISCONNECTED)))
+        assertFalse(isProxyTunnelConnected(VpnRuntimeSnapshot(state = VpnConnectionState.DISCONNECTED)))
         assertFalse(
-            HttpTransport.isProxyTunnelConnected(
+            isProxyTunnelConnected(
                 VpnRuntimeSnapshot(state = VpnConnectionState.CONNECTED, activeProfileId = OpsDeckVpnService.PROFILE_ID_ADBLOCK_ONLY)
             )
         )

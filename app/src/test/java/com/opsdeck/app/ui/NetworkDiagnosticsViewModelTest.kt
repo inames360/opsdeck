@@ -11,7 +11,7 @@ import com.opsdeck.app.model.FleetNode
 import com.opsdeck.app.model.MetricsProbeGateway
 import com.opsdeck.app.model.NetworkProbeGateway
 import com.opsdeck.app.ui.components.NetworkDiagnosticsViewModel
-import com.opsdeck.app.ui.components.TracerouteHop
+import com.opsdeck.app.model.TracerouteHop
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals

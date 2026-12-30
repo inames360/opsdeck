@@ -7,6 +7,7 @@ import com.opsdeck.app.model.AppContainer
 import com.opsdeck.app.model.FleetNode
 import com.opsdeck.app.model.RealNetworkProbeEngine
 import com.opsdeck.app.model.SafeLog
+import com.opsdeck.app.model.TracerouteHop
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -19,14 +20,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
-
-data class TracerouteHop(
-    val hopNumber: Int,
-    val ip: String,
-    val hostname: String,
-    val rttMs: Int,
-    val isTarget: Boolean = false
-)
 
 data class PortScanResult(
     val port: Int,

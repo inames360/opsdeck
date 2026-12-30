@@ -1,5 +1,7 @@
 package com.opsdeck.app.ui.components
 
+import com.opsdeck.app.model.TracerouteHop
+
 /** How many stops away the server is, or null when it did not answer or answered only over TCP. */
 internal fun List<TracerouteHop>.hopsToTarget(): Int? = lastOrNull()?.takeIf { it.isTarget && it.hopNumber > 0 }?.hopNumber
 

@@ -1,5 +1,6 @@
 package com.opsdeck.app.model
 
+import com.opsdeck.app.vpn.isProxyTunnelConnected
 import com.opsdeck.app.vpn.OpsDeckVpnService
 import com.opsdeck.app.vpn.VpnConnectionState
 import com.opsdeck.app.vpn.VpnRuntimeSnapshot
@@ -30,10 +31,10 @@ class Pre2RuntimeHardeningTest {
             activeProfileId = "demo-profile"
         )
 
-        assertTrue(HttpTransport.isProxyTunnelConnected(normalConnected))
-        assertFalse(HttpTransport.isProxyTunnelConnected(adBlockOnlyConnected))
-        assertFalse(HttpTransport.isProxyTunnelConnected(connecting))
-        assertFalse(HttpTransport.isProxyTunnelConnected(disconnected))
+        assertTrue(isProxyTunnelConnected(normalConnected))
+        assertFalse(isProxyTunnelConnected(adBlockOnlyConnected))
+        assertFalse(isProxyTunnelConnected(connecting))
+        assertFalse(isProxyTunnelConnected(disconnected))
     }
 
     @Test

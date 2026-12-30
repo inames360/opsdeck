@@ -1,6 +1,5 @@
 package com.opsdeck.app.model
 
-import com.opsdeck.app.vpn.OpsDeckVpnService
 import java.io.EOFException
 import java.io.IOException
 import java.io.InputStream
@@ -52,10 +51,8 @@ internal object SshVpnDialer {
     private val betterWays = ConcurrentHashMap<String, KnownWay>()
 
     private fun currentRoute(): VpnRoute? {
-        val snapshot = OpsDeckVpnService.state.value
-        if (!HttpTransport.isProxyTunnelConnected(snapshot)) return null
-        val proxy = OpsDeckVpnService.activeLocalHttpProxy
-        return VpnRoute(proxy.port, proxy.sshUsername, proxy.password, snapshot.sessionId, proxy.restDirect)
+        val proxy = OwnVpn.now.localProxy ?: return null
+        return VpnRoute(proxy.port, proxy.sshUsername, proxy.password, proxy.sessionId, proxy.restDirect)
     }
 
     /** Home network, Tailscale and local names are not reachable from the VPN server. */

@@ -3,7 +3,6 @@ package com.opsdeck.app.model
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
-import com.opsdeck.app.ui.components.TracerouteHop
 import com.google.gson.JsonParser
 import java.io.BufferedReader
 import java.io.InputStreamReader

@@ -3,7 +3,6 @@ package com.opsdeck.app.model
 import android.content.Context
 import com.opsdeck.app.vpn.XrayCoreBridge
 import com.opsdeck.app.work.FleetWorkScheduler
-import com.opsdeck.app.ui.components.TracerouteHop
 import kotlinx.coroutines.flow.StateFlow
 
 /**

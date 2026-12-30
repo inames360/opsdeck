@@ -72,7 +72,7 @@ import com.opsdeck.app.ui.components.ChartSeries
 import com.opsdeck.app.ui.components.SectionHeader
 import com.opsdeck.app.ui.components.StatusDot
 import com.opsdeck.app.ui.components.TimeSeriesChart
-import com.opsdeck.app.ui.components.TracerouteHop
+import com.opsdeck.app.model.TracerouteHop
 import com.opsdeck.app.ui.components.routeSummary
 import com.opsdeck.app.ui.components.healthLevel
 import com.opsdeck.app.ui.theme.AppColors

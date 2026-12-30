@@ -3,9 +3,6 @@ package com.opsdeck.app.model
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
-import com.opsdeck.app.vpn.OpsDeckVpnService
-import com.opsdeck.app.vpn.TunnelRouter
-import com.opsdeck.app.vpn.VpnConnectionState
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -32,9 +29,7 @@ object OutagePolicy {
         val connectivity = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return true
         val capabilities = connectivity.activeNetwork?.let { connectivity.getNetworkCapabilities(it) }
         if (capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) != true) return false
-        val own = OpsDeckVpnService.state.value.state
-        return !((own == VpnConnectionState.CONNECTED || own == VpnConnectionState.CONNECTING) &&
-            TunnelRouter.needsTun(AppContainer.get(context).securityPreferences.loadVpnSettings()))
+        return !OwnVpn.now.holdsAndroidVpn(context)
     }
 
     fun needsSecondTry(before: FleetNode, after: FleetNode): Boolean =

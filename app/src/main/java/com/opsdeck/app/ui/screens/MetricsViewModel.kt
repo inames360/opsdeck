@@ -7,7 +7,7 @@ import androidx.lifecycle.viewModelScope
 import com.opsdeck.app.model.AppContainer
 import com.opsdeck.app.model.BenchmarkRecord
 import com.opsdeck.app.model.FleetNode
-import com.opsdeck.app.ui.components.TracerouteHop
+import com.opsdeck.app.model.TracerouteHop
 import com.opsdeck.app.ui.components.hopsToTarget
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async

@@ -19,7 +19,7 @@ import com.opsdeck.app.model.TailscaleAclValidationResult
 import com.opsdeck.app.model.TailscaleApiSettings
 import com.opsdeck.app.model.TailscaleDerpEntry
 import com.opsdeck.app.model.TerminalSessionGateway
-import com.opsdeck.app.ui.components.TracerouteHop
+import com.opsdeck.app.model.TracerouteHop
 import com.opsdeck.app.ui.components.TailscaleAclViewModel
 import com.opsdeck.app.ui.screens.ActionsViewModel
 import com.opsdeck.app.ui.screens.MetricsViewModel

@@ -241,14 +241,6 @@ object HttpTransport {
         )
     }
 
-    /**
-     * True only when Xray-core is running a remote-proxy tunnel that binds the local loopback
-     * `http-in` proxy. `Block Ad Only` mode runs TUN-only direct routing with no `http-in` inbound.
-     */
-    internal fun isProxyTunnelConnected(snapshot: com.opsdeck.app.vpn.VpnRuntimeSnapshot): Boolean =
-        snapshot.state == com.opsdeck.app.vpn.VpnConnectionState.CONNECTED &&
-            snapshot.activeProfileId != com.opsdeck.app.vpn.OpsDeckVpnService.PROFILE_ID_ADBLOCK_ONLY
-
     private fun prepare(
         method: String,
         url: String,
@@ -261,21 +253,12 @@ object HttpTransport {
     ): PreparedCall {
         val cleanUrl = url.trim()
         require(isValidHttpUrl(cleanUrl)) { "Invalid HTTP(S) URL" }
-        val vpnConnected = runCatching {
-            isProxyTunnelConnected(com.opsdeck.app.vpn.OpsDeckVpnService.state.value)
-        }.getOrDefault(false)
-        val useVpnProxy = withoutVpn.get() != true && shouldRouteThroughLocalVpnProxy(cleanUrl, vpnConnected)
-        val proxyEndpoint = if (useVpnProxy) {
-            runCatching { com.opsdeck.app.vpn.OpsDeckVpnService.activeLocalHttpProxy }
-                .getOrDefault(com.opsdeck.app.vpn.OpsDeckVpnService.LocalHttpProxyEndpoint(LOCAL_VPN_HTTP_PROXY_PORT))
-        } else {
-            com.opsdeck.app.vpn.OpsDeckVpnService.LocalHttpProxyEndpoint(LOCAL_VPN_HTTP_PROXY_PORT)
-        }
+        val vpnProxy = OwnVpn.now.localProxy?.takeIf { withoutVpn.get() != true && shouldRouteThroughLocalVpnProxy(cleanUrl, vpnConnected = true) }
         val client = resolveClient(
-            useProxy = useVpnProxy,
-            proxyPort = proxyEndpoint.port,
-            proxyUser = proxyEndpoint.username,
-            proxyPass = proxyEndpoint.password,
+            useProxy = vpnProxy != null,
+            proxyPort = vpnProxy?.port ?: LOCAL_VPN_HTTP_PROXY_PORT,
+            proxyUser = vpnProxy?.username.orEmpty(),
+            proxyPass = vpnProxy?.password.orEmpty(),
             connectTimeoutMs = connectTimeoutMs,
             readTimeoutMs = readTimeoutMs
         )

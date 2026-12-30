@@ -9,7 +9,6 @@ import com.opsdeck.app.ui.FleetUiState
 import com.opsdeck.app.ui.FleetViewModel
 import com.opsdeck.app.ui.benchmarkMessage
 import com.opsdeck.app.ui.components.FeedbackLevel
-import com.opsdeck.app.ui.components.TracerouteHop
 import com.opsdeck.app.ui.components.hopsToTarget
 import com.opsdeck.app.ui.components.routeSummary
 import com.opsdeck.app.vpn.VpnProfile
