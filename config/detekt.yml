@@ -9,7 +9,7 @@ complexity:
     allowedFunctionParameters: 10
     allowedConstructorParameters: 14
     ignoreDefaultParameters: true
-    ignoreDataClassParameters: true
+    ignoreDefaultParameters: true
 
 coroutines:
   active: true
