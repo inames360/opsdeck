@@ -104,7 +104,7 @@ a valid `checksum` is **strictly required** because it is bound as GCM associate
 "secrets": {
   "encoding": "aes-256-gcm",
   "kdf": "PBKDF2WithHmacSHA256",
-  "iterations": 100000,
+  "iterations": 600000,
   "salt": "<base64, 16 bytes>",
   "iv": "<base64, 12 bytes>",
   "ciphertext": "<base64, AES-256-GCM output incl. 128-bit tag>"
@@ -113,7 +113,7 @@ a valid `checksum` is **strictly required** because it is bound as GCM associate
 
   The plaintext is the JSON object described in the "Secret part" column (keys `ssh.credentials`,
   `ssh.hostOverrides`, `fleet.dns`, `vpn`, `cloudReIp`, `tailscale`, `security`). The key is derived with
-  PBKDF2-HMAC-SHA256 from the user's non-blank password (min. 6 characters). The **checksum string is used as GCM associated data**, so secrets cannot be attached to other or
+  PBKDF2-HMAC-SHA256 from the user's non-blank password (min. 10 characters). Files made before 1.1.0-rc.17 have 100,000 iterations and may have a shorter password; they still open. The **checksum string is used as GCM associated data**, so secrets cannot be attached to other or
   modified sections. A wrong password, missing checksum, and tampering all fail authentication with distinct
   actionable errors; nothing is written.
 * **`"encoding": "plaintext"`** with a `data` object is used for locally bundled seed files. Importing any external plaintext-secrets file shows a warning.

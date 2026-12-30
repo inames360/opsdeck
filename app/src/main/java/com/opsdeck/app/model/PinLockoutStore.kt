@@ -29,19 +29,37 @@ internal class PinLockoutStore(private val context: Context, private val current
         set(value) {
             val now = System.currentTimeMillis()
             val left = if (value <= now) 0L else (value - now).coerceAtMost(SecurityPreferences.MAX_PIN_LOCKOUT_MS)
-            write {
-                putLong("pin_lockout_until_ms", if (left > 0L) now + left else 0L)
-                putLong("pin_lockout_elapsed_until", SystemClock.elapsedRealtime() + left)
-                putInt("pin_lockout_boot", bootCount())
-            }
+            write { putLockout(left) }
         }
+
+    private fun SharedPreferences.Editor.putLockout(left: Long) {
+        putLong("pin_lockout_until_ms", if (left > 0L) System.currentTimeMillis() + left else 0L)
+        putLong("pin_lockout_elapsed_until", SystemClock.elapsedRealtime() + left)
+        putInt("pin_lockout_boot", bootCount())
+    }
+
+    /**
+     * Counts a try before the PIN is checked, and waits until that is on disk: ending the app during the check gives no
+     * free try. [atLeast] is what the page counted, for the time when the secure storage does not answer.
+     * Returns the number of tries since the last right PIN; after a right one, call [reset].
+     */
+    fun countTry(atLeast: Int): Int {
+        val tries = maxOf(failedAttempts, atLeast) + 1
+        val waitMs = SecurityPreferences.computePinLockoutDurationMs(tries)
+        write(isWaiting = true) {
+            putInt("pin_failed_attempts", tries)
+            if (waitMs > 0L) putLockout(waitMs)
+        }
+        return tries
+    }
 
     fun reset() = write { putInt("pin_failed_attempts", 0).putLong("pin_lockout_until_ms", 0L) }
 
     /** The secure storage can stop answering. The lock screen counts on by itself then, so this must not end the app. */
-    private fun write(change: SharedPreferences.Editor.() -> Unit) {
+    private fun write(isWaiting: Boolean = false, change: SharedPreferences.Editor.() -> Unit) {
         try {
-            prefs.edit().apply(change).apply()
+            val editor = prefs.edit().apply(change)
+            if (isWaiting) editor.commit() else editor.apply()
         } catch (e: Exception) {
             SafeLog.w("PinLockoutStore", "Could not save the PIN lockout", e)
         }

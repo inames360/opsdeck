@@ -1,10 +1,7 @@
 package com.opsdeck.app.ui
 
-import android.app.Activity
 import android.content.Context
-import android.content.ContextWrapper
 import android.os.Build
-import android.view.WindowManager
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
@@ -37,7 +34,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.opsdeck.app.R
 import com.opsdeck.app.model.AppVersion
+import com.opsdeck.app.ui.components.BlockScreenshots
 import com.opsdeck.app.ui.components.LocalAppMessenger
+import com.opsdeck.app.ui.components.findHostActivity
 import com.opsdeck.app.ui.screens.SecurityLockScreen
 import com.opsdeck.app.ui.theme.AppColors
 import com.opsdeck.app.ui.vpn.VpnViewModel
@@ -58,22 +57,16 @@ internal fun MainScreenSecurityWindowEffect(
     isLockEnabled: Boolean,
     isLocked: Boolean
 ) {
-    DisposableEffect(context, isLockEnabled, isLocked) {
+    DisposableEffect(context, isLockEnabled) {
         val activity = context.findHostActivity()
         if (activity != null) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 runCatching { activity.setRecentsScreenshotEnabled(!isLockEnabled) }
             }
-            if (isLocked) {
-                activity.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-            } else {
-                activity.window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
-            }
         }
-        onDispose {
-            activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        }
+        onDispose { }
     }
+    BlockScreenshots(isOn = isLocked)
 }
 
 /**
@@ -215,10 +208,4 @@ internal fun MainScreenLockDialogOverlay(
             }
         }
     }
-}
-
-private tailrec fun Context.findHostActivity(): Activity? = when (this) {
-    is Activity -> this
-    is ContextWrapper -> baseContext.findHostActivity()
-    else -> null
 }

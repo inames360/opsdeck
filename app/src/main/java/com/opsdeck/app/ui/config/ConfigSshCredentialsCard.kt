@@ -10,14 +10,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Key
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -38,8 +35,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -47,8 +42,11 @@ import com.opsdeck.app.model.SecurityPreferences
 import com.opsdeck.app.model.TofuHostKeyRepository
 import com.opsdeck.app.ui.components.ConfirmActionDialog
 import com.opsdeck.app.ui.components.ErrorBoundaryController
+import com.opsdeck.app.ui.components.BlockScreenshots
 import com.opsdeck.app.ui.components.FeedbackLevel
 import com.opsdeck.app.ui.components.LocalAppMessenger
+import com.opsdeck.app.ui.components.SavedSecretField
+import com.opsdeck.app.ui.components.SecretField
 import com.opsdeck.app.ui.components.notify
 import com.opsdeck.app.ui.theme.AppColors
 import kotlinx.coroutines.Dispatchers
@@ -125,6 +123,7 @@ internal fun SshSignInPage(
         )
     }
     LaunchedEffect(hasUnsaved) { onUnsavedChange(hasUnsaved) }
+    BlockScreenshots()
     LaunchedEffect(restoreVersion) {
         if (restoreVersion > 0) {
             strictHostKeyChecking = securityPrefs.strictHostKeyChecking
@@ -145,16 +144,12 @@ internal fun SshSignInPage(
                     style = MaterialTheme.typography.bodySmall,
                     color = AppColors.textSecondary
                 )
-                OutlinedTextField(
-                    value = sshKeyInput,
-                    onValueChange = { sshKeyInput = it },
-                    modifier = Modifier.fillMaxWidth().height(130.dp),
-                    label = { Text("Private key") },
-                    placeholder = { Text("Paste an OpenSSH or PEM key") },
-                    textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace, fontSize = 12.sp)
+                SavedSecretField(
+                    "Private key", saved.first, sshKeyInput, { sshKeyInput = it },
+                    placeholder = "Paste an OpenSSH or PEM key", lines = 4..6
                 )
-                SecretField("Key passphrase (optional)", sshPassphraseInput, { sshPassphraseInput = it })
-                SecretField("Password (if you use no key)", sshPasswordInput, { sshPasswordInput = it })
+                SavedSecretField("Key passphrase (optional)", saved.third, sshPassphraseInput, { sshPassphraseInput = it })
+                SavedSecretField("Password (if you use no key)", saved.second, sshPasswordInput, { sshPasswordInput = it })
                 Button(
                     onClick = {
                         if (SecurityPreferences.isSecretWriteBlocked) {
@@ -343,29 +338,6 @@ private fun KeystoreWarning() {
     )
 }
 
-/** A single-line secret, hidden until the eye is tapped. */
-@Composable
-internal fun SecretField(label: String, value: String, onValueChange: (String) -> Unit, modifier: Modifier = Modifier) {
-    var isVisible by remember { mutableStateOf(false) }
-    OutlinedTextField(
-        value = value,
-        onValueChange = onValueChange,
-        modifier = modifier.fillMaxWidth(),
-        singleLine = true,
-        label = { Text(label) },
-        visualTransformation = if (isVisible) VisualTransformation.None else PasswordVisualTransformation(),
-        trailingIcon = {
-            IconButton(onClick = { isVisible = !isVisible }) {
-                Icon(
-                    imageVector = if (isVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                    contentDescription = if (isVisible) "Hide $label" else "Show $label",
-                    tint = AppColors.textSecondary
-                )
-            }
-        }
-    )
-}
-
 /** What the DNS checks need to compare and correct the records of the nodes. */
 @Composable
 internal fun CloudflarePage(
@@ -380,6 +352,7 @@ internal fun CloudflarePage(
     var saved by remember { mutableStateOf(securityPrefs.cloudflareApiToken to securityPrefs.cloudflareZoneId) }
     val hasUnsaved = saved != (token to zoneId)
     LaunchedEffect(hasUnsaved) { onUnsavedChange(hasUnsaved) }
+    BlockScreenshots()
     val context = LocalContext.current
     val messenger = LocalAppMessenger.current
     val domain = remember { com.opsdeck.app.config.AppCatalog.current.dnsDomain }
@@ -392,7 +365,7 @@ internal fun CloudflarePage(
                     style = MaterialTheme.typography.bodySmall,
                     color = AppColors.textSecondary
                 )
-                SecretField("API token", token, onTokenChange)
+                SavedSecretField("API token", saved.first, token, onTokenChange)
                 SecretField("Zone ID", zoneId, onZoneIdChange)
                 Button(
                     onClick = {

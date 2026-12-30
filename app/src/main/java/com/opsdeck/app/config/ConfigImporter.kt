@@ -234,7 +234,8 @@ object ConfigImporter {
                         diff.changedFields - "settings" + ConfigImportPlanner.changedVpnSettings(current, outcome.data)
                     } else diff.changedFields,
                     skippedServers = skipped,
-                    warnings = ConfigImportPlanner.protectionWarnings(section, current, outcome.data)
+                    warnings = ConfigImportPlanner.protectionWarnings(section, current, outcome.data) +
+                        ConfigImportPlanner.pinWarnings(section, outcome.secrets)
                 )
             }
         }

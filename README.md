@@ -59,7 +59,7 @@ A fresh install starts empty (no nodes, VPN profiles or bookmarks). Either:
 All configuration lives in the versioned **`opsdeck-config`** JSON format — see [docs/config-format.md](docs/config-format.md) and [docs/schema/opsdeck-config.schema.json](docs/schema/opsdeck-config.schema.json).
 
 - **Plain export** (default) contains zero passwords, keys, tokens or proxy URIs.
-- **Encrypted export** (`secrets.encoding = "aes-256-gcm"`) derives an AES-256-GCM key via PBKDF2-HMAC-SHA256 (`100,000` iterations) bound to the canonical `sections` SHA-256 checksum as GCM associated data.
+- **Encrypted export** (`secrets.encoding = "aes-256-gcm"`) derives an AES-256-GCM key via PBKDF2-HMAC-SHA256 (`600,000` iterations) bound to the canonical `sections` SHA-256 checksum as GCM associated data.
 
 ## CI & Releases
 

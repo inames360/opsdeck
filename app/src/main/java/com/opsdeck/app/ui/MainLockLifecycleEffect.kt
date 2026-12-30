@@ -25,6 +25,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.opsdeck.app.model.FleetMetricsHistory
 import com.opsdeck.app.model.SecurityPreferences
 import com.opsdeck.app.ui.components.PhoneStatus
+import com.opsdeck.app.ui.components.findHostActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -165,12 +166,6 @@ internal fun MainLockLifecycleEffect(
             lifecycleOwner.lifecycle.removeObserver(observer)
         }
     }
-}
-
-private tailrec fun Context.findHostActivity(): android.app.Activity? = when (this) {
-    is android.app.Activity -> this
-    is android.content.ContextWrapper -> baseContext.findHostActivity()
-    else -> null
 }
 
 internal fun effectiveForegroundRefreshDelayMs(liveRefreshSeconds: Int, isPowerSaveMode: Boolean): Long {

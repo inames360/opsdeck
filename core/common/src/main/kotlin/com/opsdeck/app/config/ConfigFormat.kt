@@ -24,7 +24,8 @@ object ConfigFormat {
     const val MAX_STRING_CHARS = 256 * 1024
     const val MAX_JSON_DEPTH = 32
 
-    const val MIN_SECRETS_PASSWORD_LEN = 6
+    /** For new files. Files with a shorter password still open. */
+    const val MIN_SECRETS_PASSWORD_LEN = 10
 
     // Envelope keys
     const val KEY_FORMAT = "format"

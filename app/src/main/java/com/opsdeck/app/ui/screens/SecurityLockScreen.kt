@@ -202,8 +202,10 @@ fun SecurityLockScreen(
                 val candidate = enteredPin
                 isVerifying = true
                 verifyScope.launch {
+                var tries = failedAttempts + 1
                 val pinAccepted = try {
                     kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                        tries = securityPrefs.countPinTry(atLeast = tries - 1)
                         onVerifyPin?.invoke(candidate) ?: (candidate == correctPin)
                     }
                 } finally {
@@ -215,14 +217,9 @@ fun SecurityLockScreen(
                     lockoutUntilMs = 0L
                     currentOnUnlockSuccess()
                 } else {
-                    val nextFails = failedAttempts + 1
-                    failedAttempts = nextFails
-                    securityPrefs.pinFailedAttempts = nextFails
-                    val cooldownMs = com.opsdeck.app.model.SecurityPreferences.computePinLockoutDurationMs(nextFails)
-                    if (cooldownMs > 0L) {
-                        lockoutUntilMs = SystemClock.elapsedRealtime() + cooldownMs
-                        securityPrefs.pinLockoutUntilMs = System.currentTimeMillis() + cooldownMs
-                    }
+                    failedAttempts = tries
+                    val cooldownMs = com.opsdeck.app.model.SecurityPreferences.computePinLockoutDurationMs(tries)
+                    if (cooldownMs > 0L) lockoutUntilMs = SystemClock.elapsedRealtime() + cooldownMs
                     isError = true
                     statusMessage = null
                     enteredPin = ""

@@ -59,6 +59,7 @@ import com.opsdeck.app.config.PasswordRequiredException
 import com.opsdeck.app.ui.components.FeedbackLevel
 import com.opsdeck.app.ui.components.LocalAppMessenger
 import com.opsdeck.app.ui.components.NavRow
+import com.opsdeck.app.ui.components.SecretField
 import com.opsdeck.app.ui.components.SettingsGroup
 import com.opsdeck.app.ui.components.SwitchRow
 import com.opsdeck.app.ui.components.notify
@@ -222,7 +223,7 @@ internal fun ExportImportPage(onImported: () -> Unit = {}) {
             )
             if (includeSecrets) {
                 Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SecretField("Password for the file", password, { password = it })
+                    SecretField("Password for the file", password, { password = it }, hint = "At least ${ConfigFormat.MIN_SECRETS_PASSWORD_LEN} characters")
                     OutlinedTextField(
                         value = repeatPassword,
                         onValueChange = { repeatPassword = it },

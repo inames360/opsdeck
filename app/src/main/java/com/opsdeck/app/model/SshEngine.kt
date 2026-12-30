@@ -246,7 +246,8 @@ object SshEngine {
             nodeHostname = node?.hostname,
             globalCredentials = credentials,
             hostOverride = hostOverride,
-            knownHostsFallback = knownHostsFallback
+            knownHostsFallback = knownHostsFallback,
+            isTypedHost = node?.provider == SshQuickConnectTarget.AD_HOC_PROVIDER
         )
     }
 

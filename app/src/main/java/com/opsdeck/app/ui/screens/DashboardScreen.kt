@@ -7,6 +7,7 @@ import com.opsdeck.app.ui.dashboard.HomeFastVpnCard
 import com.opsdeck.app.ui.dashboard.HomeTailscaleCard
 import com.opsdeck.app.ui.dashboard.PhoneStatusCard
 import com.opsdeck.app.ui.dashboard.ServiceHealthCard
+import com.opsdeck.app.ui.dashboard.UnfinishedIpChangeCards
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -204,7 +205,10 @@ fun DashboardScreen(
                     }
                 }
                 item(key = "status") {
-                    HomeStatusCard(state = state, online = summary.online, onOpenAlerts = onOpenAlerts, onOpenNodes = onOpenNodes, onOpenNode = onOpenNode)
+                    Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
+                        UnfinishedIpChangeCards(state.nodes)
+                        HomeStatusCard(state = state, online = summary.online, onOpenAlerts = onOpenAlerts, onOpenNodes = onOpenNodes, onOpenNode = onOpenNode)
+                    }
                 }
                 item(key = "home_fast_vpn") {
                     PairedRow(wide = wide) { cardModifier ->

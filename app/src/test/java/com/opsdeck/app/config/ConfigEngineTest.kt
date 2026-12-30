@@ -257,7 +257,7 @@ class ConfigEngineTest {
     @Test
     fun corruptedFile_isRejectedWithoutAnyWrite() {
         populateDevice()
-        val good = ConfigExporter.export(ctx, ConfigExporter.Options(ConfigExporter.SecretsMode.ENCRYPTED, "abcdef"))
+        val good = ConfigExporter.export(ctx, ConfigExporter.Options(ConfigExporter.SecretsMode.ENCRYPTED, "abcdef-ghijk"))
         val state = rawState()
         val corruptions = listOf(
             good.substring(0, good.length / 2),
@@ -267,7 +267,7 @@ class ConfigEngineTest {
             "\u0000\u0001garbage"
         )
         corruptions.forEach { bad ->
-            assertThrows(Exception::class.java) { importAll(bad, "abcdef") }
+            assertThrows(Exception::class.java) { importAll(bad, "abcdef-ghijk") }
             assertEquals(state, rawState())
         }
         // Semantically invalid section (duplicate hostnames) also fails in validation

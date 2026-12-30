@@ -70,7 +70,7 @@ class IpChangeRunner internal constructor(
 
     /** Gets a new public IP from the cloud provider, then does everything [migrate] does. */
     fun rotate(node: FleetNode, oci: OciRegionAccount?, gcp: GcpCloudAccount?, options: IpChangeOptions): Boolean {
-        val pending = AppContainer.get(context).pendingIpRotations
+        val pending = AppContainer.get(context).pendingIpRotations.of(node)
         return rotate(node, options, runsVpnThrough(node)) {
             // The provider knows the server by its IP, not by a domain
             val oldIp = node.currentPublicIp().ifBlank { node.publicIp }

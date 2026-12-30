@@ -35,8 +35,6 @@ import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SearchOff
@@ -69,9 +67,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.SecureFlagPolicy
 import com.opsdeck.app.model.AppContainer
 import com.opsdeck.app.model.FleetNode
 import com.opsdeck.app.model.HostSshAuthMode
@@ -81,6 +79,7 @@ import com.opsdeck.app.ui.components.EmptyState
 import com.opsdeck.app.ui.components.FeedbackLevel
 import com.opsdeck.app.ui.components.LocalAppMessenger
 import com.opsdeck.app.ui.components.NodeCard
+import com.opsdeck.app.ui.components.SavedSecretField
 import com.opsdeck.app.ui.components.SkeletonListCard
 import com.opsdeck.app.ui.components.shouldShowFirstProbeBanner
 import com.opsdeck.app.ui.components.SshState
@@ -442,7 +441,6 @@ fun AddHostDialog(
     var sshPassword by remember(initialNode?.hostname) { mutableStateOf(existingOverride?.password.orEmpty()) }
     var sshPrivateKey by remember(initialNode?.hostname) { mutableStateOf(existingOverride?.privateKey.orEmpty()) }
     var sshKeyPassphrase by remember(initialNode?.hostname) { mutableStateOf(existingOverride?.keyPassphrase.orEmpty()) }
-    var showPassword by remember { mutableStateOf(false) }
 
     var tailscaleIp by rememberSaveable(initialNode?.hostname) {
         mutableStateOf(initialNode?.tailscaleIp.orEmpty())
@@ -571,6 +569,8 @@ fun AddHostDialog(
     }
 
     AlertDialog(
+        // It can hold a password or key. A window of its own does not follow the page behind it
+        properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
         onDismissRequest = { if (!isDetecting) onDismiss() },
         containerColor = AppColors.surface,
         title = { Text(if (initialNode != null) "Edit ${initialNode.hostname}" else "Add node") },
@@ -658,41 +658,16 @@ fun AddHostDialog(
                         }
 
                         if (authMode == HostSshAuthMode.PASSWORD_ONLY || authMode == HostSshAuthMode.KEY_AND_PASSWORD) {
-                            OutlinedTextField(
-                                value = sshPassword,
-                                onValueChange = { sshPassword = it },
-                                modifier = Modifier.fillMaxWidth(),
-                                label = { Text("SSH password (encrypted)") },
-                                singleLine = true,
-                                visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
-                                trailingIcon = {
-                                    IconButton(onClick = { showPassword = !showPassword }) {
-                                        Icon(
-                                            imageVector = if (showPassword) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                            contentDescription = "Toggle password visibility"
-                                        )
-                                    }
-                                }
-                            )
+                            SavedSecretField("SSH password (encrypted)", existingOverride?.password.orEmpty(), sshPassword, { sshPassword = it })
                         }
 
                         if (authMode == HostSshAuthMode.KEY_ONLY || authMode == HostSshAuthMode.KEY_AND_PASSWORD) {
-                            OutlinedTextField(
-                                value = sshPrivateKey,
-                                onValueChange = { sshPrivateKey = it },
-                                modifier = Modifier.fillMaxWidth(),
-                                label = { Text("SSH private key (PEM / OpenSSH)") },
-                                placeholder = { Text("-----BEGIN OPENSSH PRIVATE KEY-----") },
-                                minLines = 3,
-                                maxLines = 5
+                            SavedSecretField(
+                                "SSH private key (PEM / OpenSSH)", existingOverride?.privateKey.orEmpty(), sshPrivateKey, { sshPrivateKey = it },
+                                placeholder = "-----BEGIN OPENSSH PRIVATE KEY-----", lines = 3..5
                             )
-                            OutlinedTextField(
-                                value = sshKeyPassphrase,
-                                onValueChange = { sshKeyPassphrase = it },
-                                modifier = Modifier.fillMaxWidth(),
-                                label = { Text("Key passphrase (optional)") },
-                                singleLine = true,
-                                visualTransformation = PasswordVisualTransformation()
+                            SavedSecretField(
+                                "Key passphrase (optional)", existingOverride?.keyPassphrase.orEmpty(), sshKeyPassphrase, { sshKeyPassphrase = it }
                             )
                         }
 

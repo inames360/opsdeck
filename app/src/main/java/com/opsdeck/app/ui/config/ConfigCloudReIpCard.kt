@@ -34,7 +34,9 @@ import com.opsdeck.app.model.GcpCloudAccount
 import com.opsdeck.app.model.GcpIpRotator
 import com.opsdeck.app.model.OciRegionAccount
 import com.opsdeck.app.ui.components.AppCard
+import com.opsdeck.app.ui.components.BlockScreenshots
 import com.opsdeck.app.ui.components.ConfirmActionDialog
+import com.opsdeck.app.ui.components.SavedSecretField
 import com.opsdeck.app.ui.components.FeedbackLevel
 import com.opsdeck.app.ui.components.LocalAppMessenger
 import com.opsdeck.app.ui.components.notify
@@ -106,6 +108,7 @@ fun ConfigCloudReIpCard(reloadKey: Int = 0, onUnsavedChange: (Boolean) -> Unit =
         gcpJson != settings.gcpAccount.serviceAccountJson || gcpZone != settings.gcpAccount.zone || gcpInstance != settings.gcpAccount.instanceName
     LaunchedEffect(hasUnsaved) { onUnsavedChange(hasUnsaved) }
 
+    BlockScreenshots()
     var confirmClearGcp by remember { mutableStateOf(false) }
 
     AppCard {
@@ -244,16 +247,12 @@ fun ConfigCloudReIpCard(reloadKey: Int = 0, onUnsavedChange: (Boolean) -> Unit =
                 modifier = Modifier.fillMaxWidth()
             )
             Spacer(Modifier.height(6.dp))
-            OutlinedTextField(
-                value = ociPem,
-                onValueChange = { ociPem = it },
-                label = { Text("API private key (PEM)", fontSize = 12.sp) },
-                placeholder = { Text("-----BEGIN PRIVATE KEY-----\n...", fontSize = 12.sp) },
-                minLines = 3,
-                maxLines = 5,
-                textStyle = AppTextStyles.mono,
-                modifier = Modifier.fillMaxWidth()
-            )
+            androidx.compose.runtime.key(selectedTab) {
+                SavedSecretField(
+                    "API private key (PEM)", settings.ociAccounts[selectedTab]?.privateKeyPem.orEmpty(), ociPem, { ociPem = it },
+                    placeholder = "-----BEGIN PRIVATE KEY-----\n...", lines = 3..5
+                )
+            }
             Spacer(Modifier.height(8.dp))
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 val builtInAccount = remember(selectedTab) { com.opsdeck.app.config.BuiltInSeed.ociAccount(selectedTab) }
@@ -325,15 +324,9 @@ fun ConfigCloudReIpCard(reloadKey: Int = 0, onUnsavedChange: (Boolean) -> Unit =
                 }
             }
         } else {
-            OutlinedTextField(
-                value = gcpJson,
-                onValueChange = { gcpJson = it },
-                label = { Text("Service account key (JSON)", fontSize = 12.sp) },
-                placeholder = { Text("{\"type\":\"service_account\",\"project_id\":...,\"private_key\":...}", fontSize = 12.sp) },
-                minLines = 4,
-                maxLines = 6,
-                textStyle = AppTextStyles.mono,
-                modifier = Modifier.fillMaxWidth()
+            SavedSecretField(
+                "Service account key (JSON)", settings.gcpAccount.serviceAccountJson, gcpJson, { gcpJson = it },
+                placeholder = "{\"type\":\"service_account\",\"project_id\":...,\"private_key\":...}", lines = 4..6
             )
             Spacer(Modifier.height(6.dp))
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

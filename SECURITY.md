@@ -22,7 +22,7 @@ impact. You will get an acknowledgement within 7 days.
 - **No credential or infrastructure data is compiled into the public build.** A fresh install starts empty; everything
   comes from your own config import or what you add in the app.
 - Config exports are secret-free by default. **Include encrypted secrets** encrypts them with PBKDF2-HMAC-SHA256
-  (100,000 iterations) + AES-256-GCM, bound to the file's canonical SHA-256 checksum as GCM associated data. Keep exported files private anyway.
+  (600,000 iterations, password of at least 10 characters) + AES-256-GCM, bound to the file's canonical SHA-256 checksum as GCM associated data. Keep exported files private anyway.
 - The app PIN is stored as a salted PBKDF2-HMAC-SHA256 hash (120,000 iterations) with exponential lockout after failed attempts.
 - SSH host keys are pinned on first use (TOFU); changed keys are blocked, also when a known server gets a new address. Strict mode refuses unknown hosts.
 - `android:allowBackup="false"` and data-extraction rules exclude everything: Android cloud backup and device transfer

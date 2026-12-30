@@ -295,7 +295,7 @@ object SecretsCodec {
             else -> {
                 if (password.isNullOrEmpty()) throw IllegalArgumentException("This file has encrypted secrets: enter the export password")
                 if (checksum.isBlank()) throw ConfigFormatException("Encrypted secrets require a valid envelope checksum")
-                val iterations = block.get(KEY_ITERATIONS)?.asIntOrNull() ?: PasswordAead.PBKDF2_ITERATIONS
+                val iterations = block.get(KEY_ITERATIONS)?.asIntOrNull() ?: PasswordAead.FIRST_PBKDF2_ITERATIONS
                 val sealed = PasswordAead.Sealed(
                     Base64Compat.decode(block.get(KEY_SALT).asString),
                     Base64Compat.decode(block.get(KEY_IV).asString),
@@ -328,7 +328,7 @@ object SecretsCodec {
             ENCODING_AES_GCM -> {
                 val kdf = o.get(KEY_KDF)?.asStringOrNull()
                 if (kdf != null && kdf != PasswordAead.KDF_NAME) throw ConfigFormatException("Unsupported secrets KDF '$kdf'")
-                val it = o.get(KEY_ITERATIONS)?.asIntOrNull() ?: PasswordAead.PBKDF2_ITERATIONS
+                val it = o.get(KEY_ITERATIONS)?.asIntOrNull() ?: PasswordAead.FIRST_PBKDF2_ITERATIONS
                 if (it !in 10_000..MAX_ITERATIONS) throw ConfigFormatException("Unsupported secrets iteration count")
                 listOf(KEY_SALT, KEY_IV, KEY_CIPHERTEXT).forEach { k ->
                     val v = o.get(k)?.asStringOrNull() ?: throw ConfigFormatException("secrets.$k is missing")

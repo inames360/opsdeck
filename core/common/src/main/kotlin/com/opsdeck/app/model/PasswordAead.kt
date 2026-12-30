@@ -9,14 +9,17 @@ import javax.crypto.spec.SecretKeySpec
 
 /**
  * Password-based authenticated encryption used for `opsdeck-config` secrets:
- * PBKDF2-HMAC-SHA256 (100,000 iterations, 16-byte salt) -> AES-256-GCM (12-byte IV, 128-bit tag).
+ * PBKDF2-HMAC-SHA256 ([PBKDF2_ITERATIONS] iterations, 16-byte salt) -> AES-256-GCM (12-byte IV, 128-bit tag).
  * Wrong passwords and tampering both surface as [javax.crypto.AEADBadTagException] from [open].
  */
 object PasswordAead {
     const val SALT_BYTES = 16
     const val IV_BYTES = 12
     const val GCM_TAG_BITS = 128
-    const val PBKDF2_ITERATIONS = 100_000
+    /** For new files. Each file says its own number, so files of older versions still open, and older versions open these. */
+    const val PBKDF2_ITERATIONS = 600_000
+    /** What a file without a number was made with. */
+    const val FIRST_PBKDF2_ITERATIONS = 100_000
     const val KEY_BITS = 256
     const val KDF_NAME = "PBKDF2WithHmacSHA256"
     const val CIPHER_NAME = "AES/GCM/NoPadding"

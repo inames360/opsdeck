@@ -8,7 +8,8 @@ import java.util.concurrent.ConcurrentHashMap
  * Enforces deterministic precedence:
  * 1. Ephemeral in-memory ad-hoc password override (never persisted to disk)
  * 2. Per-host [HostSshOverride] (password-only, key-only, or key+password)
- * 3. Global default [SshCredentials]
+ * 3. Global default [SshCredentials]. A host that was only typed gets the key of it, never the password: a key does
+ *    not leave the phone, but a server reads a password that is sent to it.
  */
 class SshCredentialResolver {
     companion object {
@@ -55,7 +56,8 @@ class SshCredentialResolver {
         nodeHostname: String?,
         globalCredentials: SshCredentials?,
         hostOverride: HostSshOverride?,
-        knownHostsFallback: List<String> = emptyList()
+        knownHostsFallback: List<String> = emptyList(),
+        isTypedHost: Boolean = false
     ): SshCredentials {
         val knownHosts = globalCredentials?.knownHostsLines ?: knownHostsFallback
         val adHocPassword = getAdHocPassword(nodeHostname)
@@ -92,6 +94,12 @@ class SshCredentialResolver {
             if (resolved != null && (resolved.privateKey.isNotBlank() || resolved.password.isNotEmpty())) {
                 return resolved
             }
+        }
+        if (isTypedHost) {
+            check(!globalCredentials?.privateKey.isNullOrBlank()) {
+                "No SSH key is saved. Connect again with the password of this host, or add it to your nodes."
+            }
+            return checkNotNull(globalCredentials).copy(password = "")
         }
         val saved = globalCredentials ?: throw IllegalStateException("No SSH sign-in is saved. Add one in Settings > SSH sign-in.")
         check(saved.privateKey.isNotBlank() || saved.password.isNotEmpty()) {

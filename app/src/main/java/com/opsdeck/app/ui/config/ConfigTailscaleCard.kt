@@ -9,14 +9,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.EditNote
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -30,14 +27,14 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.opsdeck.app.model.AppContainer
 import com.opsdeck.app.model.TailscaleAclClient
 import com.opsdeck.app.model.TailscaleApiSettings
 import com.opsdeck.app.ui.components.AppCard
+import com.opsdeck.app.ui.components.BlockScreenshots
 import com.opsdeck.app.ui.components.ConfirmActionDialog
+import com.opsdeck.app.ui.components.SavedSecretField
 import com.opsdeck.app.ui.components.FeedbackLevel
 import com.opsdeck.app.ui.components.LocalAppMessenger
 import com.opsdeck.app.ui.components.TailscaleAclSheet
@@ -67,7 +64,7 @@ fun ConfigTailscaleCard(reloadKey: Int = 0, onUnsavedChange: (Boolean) -> Unit =
     val hasUnsaved = tailnetInput != settings.tailnet || clientIdInput != settings.oauthClientId ||
         clientSecretInput != settings.oauthClientSecret || apiKeyInput != settings.apiKey
     LaunchedEffect(hasUnsaved) { onUnsavedChange(hasUnsaved) }
-    var showSecret by remember { mutableStateOf(false) }
+    BlockScreenshots()
 
     var isTesting by remember { mutableStateOf(false) }
     var testStatus by remember(reloadKey) { mutableStateOf<Pair<Boolean, String>?>(null) }
@@ -160,40 +157,14 @@ fun ConfigTailscaleCard(reloadKey: Int = 0, onUnsavedChange: (Boolean) -> Unit =
                 modifier = Modifier.fillMaxWidth()
             )
             Spacer(Modifier.height(6.dp))
-            OutlinedTextField(
-                value = clientSecretInput,
-                onValueChange = { clientSecretInput = it },
-                label = { Text("Client secret") },
-                supportingText = { Text("Tailscale admin page > Settings > Trust credentials, scope policy_file") },
-                singleLine = true,
-                visualTransformation = if (showSecret) VisualTransformation.None else PasswordVisualTransformation(),
-                trailingIcon = {
-                    IconButton(onClick = { showSecret = !showSecret }) {
-                        Icon(
-                            imageVector = if (showSecret) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                            contentDescription = "Toggle secret visibility"
-                        )
-                    }
-                },
-                modifier = Modifier.fillMaxWidth()
+            SavedSecretField(
+                "Client secret", settings.oauthClientSecret, clientSecretInput, { clientSecretInput = it },
+                hint = "Tailscale admin page > Settings > Trust credentials, scope policy_file"
             )
         } else {
-            OutlinedTextField(
-                value = apiKeyInput,
-                onValueChange = { apiKeyInput = it },
-                label = { Text("API token (tskey-api-…)") },
-                supportingText = { Text("Tailscale admin page > Settings > Keys. Expires after 90 days at most.") },
-                singleLine = true,
-                visualTransformation = if (showSecret) VisualTransformation.None else PasswordVisualTransformation(),
-                trailingIcon = {
-                    IconButton(onClick = { showSecret = !showSecret }) {
-                        Icon(
-                            imageVector = if (showSecret) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                            contentDescription = "Toggle token visibility"
-                        )
-                    }
-                },
-                modifier = Modifier.fillMaxWidth()
+            SavedSecretField(
+                "API token (tskey-api-…)", settings.apiKey, apiKeyInput, { apiKeyInput = it },
+                hint = "Tailscale admin page > Settings > Keys. Expires after 90 days at most."
             )
         }
 

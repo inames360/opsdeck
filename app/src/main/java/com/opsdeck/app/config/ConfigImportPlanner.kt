@@ -159,6 +159,13 @@ internal object ConfigImportPlanner {
     private fun SshCredentialSecret?.isUsable(): Boolean =
         this != null && (!privateKey.isNullOrBlank() || !password.isNullOrEmpty())
 
+    /** After such an import the PIN of the user opens the app no more. */
+    fun pinWarnings(section: ConfigSection, secrets: ConfigSecretsPayload?): List<String> {
+        val pin = secrets?.security?.takeIf { section == ConfigSection.SECURITY } ?: return emptyList()
+        val isUsed = ConfigDeviceBridge.isValidPinMaterial(pin.pinHash, pin.pinSalt, pin.pinLength)
+        return if (isUsed) listOf("Replaces your app PIN with the one in the file. After this only the PIN of the file opens the app") else emptyList()
+    }
+
     /** Changes that lower the protection of this device, spelled out in the preview. */
     fun protectionWarnings(section: ConfigSection, current: JsonElement, final: JsonElement): List<String> {
         fun JsonElement.flag(key: String): Boolean? {

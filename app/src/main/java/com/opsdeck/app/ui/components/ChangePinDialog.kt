@@ -93,14 +93,16 @@ fun ChangePinDialog(
                     fail(PinField.CURRENT, "Too many failed attempts. Try again in $remainSec s.")
                     return@launch
                 }
-                val oldOk = withContext(Dispatchers.Default) { securityPrefs.verifyPin(oldValue) }
+                val (oldOk, attempts) = withContext(Dispatchers.Default) {
+                    val attempts = securityPrefs.countPinTry()
+                    val isRight = securityPrefs.verifyPin(oldValue)
+                    if (isRight) securityPrefs.resetPinLockout()
+                    isRight to attempts
+                }
                 when {
                     !oldOk -> {
-                        val attempts = securityPrefs.pinFailedAttempts + 1
-                        securityPrefs.pinFailedAttempts = attempts
                         val cooldownMs = SecurityPreferences.computePinLockoutDurationMs(attempts)
                         if (cooldownMs > 0L) {
-                            securityPrefs.pinLockoutUntilMs = now + cooldownMs
                             fail(PinField.CURRENT, "Too many failed attempts. Locked for ${cooldownMs / 1000L}s.")
                         } else {
                             fail(PinField.CURRENT, "Current PIN is incorrect (${5 - attempts} attempts left)")

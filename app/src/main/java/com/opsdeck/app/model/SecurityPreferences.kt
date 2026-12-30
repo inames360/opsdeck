@@ -423,6 +423,7 @@ class SecurityPreferences(context: Context) {
     var pinFailedAttempts: Int by pinLockout::failedAttempts
     var pinLockoutUntilMs: Long by pinLockout::untilMs
 
+    fun countPinTry(atLeast: Int = 0): Int = pinLockout.countTry(atLeast)
     fun resetPinLockout() = pinLockout.reset()
 
     internal fun resetPinToDefault() {

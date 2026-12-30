@@ -7,9 +7,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTextReplacement
 import com.opsdeck.app.model.AesGcmWireFormat
 import com.opsdeck.app.model.AppContainer
 import com.opsdeck.app.model.FleetInventory
@@ -76,7 +77,9 @@ class SettingsFixesTest {
                 SshSignInPage(prefs, onCfTokenChange = {}, onCfZoneIdChange = {}, errorBoundary = ErrorBoundaryController(), onCredentialsSaved = {})
             }
         }
-        composeRule.onNodeWithText("Password (if you use no key)").performTextReplacement("")
+        assertTrue("a saved password is not shown again", composeRule.onAllNodesWithText("old-password").fetchSemanticsNodes().isEmpty())
+        composeRule.onNodeWithContentDescription("Remove Password (if you use no key)").performClick()
+        composeRule.onNodeWithText("Removed when you save").assertExists()
         composeRule.onNodeWithText("Save").performClick()
         composeRule.onNodeWithText("Remove the saved SSH sign-in?").assertExists()
         assertEquals("nothing is removed before the answer", "old-password", prefs.sshPassword)
