@@ -128,7 +128,9 @@ class NetworkDiagnosticsViewModel(private val container: AppContainer) : ViewMod
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _uiState.update { it.copy(tcpOpen = false, tcpStatus = "Probe failed: ${e.localizedMessage ?: e.javaClass.simpleName}") }
+                val reason = e.localizedMessage ?: e.javaClass.simpleName
+                // The port may have answered before the trace failed
+                _uiState.update { if (it.tcpOpen == null) it.copy(tcpOpen = false, tcpStatus = "Probe failed: $reason") else it.copy(routeNotice = "The route could not be read: $reason") }
             } finally {
                 _uiState.update { it.copy(isTesting = false) }
             }

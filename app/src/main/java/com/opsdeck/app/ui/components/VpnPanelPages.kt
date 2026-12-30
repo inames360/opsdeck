@@ -106,7 +106,7 @@ private fun VpnPanelHeader(panel: VpnPanel) {
         onBack = panel.pages::back
     ) {
         if (page == VpnPage.SERVER) {
-            IconButton(onClick = { panel.open(VpnDialog.AddServer) }) {
+            IconButton(onClick = { panel.addServer.open() }) {
                 Icon(Icons.Default.Add, contentDescription = stringResource(R.string.vpn_add_server), tint = AppColors.primary)
             }
         }
