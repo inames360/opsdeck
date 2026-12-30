@@ -184,7 +184,7 @@ class NodeActionFeedbackTest {
     @Test
     fun `a task that ends at once still brings its result into view`() {
         val model = MaintenanceViewModel(app, container(runCommand = { SshCommandResult(-1, "", "", "ERROR: No SSH key") }))
-        rule.setContent { OpsDeckTheme { QuickMaintenanceScreen(nodes = listOf(node), maintenanceViewModel = model) } }
+        rule.setContent { OpsDeckTheme { QuickMaintenanceScreen(nodes = listOf(node.copy(publicIp = "192.0.2.5")), maintenanceViewModel = model) } }
         rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Clear memory cache"))
         rule.onNodeWithContentDescription("Close the result").assertDoesNotExist()
         rule.onNodeWithText("Clear memory cache").performClick()
