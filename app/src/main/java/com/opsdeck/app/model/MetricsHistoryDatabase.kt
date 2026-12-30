@@ -184,6 +184,18 @@ internal class MetricsHistoryDatabase(context: Context) :
         writableDatabase.delete(TABLE_SAMPLES, "hostname = ?", arrayOf(hostname))
     }
 
+    fun renameHost(from: String, to: String) {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            db.delete(TABLE_SAMPLES, "hostname = ?", arrayOf(to))
+            db.update(TABLE_SAMPLES, ContentValues(1).apply { put("hostname", to) }, "hostname = ?", arrayOf(from))
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
     // --- VPN Latency History ---
 
     fun loadVpnLatencyHistory(maxPerProfile: Int): Map<String, List<VpnLatencySample>> {

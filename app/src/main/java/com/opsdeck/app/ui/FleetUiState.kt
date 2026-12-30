@@ -86,6 +86,26 @@ internal object FleetStateReducer {
         return out
     }
 
+    /** Speed and ping results are kept by name: they go to [toHostname], or away when it is null. */
+    fun withMovedResults(state: FleetUiState, fromHostname: String, toHostname: String?): FleetUiState {
+        fun <T> Map<String, T>.moved(): Map<String, T> {
+            val value = this[fromHostname] ?: return this
+            val rest = this - fromHostname
+            return if (toHostname == null) rest else rest + Pair(toHostname, value)
+        }
+        return state.copy(
+            liveSpeedResults = state.liveSpeedResults.moved(),
+            livePingMap = state.livePingMap.moved(),
+            benchmarkVersion = state.benchmarkVersion + 1
+        )
+    }
+
+    /** Speed results are saved under lower-case names, the screens look them up by the name of the node. */
+    fun <T> byNodeName(results: Map<String, T>, nodes: List<FleetNode>): Map<String, T> {
+        val names = nodes.associate { it.hostname.trim().lowercase() to it.hostname }
+        return results.mapKeys { (host, _) -> names[host.trim().lowercase()] ?: host }
+    }
+
     /** Records one finished benchmark node: result, live ping (or its removal) and the node's ping field. */
     fun withBenchmarkResult(state: FleetUiState, hostname: String, result: NodeBenchmarkResult, pingMs: Int): FleetUiState {
         val nodes = if (pingMs > 0) {

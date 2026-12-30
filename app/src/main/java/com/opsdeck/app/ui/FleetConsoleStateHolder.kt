@@ -93,6 +93,15 @@ class FleetConsoleStateHolder(
         persistDismissedAlerts()
     }
 
+    /** Muted and snoozed alerts are kept by the name of the node, so they move with it. */
+    fun renameHost(oldName: String, newName: String) {
+        val renamed = dismissedAlertIds.map { renamedAlertEntry(it, oldName, newName) }
+        if (renamed == dismissedAlertIds.toList()) return
+        dismissedAlertIds.clear()
+        dismissedAlertIds.addAll(renamed)
+        persistDismissedAlerts()
+    }
+
     fun unmuteAllPermanent() {
         val changed = dismissedAlertIds.removeAll { entry ->
             val atIdx = entry.lastIndexOf('@')
@@ -136,6 +145,21 @@ class FleetConsoleStateHolder(
         return (earliest - currentMs).coerceAtLeast(1_000L)
     }
 }
+
+/** An entry is "offline_web1", "web1|Low Disk Space" or both joined by "|", and may end with "@" and a time. */
+internal fun renamedAlertEntry(entry: String, oldName: String, newName: String): String {
+    val at = entry.lastIndexOf('@').takeIf { it > 0 && entry.substring(it + 1).toLongOrNull() != null } ?: entry.length
+    val id = entry.substring(0, at).split('|').joinToString("|") { part ->
+        val kind = ALERT_ID_KINDS.firstOrNull { part.equals(it + oldName, ignoreCase = true) }
+        if (kind != null) kind + newName else part
+    }
+    return id + entry.substring(at)
+}
+
+/** What stands before the node name in the ids of FleetHealthMonitor; the empty one is for the ids of incidents. */
+private val ALERT_ID_KINDS = listOf(
+    "", "offline_", "cpu_", "disk_", "temp_", "mem_", "dns_", "reboot_", "failed_svc_", "swap_", "ssh_brute_", "baseline_"
+)
 
 @Composable
 fun rememberFleetConsoleStateHolder(securityPrefs: SecurityPreferences): FleetConsoleStateHolder {

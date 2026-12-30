@@ -99,7 +99,7 @@ class FleetViewModel(
                 aiGatewayStatus = disk.ai,
                 sslCerts = disk.ssl,
                 // A result that arrived while the disk was being read wins over the older cached one
-                liveSpeedResults = disk.benchmarks + cur.liveSpeedResults,
+                liveSpeedResults = FleetStateReducer.byNodeName(disk.benchmarks, disk.nodes.ifEmpty { cur.nodes }) + cur.liveSpeedResults,
                 benchmarkVersion = cur.benchmarkVersion + 1
             )
         }
@@ -206,7 +206,8 @@ class FleetViewModel(
         _isSyncingDns.value = true
         viewModelScope.launch {
             try {
-                val synced = fleetRepo.verifyAndSyncDns(_fleetState.value.nodes)
+                var problem = ""
+                val synced = fleetRepo.verifyAndSyncDns(_fleetState.value.nodes) { problem = it }
                 val merged = withContext(Dispatchers.IO) {
                     val latest = container.fleetInventoryStore.loadNodes(appContext)
                     val out = if (latest.isEmpty()) {
@@ -231,9 +232,10 @@ class FleetViewModel(
                 replaceNodes(merged)
                 val dnsTotal = merged.count { it.cloudflareDns.record.isNotBlank() }
                 val matches = merged.count { it.cloudflareDns.record.isNotBlank() && it.cloudflareDns.isVerifiedMatch }
+                val allMatch = dnsTotal > 0 && matches == dnsTotal
                 feedback(
-                    "Cloudflare DNS: $matches of $dnsTotal records match",
-                    if (dnsTotal > 0 && matches == dnsTotal) FeedbackLevel.SUCCESS else FeedbackLevel.WARNING
+                    "Cloudflare DNS: $matches of $dnsTotal records match" + if (allMatch || problem.isBlank()) "" else ". $problem",
+                    if (allMatch) FeedbackLevel.SUCCESS else FeedbackLevel.WARNING
                 )
             } catch (e: CancellationException) {
                 throw e
@@ -270,7 +272,7 @@ class FleetViewModel(
             val updated = withContext(Dispatchers.IO) {
                 fleetRepo.removeCustomNode(appContext, hostname)
             }
-            replaceNodes(updated)
+            _fleetState.update { FleetStateReducer.withMovedResults(it.copy(nodes = updated), hostname, null) }
             feedback("Removed custom host $hostname", FeedbackLevel.INFO)
         }
     }
@@ -395,13 +397,9 @@ class FleetViewModel(
                     .filter { it.value.appToServerMbps != null || it.value.serverToAppMbps != null }
                     .maxByOrNull { maxOf(it.value.appToServerMbps ?: -1.0, it.value.serverToAppMbps ?: -1.0) }
                     ?.key
-                val msg = if (singleNode != null) {
-                    "Speed test finished for ${singleNode.hostname}"
-                } else {
-                    "Benchmark finished. Fastest node: ${winnerHostname ?: "N/A"}"
-                }
                 persistNodesCacheAsync(_fleetState.value.nodes)
-                feedback(msg, FeedbackLevel.SUCCESS)
+                val (msg, level) = benchmarkMessage(singleNode?.hostname, winnerHostname)
+                feedback(msg, level)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -470,7 +468,12 @@ class FleetViewModel(
         }
         val existing = _fleetState.value.nodeByHost(newNode.hostname)
         val nodeToSave = if (existing != null) mergePreservedTelemetry(existing, newNode) else newNode
-        _fleetState.update { it.copy(nodes = FleetStateReducer.withUpsertedNode(it.nodes, nodeToSave)) }
+        _fleetState.update { cur ->
+            val next = cur.copy(nodes = FleetStateReducer.withUpsertedNode(cur.nodes, nodeToSave))
+            // Only upper or lower case changed
+            if (existing == null || existing.hostname == nodeToSave.hostname) next
+            else FleetStateReducer.withMovedResults(next, existing.hostname, nodeToSave.hostname)
+        }
         persistCustomHost(nodeToSave, _fleetState.value.nodes)
     }
 
@@ -481,7 +484,11 @@ class FleetViewModel(
             return null
         }
         val nodeToSave = mergePreservedTelemetry(prior, newNode)
-        _fleetState.update { it.copy(nodes = FleetStateReducer.withRenamedNode(it.nodes, prior, nodeToSave)) }
+        _fleetState.update {
+            FleetStateReducer.withMovedResults(
+                it.copy(nodes = FleetStateReducer.withRenamedNode(it.nodes, prior, nodeToSave)), prior.hostname, nodeToSave.hostname
+            )
+        }
         persistRenamedCustomHost(prior, nodeToSave, _fleetState.value.nodes)
         return nodeToSave.hostname
     }
@@ -498,14 +505,15 @@ class FleetViewModel(
         viewModelScope.launch(persistDispatcher) {
             sshSession.disconnectNode(prior, "host_renamed", resetAuthLockout = true)
             sshSession.disconnectNode(nodeToSave, "host_config_updated", resetAuthLockout = true)
+            fleetRepo.moveNodeData(appContext, prior.hostname, nodeToSave.hostname)
             fleetRepo.removeCustomNode(appContext, prior.hostname)
             fleetRepo.saveCustomNode(appContext, nodeToSave)
             container.fleetInventoryStore.saveCache(appContext, snapshot)
         }
     }
 
-    fun mergePreservedTelemetry(existing: FleetNode, incoming: FleetNode): FleetNode =
-        if (incoming.status == "unprobed") {
+    fun mergePreservedTelemetry(existing: FleetNode, incoming: FleetNode): FleetNode {
+        val merged = if (incoming.status == "unprobed") {
             incoming.copy(
                 status = existing.status,
                 resources = existing.resources,
@@ -514,6 +522,7 @@ class FleetViewModel(
                 services = existing.services,
                 architecture = existing.architecture,
                 kernel = existing.kernel,
+                ociCloudInfo = existing.ociCloudInfo,
                 // The status belongs to the record, so a changed record starts without one
                 cloudflareDns = if (existing.cloudflareDns.record.equals(incoming.cloudflareDns.record, ignoreCase = true)) existing.cloudflareDns
                 else incoming.cloudflareDns
@@ -521,4 +530,18 @@ class FleetViewModel(
         } else {
             incoming
         }
+        // The edit form does not show these two, so a node built from it lacks them
+        return merged.copy(
+            oraclePrivateIp = merged.oraclePrivateIp.takeUnless { it.isBlank() || it == "--" } ?: existing.oraclePrivateIp,
+            wakeOnLanMac = merged.wakeOnLanMac.ifBlank { existing.wakeOnLanMac }
+        )
+    }
+}
+
+/** [winner] is the fastest node, or null when no direction of any test could be measured. */
+internal fun benchmarkMessage(singleHost: String?, winner: String?): Pair<String, FeedbackLevel> = when {
+    winner == null && singleHost != null -> "Speed test failed for $singleHost" to FeedbackLevel.WARNING
+    winner == null -> "Speed test failed. No node could be measured" to FeedbackLevel.WARNING
+    singleHost != null -> "Speed test finished for $singleHost" to FeedbackLevel.SUCCESS
+    else -> "Benchmark finished. Fastest node: $winner" to FeedbackLevel.SUCCESS
 }

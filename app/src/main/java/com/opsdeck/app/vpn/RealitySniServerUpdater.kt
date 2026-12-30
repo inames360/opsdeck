@@ -5,6 +5,7 @@ import com.opsdeck.app.model.AppContainer
 import com.opsdeck.app.model.FleetNode
 import com.opsdeck.app.model.SafeLog
 import com.opsdeck.app.model.SshCommandCatalog
+import com.opsdeck.app.model.knownPublicIp
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -114,7 +115,7 @@ object RealitySniServerUpdater {
     private fun runsOn(node: FleetNode, profile: VpnProfile): Boolean {
         if (profile.nodeHostname.isNotBlank()) return profile.nodeHostname.equals(node.hostname, ignoreCase = true)
         val address = XrayConfigBuilder.parseProxyUri(profile.vlessUri)?.address?.trim().orEmpty()
-        return address.isNotEmpty() && (address.equals(node.publicIp.trim(), ignoreCase = true) || address.equals(node.tailscaleIp.trim(), ignoreCase = true))
+        return address.isNotEmpty() && listOf(node.publicIp, node.knownPublicIp, node.tailscaleIp).any { address.equals(it.trim(), ignoreCase = true) }
     }
 
     /** Asks the server over a new connection which name it uses now. */

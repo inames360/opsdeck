@@ -104,6 +104,38 @@ internal object FleetCacheAndHistoryStore {
         }
     }
 
+    /** The speed tests of a node that was renamed. Older ones of a former node with the new name go. */
+    fun renameBenchmarkHistory(context: Context, oldName: String, newName: String, persistLock: ReentrantLock) =
+        editBenchmarkHistory(context, persistLock) { map ->
+            val moved = map.keys.filter { it.trim().equals(oldName, ignoreCase = true) }.mapNotNull { map.remove(it) }.firstOrNull()
+            if (moved != null) {
+                map.keys.removeAll { it.trim().equals(newName, ignoreCase = true) }
+                map[newName.lowercase()] = moved
+            }
+            moved != null
+        }
+
+    fun removeBenchmarkHistory(context: Context, hostname: String, persistLock: ReentrantLock) =
+        editBenchmarkHistory(context, persistLock) { map -> map.keys.removeAll { it.trim().equals(hostname, ignoreCase = true) } }
+
+    /** [edit] returns whether it changed something. */
+    private fun editBenchmarkHistory(
+        context: Context,
+        persistLock: ReentrantLock,
+        edit: (MutableMap<String, List<BenchmarkRecord>>) -> Boolean
+    ) {
+        val prefs = AppContainer.get(context).securityPreferences
+        persistLock.withLock {
+            try {
+                val map = gson.fromJson<Map<String, List<BenchmarkRecord>>>(prefs.benchmarkHistoryJson, BENCHMARK_HISTORY_MAP_TYPE)
+                    ?.toMutableMap() ?: return
+                if (edit(map)) prefs.benchmarkHistoryJson = gson.toJson(map)
+            } catch (e: Exception) {
+                SafeLog.w("FleetCacheAndHistoryStore", "editBenchmarkHistory", e)
+            }
+        }
+    }
+
     fun saveAiGatewayCache(context: Context?, status: AiGatewayStatus?) {
         if (context == null || status == null) return
         if (aiCachePersisted && cachedAiGateway == status) return
