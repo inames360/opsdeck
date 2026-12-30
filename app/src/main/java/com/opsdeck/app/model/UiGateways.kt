@@ -32,6 +32,7 @@ interface FleetRepositoryGateway {
     fun loadSavedNodes(context: Context?): List<FleetNode>
     fun saveNodesCache(context: Context?, nodes: List<FleetNode>?)
     fun saveCustomNode(context: Context?, newNode: FleetNode?)
+    fun importNodes(context: Context, imported: List<FleetNode>)
     fun removeCustomNode(context: Context?, hostname: String?): List<FleetNode>
     fun moveNodeData(context: Context?, fromHostname: String, toHostname: String)
     fun isBuiltInNode(hostname: String?): Boolean
@@ -80,6 +81,7 @@ internal object DefaultFleetRepositoryGateway : FleetRepositoryGateway {
     override fun saveNodesCache(context: Context?, nodes: List<FleetNode>?) {
         FleetDataRepository.saveNodesCache(context, nodes)
     }
+    override fun importNodes(context: Context, imported: List<FleetNode>) = FleetDataRepository.importNodes(context, imported)
     override fun saveCustomNode(context: Context?, newNode: FleetNode?) {
         FleetDataRepository.saveCustomNode(context, newNode)
     }

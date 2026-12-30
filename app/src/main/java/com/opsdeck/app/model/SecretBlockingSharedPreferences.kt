@@ -86,6 +86,10 @@ internal class SecretBlockingSharedPreferences(
             "cloud_reip_settings_json",
             "host_ssh_overrides_json",
             "xray_vpn_settings_json",
+            "tailscale_api_settings_json_broken",
+            "cloud_reip_settings_json_broken",
+            "host_ssh_overrides_json_broken",
+            "xray_vpn_settings_json_broken",
             "user_pin",
             "user_pin_hash_v2",
             "user_pin_salt_v2"

@@ -1,14 +1,14 @@
 name: Android CI (public flavor)
 
+# A push to main runs these checks as the first part of release.yml, which publishes only when all of them pass
 on:
-  push:
-    branches: [ main, master ]
   pull_request:
     branches: [ main, master ]
   workflow_dispatch:
+  workflow_call:
 
 concurrency:
-  group: android-ci-${{ github.ref }}
+  group: checks-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -95,6 +95,15 @@ jobs:
       - name: APK must not contain private-flavor data
         run: scripts/check-apk.sh app/build/outputs/apk/public/debug/*.apk app/build/outputs/apk/public/release/*.apk
 
+      - name: Hand the release APK to the start test
+        if: github.workflow != 'Release'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: minified-apk
+          path: app/build/outputs/apk/public/release/*universal*.apk
+          if-no-files-found: error
+          retention-days: 1
+
       - name: Upload test & lint reports
         if: failure()
         continue-on-error: true
@@ -130,7 +139,18 @@ jobs:
               [ -n "$art_id" ] && gh api -X DELETE "repos/${{ github.repository }}/actions/artifacts/${art_id}" >/dev/null 2>&1 || true
             done
 
-  # Starts the app and the real Xray tunnel on an emulator. No other job runs the APK.
+  # In a release, the files to be published are started instead
+  start-release-apk:
+    if: github.workflow != 'Release'
+    needs: verify
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/start-apk.yml
+    with:
+      artifact: minified-apk
+
+  # Starts the debug build and the real Xray tunnel on an emulator
   device-tests:
     runs-on: ubuntu-latest
     timeout-minutes: 40

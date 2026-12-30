@@ -260,19 +260,7 @@ object NodeIpMigrationUseCase {
         allNodes: List<FleetNode>
     ) {
         FleetDataRepository.saveNodesCache(context, allNodes)
-        val prefs = AppContainer.get(context).securityPreferences
-        val existingCustom = try {
-            FleetDataRepository.gson.fromJson<List<FleetNode?>>(prefs.customNodesJson, FleetDataRepository.FLEET_NODE_LIST_TYPE)
-                .orEmpty()
-                .mapNotNull { FleetDataRepository.sanitizeDecodedNode(it) }
-        } catch (e: Exception) {
-            SafeLog.d("NodeIpMigrationUseCase", "L253: ${e.javaClass.simpleName}")
-            emptyList()
-        }
-        val updatedCustom = existingCustom.filter {
-            !it.hostname.equals(migratedNode.hostname, ignoreCase = true)
-        } + migratedNode
-        prefs.customNodesJson = FleetDataRepository.gson.toJson(updatedCustom)
+        FleetDataRepository.saveCustomNode(context, migratedNode)
     }
 
     internal fun replaceHostInProxyUri(rawUri: String, oldIp: String, newIp: String): String? {

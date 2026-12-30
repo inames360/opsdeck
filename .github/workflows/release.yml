@@ -13,13 +13,22 @@ permissions:
   contents: read
 
 jobs:
+  # All tests, also the ones on an emulator
+  checks:
+    permissions:
+      contents: read
+      actions: write
+    uses: ./.github/workflows/android-ci.yml
+    secrets: inherit
+
   # Runs Gradle, plugins and tests, so it has no right to change the repository
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
       OPSDECK_DENYLIST: ${{ secrets.OPSDECK_DENYLIST }}
-      HAS_RELEASE_KEY: ${{ secrets.RELEASE_KEYSTORE_BASE64 != '' }}
+      # On another branch this is a rehearsal: nothing is signed with the release key and nothing is published
+      HAS_RELEASE_KEY: ${{ secrets.RELEASE_KEYSTORE_BASE64 != '' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -52,9 +61,6 @@ jobs:
           [ -n "${version_name}" ] || { echo "::error::Could not determine versionName from app/build.gradle.kts"; exit 1; }
           echo "VERSION_NAME=${version_name}" >> "$GITHUB_ENV"
           mkdir -p dist
-
-      - name: Verify quality gate, lint, androidTest compile & unit tests
-        run: ./gradlew :app:verifyQualityGate :core:common:testDebugUnitTest :core:ssh:testDebugUnitTest :core:vpn:testDebugUnitTest :app:compilePublicDebugAndroidTestKotlin :app:testPublicDebugUnitTest :app:lintPublicDebug --no-daemon
 
       # ---------- PUBLIC (no bundled data, release-signed when keystore secrets exist) ----------
       - name: Restore release keystore
@@ -172,8 +178,19 @@ jobs:
         if: always()
         run: rm -f "${RUNNER_TEMP}/release.jks"
 
-  publish:
+  # Opens the very files that get published
+  start-release-apk:
     needs: build
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/start-apk.yml
+    with:
+      artifact: release-dist
+
+  publish:
+    needs: [ checks, build, start-release-apk ]
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

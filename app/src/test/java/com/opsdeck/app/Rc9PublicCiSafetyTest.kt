@@ -44,4 +44,16 @@ class Rc9PublicCiSafetyTest {
         val cleanup = File(projectDir, ".github/workflows/android-ci.yml").readLines().single { it.contains("--jq") && it.contains(".artifacts[]") }
         assertTrue(cleanup, cleanup.contains(".name != \\\"$handedOver\\\""))
     }
+
+    @Test
+    fun `nothing is published before every check has passed`() {
+        val release = File(projectDir, ".github/workflows/release.yml").readText()
+        val publish = release.substringAfter("\n  publish:\n")
+        assertTrue(publish, publish.contains("needs: [ checks, build, start-release-apk ]"))
+        assertTrue("only from main", publish.contains("if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'"))
+        assertTrue(release.contains("uses: ./.github/workflows/android-ci.yml"))
+        assertTrue("the published files are the ones that were opened", release.contains("artifact: release-dist"))
+        // android-ci.yml leaves its own start test out by this name
+        assertTrue(release.startsWith("name: Release\n"))
+    }
 }

@@ -180,14 +180,7 @@ class SecurityPreferences(context: Context) {
         val stored = if (cloudReIpSettingsJson.isBlank()) {
             CloudReIpSettings()
         } else {
-            try {
-                sanitizeCloudReIpSettings(
-                    FleetDataRepository.gson.fromJson(cloudReIpSettingsJson, CloudReIpSettings::class.java)
-                )
-            } catch (e: Exception) {
-                SafeLog.d("SecurityPreferences", "L133: ${e.javaClass.simpleName}")
-                CloudReIpSettings()
-            }
+            sanitizeCloudReIpSettings(readSaved<CloudReIpSettings>("cloud_reip_settings_json", cloudReIpSettingsJson, "cloud accounts").value)
         }
         return stored
     }
@@ -207,35 +200,28 @@ class SecurityPreferences(context: Context) {
         cachedTailscaleApiSettings?.let { return it }
         val raw = tailscaleApiSettingsJson
         if (raw.isBlank()) return TailscaleApiSettings().also { if (!isUnreadable("tailscale_api_settings_json")) cachedTailscaleApiSettings = it }
-        return try {
-            sanitizeTailscaleApiSettings(
-                FleetDataRepository.gson.fromJson(raw, TailscaleApiSettings::class.java)
-            ).also { cachedTailscaleApiSettings = it }
-        } catch (e: Exception) {
-            SafeLog.d("SecurityPreferences", "L171: ${e.javaClass.simpleName}")
-            TailscaleApiSettings()
-        }
+        return sanitizeTailscaleApiSettings(readSaved<TailscaleApiSettings>("tailscale_api_settings_json", raw, "Tailscale settings").value)
+            .also { cachedTailscaleApiSettings = it }
     }
+
+    /** What cannot be read is copied to a key of its own, because the next save replaces the text. */
+    private inline fun <reified T> readSaved(key: String, raw: String, what: String): SavedJson.Saved<T> =
+        SavedJson.read(raw, object : com.google.gson.reflect.TypeToken<T>() {}.type, what) { broken ->
+            if (prefs.getString(key + "_broken", null) != broken) prefs.edit().putString(key + "_broken", broken).apply()
+        }
 
     fun loadHostSshOverrides(): Map<String, HostSshOverride> {
         cachedHostSshOverrides?.let { return it }
         val raw = prefs.getString("host_ssh_overrides_json", null)
         if (raw.isNullOrBlank()) return emptyMap<String, HostSshOverride>().also { if (!areHostSshOverridesUnreadable()) cachedHostSshOverrides = it }
-        return try {
-            val type = object : com.google.gson.reflect.TypeToken<Map<String, HostSshOverride>>() {}.type
-            val decoded = FleetDataRepository.gson.fromJson<Map<String?, HostSshOverride?>>(raw, type).orEmpty()
-            decoded.entries
-                .mapNotNull { (k, v) ->
-                    val host = k?.trim()?.lowercase().orEmpty()
-                    val clean = sanitizeHostSshOverride(v)
-                    if (host.isEmpty() || clean == null) null else host to clean
-                }
-                .toMap()
-                .also { cachedHostSshOverrides = it }
-        } catch (e: Exception) {
-            SafeLog.d("SecurityPreferences", "L188: ${e.javaClass.simpleName}")
-            emptyMap()
-        }
+        return readSaved<Map<String?, HostSshOverride?>>("host_ssh_overrides_json", raw, "SSH logins").value.orEmpty().entries
+            .mapNotNull { (k, v) ->
+                val host = k?.trim()?.lowercase().orEmpty()
+                val clean = sanitizeHostSshOverride(v)
+                if (host.isEmpty() || clean == null) null else host to clean
+            }
+            .toMap()
+            .also { cachedHostSshOverrides = it }
     }
 
     fun getHostSshOverride(hostname: String?): HostSshOverride? {
@@ -403,69 +389,44 @@ class SecurityPreferences(context: Context) {
         )
         val raw = prefs.getString("xray_vpn_settings_json", null)
             ?: return defaultSeed.also { if (!isVpnSettingsUnreadable()) cachedVpnSettings = it }
-        return try {
-            val decoded = FleetDataRepository.gson.fromJson(
-                raw,
-                com.opsdeck.app.vpn.VpnSettings::class.java
-            ) ?: return defaultSeed
-            @Suppress("USELESS_ELVIS", "SENSELESS_COMPARISON")
-            val existingProfiles = (decoded.profiles ?: emptyList()).mapNotNull { rawProfile ->
-                if (rawProfile == null) return@mapNotNull null
-                val safeId = rawProfile.id ?: return@mapNotNull null
-                val safeName = rawProfile.name ?: safeId
-                val safeUri = rawProfile.vlessUri ?: ""
-                val safeHost = rawProfile.nodeHostname ?: ""
-                val safeCountry = rawProfile.countryCode ?: ""
-                val safeDelay = if (rawProfile.lastRealDelayMs == 0L) {
-                    com.opsdeck.app.vpn.VpnServerSwitchEngine.DELAY_UNTESTED
-                } else {
-                    rawProfile.lastRealDelayMs
-                }
-                rawProfile.copy(
-                    id = safeId,
-                    name = safeName,
-                    vlessUri = safeUri,
-                    nodeHostname = safeHost,
-                    countryCode = safeCountry,
-                    lastRealDelayMs = safeDelay,
-                    cdnAddressOverride = rawProfile.cdnAddressOverride ?: "",
-                    cdnPortOverride = rawProfile.cdnPortOverride.coerceIn(0, 65535)
-                )
-            }
-            val builtinById = com.opsdeck.app.vpn.DEFAULT_FLEET_VPN_PROFILES.associateBy { it.id }
-            val seededV9 = prefs.getBoolean("vpn_builtin_9_seeded", false)
-            val backfilled = existingProfiles.map { p ->
-                val preset = builtinById[p.id]
-                if (preset != null) {
-                    p.copy(
-                        vlessUri = if (p.vlessUri.isBlank()) preset.vlessUri else p.vlessUri,
-                        countryCode = if (p.countryCode.isBlank()) preset.countryCode else p.countryCode
-                    )
-                } else {
-                    p
-                }
-            }
-            // Only re-seed an empty list on first migration; a user who deleted every server keeps an empty list.
-            val finalProfiles = if (backfilled.isEmpty() && !seededV9) {
-                prefs.edit().putBoolean("vpn_builtin_9_seeded", true).apply()
-                com.opsdeck.app.vpn.DEFAULT_FLEET_VPN_PROFILES
-            } else if (!seededV9) {
-                prefs.edit().putBoolean("vpn_builtin_9_seeded", true).apply()
-                val haveIds = backfilled.map { it.id }.toSet()
-                val haveUris = backfilled.map { it.vlessUri.trim() }.filter { it.isNotEmpty() }.toSet()
-                val missingPresets = com.opsdeck.app.vpn.DEFAULT_FLEET_VPN_PROFILES.filter { preset ->
-                    preset.id !in haveIds && preset.vlessUri.trim() !in haveUris
-                }
-                backfilled + missingPresets
-            } else {
-                backfilled
-            }
-            sanitizeDecodedVpnSettings(decoded, finalProfiles).also { cachedVpnSettings = it }
-        } catch (e: Exception) {
-            SafeLog.d("SecurityPreferences", "L429: ${e.javaClass.simpleName}")
-            defaultSeed.also { cachedVpnSettings = it }
-        }
+        val saved = readSaved<com.opsdeck.app.vpn.VpnSettings>("xray_vpn_settings_json", raw, "VPN settings")
+        areVpnSettingsLost = saved.isDamaged && saved.value == null
+        val decoded = saved.value ?: return defaultSeed.also { if (saved.isDamaged) cachedVpnSettings = it }
+        return sanitizeDecodedVpnSettings(decoded, withBuiltInServers(cleanProfiles(decoded.profiles))).also { cachedVpnSettings = it }
     }
+
+    private fun withBuiltInServers(profiles: List<com.opsdeck.app.vpn.VpnProfile>): List<com.opsdeck.app.vpn.VpnProfile> {
+        val builtIn = com.opsdeck.app.vpn.DEFAULT_FLEET_VPN_PROFILES
+        val builtinById = builtIn.associateBy { it.id }
+        val backfilled = profiles.map { p ->
+            val preset = builtinById[p.id] ?: return@map p
+            p.copy(vlessUri = p.vlessUri.ifBlank { preset.vlessUri }, countryCode = p.countryCode.ifBlank { preset.countryCode })
+        }
+        if (prefs.getBoolean("vpn_builtin_9_seeded", false)) return backfilled
+        prefs.edit().putBoolean("vpn_builtin_9_seeded", true).apply()
+        // Only re-seed an empty list on first migration; a user who deleted every server keeps an empty list.
+        if (backfilled.isEmpty()) return builtIn
+        val haveIds = backfilled.map { it.id }.toSet()
+        val haveUris = backfilled.map { it.vlessUri.trim() }.filter { it.isNotEmpty() }.toSet()
+        return backfilled + builtIn.filter { it.id !in haveIds && it.vlessUri.trim() !in haveUris }
+    }
+
+    @Suppress("USELESS_ELVIS", "SENSELESS_COMPARISON")
+    private fun cleanProfiles(profiles: List<com.opsdeck.app.vpn.VpnProfile?>?): List<com.opsdeck.app.vpn.VpnProfile> =
+        (profiles ?: emptyList()).mapNotNull { rawProfile ->
+            if (rawProfile == null) return@mapNotNull null
+            val safeId = rawProfile.id ?: return@mapNotNull null
+            rawProfile.copy(
+                id = safeId,
+                name = rawProfile.name ?: safeId,
+                vlessUri = rawProfile.vlessUri ?: "",
+                nodeHostname = rawProfile.nodeHostname ?: "",
+                countryCode = rawProfile.countryCode ?: "",
+                lastRealDelayMs = if (rawProfile.lastRealDelayMs == 0L) com.opsdeck.app.vpn.VpnServerSwitchEngine.DELAY_UNTESTED else rawProfile.lastRealDelayMs,
+                cdnAddressOverride = rawProfile.cdnAddressOverride ?: "",
+                cdnPortOverride = rawProfile.cdnPortOverride.coerceIn(0, 65535)
+            )
+        }
 
     /** An unknown kind (from a newer version) is left out, and a target has to be a country code or direct. */
     @Suppress("USELESS_ELVIS", "SENSELESS_COMPARISON", "UNNECESSARY_SAFE_CALL")
@@ -490,20 +451,7 @@ class SecurityPreferences(context: Context) {
         overrideProfiles: List<com.opsdeck.app.vpn.VpnProfile>? = null
     ): com.opsdeck.app.vpn.VpnSettings {
         val base = decoded ?: com.opsdeck.app.vpn.VpnSettings()
-        val safeProfiles = overrideProfiles ?: (base.profiles ?: emptyList()).mapNotNull { rawProfile ->
-            if (rawProfile == null) return@mapNotNull null
-            val safeId = rawProfile.id ?: return@mapNotNull null
-            rawProfile.copy(
-                id = safeId,
-                name = rawProfile.name ?: safeId,
-                vlessUri = rawProfile.vlessUri ?: "",
-                nodeHostname = rawProfile.nodeHostname ?: "",
-                countryCode = rawProfile.countryCode ?: "",
-                lastRealDelayMs = if (rawProfile.lastRealDelayMs == 0L) com.opsdeck.app.vpn.VpnServerSwitchEngine.DELAY_UNTESTED else rawProfile.lastRealDelayMs,
-                cdnAddressOverride = rawProfile.cdnAddressOverride ?: "",
-                cdnPortOverride = rawProfile.cdnPortOverride.coerceIn(0, 65535)
-            )
-        }
+        val safeProfiles = overrideProfiles ?: cleanProfiles(base.profiles)
         val safeCustomPresets = (base.customPerAppPresets ?: emptyList()).mapNotNull { rawPreset ->
             if (rawPreset == null) return@mapNotNull null
             val safeId = (rawPreset.id ?: "").trim()
@@ -571,6 +519,8 @@ class SecurityPreferences(context: Context) {
     ): com.opsdeck.app.vpn.VpnSettings {
         val current = loadVpnSettings()
         val updated = transform(current).withRoutesForNewServers(current)
+        // Nothing of the saved text could be read. Without a new server there is nothing worth replacing it with
+        if (areVpnSettingsLost && updated.profiles.isEmpty()) return updated
         saveVpnSettings(updated)
         return updated
     }
@@ -579,6 +529,7 @@ class SecurityPreferences(context: Context) {
     fun saveVpnSettings(settings: com.opsdeck.app.vpn.VpnSettings) {
         // These come from the defaults: the next load must read the stored ones again
         cachedVpnSettings = settings.takeUnless { isVpnSettingsUnreadable() }
+        areVpnSettingsLost = false
         _vpnSettingsVersion.value = _vpnSettingsVersion.value + 1L
         try {
             val encoded = FleetDataRepository.gson.toJson(settings)
@@ -756,6 +707,10 @@ class SecurityPreferences(context: Context) {
 
         @Volatile
         private var cachedVpnSettings: com.opsdeck.app.vpn.VpnSettings? = null
+
+        /** The saved text is broken as a whole, so [cachedVpnSettings] holds the defaults. */
+        @Volatile
+        private var areVpnSettingsLost = false
 
         @Volatile
         private var cachedHostSshOverrides: Map<String, HostSshOverride>? = null

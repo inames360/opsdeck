@@ -135,6 +135,11 @@ class NonSecretSettingsStore(
         get() = readString("custom_nodes_json", "[]")
         set(value) = store.putString("custom_nodes_json", value)
 
+    /** The text of a node list that could not be read, before a new list is saved over it. */
+    internal fun keepBrokenNodes(raw: String) {
+        if (store.getString("custom_nodes_json_broken", "") != raw) store.putString("custom_nodes_json_broken", raw)
+    }
+
     var adHocSshBookmarksJson: String
         get() = readString("ad_hoc_ssh_bookmarks_json", "[]")
         set(value) = store.putString("ad_hoc_ssh_bookmarks_json", value)

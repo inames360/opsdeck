@@ -5,6 +5,7 @@ import androidx.core.content.edit
 import android.content.SharedPreferences
 import com.opsdeck.app.domain.HostStartupCommandPolicy
 import com.opsdeck.app.model.AppContainer
+import com.opsdeck.app.model.CustomNodeStore
 import com.opsdeck.app.model.FleetDataRepository
 import com.opsdeck.app.model.FleetNode
 import com.opsdeck.app.model.SecurityPreferences
@@ -138,7 +139,7 @@ class ConfigDeviceBridge internal constructor(context: Context) {
                     val dns = current[item.hostname.lowercase()]?.let(SectionMappers::nodeToDnsRecord)
                     SectionMappers.itemToNode(item, dns, existing = null)
                 }
-                prefs.customNodesJson = FleetDataRepository.gson.toJson(nodes)
+                CustomNodeStore.update(prefs) { nodes }
                 val builtIn = items.filter { it.builtIn }
                 val builtInHosts = builtIn.map { it.hostname.lowercase() }.toSet()
                 writeCatalogFleet(
@@ -165,7 +166,7 @@ class ConfigDeviceBridge internal constructor(context: Context) {
                     val clean = SectionMappers.itemToNode(SectionMappers.nodeToItem(n, "", false), SectionMappers.nodeToDnsRecord(n), null)
                     byHost[n.hostname.lowercase()]?.let { r -> SectionMappers.itemToNode(SectionMappers.nodeToItem(n, "", false), r, null) } ?: clean
                 }
-                prefs.customNodesJson = FleetDataRepository.gson.toJson(nodes)
+                CustomNodeStore.update(prefs) { nodes }
                 val fleet = readCatalogFleet()
                 val builtInHosts = fleet.nodes.items.map { it.hostname.lowercase() }.toSet()
                 writeCatalogFleet(fleet.copy(dnsRecords = nodes.filter { it.hostname.lowercase() in builtInHosts }.map(SectionMappers::nodeToDnsRecord)))

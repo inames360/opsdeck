@@ -610,13 +610,7 @@ object FleetDataRepository {
             emptyMap()
         }
 
-        val customList = try {
-            val parsed: List<FleetNode?>? = gson.fromJson(prefs.customNodesJson, FLEET_NODE_LIST_TYPE)
-            parsed.orEmpty().mapNotNull { sanitizeDecodedNode(it) }
-        } catch (e: Exception) {
-            SafeLog.d("FleetDataRepository", "L610: ${e.javaClass.simpleName}")
-            emptyList()
-        }
+        val customList = CustomNodeStore.load(prefs)
         val customMap = customList.associateBy { it.hostname.lowercase() }
 
         val mergedBase = baseNodes.map { base ->
@@ -689,17 +683,20 @@ object FleetDataRepository {
     fun saveCustomNode(context: android.content.Context?, newNode: FleetNode?) {
         if (context == null || newNode == null || newNode.hostname.isBlank()) return
         val prefs = com.opsdeck.app.model.AppContainer.get(context).securityPreferences
-        persistLock.withLock {
-            val json = prefs.customNodesJson
-            val existingList = try {
-                gson.fromJson<List<FleetNode?>>(json, FLEET_NODE_LIST_TYPE).orEmpty().mapNotNull { sanitizeDecodedNode(it) }
-            } catch (e: Exception) {
-                SafeLog.d("FleetDataRepository", "L828: ${e.javaClass.simpleName}")
-                emptyList()
-            }
-            val updatedList = existingList.filter { !it.hostname.equals(newNode.hostname, ignoreCase = true) } + newNode
-            prefs.customNodesJson = gson.toJson(updatedList)
+        CustomNodeStore.put(prefs, newNode)
+    }
+
+    /** Nodes from a file: one that is known gets the values of the file, the others are added. */
+    fun importNodes(context: android.content.Context, imported: List<FleetNode>) {
+        fun merge(current: List<FleetNode>, added: List<FleetNode>): List<FleetNode> {
+            val byName = imported.associateBy { it.hostname.lowercase() }
+            val names = current.map { it.hostname.lowercase() }.toSet()
+            return current.map { byName[it.hostname.lowercase()] ?: it } + added.filter { it.hostname.lowercase() !in names }
         }
+        val prefs = com.opsdeck.app.model.AppContainer.get(context).securityPreferences
+        val all = merge(loadSavedNodes(context), imported)
+        CustomNodeStore.update(prefs) { nodes -> merge(nodes, imported.filterNot { isBuiltInNode(it.hostname) }) }
+        saveNodesCache(context, all)
     }
 
     /**
@@ -711,14 +708,11 @@ object FleetDataRepository {
         val cleanHost = hostname.trim()
         val prefs = com.opsdeck.app.model.AppContainer.get(context).securityPreferences
         val targetNode = persistLock.withLock {
-            val existingCustom = try {
-                gson.fromJson<List<FleetNode?>>(prefs.customNodesJson, FLEET_NODE_LIST_TYPE).orEmpty().mapNotNull { sanitizeDecodedNode(it) }
-            } catch (e: Exception) {
-                SafeLog.d("FleetDataRepository", "L847: ${e.javaClass.simpleName}")
-                emptyList()
+            var found: FleetNode? = null
+            CustomNodeStore.update(prefs) { nodes ->
+                found = nodes.find { it.hostname.equals(cleanHost, ignoreCase = true) }
+                nodes.filterNot { it.hostname.equals(cleanHost, ignoreCase = true) }
             }
-            val found = existingCustom.find { it.hostname.equals(cleanHost, ignoreCase = true) }
-            prefs.customNodesJson = gson.toJson(existingCustom.filter { !it.hostname.equals(cleanHost, ignoreCase = true) })
             prefs.removeHostSshOverride(cleanHost)
             prefs.sshServerAddresses.forget(cleanHost)
             if (!isBuiltInNode(cleanHost)) {

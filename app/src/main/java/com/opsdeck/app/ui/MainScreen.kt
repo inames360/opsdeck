@@ -202,6 +202,15 @@ fun MainScreen(
     val needsUnlock = isLockEnabled && !isAppUnlocked
     var failedCheck by remember { mutableStateOf<FleetCheck?>(null) }
     SideEffect { messenger.setLocked(needsUnlock) }
+    val damagedData by com.opsdeck.app.model.SavedJson.damaged.collectAsStateWithLifecycle()
+    LaunchedEffect(damagedData) {
+        if (damagedData.isNotEmpty()) {
+            messenger.show(
+                "Some saved data could not be read: ${damagedData.sorted().joinToString()}. The rest is in use, and the old text is kept on this phone.",
+                FeedbackLevel.ERROR, waitsForUnlock = true
+            )
+        }
+    }
     LaunchedEffect(fleetViewModel, lifecycleOwner, needsUnlock) {
         if (needsUnlock) {
             snackbarHostState.currentSnackbarData?.dismiss()
