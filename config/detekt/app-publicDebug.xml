@@ -52,8 +52,6 @@
     <ID>LongMethod:VpnServerSwitchEngine.kt:VpnServerSwitchEngine$fun evaluateSwitchRule: SwitchDecision</ID>
     <ID>LongMethod:VpnServerTestsCard.kt:@OptIn(ExperimentalLayoutApi::class) @Composable internal fun VpnServerTestsCard</ID>
     <ID>LongMethod:VpnTrafficMonitor.kt:VpnTrafficMonitor$fun start: Job</ID>
-    <ID>LongMethod:VpnTunnelDialogs.kt:@Composable internal fun VpnTunnelOverlayDialogs</ID>
-    <ID>LongMethod:VpnTunnelSheet.kt:@Composable internal fun VpnControlPanel</ID>
     <ID>LongParameterList:ActionsHostPickerBar.kt:@OptIn(ExperimentalMaterial3Api::class) @Composable internal fun ActionsHostPickerBar</ID>
     <ID>LongParameterList:ConfigWorkManagerCard.kt:@Composable internal fun BackgroundCheckPage</ID>
     <ID>LongParameterList:MainLockLifecycleEffect.kt:@Composable internal fun MainLockLifecycleEffect</ID>
@@ -67,6 +65,5 @@
     <ID>LongParameterList:VpnAutoSwitchCoordinator.kt:VpnAutoSwitchCoordinator</ID>
     <ID>LongParameterList:VpnHomeCard.kt:@Composable internal fun VpnHomeCard</ID>
     <ID>LongParameterList:VpnProfileEditorCdnCard.kt:@OptIn(ExperimentalLayoutApi::class) @Composable internal fun VpnProfileEditorCdnOverrideCard</ID>
-    <ID>LongParameterList:VpnTunnelDialogs.kt:@Composable internal fun VpnTunnelOverlayDialogs</ID>
   </CurrentIssues>
 </SmellBaseline>

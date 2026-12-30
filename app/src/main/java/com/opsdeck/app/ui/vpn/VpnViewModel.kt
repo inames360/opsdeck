@@ -17,6 +17,7 @@ import com.opsdeck.app.vpn.DEFAULT_FLEET_VPN_PROFILES
 import com.opsdeck.app.vpn.GeositeAdsReader
 import com.opsdeck.app.vpn.NoVpnServerOnNodeException
 import com.opsdeck.app.vpn.OpsDeckVpnService
+import com.opsdeck.app.vpn.RealitySniServerUpdater
 import com.opsdeck.app.vpn.ServerMemory
 import com.opsdeck.app.vpn.VlessSshFetcher
 import com.opsdeck.app.vpn.VpnConnectionState
@@ -26,8 +27,11 @@ import com.opsdeck.app.vpn.VpnLatencyHistoryStore
 import com.opsdeck.app.vpn.VpnServerSwitchEngine
 import com.opsdeck.app.vpn.VpnServerSwitchRule
 import com.opsdeck.app.vpn.VpnSubscriptionImporter
+import com.opsdeck.app.vpn.VpnTunnelMode
+import com.opsdeck.app.vpn.XrayConfigBuilder
 import com.opsdeck.app.vpn.XrayCoreBridge
 import com.opsdeck.app.vpn.withNodeServers
+import com.opsdeck.app.vpn.withPickedServer
 import com.opsdeck.app.vpn.withRoutesForNewServers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -76,6 +80,28 @@ data class VpnUiState(
     val domainInspection: AdBlockDomainInspection? = null,
     val isInspectingDomain: Boolean = false
 )
+
+/** What stands in the way of a connection, or that nothing does. */
+internal sealed interface ConnectCheck {
+    data object NoServer : ConnectCheck
+    data class NeedsLink(val server: VpnProfile) : ConnectCheck
+    data class Unsupported(val server: VpnProfile, val reason: String) : ConnectCheck
+
+    /** The choice is saved. [usesAndroidVpn]: Android has to allow it before the start. */
+    data class Ready(val profileId: String, val usesAndroidVpn: Boolean) : ConnectCheck
+}
+
+/** What came of a text with links of servers. */
+internal sealed interface LinkImport {
+    data object NoLink : LinkImport
+
+    /** [count] servers were added or got a changed link. */
+    data class Imported(val count: Int) : LinkImport
+
+    /** Nothing is new, and [server] is the one of the first link. */
+    data class AlreadySaved(val server: VpnProfile) : LinkImport
+    data object AllSaved : LinkImport
+}
 
 /**
  * Phase 2 Feature ViewModel for the VPN tab & VPN Config page.
@@ -196,6 +222,27 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
 
     fun clearPendingConfigChanges() = VpnImportSignal.clear()
 
+    /** Checks the server that is to connect and saves it as the choice. For [picked] and [isRestart] see VpnTunnelActions.connect. */
+    internal fun prepareConnect(profileId: String?, honorSwitchRule: Boolean, picked: Boolean, isRestart: Boolean): ConnectCheck {
+        val current = _uiState.value.settings
+        val target = current.profiles.find { it.id == profileId } ?: current.activeProfile ?: return ConnectCheck.NoServer
+        val mayUseAnother = honorSwitchRule && current.switchRule != VpnServerSwitchRule.MANUAL_STRICT &&
+            current.profiles.any { VpnServerSwitchEngine.isSyncedProfile(it) }
+        if (!mayUseAnother) {
+            // Said before anything is stopped: a running tunnel stays up
+            if (XrayConfigBuilder.parseProxyUri(target.vlessUri) == null) return ConnectCheck.NeedsLink(target)
+            VpnServerSwitchEngine.unsupportedReason(target)?.let { return ConnectCheck.Unsupported(target, it) }
+        }
+        val chosen = when {
+            isRestart -> current.copy(adBlockOnlyMode = false)
+            picked -> current.withPickedServer(target.id)
+            else -> current.withChosenServer(target.id)
+        }
+        if (chosen != current) persistSettings(chosen, markDirtyIfConnected = false)
+        clearPendingConfigChanges()
+        return ConnectCheck.Ready(target.id, usesAndroidVpn = current.tunnelMode != VpnTunnelMode.PROXY_ONLY)
+    }
+
     fun refreshAdBlockCounts() {
         viewModelScope.launch(Dispatchers.IO) {
             val cur = _uiState.value.settings
@@ -304,6 +351,40 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
         persistSettings(updated, markDirtyIfConnected = markDirtyIfConnected && !isNew)
     }
 
+    /** Saves the server of the editor; [before] is null for a new one. True when the running connection has to start again for it. */
+    internal fun saveEditedServer(before: VpnProfile?, saved: VpnProfile): Boolean {
+        if (before == null) {
+            saveProfile(saved, isNew = true)
+            return false
+        }
+        val running = OpsDeckVpnService.state.value.takeIf { it.state == VpnConnectionState.CONNECTED || it.state == VpnConnectionState.CONNECTING }
+        // Ads only runs without a server
+        val isInUse = running?.activeProfileId != OpsDeckVpnService.PROFILE_ID_ADBLOCK_ONLY &&
+            saved.id == (if (running != null) running.activeProfileId else _uiState.value.settings.activeProfile?.id)
+        val connectionChanged = before.cdnAddressOverride.trim() != saved.cdnAddressOverride.trim() ||
+            before.cdnPortOverride != saved.cdnPortOverride ||
+            before.vlessUri.trim() != saved.vlessUri.trim() ||
+            before.routingModeOverride != saved.routingModeOverride ||
+            before.adBlockOverride != saved.adBlockOverride
+        // A server that cannot connect is refused, and the running connection stays as it is
+        val startsAgain = running != null && isInUse && connectionChanged && VpnServerSwitchEngine.isSyncedProfile(saved)
+        // "Different routes" may use this server next to the main one; the country decides which route does
+        val changesRoute = isRunningServerIn(setOf(saved.id)) &&
+            (connectionChanged || VpnServerSwitchEngine.inferCountryCode(before) != VpnServerSwitchEngine.inferCountryCode(saved))
+        saveProfile(saved, isNew = false, markDirtyIfConnected = (isInUse || changesRoute) && !startsAgain)
+        return startsAgain
+    }
+
+    /** Puts [domain] into the link of the REALITY [server] and returns the server that it was changed in. */
+    internal fun useSniDomain(server: VpnProfile, domain: String): VpnProfile {
+        val latest = _uiState.value.settings.profiles.find { it.id == server.id } ?: server
+        val link = RealitySniServerUpdater.replaceSniInUri(latest.vlessUri, domain)
+        if (link != null && link != latest.vlessUri) {
+            saveProfile(latest.copy(vlessUri = link, lastRealDelayMs = VpnServerSwitchEngine.DELAY_UNTESTED, lastDelayCheckedAtMs = 0L), isNew = false)
+        }
+        return latest
+    }
+
     /** Chosen at once, but not while another server is in use: that one would then look like a backup of this one. */
     private fun VpnSettings.withNewServer(id: String): VpnSettings {
         val running = OpsDeckVpnService.state.value.takeIf { it.state == VpnConnectionState.CONNECTED || it.state == VpnConnectionState.CONNECTING }?.activeProfileId
@@ -358,6 +439,14 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
             markDirtyIfConnected = isRunningServerIn(merge.updatedIds)
         )
         return merge.added.size + merge.updatedIds.size
+    }
+
+    /** Adds the servers of all links in [text]. When all of them are known, the first one is chosen. */
+    internal fun importLinks(text: String): LinkImport {
+        val count = quickImportBulk(text)
+        if (count > 0) return LinkImport.Imported(count)
+        if (VpnSubscriptionImporter.parseSubscriptionPayload(text).isEmpty()) return LinkImport.NoLink
+        return quickImportVless(text)?.let { LinkImport.AlreadySaved(it) } ?: LinkImport.AllSaved
     }
 
     /** The server in use or one that a route uses: the core keeps the old link until the next connection. */
