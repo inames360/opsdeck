@@ -1,5 +1,5 @@
 plugins {
-    id("com.android.library")
+    alias(libs.plugins.android.library)
 }
 
 android {
@@ -17,7 +17,7 @@ android {
 }
 
 dependencies {
-    implementation("com.google.code.gson:gson:2.15.0")
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.9.0")
-    testImplementation("junit:junit:4.13.2")
+    implementation(libs.gson)
+    implementation(libs.kotlinx.coroutines.core)
+    testImplementation(libs.junit)
 }

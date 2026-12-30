@@ -1,5 +1,5 @@
 plugins {
-    id("com.android.library")
+    alias(libs.plugins.android.library)
 }
 
 android {
@@ -18,6 +18,6 @@ android {
 
 dependencies {
     implementation(project(":core:common"))
-    implementation("com.google.code.gson:gson:2.15.0")
-    testImplementation("junit:junit:4.13.2")
+    implementation(libs.gson)
+    testImplementation(libs.junit)
 }

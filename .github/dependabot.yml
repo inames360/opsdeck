@@ -9,8 +9,32 @@ updates:
         patterns:
           - "*"
 
+  # One request for each group, so that a big step in one place holds up nothing else. Versions: gradle/libs.versions.toml
   - package-ecosystem: "gradle"
     directory: "/"
     schedule:
       interval: "weekly"
-    open-pull-requests-limit: 5
+    open-pull-requests-limit: 15
+    groups:
+      tests:
+        patterns:
+          - "junit:*"
+          - "org.robolectric:*"
+          - "org.apache.sshd:*"
+          - "net.i2p.crypto:*"
+          - "org.slf4j:*"
+          - "androidx.test*"
+      kotlin-and-build:
+        patterns:
+          - "com.android.*"
+          - "org.jetbrains.kotlin*"
+          - "org.jetbrains.kotlin.plugin.compose*"
+      androidx:
+        patterns:
+          - "androidx.*"
+        exclude-patterns:
+          - "androidx.test*"
+      ssh-and-crypto:
+        patterns:
+          - "com.github.mwiede:*"
+          - "org.bouncycastle:*"
