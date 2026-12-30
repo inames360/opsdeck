@@ -73,6 +73,7 @@ import com.opsdeck.app.ui.components.SectionHeader
 import com.opsdeck.app.ui.components.StatusDot
 import com.opsdeck.app.ui.components.TimeSeriesChart
 import com.opsdeck.app.ui.components.TracerouteHop
+import com.opsdeck.app.ui.components.routeSummary
 import com.opsdeck.app.ui.components.healthLevel
 import com.opsdeck.app.ui.theme.AppColors
 import com.opsdeck.app.ui.theme.AppTextStyles
@@ -394,6 +395,7 @@ internal fun NodeSpeedCard(
                             isTracing -> "tracing…"
                             hops == 1 -> "1 hop"
                             hops > 1 -> "$hops hops"
+                            hasRoute -> "hops unknown"
                             else -> null
                         },
                         node.regionDisplayName
@@ -456,7 +458,7 @@ internal fun TracerouteDetailsDialog(
         containerColor = AppColors.surface,
         title = {
             Text(
-                text = "Route to $hostname (${hops.size} ${if (hops.size == 1) "hop" else "hops"})",
+                text = "Route: " + routeSummary(hops, hostname),
                 style = MaterialTheme.typography.titleMedium,
                 color = AppColors.textPrimary
             )
@@ -483,7 +485,7 @@ internal fun TracerouteDetailsDialog(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "${hop.hopNumber}. ${hop.hostname}",
+                                text = if (hop.hopNumber > 0) "${hop.hopNumber}. ${hop.hostname}" else hop.hostname,
                                 style = AppTextStyles.mono,
                                 color = if (hop.isTarget) AppColors.success else AppColors.textPrimary,
                                 maxLines = 1

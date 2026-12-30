@@ -8,6 +8,7 @@ import com.opsdeck.app.model.AppContainer
 import com.opsdeck.app.model.BenchmarkRecord
 import com.opsdeck.app.model.FleetNode
 import com.opsdeck.app.ui.components.TracerouteHop
+import com.opsdeck.app.ui.components.hopsToTarget
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
@@ -93,9 +94,9 @@ class MetricsViewModel(
                 }
                 updatedNodes.forEach { (hostname, finalRtt, routeAndReachable) ->
                     val (nextRoute, reachable) = routeAndReachable
+                    // The status stays: a ping does not try SSH, so it cannot say that a node was checked
                     onPatchNode(hostname) { current ->
                         current.copy(
-                            status = if (reachable && current.status == "unprobed") "online" else current.status,
                             networkSpeed = current.networkSpeed.copy(
                                 pingMs = finalRtt,
                                 lastMeasuredRoute = if (reachable) nextRoute else current.networkSpeed.lastMeasuredRoute
@@ -127,7 +128,7 @@ class MetricsViewModel(
             try {
                 val targetHost = node.publicIp.ifBlank { node.tailscaleIp }
                 val (hops, notice) = container.metricsProbeGateway.probeTraceroute(targetHost)
-                val hopCount = hops.size
+                val hopCount = hops.hopsToTarget() ?: -1
                 _uiState.update { cur ->
                     cur.copy(
                         liveHopMap = cur.liveHopMap + (node.hostname to hopCount),
@@ -177,7 +178,7 @@ class MetricsViewModel(
                                 try {
                                     val targetHost = node.publicIp.ifBlank { node.tailscaleIp }
                                     val (hops, notice) = container.metricsProbeGateway.probeTraceroute(targetHost)
-                                    val hopCount = hops.size
+                                    val hopCount = hops.hopsToTarget() ?: -1
                                     measuredHops[node.hostname.lowercase()] = hopCount
                                     _uiState.update { cur ->
                                         cur.copy(

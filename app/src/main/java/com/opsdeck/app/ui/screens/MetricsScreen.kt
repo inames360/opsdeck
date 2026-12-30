@@ -184,7 +184,7 @@ fun MetricsScreen(
                     noAnswer = !isSane && livePingMap.containsKey(node.hostname),
                     result = liveSpeedResults[node.hostname],
                     hops = liveHopMap[node.hostname] ?: node.networkSpeed.hopCount,
-                    hasRoute = liveTraceDetailsMap[node.hostname]?.first?.isNotEmpty() == true,
+                    hasRoute = liveTraceDetailsMap.containsKey(node.hostname),
                     isTesting = isBenchmarking && testingHostName == node.hostname,
                     isTracing = node.hostname in tracingHosts,
                     canTest = !isBenchmarking,

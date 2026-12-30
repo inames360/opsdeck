@@ -441,6 +441,7 @@ fun MainScreen(
 
     fun handleRenameCustomHost(prior: FleetNode, newNode: FleetNode) {
         val savedHost = fleetViewModel.renameCustomHost(prior, newNode) ?: return
+        consoleState.renameHost(prior.hostname, savedHost)
         if (selectedNodeHost.equals(prior.hostname, ignoreCase = true)) {
             selectedNodeHost = savedHost
         }

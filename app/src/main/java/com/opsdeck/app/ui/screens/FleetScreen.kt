@@ -83,11 +83,13 @@ import com.opsdeck.app.ui.components.LocalAppMessenger
 import com.opsdeck.app.ui.components.NodeCard
 import com.opsdeck.app.ui.components.SkeletonListCard
 import com.opsdeck.app.ui.components.shouldShowFirstProbeBanner
+import com.opsdeck.app.ui.components.SshState
 import com.opsdeck.app.ui.components.StatusLevel
 import com.opsdeck.app.ui.components.healthLevel
 import com.opsdeck.app.ui.components.isOnline
 import com.opsdeck.app.ui.components.isUnprobed
 import com.opsdeck.app.ui.components.notify
+import com.opsdeck.app.ui.components.sshState
 import com.opsdeck.app.ui.theme.AppColors
 import com.opsdeck.app.ui.theme.Spacing
 import kotlinx.coroutines.Dispatchers
@@ -526,22 +528,29 @@ fun AddHostDialog(
                     dnsRecordOverride = dnsRecord.trim().takeIf { it.isNotEmpty() },
                     sshAuthMode = authMode.storageKey,
                     notes = notes.trim(),
-                    skipProbe = skipProbe
+                    skipProbe = skipProbe,
+                    isNameTaken = { isNodeNameTaken(it, initialNode?.hostname, existingHostnames) }
                 )
                 // Never let a probe that resolves to a protected built-in node silently replace that node's SSH login
                 val hitsOtherBuiltIn = FleetNodeSupport.isBuiltInNode(detected.hostname) &&
                     initialNode?.hostname?.equals(detected.hostname, ignoreCase = true) != true
-                if (!detected.hostname.equals(inferredKeyHost, ignoreCase = true) && overrideToSave != null && !hitsOtherBuiltIn) {
+                if (!detected.hostname.equals(inferredKeyHost, ignoreCase = true) && !hitsOtherBuiltIn) {
+                    // The check used the login under the first name; from here on only the final name is looked up
                     withContext(Dispatchers.IO) {
-                        check(AppContainer.get(context).securityPreferences.saveHostSshOverride(detected.hostname, overrideToSave)) { SSH_LOGIN_NOT_SAVED }
+                        val prefs = AppContainer.get(context).securityPreferences
+                        check(prefs.saveHostSshOverride(detected.hostname, overrideToSave)) { SSH_LOGIN_NOT_SAVED }
+                        prefs.removeHostSshOverride(inferredKeyHost)
                     }
                 }
-                val ok = detected.status == "online"
+                // "online" also means that a port is open and the login was refused
+                val sshState = detected.sshState()
+                val ok = sshState == SshState.CONNECTED
                 messenger.notify(
                     context,
                     when {
                         skipProbe -> "Saved ${detected.hostname}"
                         ok -> "Added ${detected.hostname} (${detected.architecture}, ${detected.containers.size} containers)"
+                        sshState == SshState.TCP_ONLY -> "Saved, but the SSH login did not work"
                         else -> "Added ${detected.hostname} (offline, checked again on the next refresh)"
                     },
                     if (ok || skipProbe) FeedbackLevel.SUCCESS else FeedbackLevel.WARNING

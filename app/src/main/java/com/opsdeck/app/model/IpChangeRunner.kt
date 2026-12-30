@@ -33,7 +33,9 @@ data class IpChange(
     val fromIp: String,
     val isRequestingCloudIp: Boolean = false,
     val steps: List<MigrationStepResult> = emptyList(),
-    val result: NodeMigrationResult? = null
+    val result: NodeMigrationResult? = null,
+    /** Blank until a cloud provider has given it. */
+    val newIp: String = ""
 ) {
     val isRunning: Boolean get() = result == null
 }
@@ -59,7 +61,7 @@ class IpChangeRunner internal constructor(
 
     fun migrate(node: FleetNode, newIp: String, targetType: IpTargetType, options: IpChangeOptions): Boolean {
         val fromIp = if (targetType == IpTargetType.PUBLIC_IP) node.publicIp else node.tailscaleIp
-        return start(node, IpChange(node.hostname, fromIp)) {
+        return start(node, IpChange(node.hostname, fromIp, newIp = newIp.trim())) {
             // The VPN that runs through this node died with the old IP, and a DNS change is not sent a second time without it
             if (targetType == IpTargetType.PUBLIC_IP && runsVpnThrough(node)) HttpTransport.withoutVpnProxy { migrateNode(node, newIp, targetType, options) }
             else migrateNode(node, newIp, targetType, options)
@@ -70,9 +72,12 @@ class IpChangeRunner internal constructor(
     fun rotate(node: FleetNode, oci: OciRegionAccount?, gcp: GcpCloudAccount?, options: IpChangeOptions): Boolean {
         val pending = AppContainer.get(context).pendingIpRotations
         return rotate(node, options, runsVpnThrough(node)) {
+            // The provider knows the server by its IP, not by a domain
+            val oldIp = node.currentPublicIp().ifBlank { node.publicIp }
+            _state.update { it?.copy(fromIp = oldIp) }
             when {
-                oci != null -> OciIpRotator.rotateEphemeralPublicIp(oci, node.publicIp, pending)
-                gcp != null -> GcpIpRotator.rotateEphemeralPublicIp(gcp, listOf(gcp.instanceName, node.hostname), node.publicIp, pending)
+                oci != null -> OciIpRotator.rotateEphemeralPublicIp(oci, oldIp, pending)
+                gcp != null -> GcpIpRotator.rotateEphemeralPublicIp(gcp, listOf(gcp.instanceName, node.hostname), oldIp, pending)
                 else -> Result.failure(IllegalStateException("No cloud API credentials configured"))
             }
         }
@@ -108,7 +113,7 @@ class IpChangeRunner internal constructor(
         }
         val cloudStep = MigrationStepResult(1, CLOUD_STEP, true, rotated.detail)
         addStep(cloudStep)
-        _state.update { it?.copy(isRequestingCloudIp = false) }
+        _state.update { it?.copy(isRequestingCloudIp = false, newIp = rotated.newPublicIp) }
 
         val result = migrateNode(node, rotated.newPublicIp, IpTargetType.PUBLIC_IP, options, stepOffset = 1)
         val change = "${node.publicIp} -> ${rotated.newPublicIp}"
@@ -162,7 +167,11 @@ class IpChangeRunner internal constructor(
                 )
             }
             if (result.success || result.updatedNode != node) {
-                if (result.updatedNode.publicIp != node.publicIp) AppContainer.get(context).pendingIpRotations.forget(node.publicIp)
+                if (result.updatedNode.publicIp != node.publicIp) {
+                    // The noted IP is that of the server, which a node added by a domain does not hold
+                    val oldIps = setOfNotNull(node.publicIp, _state.value?.fromIp)
+                    oldIps.forEach { AppContainer.get(context).pendingIpRotations.forget(it) }
+                }
                 _changedNodes.emit(result.updatedNode)
             }
             _state.update { it?.copy(isRequestingCloudIp = false, result = result) }
@@ -182,7 +191,7 @@ class IpChangeRunner internal constructor(
         /** With routes by traffic kind any saved server may carry the request, so each of them counts. */
         internal fun vpnRunsThrough(node: FleetNode, settings: VpnSettings, runtime: VpnRuntimeSnapshot): Boolean {
             if (!HttpTransport.isProxyTunnelConnected(runtime)) return false
-            val addresses = listOf(node.publicIp, node.cloudflareDns.record).map { it.trim().lowercase() }.filter { it.isNotEmpty() }
+            val addresses = listOf(node.publicIp, node.knownPublicIp, node.cloudflareDns.record).map { it.trim().lowercase() }.filter { it.isNotEmpty() }
             return settings.profiles.any { profile ->
                 (profile.id == runtime.activeProfileId || settings.usesTrafficRoutes) && (
                     profile.nodeHostname.equals(node.hostname, ignoreCase = true) ||

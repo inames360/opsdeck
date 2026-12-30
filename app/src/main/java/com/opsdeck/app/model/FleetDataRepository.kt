@@ -1,6 +1,7 @@
 package com.opsdeck.app.model
 
 import com.google.gson.Gson
+import com.opsdeck.app.domain.HostStartupCommandPolicy
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 import kotlinx.coroutines.Dispatchers
@@ -32,6 +33,7 @@ object FleetDataRepository {
     private val IPV4_REGEX = Regex("""\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}""")
     private val STRICT_IPV4_REGEX = Regex("""\d+\.\d+\.\d+\.\d+""")
     private val WHITESPACE_REGEX = Regex("\\s+")
+    private val SERVER_NAME_REGEX = Regex("""[A-Za-z0-9]([A-Za-z0-9._-]*[A-Za-z0-9])?""")
 
     fun calculateKpi(nodes: List<FleetNode>?): FleetKpi {
         val safeNodes = nodes.orEmpty()
@@ -96,7 +98,8 @@ object FleetDataRepository {
         dnsRecordOverride: String? = null,
         sshAuthMode: String = HostSshAuthMode.GLOBAL_DEFAULT.storageKey,
         notes: String = "",
-        skipProbe: Boolean = false
+        skipProbe: Boolean = false,
+        isNameTaken: (String) -> Boolean = { false }
     ): FleetNode = withContext(Dispatchers.IO) {
         val cleanHost = hostInput?.trim().orEmpty()
         require(cleanHost.isNotEmpty()) { "Host IP or domain cannot be empty." }
@@ -175,18 +178,20 @@ object FleetDataRepository {
             resolvedIp.startsWith("100.") -> resolvedIp
             else -> ""
         }
-        val resolvedPubIp = if (resolvedIp.startsWith("100.") && explicitTs.isEmpty()) "" else resolvedIp
         val finalRegion = regionOverride?.trim()?.takeIf { it.isNotEmpty() } ?: detectedRegion
         val finalProvider = providerOverride?.trim()?.takeIf { it.isNotEmpty() } ?: "custom"
         val finalRoles = rolesOverride?.map { it.trim() }?.filter { it.isNotEmpty() }?.takeIf { it.isNotEmpty() }
             ?: listOf("custom-vps")
         val finalDnsRecord = dnsRecordOverride?.trim()?.takeIf { it.isNotEmpty() }
             ?: if (!isIpLiteral) cleanHost else ""
+        // The check above says something about the record only when the record is the domain that was looked up
+        val isRecordResolved = resolvedIp != cleanHost && finalDnsRecord.equals(cleanHost, ignoreCase = true)
 
         val baseNode = FleetNode(
             hostname = inferredHostname,
             tailscaleIp = resolvedTsIp,
-            publicIp = resolvedPubIp.ifBlank { resolvedTsIp },
+            // A domain stays the address: the IP behind it can change
+            publicIp = if (isIpLiteral) resolvedIp else cleanHost,
             oraclePrivateIp = "--",
             region = finalRegion,
             architecture = "--",
@@ -211,9 +216,9 @@ object FleetDataRepository {
             containers = emptyList(),
             services = emptyList(),
             cloudflareDns = CloudflareDnsInfo(
-                status = if (finalDnsRecord.isNotEmpty() && resolvedIp != cleanHost) "match" else "unverified",
+                status = if (isRecordResolved) "match" else "unverified",
                 record = finalDnsRecord,
-                dnsIp = resolvedPubIp,
+                dnsIp = if (isRecordResolved) resolvedIp else "",
                 proxied = false
             ),
             status = when {
@@ -226,19 +231,31 @@ object FleetDataRepository {
         )
 
         if (!skipProbe && (portCustomOpen || port2222Open || port22Open)) {
-            refreshNodeTelemetry(baseNode)
+            var serverName = ""
+            val checked = refreshNodeTelemetry(baseNode) { serverName = it }
+            if (customHostname.isNullOrBlank() && isUsableServerName(serverName) && !isNameTaken(serverName)) {
+                checked.copy(hostname = serverName)
+            } else {
+                checked
+            }
         } else {
             baseNode
         }
     }
+
+    /** A name that a server gives itself. "localhost" says nothing about which server it is. */
+    internal fun isUsableServerName(name: String): Boolean =
+        name.length <= 64 && SERVER_NAME_REGEX.matches(name) && !name.substringBefore('.').equals("localhost", ignoreCase = true)
 
     /**
      * Queries live system metrics, Docker containers (including stopped), and active systemd services over SSH.
      * Optimized for 8+ hour continuous operation:
      * - Caps auth.log / secure inspection to the latest 2,000 lines (avoiding multi-hundred-MB full-file scans every 30s)
      * - Batches all 9 systemd service checks into a single `systemctl is-active` invocation (1 D-Bus call instead of 9).
+     *
+     * [onServerName] gets the host name that the server gives itself.
      */
-    suspend fun refreshNodeTelemetry(node: FleetNode): FleetNode = withContext(Dispatchers.IO) {
+    suspend fun refreshNodeTelemetry(node: FleetNode, onServerName: (String) -> Unit = {}): FleetNode = withContext(Dispatchers.IO) {
         try {
             val probeStartedMonoMs = NodeProbeScriptBuilder.monotonicNowMs()
             val warmSnapshot = NodeProbeScriptBuilder.getFreshSnapshot(node.hostname, probeStartedMonoMs)
@@ -314,6 +331,7 @@ object FleetDataRepository {
                 when (parts.firstOrNull()) {
                     "META" -> {
                         if (parts.size >= 7) {
+                            parts.getOrNull(1)?.trim()?.takeIf { it.isNotEmpty() }?.let(onServerName)
                             arch = parts.getOrNull(2)?.trim()?.takeIf { it.isNotEmpty() } ?: arch
                             kernel = parts.getOrNull(3)?.trim()?.takeIf { it.isNotEmpty() } ?: kernel
                             load = NodeTelemetryParser.parseLocaleDouble(parts.getOrNull(4)) ?: load
@@ -569,8 +587,8 @@ object FleetDataRepository {
     suspend fun verifyDnsReadOnly(nodes: List<FleetNode>): List<FleetNode> =
         CloudflareDnsClient.verifyDnsReadOnly(nodes)
 
-    suspend fun verifyAndSyncDns(nodes: List<FleetNode>): List<FleetNode> =
-        CloudflareDnsClient.verifyAndSyncDns(nodes)
+    suspend fun verifyAndSyncDns(nodes: List<FleetNode>, onProblem: (String) -> Unit = {}): List<FleetNode> =
+        CloudflareDnsClient.verifyAndSyncDns(nodes, onProblem)
 
     internal fun parseCloudflareDnsRecordsJson(rawJson: String?): Map<String, String> =
         CloudflareDnsClient.parseDnsRecordsJson(rawJson)
@@ -711,6 +729,7 @@ object FleetDataRepository {
                 }
                 prefs.cachedNodesJson = gson.toJson(existingCached.filter { !it.hostname.equals(cleanHost, ignoreCase = true) })
                 FleetMetricsHistory.removeHost(context, cleanHost)
+                FleetCacheAndHistoryStore.removeBenchmarkHistory(context, cleanHost, persistLock)
             }
             found
         }
@@ -719,6 +738,31 @@ object FleetDataRepository {
             SshConnectionManager.disconnectNode(targetNode, "custom_node_removed")
         }
         return loadSavedNodes(context)
+    }
+
+    /**
+     * What this phone keeps under the name of a node goes to its new name: charts, speed tests, the startup command and
+     * the VPN servers that run on it. Call it before the old name is removed.
+     */
+    fun moveNodeData(context: android.content.Context?, fromHostname: String, toHostname: String) {
+        val oldName = fromHostname.trim()
+        val newName = toHostname.trim()
+        if (context == null || oldName.isEmpty() || newName.isEmpty() || oldName.equals(newName, ignoreCase = true)) return
+        FleetMetricsHistory.renameHost(context, oldName, newName)
+        FleetCacheAndHistoryStore.renameBenchmarkHistory(context, oldName, newName, persistLock)
+        val prefs = com.opsdeck.app.model.AppContainer.get(context).securityPreferences
+        val commands = HostStartupCommandPolicy.decode(prefs.hostStartupCommandsJson)
+        commands[oldName.lowercase()]?.let { command ->
+            val moved = HostStartupCommandPolicy.updateForHost(commands - oldName.lowercase(), newName, command)
+            prefs.hostStartupCommandsJson = HostStartupCommandPolicy.encode(moved)
+        }
+        if (prefs.loadVpnSettings().profiles.any { it.nodeHostname.equals(oldName, ignoreCase = true) }) {
+            prefs.updateVpnSettings { settings ->
+                settings.copy(
+                    profiles = settings.profiles.map { if (it.nodeHostname.equals(oldName, ignoreCase = true)) it.copy(nodeHostname = newName) else it }
+                )
+            }
+        }
     }
 
     fun getBenchmarkHistory(context: android.content.Context?, hostname: String?): List<BenchmarkRecord> =

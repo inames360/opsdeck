@@ -64,6 +64,9 @@ object NodeIpMigrationUseCase {
             )
         }
         recordStep("IP Validation", true, "Validated $newIp (${targetType.label}). Previous: $oldIp")
+        // DNS, VPN servers and the relay map hold the IP, also when the node was added by its domain. Ask before DNS changes.
+        val oldServerIp = if (targetType == IpTargetType.PUBLIC_IP) node.currentPublicIp().ifBlank { oldIp } else oldIp
+        var isOldDomainUpdated = false
 
         // 2. SSH Session Eviction & State Update
         SshConnectionManager.disconnectNode(node, "ip_migration_from_$oldIp")
@@ -113,9 +116,10 @@ object NodeIpMigrationUseCase {
                 recordName = cfRecordName,
                 ipAddress = newIp,
                 proxied = node.cloudflareDns.proxied,
-                previousIp = oldIp
+                previousIp = oldServerIp
             )
             if (upsertRes is CloudflareDnsClient.DnsUpsertResult.Success) {
+                isOldDomainUpdated = cfRecordName.equals(oldIp.trim(), ignoreCase = true)
                 updatedNode = updatedNode.copy(
                     cloudflareDns = updatedNode.cloudflareDns.copy(
                         status = "match",
@@ -148,8 +152,11 @@ object NodeIpMigrationUseCase {
             try {
                 val refreshed = FleetDataRepository.refreshNodeTelemetry(updatedNode)
                 finalNode = refreshed
-                if (refreshed.status.equals("online", ignoreCase = true)) {
+                if (sshDataArrived(updatedNode, refreshed)) {
                     recordStep("Remote Probe & SSH Handshake", true, "SSH connected on $newIp:${refreshed.sshPort}. Ping: ${refreshed.networkSpeed.pingMs} ms")
+                } else if (refreshed.status.equals("online", ignoreCase = true)) {
+                    // "Online" also means that the port is open and the login was refused, as on somebody else's server
+                    recordStep("Remote Probe & SSH Handshake", false, "Saved, but the SSH login did not work on $newIp:${refreshed.sshPort} (${refreshed.networkSpeed.vpnStatus}). Check that this is the right address.")
                 } else {
                     recordStep("Remote Probe & SSH Handshake", false, "Host unprobed or unreachable on new IP $newIp (${refreshed.networkSpeed.vpnStatus})")
                 }
@@ -175,8 +182,10 @@ object NodeIpMigrationUseCase {
             val syncOutcome = syncVpnProfilesForIpMigration(
                 context = context,
                 nodeHostname = node.hostname,
-                oldIp = oldIp,
-                newIp = newIp
+                oldIp = oldServerIp,
+                newIp = newIp,
+                // Servers that use the domain keep it when its record leads to the new IP now
+                oldDomain = oldIp.takeUnless { isOldDomainUpdated }.orEmpty()
             )
             val detail = when {
                 syncOutcome.uriUpdatedCount > 0 && syncOutcome.reconnectedActiveTunnel ->
@@ -186,7 +195,7 @@ object NodeIpMigrationUseCase {
                 syncOutcome.latencyResetCount > 0 ->
                     "Cleared stale latency on ${syncOutcome.latencyResetCount} domain-backed VPN profile(s) for ${node.hostname}."
                 else ->
-                    "No saved VPN profiles dialed $oldIp directly."
+                    "No saved VPN profiles dialed $oldServerIp directly."
             }
             recordStep("VPN Profile & Proxy Sync", true, detail)
         }
@@ -199,7 +208,7 @@ object NodeIpMigrationUseCase {
                 val tsRes = TailscaleAclClient.autoUpdateDerpMapIp(
                     settings = tsSettings,
                     node = node,
-                    oldIp = oldIp,
+                    oldIp = oldServerIp,
                     newIp = newIp
                 )
                 tsRes.onSuccess { msg ->
@@ -241,6 +250,10 @@ object NodeIpMigrationUseCase {
         )
     }
 
+    /** Only an answer over SSH sets a new time; an open port alone does not. */
+    internal fun sshDataArrived(before: FleetNode, after: FleetNode): Boolean =
+        after.status.equals("online", ignoreCase = true) && after.resources.probedAtMs > before.resources.probedAtMs
+
     private fun persistMigratedNode(
         context: Context,
         migratedNode: FleetNode,
@@ -275,7 +288,8 @@ object NodeIpMigrationUseCase {
         context: Context,
         nodeHostname: String,
         oldIp: String,
-        newIp: String
+        newIp: String,
+        oldDomain: String = ""
     ): VpnIpSyncOutcome {
         val cleanOld = oldIp.trim()
         val cleanNew = newIp.trim()
@@ -289,6 +303,7 @@ object NodeIpMigrationUseCase {
         prefs.updateVpnSettings { settings ->
             val nextProfiles = settings.profiles.map { profile ->
                 val replacedUri = replaceHostInProxyUri(profile.vlessUri, cleanOld, cleanNew)
+                    ?: replaceHostInProxyUri(profile.vlessUri, oldDomain, cleanNew)
                 val cdnMatchesOld = profile.cdnAddressOverride.trim().equals(cleanOld, ignoreCase = true)
                 val hostLinked = profile.nodeHostname.equals(nodeHostname, ignoreCase = true)
 

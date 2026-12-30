@@ -64,11 +64,15 @@ class ProductionChaosTest {
     }
 
     @Test
-    fun `probeTraceroute produces non-empty route hops even on restricted ICMP environments`() = runBlocking {
+    fun `probeTraceroute returns real hops or says that nothing answered`() = runBlocking {
         val (hops, notice) = RealNetworkProbeEngine.probeTraceroute("127.0.0.1")
-        assertTrue("Traceroute should return at least 1 hop", hops.isNotEmpty())
-        assertNotNull("First hop should have IP", hops[0].ip)
-        assertTrue("First hop RTT should be non-negative", hops[0].rttMs >= 0)
+        // Without a ping command and with port 443 closed nothing answers, and no hop is made up for it
+        if (hops.isEmpty()) {
+            assertEquals(RealNetworkProbeEngine.NO_ROUTE_ANSWER, notice)
+        } else {
+            assertNotNull("First hop should have IP", hops[0].ip)
+            assertTrue("First hop RTT should be non-negative", hops[0].rttMs >= 0)
+        }
     }
 
     @Test
