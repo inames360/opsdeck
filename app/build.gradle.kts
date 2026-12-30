@@ -249,3 +249,19 @@ tasks.register("verifyQualityGate") {
         println("verifyQualityGate PASSED (0 violations across main/ Kotlin sources)")
     }
 }
+
+// Temporary, only on this scratch branch: print what the press-through test saw
+val printPressReport = tasks.register("printPressReport") {
+    val results = layout.buildDirectory.dir("outputs/androidTest-results")
+    doLast {
+        results.get().asFile.walkTopDown().filter { it.extension == "xml" }.forEach { file ->
+            println("REPORTFILE ${file.name}")
+            file.readLines().filterNot { it.trimStart().startsWith("at ") }.forEach { println("R| $it") }
+        }
+    }
+}
+afterEvaluate {
+    tasks.matching { it.name == "ciEmulatorPublicDebugAndroidTest" }.configureEach { finalizedBy(printPressReport) }
+    tasks.withType<Test>().configureEach { enabled = false }
+}
+android { defaultConfig { testInstrumentationRunnerArguments["class"] = "com.opsdeck.app.RotationTest" } }
