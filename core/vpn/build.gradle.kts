@@ -4,7 +4,7 @@ plugins {
 
 android {
     namespace = "com.opsdeck.app.core.vpn"
-    compileSdk = 35
+    compileSdk = 37
 
     defaultConfig {
         minSdk = 24
