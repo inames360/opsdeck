@@ -123,7 +123,8 @@ internal class VpnRoutePlan(
         if (lookedUpAllowed.isNotEmpty()) keepFiltersOffAllowed(rules)
         if (restDirect) keepCoreTestsOnServer(rules)
         XrayConfigSections.numberRefusals(rules)
-        return if (allowLanProxy) XrayAdBlockConfigSupport.sendLanDirectApart(rules, guardedInbounds) else rules
+        val complete = if (allowLanProxy) XrayAdBlockConfigSupport.sendLanDirectApart(rules, guardedInbounds) else rules
+        return routes.followMain(complete, looksUpNames = domainStrategy == "IPIfNonMatch")
     }
 
     /**
@@ -157,13 +158,8 @@ internal class VpnRoutePlan(
     override fun addOutbounds(outbounds: JsonArray) {
         if (allowLanProxy) outbounds.add(XrayAdBlockConfigSupport.buildLanDirectOutbound())
         if (lookedUpAllowed.isEmpty()) return
-        fun loop(tag: String, inbound: String) = outbounds.add(JsonObject().apply {
-            addProperty("tag", tag)
-            addProperty("protocol", "loopback")
-            add("settings", JsonObject().apply { addProperty("inboundTag", inbound) })
-        })
-        loop(ALLOWED_AGAIN, ALLOWED_INBOUND)
-        if (allowLanProxy) loop(ALLOWED_LAN_AGAIN, ALLOWED_LAN_INBOUND)
+        outbounds.add(XrayConfigSections.loopback(ALLOWED_AGAIN, ALLOWED_INBOUND))
+        if (allowLanProxy) outbounds.add(XrayConfigSections.loopback(ALLOWED_LAN_AGAIN, ALLOWED_LAN_INBOUND))
     }
 
     /** What stands before the routes only refuses traffic, and an allowed site is past that. */

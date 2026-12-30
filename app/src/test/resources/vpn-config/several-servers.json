@@ -1,0 +1,473 @@
+{
+  "log": {
+    "loglevel": "error",
+    "access": "none"
+  },
+  "stats": {},
+  "policy": {
+    "system": {
+      "statsOutboundUplink": true,
+      "statsOutboundDownlink": true
+    },
+    "levels": {
+      "8": {
+        "connIdle": 1800,
+        "handshake": 10,
+        "uplinkOnly": 2,
+        "downlinkOnly": 5,
+        "bufferSize": 512
+      }
+    }
+  },
+  "dns": {
+    "hosts": {
+      "full:use-application-dns.net": "0.0.0.0",
+      "geosite:category-ads-all": "0.0.0.0",
+      "domain:ads.example.com": "0.0.0.0",
+      "domain:track.example.com": "0.0.0.0",
+      "regexp:^ad[0-9]+\\.example\\.com$": "0.0.0.0"
+    },
+    "servers": [
+      {
+        "address": "223.5.5.5",
+        "domains": [
+          "full:edge.example.net"
+        ],
+        "skipFallback": true
+      },
+      {
+        "address": "1.0.0.1",
+        "domains": [
+          "full:edge.example.net"
+        ],
+        "skipFallback": true
+      },
+      {
+        "address": "1.1.1.1",
+        "domains": [
+          "domain:awstrack.me",
+          "domain:pstmrk.it",
+          "domain:klclick.com",
+          "domain:klclick1.com",
+          "domain:klclick2.com",
+          "domain:klclick3.com",
+          "domain:hubspotlinks.com",
+          "domain:mlsend.com",
+          "domain:acemlnb.com",
+          "domain:rs6.net",
+          "domain:e.customeriomail.com",
+          "domain:intercom-clicks.com",
+          "domain:click.icptrack.com",
+          "domain:click.uber.com",
+          "domain:clicks.eventbrite.com",
+          "domain:click.mailing.ticketmaster.com",
+          "domain:click.mail.hotels.com",
+          "domain:click.crm.ba.com",
+          "domain:click.mkt.grab.com",
+          "domain:clicks.deliveroo.co.uk",
+          "domain:click.e.zoom.us",
+          "domain:click.mail.salesforce.com",
+          "domain:click.email.microsoftemail.com",
+          "domain:click.em.blizzard.com",
+          "domain:click.ccg.nintendo.com",
+          "domain:click.nvgaming.nvidia.com",
+          "domain:email.mg1.substack.com",
+          "domain:link.sbstck.com",
+          "domain:links.email.crunchbase.com",
+          "domain:link.axios.com",
+          "domain:link.theatlantic.com",
+          "domain:click.e.bbcmail.co.uk",
+          "domain:click.email.bbc.com",
+          "domain:clicks.monzo.com",
+          "domain:clicks.natwest.com",
+          "domain:clicks.rbs.co.uk",
+          "domain:link.lloydsbank.com",
+          "domain:link.halifax.co.uk",
+          "domain:link.bankofscotland.co.uk",
+          "domain:r.openai.com",
+          "domain:links.emails.international.lloydsbank.com",
+          "domain:email.alerts.deutsche-bank.de",
+          "domain:sdkapi.sms.mob.com",
+          "domain:id6.me",
+          "domain:config.cmpassport.com",
+          "domain:auth.wosms.cn",
+          "domain:enrichgw.10010.com",
+          "domain:opencloud.wostore.cn"
+        ],
+        "skipFallback": true,
+        "timeoutMs": 2000
+      },
+      {
+        "address": "76.76.2.2",
+        "timeoutMs": 2000
+      },
+      {
+        "address": "76.76.10.2",
+        "timeoutMs": 2000
+      },
+      "tcp://1.1.1.1"
+    ],
+    "queryStrategy": "UseIPv4",
+    "tag": "dns-internal"
+  },
+  "inbounds": [
+    {
+      "tag": "tun-in",
+      "port": 0,
+      "protocol": "tun",
+      "settings": {
+        "name": "xray0",
+        "mtu": 1400,
+        "userLevel": 8
+      },
+      "sniffing": {
+        "enabled": true,
+        "destOverride": [
+          "http",
+          "tls",
+          "quic"
+        ],
+        "routeOnly": false
+      }
+    },
+    {
+      "tag": "http-in",
+      "port": 20809,
+      "listen": "127.0.0.1",
+      "protocol": "http",
+      "settings": {
+        "accounts": [
+          {
+            "user": "app",
+            "pass": "not-a-password"
+          },
+          {
+            "user": "app-ssh",
+            "pass": "not-a-password"
+          },
+          {
+            "user": "route-s-a67a1125",
+            "pass": "not-a-password"
+          },
+          {
+            "user": "route-s-3acd270b",
+            "pass": "not-a-password"
+          },
+          {
+            "user": "route-proxy",
+            "pass": "not-a-password"
+          },
+          {
+            "user": "route-control",
+            "pass": "not-a-password"
+          }
+        ]
+      },
+      "sniffing": {
+        "enabled": true,
+        "destOverride": [
+          "http",
+          "tls",
+          "quic"
+        ]
+      }
+    }
+  ],
+  "outbounds": [
+    {
+      "tag": "unnamed-again",
+      "protocol": "loopback",
+      "settings": {
+        "inboundTag": "unnamed-in"
+      }
+    },
+    {
+      "tag": "proxy",
+      "protocol": "vless",
+      "settings": {
+        "address": "198.51.100.10",
+        "port": 443,
+        "id": "11111111-2222-3333-4444-555555555555",
+        "encryption": "none",
+        "flow": "xtls-rprx-vision"
+      },
+      "streamSettings": {
+        "network": "raw",
+        "security": "reality",
+        "realitySettings": {
+          "serverName": "www.example.org",
+          "fingerprint": "chrome",
+          "publicKey": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "shortId": "0123abcd",
+          "spiderX": ""
+        },
+        "sockopt": {
+          "tcpKeepAliveIdle": 240,
+          "tcpUserTimeout": 20000
+        }
+      }
+    },
+    {
+      "tag": "direct",
+      "protocol": "freedom",
+      "streamSettings": {
+        "sockopt": {
+          "tcpKeepAliveIdle": -1,
+          "tcpUserTimeout": 20000,
+          "domainStrategy": "UseIPv4"
+        }
+      }
+    },
+    {
+      "tag": "block",
+      "protocol": "freedom",
+      "settings": {
+        "firewall": [
+          {
+            "action": "block",
+            "delay": 0,
+            "logLevel": "none"
+          }
+        ]
+      }
+    },
+    {
+      "tag": "dns-out",
+      "protocol": "dns"
+    },
+    {
+      "tag": "route-s-a67a1125",
+      "protocol": "vless",
+      "settings": {
+        "address": "edge.example.net",
+        "port": 443,
+        "id": "11111111-2222-3333-4444-555555555555",
+        "encryption": "none"
+      },
+      "streamSettings": {
+        "network": "ws",
+        "security": "tls",
+        "tlsSettings": {
+          "serverName": "edge.example.net",
+          "fingerprint": "chrome"
+        },
+        "wsSettings": {
+          "path": "/ws",
+          "host": "edge.example.net"
+        },
+        "sockopt": {
+          "tcpKeepAliveIdle": 240,
+          "tcpUserTimeout": 20000
+        }
+      }
+    },
+    {
+      "tag": "route-s-3acd270b",
+      "protocol": "trojan",
+      "settings": {
+        "address": "198.51.100.20",
+        "port": 443,
+        "password": "not-a-password"
+      },
+      "streamSettings": {
+        "network": "raw",
+        "security": "tls",
+        "tlsSettings": {
+          "serverName": "t.example.net",
+          "fingerprint": "chrome"
+        },
+        "sockopt": {
+          "tcpKeepAliveIdle": 240,
+          "tcpUserTimeout": 20000
+        }
+      }
+    }
+  ],
+  "api": {
+    "tag": "api",
+    "services": [
+      "RoutingService"
+    ]
+  },
+  "routing": {
+    "domainStrategy": "AsIs",
+    "rules": [
+      {
+        "type": "field",
+        "inboundTag": [
+          "unnamed-in"
+        ],
+        "balancerTag": "route-main"
+      },
+      {
+        "type": "field",
+        "inboundTag": [
+          "tun-in"
+        ],
+        "port": "53",
+        "outboundTag": "dns-out"
+      },
+      {
+        "type": "field",
+        "inboundTag": [
+          "http-in"
+        ],
+        "user": [
+          "route-control"
+        ],
+        "outboundTag": "api"
+      },
+      {
+        "type": "field",
+        "inboundTag": [
+          "http-in"
+        ],
+        "user": [
+          "route-s-a67a1125"
+        ],
+        "outboundTag": "route-s-a67a1125"
+      },
+      {
+        "type": "field",
+        "inboundTag": [
+          "http-in"
+        ],
+        "user": [
+          "route-s-3acd270b"
+        ],
+        "outboundTag": "route-s-3acd270b"
+      },
+      {
+        "type": "field",
+        "inboundTag": [
+          "http-in"
+        ],
+        "user": [
+          "route-proxy"
+        ],
+        "outboundTag": "proxy"
+      },
+      {
+        "type": "field",
+        "inboundTag": [
+          "dns-internal"
+        ],
+        "ip": [
+          "223.5.5.5",
+          "223.6.6.6",
+          "1.0.0.1"
+        ],
+        "outboundTag": "direct"
+      },
+      {
+        "type": "field",
+        "inboundTag": [
+          "dns-internal"
+        ],
+        "domain": [
+          "full:dns.alidns.com"
+        ],
+        "outboundTag": "direct"
+      },
+      {
+        "type": "field",
+        "inboundTag": [
+          "dns-internal"
+        ],
+        "balancerTag": "route-main"
+      },
+      {
+        "type": "field",
+        "domain": [
+          "domain:awstrack.me",
+          "domain:pstmrk.it",
+          "domain:klclick.com",
+          "domain:klclick1.com",
+          "domain:klclick2.com",
+          "domain:klclick3.com",
+          "domain:hubspotlinks.com",
+          "domain:mlsend.com",
+          "domain:acemlnb.com",
+          "domain:rs6.net",
+          "domain:e.customeriomail.com",
+          "domain:intercom-clicks.com",
+          "domain:click.icptrack.com",
+          "domain:click.uber.com",
+          "domain:clicks.eventbrite.com",
+          "domain:click.mailing.ticketmaster.com",
+          "domain:click.mail.hotels.com",
+          "domain:click.crm.ba.com",
+          "domain:click.mkt.grab.com",
+          "domain:clicks.deliveroo.co.uk",
+          "domain:click.e.zoom.us",
+          "domain:click.mail.salesforce.com",
+          "domain:click.email.microsoftemail.com",
+          "domain:click.em.blizzard.com",
+          "domain:click.ccg.nintendo.com",
+          "domain:click.nvgaming.nvidia.com",
+          "domain:email.mg1.substack.com",
+          "domain:link.sbstck.com",
+          "domain:links.email.crunchbase.com",
+          "domain:link.axios.com",
+          "domain:link.theatlantic.com",
+          "domain:click.e.bbcmail.co.uk",
+          "domain:click.email.bbc.com",
+          "domain:clicks.monzo.com",
+          "domain:clicks.natwest.com",
+          "domain:clicks.rbs.co.uk",
+          "domain:link.lloydsbank.com",
+          "domain:link.halifax.co.uk",
+          "domain:link.bankofscotland.co.uk",
+          "domain:r.openai.com",
+          "domain:links.emails.international.lloydsbank.com",
+          "domain:email.alerts.deutsche-bank.de",
+          "domain:sdkapi.sms.mob.com",
+          "domain:id6.me",
+          "domain:config.cmpassport.com",
+          "domain:auth.wosms.cn",
+          "domain:enrichgw.10010.com",
+          "domain:opencloud.wostore.cn"
+        ],
+        "balancerTag": "route-main"
+      },
+      {
+        "type": "field",
+        "domain": [
+          "geosite:category-ads-all",
+          "domain:ads.example.com",
+          "domain:track.example.com",
+          "regexp:^ad[0-9]+\\.example\\.com$"
+        ],
+        "outboundTag": "block"
+      },
+      {
+        "type": "field",
+        "ip": [
+          "76.76.2.2",
+          "76.76.10.2"
+        ],
+        "port": "853",
+        "outboundTag": "block"
+      },
+      {
+        "type": "field",
+        "port": "443",
+        "network": "udp",
+        "outboundTag": "block"
+      },
+      {
+        "type": "field",
+        "network": "tcp,udp",
+        "balancerTag": "route-main"
+      }
+    ],
+    "balancers": [
+      {
+        "tag": "route-main",
+        "selector": [
+          "proxy"
+        ]
+      }
+    ]
+  }
+}

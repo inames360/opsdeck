@@ -38,7 +38,8 @@ internal object VpnCoreLaunchSupport {
         lanPorts: VpnServiceRuntimeSupport.LanProxyPorts = VpnServiceRuntimeSupport.LanProxyPorts(),
         localSocksPort: Int = 0,
         blockedSitesLogPath: String? = null,
-        trafficRoutes: List<TrafficRouteRule> = emptyList()
+        trafficRoutes: List<TrafficRouteRule> = emptyList(),
+        standby: List<RouteServer> = emptyList()
     ): String {
         val usesAdBlock = isAdBlockOnly || adBlockOn
         val hasGeositeAds = usesAdBlock && hasGeositeDat && adBlock.includeGeositeAds
@@ -80,6 +81,7 @@ internal object VpnCoreLaunchSupport {
                     restDirect = settings.sendsRestDirect,
                     routeProbeUrl = settings.probeTestUrl.ifBlank { XrayConfigBuilder.DEFAULT_ROUTE_PROBE_URL }
                 ),
+                standby = standby,
                 lowPowerMode = settings.lowPowerBatteryMode,
                 blockedSitesLogPath = blockedSitesLogPath
             )

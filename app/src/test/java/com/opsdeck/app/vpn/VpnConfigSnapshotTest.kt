@@ -34,12 +34,13 @@ class VpnConfigSnapshotTest {
         isProxyOnly: Boolean = false,
         profile: VpnProfile = VpnProfile(id = "p", name = "P", vlessUri = uri),
         lanPorts: VpnServiceRuntimeSupport.LanProxyPorts = VpnServiceRuntimeSupport.LanProxyPorts(),
-        routes: List<TrafficRouteRule> = emptyList()
+        routes: List<TrafficRouteRule> = emptyList(),
+        standby: List<RouteServer> = emptyList()
     ) = VpnCoreLaunchSupport.buildCoreConfigJson(
         isAdBlockOnly = isAdBlockOnly, isProxyOnly = isProxyOnly, profile = profile, settings = settings, routingMode = mode,
         adBlockOn = adBlockOn, hasGeositeDat = true, adBlock = if (adBlockOn || isAdBlockOnly) lists else noAds,
         localProxy = OpsDeckVpnService.LocalHttpProxyEndpoint(20809, "app", "not-a-password", "app-ssh"),
-        lanPorts = lanPorts, localSocksPort = 20808, trafficRoutes = routes
+        lanPorts = lanPorts, localSocksPort = 20808, trafficRoutes = routes, standby = standby
     )
 
     private val byKind = listOf(
@@ -47,6 +48,9 @@ class VpnConfigSnapshotTest {
         TrafficRouteRule(TrafficKind.HONG_KONG, RouteExit.Servers(listOf(RouteServer(reality, isMain = true)), mayGoDirect = true)),
         TrafficRouteRule(TrafficKind.CHINA, RouteExit.Direct, sites = listOf("cn.example.com"))
     )
+
+    /** Loaded next to the main server, to move to while the core runs. */
+    private val backups = listOf(RouteServer(webSocket), RouteServer(trojan))
 
     private val cases: Map<String, () -> String> = mapOf(
         "all-through-the-server" to { config() },
@@ -63,7 +67,13 @@ class VpnConfigSnapshotTest {
         },
         "different-routes" to { config(routes = byKind, adBlockOn = true, settings = VpnSettings(trafficRoutesEnabled = true)) },
         "only-the-routes-use-servers" to { config(routes = byKind, settings = VpnSettings(trafficRoutesEnabled = true, restDirect = true)) },
-        "trojan" to { config(uri = trojan) }
+        "trojan" to { config(uri = trojan) },
+        "several-servers" to { config(standby = backups, adBlockOn = true) },
+        "several-servers-and-china-direct" to { config(standby = backups, mode = VpnRoutingMode.BYPASS_LAN_AND_CN) },
+        "several-servers-and-different-routes" to { config(standby = backups, routes = byKind, settings = VpnSettings(trafficRoutesEnabled = true)) },
+        "several-servers-and-only-the-routes" to {
+            config(standby = backups, routes = byKind.drop(1) + TrafficRouteRule(TrafficKind.AI, RouteExit.MainServer), settings = VpnSettings(trafficRoutesEnabled = true, restDirect = true))
+        }
     )
 
     @Test

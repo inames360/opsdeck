@@ -33,6 +33,13 @@ internal object XrayConfigSections {
         addProperty("outboundTag", outboundTag)
     }
 
+    /** Sends traffic through the rules once more, where it comes from [inbound]. */
+    fun loopback(tag: String, inbound: String): JsonObject = JsonObject().apply {
+        addProperty("tag", tag)
+        addProperty("protocol", "loopback")
+        add("settings", JsonObject().apply { addProperty("inboundTag", inbound) })
+    }
+
     /** Marks rules that refuse traffic for another reason than ads. The core names them in its log. */
     const val REFUSED = "refused"
 

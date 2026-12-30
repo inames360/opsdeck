@@ -7,6 +7,11 @@ data class XrayConfigRequest(
     val adBlock: AdBlockInput = AdBlockInput(),
     val tunnel: TunnelInput = TunnelInput(),
     val routing: RoutingInput = RoutingInput(),
+    /**
+     * Servers that can take over from [server] while the core runs. They only count when the app can reach the core, so
+     * [TunnelInput.localUser] has to be set. With none the configuration is the one for a single server.
+     */
+    val standby: List<RouteServer> = emptyList(),
     val lowPowerMode: Boolean = true,
     /** The core writes the refused connections here, or nowhere. */
     val blockedSitesLogPath: String? = null
