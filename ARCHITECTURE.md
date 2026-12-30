@@ -1,4 +1,4 @@
-# OpsDeck — Architecture (`1.1.0-rc.14`)
+# OpsDeck — Architecture (`1.1.0-rc.15`)
 
 OpsDeck (`com.opsdeck.app`) is a native Android fleet control, NOC telemetry, SSH/SFTP administration, Cloud Re-IP, and Xray-core (`libv2ray.aar`) VPN application organized cleanly into UI, domain/use-case, and transport/storage layers.
 
