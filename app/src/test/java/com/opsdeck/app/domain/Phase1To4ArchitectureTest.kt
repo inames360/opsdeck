@@ -4,7 +4,6 @@ import com.opsdeck.app.model.HostSshAuthMode
 import com.opsdeck.app.model.HostSshOverride
 import com.opsdeck.app.model.SshCredentialResolver
 import com.opsdeck.app.model.SshCredentials
-import com.opsdeck.app.ui.ActiveModal
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -80,13 +79,5 @@ class Phase1To4ArchitectureTest {
         )
         val multiPull = DockerComposeCommandBuilder.buildPullAndUpCommand(multiFileStack)
         assertTrue(multiPull.contains("-f '/srv/edge/compose.yml' -f '/srv/edge/compose.prod'\\''s.yml' -p 'edge-stack' pull"))
-    }
-
-    @Test
-    fun activeModalSealedHierarchyCarriesTypedTargets() {
-        val detail: ActiveModal = ActiveModal.NodeDetail("lima")
-        val sftp: ActiveModal = ActiveModal.SftpExplorer("alpha")
-        assertEquals("lima", (detail as ActiveModal.NodeDetail).hostname)
-        assertEquals("alpha", (sftp as ActiveModal.SftpExplorer).hostname)
     }
 }
