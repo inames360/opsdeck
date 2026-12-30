@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.opsdeck.app.model.AppContainer
+import com.opsdeck.app.model.DefaultNetworkProbeGateway
 import com.opsdeck.app.model.DispatcherProvider
 import com.opsdeck.app.model.FleetInventoryStore
 import com.opsdeck.app.model.FleetNode
@@ -71,7 +72,7 @@ class Pre16Phase3DiAndGatewaysTest {
                 override fun loadNodes(context: Context): List<FleetNode> = listOf(testNode)
                 override fun saveCache(context: Context, nodes: List<FleetNode>) {}
             },
-            networkProbeGateway = object : NetworkProbeGateway {
+            networkProbeGateway = object : NetworkProbeGateway by DefaultNetworkProbeGateway {
                 override suspend fun probeTcpHandshake(host: String, port: Int, timeoutMs: Int): Triple<Boolean, Long, String> {
                     probedEndpoints.add(host to port)
                     return if (host == "203.0.113.10") Triple(true, 19L, "ok") else Triple(false, -1L, "timeout")

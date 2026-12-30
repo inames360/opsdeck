@@ -29,10 +29,8 @@
     <ID>LongMethod:MainScreen.kt:@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class) @Composable fun MainScreen</ID>
     <ID>LongMethod:MetricsScreen.kt:@Composable fun MetricsScreen</ID>
     <ID>LongMethod:MigrateIpDialog.kt:@Composable fun MigrateIpDialog</ID>
-    <ID>LongMethod:NetworkDiagnosticsSheet.kt:@Composable fun NetworkDiagnosticsSheet</ID>
     <ID>LongMethod:NocConsoleDialog.kt:@Composable fun NocConsoleDialog</ID>
     <ID>LongMethod:NocConsoleDialog.kt:@Composable private fun NocNodeRowCard</ID>
-    <ID>LongMethod:NodeDetailSheet.kt:@OptIn(ExperimentalMaterial3Api::class) @Composable fun NodeDetailSheet</ID>
     <ID>LongMethod:NodeIpMigrationUseCase.kt:NodeIpMigrationUseCase$suspend fun execute: NodeMigrationResult</ID>
     <ID>LongMethod:OpsDeckVpnService.kt:OpsDeckVpnService$private suspend fun startTunnel: Unit</ID>
     <ID>LongMethod:QuickMaintenanceScreen.kt:@Composable fun QuickMaintenanceScreen</ID>

@@ -60,14 +60,24 @@ internal object DefaultSftpGateway : SftpGateway {
         SftpClient.deletePathResult(node, remotePath, isDirectory, context)
 }
 
-/** Interface boundary for "does the SSH port answer?" (backed by [RealNetworkProbeEngine]). */
+/** Interface boundary for "does this port answer?" (backed by [RealNetworkProbeEngine]). */
 interface NetworkProbeGateway {
+    /** The SSH port, also through the VPN when it does not answer directly. */
     suspend fun probeTcpHandshake(host: String, port: Int, timeoutMs: Int): Triple<Boolean, Long, String>
+
+    /** Any port, only directly. */
+    suspend fun probePort(ip: String, port: Int, timeoutMs: Int): Triple<Boolean, Long, String>
+
+    /** The address of [host], or [host] itself when DNS does not know it. */
+    suspend fun resolveDns(host: String): String
 }
 
 internal object DefaultNetworkProbeGateway : NetworkProbeGateway {
     override suspend fun probeTcpHandshake(host: String, port: Int, timeoutMs: Int): Triple<Boolean, Long, String> =
         RealNetworkProbeEngine.probeSshPort(host, port, timeoutMs)
+    override suspend fun probePort(ip: String, port: Int, timeoutMs: Int): Triple<Boolean, Long, String> =
+        RealNetworkProbeEngine.probeTcpHandshake(ip, port, timeoutMs)
+    override suspend fun resolveDns(host: String): String = RealNetworkProbeEngine.resolveDns(host)
 }
 
 /** Interface boundary for WorkManager scheduling (backed by [FleetWorkScheduler]). */

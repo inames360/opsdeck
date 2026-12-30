@@ -2,24 +2,41 @@ package com.opsdeck.app.ui.components
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.opsdeck.app.model.FleetNode
+import com.opsdeck.app.model.NodeResources
+import com.opsdeck.app.model.NodeTelemetryParser
+import com.opsdeck.app.model.OciCloudInfo
+import com.opsdeck.app.model.ParsedUfwRule
 import com.opsdeck.app.model.SshConnectionManager
 import com.opsdeck.app.ui.theme.AppColors
+import com.opsdeck.app.ui.theme.AppTextStyles
 import com.opsdeck.app.ui.theme.Spacing
 import java.util.Locale
 import kotlinx.coroutines.delay
@@ -151,5 +168,137 @@ private fun NodeLoadRow(label: String, fraction: Float?, level: StatusLevel, det
             )
         }
         UsageBar(fraction = fraction ?: 0f, level = if (fraction == null) StatusLevel.UNKNOWN else level)
+    }
+}
+
+/** What the Oracle Cloud says about this server. */
+@Composable
+internal fun NodeOracleCloudCard(info: OciCloudInfo) {
+    AppCard {
+        SectionHeader(
+            title = "Oracle Cloud",
+            subtitle = if (info.freeTier) "Always Free Tier · ${info.shape}" else info.shape.ifBlank { "OCI Cloud VM" }
+        )
+        Spacer(Modifier.height(Spacing.sm))
+        OracleCloudFact("Zone", info.availabilityDomain.ifBlank { "OCI AD" }, AppColors.textPrimary)
+        if (info.bandwidthGbps > 0) {
+            Spacer(Modifier.height(4.dp))
+            OracleCloudFact("Bandwidth", "${info.bandwidthGbps} Gbps", AppColors.accent)
+        }
+    }
+}
+
+@Composable
+private fun OracleCloudFact(label: String, value: String, valueColor: Color) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(text = label, style = MaterialTheme.typography.bodySmall, color = AppColors.textSecondary)
+        Text(text = value, style = AppTextStyles.mono, color = valueColor)
+    }
+}
+
+/** So many firewall rules show before "Show all". */
+private const val FIRST_FIREWALL_RULES = 6
+
+/** The rules of ufw. Shows nothing for a node without them. */
+@Composable
+internal fun NodeFirewallCard(hostname: String, res: NodeResources) {
+    val isActive = res.ufwStatus.equals("Active", ignoreCase = true)
+    if (res.ufwRules.isEmpty() && !isActive) return
+    val rules = remember(res.ufwRules) { NodeTelemetryParser.parseUfwRulesForDisplay(res.ufwRules) }
+    var isShowingAll by remember(hostname) { mutableStateOf(false) }
+    val visibleRules = if (isShowingAll) rules else rules.take(FIRST_FIREWALL_RULES)
+
+    AppCard(contentPadding = PaddingValues(vertical = Spacing.sm)) {
+        SectionHeader(
+            title = "Firewall",
+            subtitle = "UFW · ${rules.size} rule${if (rules.size == 1) "" else "s"}",
+            modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.xs),
+            action = { StatusChip(text = res.ufwStatus, level = if (isActive) StatusLevel.OK else StatusLevel.WARNING) }
+        )
+        if (visibleRules.isEmpty()) {
+            Text(
+                text = "On, without rules for single ports.",
+                style = MaterialTheme.typography.bodySmall,
+                color = AppColors.textSecondary,
+                modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm)
+            )
+        } else {
+            visibleRules.forEachIndexed { index, rule ->
+                FirewallRuleRow(rule)
+                if (index < visibleRules.lastIndex) {
+                    HorizontalDivider(
+                        modifier = Modifier.padding(start = 48.dp),
+                        color = AppColors.outline.copy(alpha = 0.55f)
+                    )
+                }
+            }
+            if (rules.size > FIRST_FIREWALL_RULES) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = Spacing.md),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    TextButton(onClick = { isShowingAll = !isShowingAll }) {
+                        Text(if (isShowingAll) "Show less" else "Show all ${rules.size} rules")
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FirewallRuleRow(rule: ParsedUfwRule) {
+    val level = when (rule.action) {
+        "ALLOW" -> StatusLevel.OK
+        "DENY", "REJECT" -> StatusLevel.CRITICAL
+        "LIMIT" -> StatusLevel.WARNING
+        else -> StatusLevel.UNKNOWN
+    }
+    val shieldTint = when (level) {
+        StatusLevel.OK -> AppColors.success
+        StatusLevel.CRITICAL -> AppColors.danger
+        StatusLevel.WARNING -> AppColors.warning
+        StatusLevel.UNKNOWN -> AppColors.textSecondary
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = Spacing.lg, vertical = Spacing.sm),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = Icons.Default.Shield,
+            contentDescription = null,
+            tint = shieldTint,
+            modifier = Modifier.size(18.dp)
+        )
+        Spacer(Modifier.width(Spacing.md))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = if (rule.serviceHint.isNotBlank()) "${rule.target} · ${rule.serviceHint}" else rule.target,
+                style = MaterialTheme.typography.bodyMedium,
+                color = AppColors.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = buildString {
+                    append("From ${rule.source}")
+                    if (rule.direction.isNotBlank()) append(" (${rule.direction})")
+                    if (rule.ipVersionLabel.isNotBlank()) append(" · ${rule.ipVersionLabel}")
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = AppColors.textSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Spacer(Modifier.width(Spacing.sm))
+        StatusChip(text = rule.action, level = level)
     }
 }

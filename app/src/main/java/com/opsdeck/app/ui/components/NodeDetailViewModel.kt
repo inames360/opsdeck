@@ -10,6 +10,7 @@ import com.opsdeck.app.model.AppContainer
 import com.opsdeck.app.model.FleetMetricsHistory
 import com.opsdeck.app.model.FleetNode
 import com.opsdeck.app.model.RestartCheck
+import com.opsdeck.app.model.SshConnectionManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -51,6 +52,14 @@ class NodeDetailViewModel(
         composeStates.getOrPut(hostname.lowercase()) { DockerComposeState(container.sshSession, viewModelScope, appContext) }
 
     fun isCustomHost(hostname: String): Boolean = !container.nodeTelemetryGateway.isBuiltInNode(hostname)
+
+    /** Also true for a change that has ended while its result was not seen yet. */
+    fun isChangingIp(hostname: String): Boolean = container.ipChanges.state.value?.hostname.equals(hostname, ignoreCase = true)
+
+    /** Changes each time [sshStatus] may have a new answer. */
+    val sshStateRevision: StateFlow<Long> get() = container.sshSession.stateRevision
+
+    fun sshStatus(node: FleetNode): SshConnectionManager.ServerStatus? = container.sshSession.connectionStatus(node)
 
     fun refreshNode(
         node: FleetNode,
