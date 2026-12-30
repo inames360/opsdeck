@@ -3,7 +3,6 @@ package com.opsdeck.app.ui
 import android.content.Context
 import com.opsdeck.app.model.AppContainer
 import com.opsdeck.app.model.FleetAlert
-import com.opsdeck.app.model.FleetMetricsHistory
 import com.opsdeck.app.model.FleetNode
 import com.opsdeck.app.model.SshResult
 import com.opsdeck.app.ops.QuickFix
@@ -50,7 +49,7 @@ internal object IncidentQuickFixRunner {
                 val refreshed = checkAgain()
                 // An alert can also come from the history, which would still end with the full memory
                 if (refreshed.resources.probedAtMs > target.resources.probedAtMs) {
-                    withContext(Dispatchers.IO) { FleetMetricsHistory.record(context, listOf(refreshed)) }
+                    withContext(Dispatchers.IO) { gateways.fleetStore.recordCheck(refreshed) }
                 }
                 if (!answer.isSuccess) "${fix.label} on $name: ${answer.asText()}"
                 else "${ServerTask.CLEAR_CACHE.doneText(name)}. Free RAM: ${refreshed.resources.memoryAvailableMb} MB"
@@ -64,7 +63,7 @@ internal object IncidentQuickFixRunner {
                     "Reboot failed on $name: ${answer.asText()}"
                 } else {
                     gateways.sshSession.disconnectNode(target, "quickfix_reboot")
-                    gateways.fleetStore.updateNode(name) { it.copy(status = "offline", resources = it.resources.copy(rebootRequired = false)) }
+                    gateways.fleetStore.updateNode(target) { it.copy(status = "offline", resources = it.resources.copy(rebootRequired = false)) }
                     "${ServerTask.REBOOT.doneText(name)}."
                 }
             }

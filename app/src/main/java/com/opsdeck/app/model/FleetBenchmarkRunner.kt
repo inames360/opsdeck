@@ -68,10 +68,13 @@ object FleetBenchmarkRunner {
                                 }
                             }
 
+                            val store = AppContainer.get(context).fleetStore
                             if (pingMsRes > 0) {
-                                AppContainer.get(context).fleetStore.updateNode(node.hostname) { it.copy(networkSpeed = it.networkSpeed.copy(pingMs = pingMsRes)) }
+                                store.updateNode(node) { it.copy(networkSpeed = it.networkSpeed.copy(pingMs = pingMsRes)) }
                             }
 
+                            // A test takes a while. Meanwhile the node can have got another name, or be gone
+                            val name = store.currentName(node) ?: return@withPermit
                             if (benchResult.appToServerMbps != null || benchResult.serverToAppMbps != null) {
                                 val record = BenchmarkRecord(
                                     timestamp = System.currentTimeMillis(),
@@ -81,9 +84,9 @@ object FleetBenchmarkRunner {
                                     hopCount = node.networkSpeed.hopCount.takeIf { it > 0 } ?: -1,
                                     city = cityIsp
                                 )
-                                FleetDataRepository.saveBenchmarkRecord(context, node.hostname, record)
+                                FleetDataRepository.saveBenchmarkRecord(context, name, record)
                             }
-                            onNodeCompleted(node, benchResult, pingMsRes)
+                            onNodeCompleted(node.copy(hostname = name), benchResult, pingMsRes)
                         } catch (e: CancellationException) {
                             throw e
                         } catch (t: Throwable) {

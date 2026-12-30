@@ -59,6 +59,13 @@ internal fun rememberFleetOverview(fleet: FleetUiState, console: FleetConsoleSta
     val beats = remember(samples) { samples.mapValues { (_, ofNode) -> ofNode.takeLast(24).map { it.level() } } }
 
     val allAlerts = remember(nodes) { FleetHealthMonitor.generateAlerts(nodes) }
+    // An import can give nodes other names. Their muted alerts are saved under these by then
+    val names = remember(nodes) { nodes.map { it.hostname } }
+    var knownNames by remember { mutableStateOf(names) }
+    LaunchedEffect(names) {
+        if (names != knownNames) console.reload()
+        knownNames = names
+    }
     LaunchedEffect(allAlerts, fleet.savedNodesLoaded) {
         if (fleet.savedNodesLoaded) console.pruneResolvedOrExpired(allAlerts)
     }

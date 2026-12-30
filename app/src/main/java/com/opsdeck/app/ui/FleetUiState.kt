@@ -4,7 +4,10 @@ import com.opsdeck.app.model.AiGatewayStatus
 import com.opsdeck.app.model.FleetInventory
 import com.opsdeck.app.model.FleetNode
 import com.opsdeck.app.model.NodeBenchmarkResult
+import com.opsdeck.app.model.NodeIndex
 import com.opsdeck.app.model.SslCertificateInfo
+import com.opsdeck.app.model.isSameNode
+import com.opsdeck.app.model.key
 import com.opsdeck.app.ui.components.FeedbackLevel
 
 /**
@@ -29,6 +32,9 @@ data class FleetUiState(
 ) {
     fun nodeByHost(hostname: String?): FleetNode? =
         hostname?.let { h -> nodes.find { it.hostname.equals(h, ignoreCase = true) } }
+
+    /** The node that an open sheet is about. */
+    internal fun nodeByKey(key: String?): FleetNode? = key?.let { k -> nodes.find { it.key == k } }
 }
 
 /** One-shot results for the UI. Buffered while the screen is stopped and delivered when it starts again. */
@@ -44,11 +50,28 @@ enum class FleetCheck { NODES, DNS, AI_GATEWAY, CERTIFICATES }
 internal object FleetStateReducer {
 
     /** [nodes] as they are now. [isLive]: a check of this session found new numbers, not the background or the disk. */
-    fun withNodes(state: FleetUiState, nodes: List<FleetNode>, isLive: Boolean = false): FleetUiState = state.copy(
+    fun withNodes(state: FleetUiState, nodes: List<FleetNode>, isLive: Boolean = false): FleetUiState = withMovedResults(state, nodes).copy(
         nodes = nodes,
         lastFleetRefreshMs = maxOf(state.lastFleetRefreshMs, newestProbeMs(nodes)),
         isLiveRefreshedThisSession = state.isLiveRefreshedThisSession || isLive
     )
+
+    /** The results are kept by name. Those of a node with a new name, for example from a file, go along. */
+    private fun withMovedResults(state: FleetUiState, nodes: List<FleetNode>): FleetUiState {
+        val names = nodes.filter { it.id.isNotEmpty() }.associate { it.id to it.hostname }
+        val renamed = state.nodes.mapNotNull { old -> names[old.id]?.takeIf { it != old.hostname }?.let { old.hostname to it } }.toMap()
+        if (renamed.isEmpty()) return state
+        // All at once, because two nodes can have changed names with each other
+        fun <T> Map<String, T>.moved(): Map<String, T> {
+            val (movedOnes, others) = entries.partition { it.key in renamed }
+            return others.filter { it.key !in renamed.values }.associate { it.key to it.value } + movedOnes.associate { renamed.getValue(it.key) to it.value }
+        }
+        return state.copy(
+            liveSpeedResults = state.liveSpeedResults.moved(),
+            livePingMap = state.livePingMap.moved(),
+            benchmarkVersion = state.benchmarkVersion + 1
+        )
+    }
 
     fun newestProbeMs(nodes: List<FleetNode>): Long = nodes.maxOfOrNull { it.resources.probedAtMs } ?: 0L
 
@@ -57,9 +80,9 @@ internal object FleetStateReducer {
      * have been removed or changed.
      */
     fun withDnsResults(latest: List<FleetNode>, checked: List<FleetNode>): List<FleetNode> {
-        val dnsByHost = checked.associateBy { it.hostname.lowercase() }
+        val index = NodeIndex(checked)
         return latest.map { current ->
-            val updatedDns = dnsByHost[current.hostname.lowercase()]?.cloudflareDns
+            val updatedDns = index.find(current)?.cloudflareDns
             if (updatedDns != null &&
                 (current.cloudflareDns.record.isBlank() ||
                     updatedDns.record.equals(current.cloudflareDns.record, ignoreCase = true))
@@ -80,7 +103,7 @@ internal object FleetStateReducer {
     /** Moves [prior] to [renamed]; if [renamed]'s hostname already exists elsewhere, that entry wins and [prior] goes. */
     fun withRenamedNode(nodes: List<FleetNode>, prior: FleetNode, renamed: FleetNode): List<FleetNode> {
         val out = nodes.toMutableList()
-        val priorIdx = out.indexOfFirst { it.hostname.equals(prior.hostname, ignoreCase = true) }
+        val priorIdx = out.indexOfFirst(prior::isSameNode)
         val existingIdx = out.indexOfFirst { it.hostname.equals(renamed.hostname, ignoreCase = true) }
         when {
             existingIdx >= 0 && existingIdx != priorIdx -> {
@@ -93,19 +116,12 @@ internal object FleetStateReducer {
         return out
     }
 
-    /** Speed and ping results are kept by name: they go to [toHostname], or away when it is null. */
-    fun withMovedResults(state: FleetUiState, fromHostname: String, toHostname: String?): FleetUiState {
-        fun <T> Map<String, T>.moved(): Map<String, T> {
-            val value = this[fromHostname] ?: return this
-            val rest = this - fromHostname
-            return if (toHostname == null) rest else rest + Pair(toHostname, value)
-        }
-        return state.copy(
-            liveSpeedResults = state.liveSpeedResults.moved(),
-            livePingMap = state.livePingMap.moved(),
-            benchmarkVersion = state.benchmarkVersion + 1
-        )
-    }
+    /** Its node was removed. */
+    fun withoutResultsOf(state: FleetUiState, hostname: String): FleetUiState = state.copy(
+        liveSpeedResults = state.liveSpeedResults - hostname,
+        livePingMap = state.livePingMap - hostname,
+        benchmarkVersion = state.benchmarkVersion + 1
+    )
 
     /** Speed results are saved under lower-case names, the screens look them up by the name of the node. */
     fun <T> byNodeName(results: Map<String, T>, nodes: List<FleetNode>): Map<String, T> {

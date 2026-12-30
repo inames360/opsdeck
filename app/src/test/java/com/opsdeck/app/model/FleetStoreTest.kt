@@ -43,7 +43,7 @@ class FleetStoreTest {
     fun `changes at the same time all count`() = runBlocking {
         val disk = Disk((1..50).map { node("n$it") })
         val store = FleetStore(context, disk)
-        (1..50).map { i -> async(Dispatchers.IO) { store.updateNode("N$i") { it.withPing(i) } } }.awaitAll()
+        (1..50).map { i -> async(Dispatchers.IO) { store.updateNode(node("N$i")) { it.withPing(i) } } }.awaitAll()
         assertEquals((1..50).toList(), store.current().map { it.networkSpeed.pingMs })
         store.save()
         assertEquals((1..50).toList(), disk.saved.map { it.networkSpeed.pingMs })
@@ -57,7 +57,7 @@ class FleetStoreTest {
         store.update { nodes -> nodes.map { it.copy() } }
         store.save()
         assertTrue(disk.writes.isEmpty())
-        store.updateNode("a") { it.withPing(7) }
+        store.updateNode(node("a")) { it.withPing(7) }
         val end = System.nanoTime() + 5_000_000_000L
         while (disk.writes.isEmpty() && System.nanoTime() < end) Thread.sleep(5)
         assertEquals(7, disk.saved.single().networkSpeed.pingMs)
@@ -79,7 +79,7 @@ class FleetStoreTest {
     fun `an import does not cost the numbers that are not saved yet`() {
         val disk = Disk(listOf(node("a")))
         val store = FleetStore(context, disk, saveAfterMs = 60_000L)
-        store.updateNode("a") { it.withPing(7) }
+        store.updateNode(node("a")) { it.withPing(7) }
         store.reload()
         assertEquals(7, store.current().single().networkSpeed.pingMs)
         disk.saved = disk.saved + node("b")

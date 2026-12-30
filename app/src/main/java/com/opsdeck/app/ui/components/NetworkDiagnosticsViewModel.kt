@@ -206,7 +206,7 @@ class NetworkDiagnosticsViewModel(private val container: AppContainer) : ViewMod
             ?: return
         val isRealPing = last.rttMs > 0 &&
             RealNetworkProbeEngine.validatePingSanity(node, last.rttMs.toLong(), node.networkSpeed.lastMeasuredRoute, ip)
-        store.updateNode(node.hostname) { saved ->
+        store.updateNode(node) { saved ->
             saved.copy(
                 networkSpeed = saved.networkSpeed.copy(
                     hopCount = hops.hopsToTarget() ?: saved.networkSpeed.hopCount,

@@ -128,7 +128,9 @@ data class FleetNode(
     val sshAuthMode: String = HostSshAuthMode.GLOBAL_DEFAULT.storageKey,
     val notes: String = "",
     /** Wake-on-LAN MAC address for nodes that can be powered off; blank when unknown. */
-    val wakeOnLanMac: String = ""
+    val wakeOnLanMac: String = "",
+    /** Never changes, also when the name does. Blank only until the node is saved, see [NodeIds]. */
+    val id: String = ""
 ) {
     val regionDisplayName: String
         get() = com.opsdeck.app.config.AppCatalog.current.regionRules.regions.firstOrNull { it.code == region }?.displayName?.takeIf { it.isNotBlank() } ?: region

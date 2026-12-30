@@ -93,6 +93,8 @@ object FleetDataRepository {
         sshAuthMode: String = HostSshAuthMode.GLOBAL_DEFAULT.storageKey,
         notes: String = "",
         skipProbe: Boolean = false,
+        /** The node that is edited, or blank. Its server has to show the saved SSH key also at a new address. */
+        id: String = "",
         isNameTaken: (String) -> Boolean = { false }
     ): FleetNode = withContext(Dispatchers.IO) {
         val cleanHost = hostInput?.trim().orEmpty()
@@ -221,7 +223,8 @@ object FleetDataRepository {
                 else -> "offline"
             },
             sshAuthMode = sshAuthMode,
-            notes = notes.trim()
+            notes = notes.trim(),
+            id = id
         )
 
         if (!skipProbe && (portCustomOpen || port2222Open || port22Open)) {
@@ -581,7 +584,7 @@ object FleetDataRepository {
     fun isBuiltInNode(hostname: String?): Boolean =
         !hostname.isNullOrBlank() && hostname.trim().lowercase() in FleetInventory.BASE_HOSTNAME_KEYS
 
-    fun saveCustomNode(context: android.content.Context, newNode: FleetNode) = OwnNodes.put(context, newNode)
+    fun saveCustomNode(context: android.content.Context, newNode: FleetNode): FleetNode = OwnNodes.put(context, newNode)
 
     /** Removes a node of the user with everything kept under its name. Returns the nodes that are left. */
     fun removeCustomNode(context: android.content.Context, hostname: String): List<FleetNode> = OwnNodes.remove(context, hostname)

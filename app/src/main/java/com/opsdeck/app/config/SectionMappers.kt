@@ -6,6 +6,7 @@ import com.opsdeck.app.model.FleetNode
 import com.opsdeck.app.model.GcpCloudAccount
 import com.opsdeck.app.model.HostSshAuthMode
 import com.opsdeck.app.model.HostSshOverride
+import com.opsdeck.app.model.NodeIds
 import com.opsdeck.app.model.OciCloudInfo
 import com.opsdeck.app.model.OciRegionAccount
 import com.opsdeck.app.model.SshQuickConnectTarget
@@ -65,7 +66,7 @@ object SectionMappers {
         status = node.cloudflareDns.status
     )
 
-    /** Builds a node from config, keeping telemetry fields of [existing] (same hostname) when present. */
+    /** Builds a node from config, keeping telemetry fields of [existing] (same hostname) when present. Its ID is the `uuid`. */
     @Suppress("USELESS_ELVIS", "SENSELESS_COMPARISON")
     fun itemToNode(item: NodeItem, dns: DnsRecordItem?, existing: FleetNode?): FleetNode {
         val base = existing ?: FleetNode(hostname = item.hostname)
@@ -102,7 +103,8 @@ object SectionMappers {
                 availabilityDomain = oci.availabilityDomain ?: "",
                 bandwidthGbps = oci.bandwidthGbps,
                 freeTier = oci.freeTier
-            )
+            ),
+            id = NodeIds.clean(item.uuid).ifEmpty { base.id }
         )
     }
 

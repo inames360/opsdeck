@@ -12,8 +12,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.delay
 import com.opsdeck.app.model.FleetAlert
-import com.opsdeck.app.ops.AlertKind
 import com.opsdeck.app.model.IncidentTriageEngine
+import com.opsdeck.app.model.NodeAlertIds
 import com.opsdeck.app.model.SecurityPreferences
 
 /**
@@ -25,17 +25,24 @@ import com.opsdeck.app.model.SecurityPreferences
 class FleetConsoleStateHolder(
     private val securityPrefs: SecurityPreferences
 ) {
-    val dismissedAlertIds = mutableStateListOf<String>().apply {
-        val savedIds = try {
-            FleetNodeSupport.gson.fromJson<List<String>>(
-                securityPrefs.dismissedAlertsJson,
-                FleetNodeSupport.STRING_LIST_TYPE
-            ) ?: emptyList()
-        } catch (e: Exception) {
-            com.opsdeck.app.model.SafeLog.d("FleetConsoleStateHolder", "L33: ${e.javaClass.simpleName}")
-            emptyList()
-        }
-        addAll(savedIds)
+    val dismissedAlertIds = mutableStateListOf<String>().apply { addAll(savedIds()) }
+
+    private fun savedIds(): List<String> = try {
+        FleetNodeSupport.gson.fromJson<List<String>>(
+            securityPrefs.dismissedAlertsJson,
+            FleetNodeSupport.STRING_LIST_TYPE
+        ) ?: emptyList()
+    } catch (e: Exception) {
+        com.opsdeck.app.model.SafeLog.d("FleetConsoleStateHolder", "L33: ${e.javaClass.simpleName}")
+        emptyList()
+    }
+
+    /** Reads what is saved again: with a file, nodes can get other names, and their muted alerts with them. */
+    fun reload() {
+        val saved = savedIds()
+        if (saved == dismissedAlertIds.toList()) return
+        dismissedAlertIds.clear()
+        dismissedAlertIds.addAll(saved)
     }
 
     /**
@@ -94,7 +101,7 @@ class FleetConsoleStateHolder(
 
     /** Muted and snoozed alerts are kept by the name of the node, so they move with it. */
     fun renameHost(oldName: String, newName: String) {
-        val renamed = dismissedAlertIds.map { renamedAlertEntry(it, oldName, newName) }
+        val renamed = dismissedAlertIds.map { NodeAlertIds.renamed(it, oldName, newName) }
         if (renamed == dismissedAlertIds.toList()) return
         dismissedAlertIds.clear()
         dismissedAlertIds.addAll(renamed)
@@ -103,7 +110,7 @@ class FleetConsoleStateHolder(
 
     /** Its node was removed. */
     fun forgetHost(name: String) {
-        if (dismissedAlertIds.removeAll { renamedAlertEntry(it, name, "") != it }) persistDismissedAlerts()
+        if (dismissedAlertIds.removeAll { NodeAlertIds.isAbout(it, name) }) persistDismissedAlerts()
     }
 
     fun unmuteAllPermanent() {
@@ -149,19 +156,6 @@ class FleetConsoleStateHolder(
         return (earliest - currentMs).coerceAtLeast(1_000L)
     }
 }
-
-/** An entry is "offline_web1", "web1|Low Disk Space" or both joined by "|", and may end with "@" and a time. */
-internal fun renamedAlertEntry(entry: String, oldName: String, newName: String): String {
-    val at = entry.lastIndexOf('@').takeIf { it > 0 && entry.substring(it + 1).toLongOrNull() != null } ?: entry.length
-    val id = entry.substring(0, at).split('|').joinToString("|") { part ->
-        val kind = ALERT_ID_KINDS.firstOrNull { part.equals(it + oldName, ignoreCase = true) }
-        if (kind != null) kind + newName else part
-    }
-    return id + entry.substring(at)
-}
-
-/** What stands before the node name in the ids of alerts; the empty one is for the ids of incidents. */
-private val ALERT_ID_KINDS = listOf("") + AlertKind.entries.map { it.idPrefix }.distinct()
 
 @Composable
 fun rememberFleetConsoleStateHolder(securityPrefs: SecurityPreferences): FleetConsoleStateHolder {

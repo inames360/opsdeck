@@ -68,4 +68,16 @@ class PendingIpRotations private constructor(
         prefs.edit().remove(oldIp.trim()).apply()
         openNotes.value = readAll()
     }
+
+    fun renameNode(from: String, to: String) {
+        val notes = readAll().filter { it.node.equals(from, ignoreCase = true) }
+        if (notes.isEmpty()) return
+        val edit = prefs.edit()
+        notes.forEach { edit.putString(it.oldIp, FleetDataRepository.gson.toJson(it.copy(node = to))) }
+        edit.apply()
+        openNotes.value = readAll()
+    }
+
+    /** The node was removed, and with it the only place that showed the note. */
+    fun forgetNode(node: FleetNode) = readAll().filter { it.isOf(node) }.forEach { forget(it.oldIp) }
 }

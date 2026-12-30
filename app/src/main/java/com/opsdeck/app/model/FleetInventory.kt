@@ -45,7 +45,8 @@ object FleetInventory {
                     sshAuthMode = (raw.sshAuthMode ?: HostSshAuthMode.GLOBAL_DEFAULT.storageKey).ifBlank { HostSshAuthMode.GLOBAL_DEFAULT.storageKey },
                     notes = raw.notes ?: "",
                     // Gson leaves fields absent from older exports null; copy() would throw on them
-                    wakeOnLanMac = (raw.wakeOnLanMac as String?) ?: ""
+                    wakeOnLanMac = (raw.wakeOnLanMac as String?) ?: "",
+                    id = (raw.id as String?) ?: ""
                 )
             )
         }

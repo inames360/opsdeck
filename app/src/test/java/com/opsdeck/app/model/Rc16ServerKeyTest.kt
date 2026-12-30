@@ -43,8 +43,8 @@ class Rc16ServerKeyTest {
 
     @Before
     fun reset() {
-        AppContainer.get(ctx).securityPreferences.sshServerAddresses.forget("alpha")
-        AppContainer.get(ctx).securityPreferences.sshServerAddresses.forget("beta")
+        AppContainer.get(ctx).securityPreferences.sshServerAddresses.forget(FleetNode(hostname = "alpha"))
+        AppContainer.get(ctx).securityPreferences.sshServerAddresses.forget(FleetNode(hostname = "beta"))
     }
 
     @Test
@@ -90,15 +90,15 @@ class Rc16ServerKeyTest {
     fun `each network and port of a server is kept apart, and follows a rename`() {
         val node = FleetNode(hostname = "Alpha", publicIp = "192.0.2.1", tailscaleIp = "100.64.0.5")
         val addresses = AppContainer.get(ctx).securityPreferences.sshServerAddresses
-        val publicSlot = SshServerAddresses.slotOf(node, "192.0.2.1", 22)
-        addresses.remember(publicSlot, "192.0.2.1")
-        assertEquals("a new address is the same way to the server", publicSlot, SshServerAddresses.slotOf(node.copy(publicIp = "192.0.2.2"), "192.0.2.2", 22))
-        assertNull(addresses.previous(SshServerAddresses.slotOf(node, "100.64.0.5", 22)))
-        assertNull(addresses.previous(SshServerAddresses.slotOf(node, "192.0.2.1", 2222)))
+        val publicSlots = SshServerAddresses.slotsOf(node, "192.0.2.1", 22)
+        addresses.remember(publicSlots, "192.0.2.1")
+        assertEquals("a new address is the same way to the server", publicSlots, SshServerAddresses.slotsOf(node.copy(publicIp = "192.0.2.2"), "192.0.2.2", 22))
+        assertNull(addresses.previous(SshServerAddresses.slotsOf(node, "100.64.0.5", 22)))
+        assertNull(addresses.previous(SshServerAddresses.slotsOf(node, "192.0.2.1", 2222)))
 
         NodeData.rename(ctx, "alpha", "beta")
-        assertNull(addresses.previous(publicSlot))
-        val renamed = SshServerAddresses.slotOf(node.copy(hostname = "beta"), "192.0.2.1", 22)
+        assertNull(addresses.previous(publicSlots))
+        val renamed = SshServerAddresses.slotsOf(node.copy(hostname = "beta"), "192.0.2.1", 22)
         assertEquals("192.0.2.1", addresses.previous(renamed))
         FleetDataRepository.removeCustomNode(ctx, "beta")
         assertNull("a server added later under this name is another one", addresses.previous(renamed))

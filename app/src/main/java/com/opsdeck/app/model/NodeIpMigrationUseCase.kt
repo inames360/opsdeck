@@ -101,7 +101,7 @@ object NodeIpMigrationUseCase {
         ensureActive()
 
         // 3. Persistence
-        persistMigratedNode(context, updatedNode)
+        updatedNode = persistMigratedNode(context, updatedNode)
         recordStep("Persistence", true, "Persisted updated node inventory to local cache.")
 
         // 4. Optional Cloudflare DNS Propagation
@@ -122,7 +122,7 @@ object NodeIpMigrationUseCase {
                         dnsIp = newIp
                     )
                 )
-                persistMigratedNode(context, updatedNode)
+                updatedNode = persistMigratedNode(context, updatedNode)
                 val dupNote = if (upsertRes.duplicateCount > 0) {
                     " Note: ${upsertRes.duplicateCount} other record(s) for '$cfRecordName' exist and were left untouched. Check them in Cloudflare."
                 } else {
@@ -163,7 +163,7 @@ object NodeIpMigrationUseCase {
         }
 
         ensureActive()
-        persistMigratedNode(context, finalNode)
+        finalNode = persistMigratedNode(context, finalNode)
         FleetMetricsHistory.record(context, listOf(finalNode), forcePersist = true)
 
         // 6. Sync Saved VPN Profiles & Active Tunnel on Public IP Change
@@ -171,7 +171,7 @@ object NodeIpMigrationUseCase {
         if (regenerateProxyConfig && targetType == IpTargetType.PUBLIC_IP) {
             val syncOutcome = syncVpnProfilesForIpMigration(
                 context = context,
-                nodeHostname = node.hostname,
+                nodeHostname = finalNode.hostname,
                 oldIp = oldServerIp,
                 newIp = newIp,
                 // Servers that use the domain keep it when its record leads to the new IP now
@@ -220,11 +220,11 @@ object NodeIpMigrationUseCase {
         }
 
         val aiHosts = com.opsdeck.app.config.AppCatalog.current.aiGateway.let { listOf(it.liteLlm.hostname, it.ollama.hostname) }.filter { it.isNotBlank() }
-        if (aiHosts.any { node.hostname.equals(it, ignoreCase = true) }) {
+        if (aiHosts.any { finalNode.hostname.equals(it, ignoreCase = true) }) {
             try {
                 val newAiStatus = AiGatewayProbeEngine.probeAiGatewayHealth(FleetDataRepository.loadSavedNodes(context), context)
                 FleetDataRepository.saveAiGatewayCache(context, newAiStatus)
-                recordStep("AI Gateway Refresh", true, "Refreshed AI Gateway cache for ${node.hostname}.")
+                recordStep("AI Gateway Refresh", true, "Refreshed AI Gateway cache for ${finalNode.hostname}.")
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -244,11 +244,11 @@ object NodeIpMigrationUseCase {
     internal fun sshDataArrived(before: FleetNode, after: FleetNode): Boolean =
         after.status.equals("online", ignoreCase = true) && after.resources.probedAtMs > before.resources.probedAtMs
 
-    private fun persistMigratedNode(context: Context, migratedNode: FleetNode) {
+    /** The change takes a while, and meanwhile the node can get another name. Returns it with the one it has now. */
+    private fun persistMigratedNode(context: Context, migratedNode: FleetNode): FleetNode {
         val store = AppContainer.get(context).fleetStore
-        store.updateNode(migratedNode.hostname) { migratedNode }
-        FleetDataRepository.saveCustomNode(context, migratedNode)
-        store.save()
+        store.updateNode(migratedNode) { migratedNode.copy(id = it.id, hostname = it.hostname) }
+        return FleetDataRepository.saveCustomNode(context, migratedNode).also { store.save() }
     }
 
     internal fun replaceHostInProxyUri(rawUri: String, oldIp: String, newIp: String): String? {

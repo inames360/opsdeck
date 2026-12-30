@@ -86,14 +86,14 @@ class MetricsViewModel(
                                 node.networkSpeed.lastMeasuredRoute
                             }
                             val reachable = open && routeLabel.isNotBlank()
-                            Triple(node.hostname, finalRtt, Pair(nextRoute, reachable))
+                            Triple(node, finalRtt, Pair(nextRoute, reachable))
                         }
                     }.awaitAll()
                 }
-                updatedNodes.forEach { (hostname, finalRtt, routeAndReachable) ->
+                updatedNodes.forEach { (node, finalRtt, routeAndReachable) ->
                     val (nextRoute, reachable) = routeAndReachable
                     // The status stays: a ping does not try SSH, so it cannot say that a node was checked
-                    container.fleetStore.updateNode(hostname) { current ->
+                    container.fleetStore.updateNode(node) { current ->
                         current.copy(
                             networkSpeed = current.networkSpeed.copy(
                                 pingMs = finalRtt,
@@ -131,7 +131,7 @@ class MetricsViewModel(
                         liveTraceDetailsMap = cur.liveTraceDetailsMap + (node.hostname to Pair(hops, notice))
                     )
                 }
-                container.fleetStore.updateNode(node.hostname) { it.copy(networkSpeed = it.networkSpeed.copy(hopCount = hopCount)) }
+                container.fleetStore.updateNode(node) { it.copy(networkSpeed = it.networkSpeed.copy(hopCount = hopCount)) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -168,7 +168,7 @@ class MetricsViewModel(
                                             liveTraceDetailsMap = cur.liveTraceDetailsMap + (node.hostname to Pair(hops, notice))
                                         )
                                     }
-                                    container.fleetStore.updateNode(node.hostname) { it.copy(networkSpeed = it.networkSpeed.copy(hopCount = hopCount)) }
+                                    container.fleetStore.updateNode(node) { it.copy(networkSpeed = it.networkSpeed.copy(hopCount = hopCount)) }
                                 } finally {
                                     _uiState.update { it.copy(tracingHosts = it.tracingHosts - node.hostname) }
                                 }

@@ -62,6 +62,20 @@ internal class SshLoginStore(private val secrets: SecretTexts) {
         SshEngine.pool.disconnectHostname(key, reason = "host_ssh_override_removed")
     }
 
+    /** The node has a new name. A login that is saved under it already is the newer one. */
+    @Synchronized
+    fun renameOverride(from: String, to: String) {
+        val current = overrides()
+        val login = current[from.trim().lowercase()] ?: return
+        if (areOverridesUnreadable() || SecureStorage.isWriteBlocked) {
+            SafeLog.w("SshLoginStore", "The login of a renamed node cannot be moved now: secure storage does not answer")
+            return
+        }
+        val key = to.trim().lowercase()
+        store(current - from.trim().lowercase() + (key to (current[key] ?: login)))
+        SshConnectionManager.disconnectHostname(key, reason = "host_ssh_override_saved", resetAuthLockout = true)
+    }
+
     @Synchronized
     fun clearOverrides() {
         remembered[secrets.prefs] = emptyMap()

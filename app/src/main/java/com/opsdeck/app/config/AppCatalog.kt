@@ -3,6 +3,7 @@ package com.opsdeck.app.config
 import android.content.Context
 import com.opsdeck.app.model.AppContainer
 import com.opsdeck.app.model.FleetNode
+import com.opsdeck.app.model.NodeIds
 import com.opsdeck.app.model.SafeLog
 import com.google.gson.annotations.SerializedName
 
@@ -22,14 +23,14 @@ data class AppCatalogData(
 ) {
     /** Built-in (protected) fleet nodes. */
     val baseNodes: List<FleetNode> by lazy {
-        nodes.items.filter { it.builtIn && it.hostname.isNotBlank() }.map { item ->
+        NodeIds.forCatalog(nodes.items.filter { it.builtIn && it.hostname.isNotBlank() }.map { item ->
             val dns = DnsRecordItem(hostname = item.hostname, status = "match")
             SectionMappers.itemToNode(item, dns = null, existing = null).copy(
                 cloudflareDns = baseDns[item.hostname.lowercase()]?.let { r ->
                     com.opsdeck.app.model.CloudflareDnsInfo(r.status, r.record, r.dnsIp, r.proxied, r.ttl)
                 } ?: com.opsdeck.app.model.CloudflareDnsInfo(dns.status, "", "")
             )
-        }
+        })
     }
 
     /** DNS records of built-in nodes, kept with the catalog so the base inventory is complete on its own. */

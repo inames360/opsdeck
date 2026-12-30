@@ -151,6 +151,23 @@ internal object FleetCacheAndHistoryStore {
         }
     }
 
+    /** The status names the node when it cannot be reached. */
+    fun renameInAiGatewayCache(context: Context, oldName: String, newName: String) {
+        val status = getAiGatewayCache(context)
+        fun renamed(host: String) = if (namesNode(host, oldName)) newName + host.substring(oldName.length) else host
+        saveAiGatewayCache(context, status.copy(liteLlmHost = renamed(status.liteLlmHost), ollamaHost = renamed(status.ollamaHost)))
+    }
+
+    /** Afterwards the gateway counts as not checked. */
+    fun removeFromAiGatewayCache(context: Context, hostname: String) {
+        val status = getAiGatewayCache(context)
+        if (namesNode(status.liteLlmHost, hostname) || namesNode(status.ollamaHost, hostname)) saveAiGatewayCache(context, AiGatewayStatus())
+    }
+
+    /** See [AiGatewayLabels] for what can follow the name. */
+    private fun namesNode(host: String, name: String): Boolean =
+        host.startsWith(name, ignoreCase = true) && host.substring(name.length).let { it.isEmpty() || it.startsWith(":") || it.startsWith(" (") }
+
     fun sanitizeAiGatewayStatus(raw: AiGatewayStatus?): AiGatewayStatus {
         if (raw == null) return AiGatewayStatus()
         @Suppress("SENSELESS_COMPARISON", "UNNECESSARY_SAFE_CALL")

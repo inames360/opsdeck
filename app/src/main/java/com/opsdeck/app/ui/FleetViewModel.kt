@@ -14,6 +14,7 @@ import com.opsdeck.app.ui.components.FeedbackLevel
 import com.opsdeck.app.model.FleetBenchmarkRunner
 import com.opsdeck.app.model.FleetMetricsHistory
 import com.opsdeck.app.model.NodeBenchmarkResult
+import com.opsdeck.app.model.NodeIds
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
@@ -232,6 +233,7 @@ class FleetViewModel(
 
     private fun currentGateway() = com.opsdeck.app.config.AppCatalog.current.aiGateway.copy(sslTargetDomains = emptyList())
 
+    @Volatile
     private var lastKnownGateway = currentGateway()
 
     /**
@@ -247,11 +249,23 @@ class FleetViewModel(
         viewModelScope.launch(Dispatchers.IO) { fleetRepo.saveAiGatewayCache(appContext, unchecked) }
     }
 
+    /** The AI gateway names its node. After a change of that name nothing has to be checked again. */
+    private fun takeOverGatewayNames() {
+        val gateway = currentGateway()
+        if (gateway == lastKnownGateway) return
+        lastKnownGateway = gateway
+        val status = fleetRepo.getAiGatewayCache(appContext)
+        _fleetState.update { it.copy(aiGatewayStatus = status) }
+    }
+
     fun removeCustomHost(hostname: String) {
         viewModelScope.launch {
-            withContext(Dispatchers.IO) { fleetRepo.removeCustomNode(appContext, hostname) }
+            withContext(Dispatchers.IO) {
+                fleetRepo.removeCustomNode(appContext, hostname)
+                takeOverGatewayNames()
+            }
             _fleetState.update {
-                FleetStateReducer.withMovedResults(FleetStateReducer.withNodes(it, container.fleetStore.current()), hostname, null)
+                FleetStateReducer.withoutResultsOf(FleetStateReducer.withNodes(it, container.fleetStore.current()), hostname)
             }
             feedback("Removed custom host $hostname", FeedbackLevel.INFO)
         }
@@ -268,7 +282,7 @@ class FleetViewModel(
                 )
             } else {
                 sshSession.disconnectNode(node, "reboot")
-                container.fleetStore.updateNode(node.hostname) {
+                container.fleetStore.updateNode(node) {
                     it.copy(status = "offline", resources = it.resources.copy(rebootRequired = false))
                 }
                 feedback(
@@ -443,12 +457,8 @@ class FleetViewModel(
             return
         }
         val existing = _fleetState.value.nodeByHost(newNode.hostname)
-        val nodeToSave = if (existing != null) mergePreservedTelemetry(existing, newNode) else newNode
+        val nodeToSave = if (existing != null) mergePreservedTelemetry(existing, newNode) else newNode.copy(id = newNode.id.ifEmpty { NodeIds.create() })
         changeNodes { FleetStateReducer.withUpsertedNode(it, nodeToSave) }
-        // Only upper or lower case changed
-        if (existing != null && existing.hostname != nodeToSave.hostname) {
-            _fleetState.update { FleetStateReducer.withMovedResults(it, existing.hostname, nodeToSave.hostname) }
-        }
         viewModelScope.launch(persistDispatcher) {
             sshSession.disconnectNode(nodeToSave, "host_config_updated", resetAuthLockout = true)
             fleetRepo.saveCustomNode(appContext, nodeToSave)
@@ -463,11 +473,11 @@ class FleetViewModel(
         }
         val nodeToSave = mergePreservedTelemetry(prior, newNode)
         changeNodes { FleetStateReducer.withRenamedNode(it, prior, nodeToSave) }
-        _fleetState.update { FleetStateReducer.withMovedResults(it, prior.hostname, nodeToSave.hostname) }
         viewModelScope.launch(persistDispatcher) {
             sshSession.disconnectNode(prior, "host_renamed", resetAuthLockout = true)
             sshSession.disconnectNode(nodeToSave, "host_config_updated", resetAuthLockout = true)
             fleetRepo.renameCustomNode(appContext, prior, nodeToSave)
+            takeOverGatewayNames()
         }
         return nodeToSave.hostname
     }
@@ -493,7 +503,8 @@ class FleetViewModel(
         // The edit form does not show these two, so a node built from it lacks them
         return merged.copy(
             oraclePrivateIp = merged.oraclePrivateIp.takeUnless { it.isBlank() || it == "--" } ?: existing.oraclePrivateIp,
-            wakeOnLanMac = merged.wakeOnLanMac.ifBlank { existing.wakeOnLanMac }
+            wakeOnLanMac = merged.wakeOnLanMac.ifBlank { existing.wakeOnLanMac },
+            id = existing.id.ifEmpty { incoming.id.ifEmpty { NodeIds.create() } }
         )
     }
 }

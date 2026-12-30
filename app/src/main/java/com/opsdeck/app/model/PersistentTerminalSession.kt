@@ -166,6 +166,16 @@ class PersistentTerminalSession(
         }
     }
 
+    /** The node of this tab has a new name, or was removed. A session that still runs keeps the server it runs on. */
+    internal fun renameTarget(from: String, to: String?) {
+        if (!connectedHostname.equals(from, ignoreCase = true) || activeTargetNode?.provider == SshQuickConnectTarget.AD_HOC_PROVIDER) return
+        runOnUi {
+            if (to == null && isLive) return@runOnUi
+            connectedHostname = to
+            activeTargetNode = if (to == null) null else activeTargetNode?.copy(hostname = to)
+        }
+    }
+
     fun clearAdHocTargets() {
         val currentAdHoc = recentAdHocNodes.toList()
         val activeIsAdHoc = activeTargetNode?.provider == SshQuickConnectTarget.AD_HOC_PROVIDER

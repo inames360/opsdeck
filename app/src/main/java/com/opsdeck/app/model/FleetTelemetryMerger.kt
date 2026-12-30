@@ -35,19 +35,20 @@ object FleetTelemetryMerger {
             },
             roles = custom.roles,
             region = custom.region,
-            provider = custom.provider
+            provider = custom.provider,
+            id = custom.id.ifEmpty { cached.id }
         )
     }
 
     /**
-     * Copies probe telemetry from [refreshed] onto [latest] (matched by hostname), so a long
+     * Copies probe telemetry from [refreshed] onto [latest] (matched by [isSameNode]), so a long
      * background/foreground probe never writes back a stale snapshot over edits made while it ran
      * (Re-IP, add/edit). Nodes removed meanwhile stay removed; nodes added meanwhile are kept untouched.
      */
     fun mergeTelemetry(latest: List<FleetNode>, refreshed: List<FleetNode>): List<FleetNode> {
-        val byHost = refreshed.associateBy { it.hostname.lowercase() }
+        val checked = NodeIndex(refreshed)
         return latest.map { current ->
-            val fresh = byHost[current.hostname.lowercase()] ?: return@map current
+            val fresh = checked.find(current) ?: return@map current
             if (!current.publicIp.equals(fresh.publicIp, ignoreCase = true) ||
                 !current.tailscaleIp.equals(fresh.tailscaleIp, ignoreCase = true)
             ) {
@@ -153,7 +154,8 @@ object FleetTelemetryMerger {
             },
             sshAuthMode = raw.sshAuthMode.orDefault(HostSshAuthMode.GLOBAL_DEFAULT.storageKey),
             notes = raw.notes.orDefault(""),
-            wakeOnLanMac = raw.wakeOnLanMac.orDefault("")
+            wakeOnLanMac = raw.wakeOnLanMac.orDefault(""),
+            id = NodeIds.clean(raw.id)
         )
         val isCachedPingValid = repaired.networkSpeed.pingMs > 0 &&
             RealNetworkProbeEngine.validatePingSanity(

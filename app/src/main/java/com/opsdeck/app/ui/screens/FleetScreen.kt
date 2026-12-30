@@ -530,6 +530,7 @@ fun AddHostDialog(
                     sshAuthMode = authMode.storageKey,
                     notes = notes.trim(),
                     skipProbe = skipProbe,
+                    id = initialNode?.id.orEmpty(),
                     isNameTaken = { isNodeNameTaken(it, initialNode?.hostname, existingHostnames) }
                 )
                 // Never let a probe that resolves to a protected built-in node silently replace that node's SSH login

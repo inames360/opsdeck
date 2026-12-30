@@ -57,6 +57,7 @@ interface FleetRepositoryGateway {
         sshAuthMode: String = HostSshAuthMode.GLOBAL_DEFAULT.storageKey,
         notes: String = "",
         skipProbe: Boolean = false,
+        id: String = "",
         isNameTaken: (String) -> Boolean = { false }
     ): FleetNode
 
@@ -75,7 +76,9 @@ interface FleetRepositoryGateway {
 
 internal object DefaultFleetRepositoryGateway : FleetRepositoryGateway {
     override fun loadSavedNodes(context: Context?): List<FleetNode> = FleetDataRepository.loadSavedNodes(context)
-    override fun saveCustomNode(context: Context, newNode: FleetNode) = OwnNodes.put(context, newNode)
+    override fun saveCustomNode(context: Context, newNode: FleetNode) {
+        OwnNodes.put(context, newNode)
+    }
     override fun importNodes(context: Context, imported: List<FleetNode>) = OwnNodes.importAll(context, imported)
     override fun renameCustomNode(context: Context, prior: FleetNode, renamed: FleetNode) = OwnNodes.rename(context, prior, renamed)
     override fun removeCustomNode(context: Context, hostname: String): List<FleetNode> = OwnNodes.remove(context, hostname)
@@ -110,6 +113,7 @@ internal object DefaultFleetRepositoryGateway : FleetRepositoryGateway {
         sshAuthMode: String,
         notes: String,
         skipProbe: Boolean,
+        id: String,
         isNameTaken: (String) -> Boolean
     ): FleetNode = FleetDataRepository.probeAndDetectHost(
         hostInput = hostInput,
@@ -124,6 +128,7 @@ internal object DefaultFleetRepositoryGateway : FleetRepositoryGateway {
         sshAuthMode = sshAuthMode,
         notes = notes,
         skipProbe = skipProbe,
+        id = id,
         isNameTaken = isNameTaken
     )
 

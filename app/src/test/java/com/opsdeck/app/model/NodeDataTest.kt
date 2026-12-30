@@ -12,7 +12,6 @@ import com.opsdeck.app.ui.components.FeedbackLevel
 import com.opsdeck.app.ui.components.TracerouteHop
 import com.opsdeck.app.ui.components.hopsToTarget
 import com.opsdeck.app.ui.components.routeSummary
-import com.opsdeck.app.ui.renamedAlertEntry
 import com.opsdeck.app.vpn.VpnProfile
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -86,10 +85,10 @@ class NodeDataTest {
 
     @Test
     fun `muted alerts follow the name of their node`() {
-        assertEquals("offline_new", renamedAlertEntry("offline_web", "web", "new"))
-        assertEquals("new|Low Disk Space@99", renamedAlertEntry("Web|Low Disk Space@99", "web", "new"))
-        assertEquals("new|X|disk_new@99", renamedAlertEntry("web|X|disk_web@99", "web", "new"))
-        assertEquals("offline_web2@99", renamedAlertEntry("offline_web2@99", "web", "new"))
+        assertEquals("offline_new", NodeAlertIds.renamed("offline_web", "web", "new"))
+        assertEquals("new|Low Disk Space@99", NodeAlertIds.renamed("Web|Low Disk Space@99", "web", "new"))
+        assertEquals("new|X|disk_new@99", NodeAlertIds.renamed("web|X|disk_web@99", "web", "new"))
+        assertEquals("offline_web2@99", NodeAlertIds.renamed("offline_web2@99", "web", "new"))
     }
 
     @Test
@@ -97,8 +96,10 @@ class NodeDataTest {
         val nodes = listOf(FleetNode(hostname = "MyBox"))
         assertEquals(mapOf("MyBox" to 1, "gone" to 2), FleetStateReducer.byNodeName(mapOf("mybox" to 1, "gone" to 2), nodes))
         val state = FleetUiState(livePingMap = mapOf("MyBox" to 5, "b" to 6))
-        assertEquals(mapOf("b" to 6, "Box" to 5), FleetStateReducer.withMovedResults(state, "MyBox", "Box").livePingMap)
-        assertEquals(mapOf("b" to 6), FleetStateReducer.withMovedResults(state, "MyBox", null).livePingMap)
+        val shown = state.copy(nodes = listOf(FleetNode(id = "1", hostname = "MyBox"), FleetNode(id = "2", hostname = "b")))
+        val renamed = FleetStateReducer.withNodes(shown, shown.nodes.map { if (it.id == "1") it.copy(hostname = "Box") else it })
+        assertEquals(mapOf("b" to 6, "Box" to 5), renamed.livePingMap)
+        assertEquals(mapOf("b" to 6), FleetStateReducer.withoutResultsOf(state, "MyBox").livePingMap)
     }
 
     @Test

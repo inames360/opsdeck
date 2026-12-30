@@ -60,8 +60,18 @@ class FleetStore(
         after
     }
 
-    fun updateNode(hostname: String, change: (FleetNode) -> FleetNode): List<FleetNode> =
-        update { nodes -> nodes.map { if (it.hostname.equals(hostname, ignoreCase = true)) change(it) else it } }
+    /** [node] can be from a while ago; its name may have changed since. */
+    fun updateNode(node: FleetNode, change: (FleetNode) -> FleetNode): List<FleetNode> =
+        update { nodes -> nodes.map { if (it.isSameNode(node)) change(it) else it } }
+
+    /** What [node] is called now, or null when it was removed. */
+    fun currentName(node: FleetNode): String? = load().firstOrNull(node::isSameNode)?.hostname
+
+    /** Adds a finished check to the charts, unless the node was removed while it ran. */
+    fun recordCheck(checked: FleetNode) {
+        val name = if (checked.id.isEmpty()) checked.hostname else currentName(checked) ?: return
+        FleetMetricsHistory.record(context, listOf(checked.copy(hostname = name)))
+    }
 
     /** What checks found. A node that was removed or got a new address meanwhile stays as it is. */
     fun applyChecks(checked: List<FleetNode>): List<FleetNode> =

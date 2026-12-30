@@ -7,7 +7,6 @@ import androidx.compose.runtime.Immutable
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.opsdeck.app.model.AppContainer
-import com.opsdeck.app.model.FleetMetricsHistory
 import com.opsdeck.app.model.FleetNode
 import com.opsdeck.app.model.RestartCheck
 import kotlinx.coroutines.CancellationException
@@ -87,7 +86,7 @@ class NodeDetailViewModel(
         onNodeUpdated(checked)
         // Without a network on the phone a failed check says nothing about the node
         if (checked.isOnline || hasNetwork()) {
-            withContext(container.dispatchers.io) { FleetMetricsHistory.record(appContext, listOf(checked)) }
+            withContext(container.dispatchers.io) { container.fleetStore.recordCheck(checked) }
         }
     }
 

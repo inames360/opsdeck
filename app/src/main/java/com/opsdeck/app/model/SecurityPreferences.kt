@@ -121,6 +121,7 @@ class SecurityPreferences(context: Context) {
     /** Returns false when nothing was saved, because secure storage does not work right now. */
     fun saveHostSshOverride(hostname: String, override: HostSshOverride?): Boolean = logins.saveOverride(hostname, override)
     fun removeHostSshOverride(hostname: String?) = logins.removeOverride(hostname)
+    fun renameHostSshOverride(from: String, to: String) = logins.renameOverride(from, to)
     fun clearHostSshOverrides() = logins.clearOverrides()
 
     // ---------- accounts ----------
