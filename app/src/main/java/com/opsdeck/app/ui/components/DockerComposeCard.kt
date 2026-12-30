@@ -40,7 +40,7 @@ import com.opsdeck.app.domain.ComposeStackInfo
 import com.opsdeck.app.domain.DockerComposeCommandBuilder
 import com.opsdeck.app.model.FleetNode
 import com.opsdeck.app.model.RestartCheck
-import com.opsdeck.app.model.SshCommandResult
+import com.opsdeck.app.model.SshResult
 import com.opsdeck.app.model.SshSessionGateway
 import com.opsdeck.app.ui.theme.AppColors
 import com.opsdeck.app.ui.theme.Spacing
@@ -75,17 +75,17 @@ class DockerComposeState internal constructor(
         isScanning = true
         scope.launch {
             try {
-                val out = sshSession.executeCommand(
+                val answer = sshSession.executeCommandTyped(
                     node = node,
                     command = DockerComposeCommandBuilder.LIST_STACKS_COMMAND,
                     timeoutMs = 10_000L,
                     context = appContext
                 )
-                if (out.trimStart().startsWith("ERROR:", ignoreCase = true)) {
+                if (!answer.isSuccess) {
                     // SSH/command failure: say so instead of claiming there are no projects
-                    report("Compose scan failed: ${out.trim().removePrefix("ERROR:").trim().take(160)}", FeedbackLevel.ERROR)
+                    report("Compose scan failed: ${answer.problem.trim().take(160)}", FeedbackLevel.ERROR)
                 } else {
-                    stacks = DockerComposeCommandBuilder.parseStacks(out)
+                    stacks = DockerComposeCommandBuilder.parseStacks(answer.asText())
                     hasScanned = true
                 }
             } catch (e: CancellationException) {
@@ -129,7 +129,7 @@ class DockerComposeState internal constructor(
 private val COMPOSE_ERROR_WORDS = Regex("error|denied|failed|cannot|can't|no such|not found|no space", RegexOption.IGNORE_CASE)
 
 /** Why a Compose command failed. The output starts with the refused sudo try and the download progress; the reason comes last. */
-internal fun composeFailureReason(result: SshCommandResult): String {
+internal fun composeFailureReason(result: SshResult): String {
     if (result.exitCode == -1) return RestartCheck.failureText(result)
     val lines = (result.stderr.lines() + result.stdout.lines())
         .map { it.trim() }

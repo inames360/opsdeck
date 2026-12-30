@@ -33,9 +33,6 @@ object BenchmarkProtocol {
     }
 
     fun parseRemoteResult(output: String, expectedBytes: Long): Double {
-        if (output.startsWith("ERROR:")) {
-            throw IllegalStateException(output)
-        }
         val benchLine = output.lineSequence()
             .map { it.trim() }
             .firstOrNull { it.startsWith("SB_BENCH|") }

@@ -22,7 +22,7 @@ object DockerComposeCommandBuilder {
         parseJsonStacks(rawOutput)?.let { return it }
         return rawOutput.lineSequence()
             .map { it.trim() }
-            .filter { it.isNotEmpty() && !it.startsWith("ERROR:", ignoreCase = true) && it.contains("|") }
+            .filter { it.isNotEmpty() && it.contains("|") }
             .mapNotNull { line ->
                 val parts = line.split("|")
                 val name = parts.getOrNull(0)?.trim().orEmpty()

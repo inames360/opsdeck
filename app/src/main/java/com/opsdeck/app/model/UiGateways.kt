@@ -156,15 +156,6 @@ interface SshSessionGateway {
     fun loadIdentity(context: Context?)
     fun saveCredentials(context: Context, privateKey: String, password: String, passphrase: String)
 
-    suspend fun executeCommand(
-        node: FleetNode,
-        command: String,
-        timeoutMs: Long = SshEngine.STRICT_TIMEOUT_MS.toLong(),
-        context: Context? = null,
-        idempotent: Boolean = false,
-        trim: Boolean = true
-    ): String
-
     suspend fun executeCommandTyped(
         node: FleetNode,
         command: String,
@@ -172,7 +163,7 @@ interface SshSessionGateway {
         context: Context? = null,
         idempotent: Boolean = false,
         trim: Boolean = true
-    ): SshCommandResult
+    ): SshResult
 
     suspend fun streamCommandOutput(node: FleetNode, command: String, context: Context? = null, onLine: (String) -> Unit)
 
@@ -204,15 +195,6 @@ internal object DefaultSshSessionGateway : SshSessionGateway {
     override fun saveCredentials(context: Context, privateKey: String, password: String, passphrase: String) =
         SshEngine.saveCredentials(context, privateKey, password, passphrase)
 
-    override suspend fun executeCommand(
-        node: FleetNode,
-        command: String,
-        timeoutMs: Long,
-        context: Context?,
-        idempotent: Boolean,
-        trim: Boolean
-    ): String = SshEngine.executeCommand(node, command, timeoutMs, context, idempotent, trim)
-
     override suspend fun executeCommandTyped(
         node: FleetNode,
         command: String,
@@ -220,7 +202,7 @@ internal object DefaultSshSessionGateway : SshSessionGateway {
         context: Context?,
         idempotent: Boolean,
         trim: Boolean
-    ): SshCommandResult = SshEngine.executeCommandTyped(node, command, timeoutMs, context, idempotent, trim)
+    ): SshResult = SshEngine.executeCommandTyped(node, command, timeoutMs, context, idempotent, trim)
 
     override suspend fun streamCommandOutput(node: FleetNode, command: String, context: Context?, onLine: (String) -> Unit) {
         SshEngine.streamCommandOutput(node, command, context, onLine)

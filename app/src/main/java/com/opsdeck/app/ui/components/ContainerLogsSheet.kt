@@ -84,8 +84,7 @@ internal fun filterLogLines(
 }
 
 internal fun isErrorLogLine(line: String): Boolean =
-    line.startsWith("[STREAM ERROR") ||
-        line.contains("error", ignoreCase = true) ||
+    line.contains("error", ignoreCase = true) ||
         line.contains("fail", ignoreCase = true) ||
         line.contains("fatal", ignoreCase = true) ||
         line.contains("panic", ignoreCase = true)

@@ -5,6 +5,7 @@ import com.opsdeck.app.model.AppContainer
 import com.opsdeck.app.model.FleetAlert
 import com.opsdeck.app.model.FleetMetricsHistory
 import com.opsdeck.app.model.FleetNode
+import com.opsdeck.app.model.SshResult
 import com.opsdeck.app.ops.QuickFix
 import com.opsdeck.app.ops.ServerTask
 import com.opsdeck.app.ui.components.OUT_OF_REACH_TEXT
@@ -26,8 +27,8 @@ internal object IncidentQuickFixRunner {
         onDismissAlert: (String) -> Unit
     ): String {
         val gateways = AppContainer.get(context)
-        suspend fun run(task: ServerTask): String =
-            gateways.sshTransportGateway.execute(target, task.command, task.timeoutMs, context).toLegacyString()
+        suspend fun run(task: ServerTask): SshResult =
+            gateways.sshTransportGateway.execute(target, task.command, task.timeoutMs, context)
         suspend fun checkAgain(): FleetNode = gateways.fleetRepository.refreshNodeTelemetry(target).also(onUpdateNode)
         val name = target.hostname
         return when (fix) {
@@ -51,16 +52,16 @@ internal object IncidentQuickFixRunner {
                 if (refreshed.resources.probedAtMs > target.resources.probedAtMs) {
                     withContext(Dispatchers.IO) { FleetMetricsHistory.record(context, listOf(refreshed)) }
                 }
-                if (answer.isError()) "${fix.label} on $name: $answer"
+                if (!answer.isSuccess) "${fix.label} on $name: ${answer.asText()}"
                 else "${ServerTask.CLEAR_CACHE.doneText(name)}. Free RAM: ${refreshed.resources.memoryAvailableMb} MB"
             }
-            QuickFix.SHOW_PROCESSES -> "Top CPU Processes on $name:\n${run(ServerTask.BUSY_PROCESSES)}"
-            QuickFix.SHOW_FAILED_SERVICES -> "Failed Systemd Units on $name:\n${run(ServerTask.FAILED_SERVICES)}"
-            QuickFix.SHOW_DISK_USAGE -> "Disk usage on $name:\n${run(ServerTask.DISK_USAGE)}"
+            QuickFix.SHOW_PROCESSES -> "Top CPU Processes on $name:\n${run(ServerTask.BUSY_PROCESSES).asText()}"
+            QuickFix.SHOW_FAILED_SERVICES -> "Failed Systemd Units on $name:\n${run(ServerTask.FAILED_SERVICES).asText()}"
+            QuickFix.SHOW_DISK_USAGE -> "Disk usage on $name:\n${run(ServerTask.DISK_USAGE).asText()}"
             QuickFix.REBOOT -> {
                 val answer = run(ServerTask.REBOOT)
-                if (answer.isError()) {
-                    "Reboot failed on $name: $answer"
+                if (!answer.isSuccess) {
+                    "Reboot failed on $name: ${answer.asText()}"
                 } else {
                     gateways.sshSession.disconnectNode(target, "quickfix_reboot")
                     gateways.fleetStore.updateNode(name) { it.copy(status = "offline", resources = it.resources.copy(rebootRequired = false)) }
@@ -70,8 +71,8 @@ internal object IncidentQuickFixRunner {
             QuickFix.RELOAD_FIREWALL -> {
                 val answer = run(ServerTask.RELOAD_FIREWALL)
                 checkAgain()
-                if (answer.isError()) {
-                    "${fix.label} on $name: $answer"
+                if (!answer.isSuccess) {
+                    "${fix.label} on $name: ${answer.asText()}"
                 } else {
                     // The count of failed logins stays, so only the snooze says that this was looked at
                     onDismissAlert(alert.id)
@@ -88,6 +89,4 @@ internal object IncidentQuickFixRunner {
             }
         }
     }
-
-    private fun String.isError(): Boolean = startsWith("ERROR:")
 }

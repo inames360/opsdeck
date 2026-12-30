@@ -28,27 +28,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
-/** Typed SSH command execution result replacing string-prefix `"ERROR:"` parsing for new callers. */
-data class SshCommandResult(
-    val exitCode: Int,
-    val stdout: String,
-    val stderr: String,
-    val error: String? = null
-) {
-    val isSuccess: Boolean get() = error == null && exitCode == 0
-
-    fun toLegacyString(): String = when {
-        error != null -> if (error.startsWith("ERROR:")) error else "ERROR: $error"
-        exitCode != 0 -> {
-            if (stdout.isNotEmpty() && stderr.isEmpty()) "ERROR: Remote command exited $exitCode: $stdout"
-            else "ERROR: Remote command exited $exitCode: ${stderr.ifEmpty { stdout }}"
-        }
-        stdout.isNotEmpty() -> stdout
-        stderr.isNotEmpty() -> stderr
-        else -> ""
-    }
-}
-
 object SshEngine {
 
     const val STRICT_TIMEOUT_MS = 3000
@@ -633,15 +612,14 @@ object SshEngine {
     fun closeShell(reason: String = "manual_close", sessionId: String = DEFAULT_SHELL_SESSION_ID) =
         SshInteractiveShellController.closeShell(reason, sessionId)
 
-    /** Primary typed SSH command executor returning exit code, stdout, stderr, and transport error cleanly. */
-    suspend fun executeCommandTyped(
+        suspend fun executeCommandTyped(
         node: FleetNode,
         command: String,
         timeoutMs: Long = STRICT_TIMEOUT_MS.toLong(),
         context: Context? = null,
         idempotent: Boolean = false,
         trim: Boolean = true
-    ): SshCommandResult = SshStreamExecutor.executeCommandTyped(
+    ): SshResult = SshStreamExecutor.executeCommandTyped(
         node = node,
         command = command,
         timeoutMs = timeoutMs,
@@ -649,22 +627,6 @@ object SshEngine {
         idempotent = idempotent,
         trim = trim
     )
-
-    suspend fun executeCommand(
-        node: FleetNode,
-        command: String,
-        timeoutMs: Long = STRICT_TIMEOUT_MS.toLong(),
-        context: Context? = null,
-        idempotent: Boolean = false,
-        trim: Boolean = true
-    ): String = executeCommandTyped(
-        node = node,
-        command = command,
-        timeoutMs = timeoutMs,
-        context = context,
-        idempotent = idempotent,
-        trim = trim
-    ).toLegacyString()
 
     suspend fun measureDownload(
         node: FleetNode,

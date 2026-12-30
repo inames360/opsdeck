@@ -2,7 +2,7 @@ package com.opsdeck.app.vpn
 
 import com.opsdeck.app.model.IpAddressValidator
 import com.opsdeck.app.model.NodeIpMigrationUseCase
-import com.opsdeck.app.model.SshCommandResult
+import com.opsdeck.app.model.SshResult
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -11,7 +11,7 @@ import org.junit.Test
 
 /**
  * Pure-JVM unit tests (no Robolectric / libsqlite4java dependency) verifying:
- * - Phase 1.2: Pure-logic coverage extracted from Robolectric suites (SshCommandResult, IpAddressValidator, URI host rewrite)
+ * - Phase 1.2: Pure-logic coverage extracted from Robolectric suites (SshResult, IpAddressValidator, URI host rewrite)
  * - Phase 2.1: VpnNetworkMonitor active-network + validated priority ordering
  * - Phase 4.2: VpnEventTimeline ring-buffer capping and newest-first ordering
  */
@@ -47,10 +47,10 @@ class RoadmapPhaseVerificationTest {
     }
 
     @Test
-    fun `SshCommandResult distinguishes exitCode 0 output starting with ERROR from failure`() {
-        val ok = SshCommandResult(exitCode = 0, stdout = "ERROR_COUNT=0", stderr = "")
+    fun `SshResult distinguishes exitCode 0 output starting with ERROR from failure`() {
+        val ok = SshResult.Output(exitCode = 0, stdout = "ERROR_COUNT=0", stderr = "")
         assertTrue(ok.isSuccess)
-        val fail = SshCommandResult(exitCode = 1, stdout = "", stderr = "permission denied")
+        val fail = SshResult.Output(exitCode = 1, stdout = "", stderr = "permission denied")
         assertFalse(fail.isSuccess)
     }
 

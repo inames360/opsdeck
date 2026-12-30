@@ -1,5 +1,6 @@
 package com.opsdeck.app.model
 
+import com.jcraft.jsch.JSchChangedHostKeyException
 import com.jcraft.jsch.Session
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
@@ -31,7 +32,8 @@ object SshConnectionManager {
     enum class FailureKind { NETWORK, AUTH, OTHER }
 
     /** Thrown without any network traffic while a server is cooling down or has used up its login budget. */
-    class SshBackoffException(message: String, val kind: FailureKind?, val retryInMs: Long) : IllegalStateException(message)
+    class SshBackoffException(message: String, val kind: FailureKind?, val retryInMs: Long) :
+        SshLoginException(SshResult.LoginPaused(message, retryInMs, afterRefusal = kind == FailureKind.AUTH))
 
     data class ServerStatus(
         val state: State,
@@ -389,6 +391,7 @@ object SshConnectionManager {
         var authFailed = false
         var allNetwork = true
         var isReached = false
+        var isKeyChanged = false
         for ((index, endpoint) in endpoints.withIndex()) {
             coroutineContext.ensureActive()
             if (index == 0) {
@@ -426,6 +429,7 @@ object SshConnectionManager {
                     break
                 }
                 if (kind != FailureKind.NETWORK) allNetwork = false
+                if (generateSequence<Throwable>(e) { it.cause }.any { it is JSchChangedHostKeyException }) isKeyChanged = true
                 if (!SshSessionPolicyHelper.neverReachedServer(e)) isReached = true
                 continue
             }
@@ -469,9 +473,15 @@ object SshConnectionManager {
         slot.lastError = failures.joinToString("; ")
         log("SSH_RETRY", "$key kind=$kind consecutive_failures=${slot.consecutiveFailures} next_attempt_in=${retryInMs}ms")
         bumpRevision()
-        throw RuntimeException(
-            "SSH login failed for $user@${node.hostname}. ${failures.joinToString("; ")}. " +
-                "Next attempt allowed in ${SshSessionPolicyHelper.seconds(retryInMs)}."
+        val text = "SSH login failed for $user@${node.hostname}. ${failures.joinToString("; ")}. " +
+            "Next attempt allowed in ${SshSessionPolicyHelper.seconds(retryInMs)}."
+        throw SshLoginException(
+            when {
+                authFailed -> SshResult.LoginRefused(text)
+                isKeyChanged -> SshResult.HostKeyChanged(text)
+                allNetwork -> SshResult.NoRoute(text)
+                else -> SshResult.Failed(text)
+            }
         )
     }
 

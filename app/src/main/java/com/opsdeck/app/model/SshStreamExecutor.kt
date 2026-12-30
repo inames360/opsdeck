@@ -141,7 +141,7 @@ internal object SshStreamExecutor {
         context: Context? = null,
         idempotent: Boolean = false,
         trim: Boolean = true
-    ): SshCommandResult = withContext(Dispatchers.IO) {
+    ): SshResult = withContext(Dispatchers.IO) {
         var deadSession: Session? = null
         for (attempt in 0..1) {
             val session = try {
@@ -149,12 +149,7 @@ internal object SshStreamExecutor {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                return@withContext SshCommandResult(
-                    exitCode = -1,
-                    stdout = "",
-                    stderr = "",
-                    error = "ERROR: ${e.localizedMessage ?: "SSH login failed"}"
-                )
+                return@withContext e.asSshFailure("SSH login failed")
             }
 
             var shouldRetryDeadSession = false
@@ -208,12 +203,7 @@ internal object SshStreamExecutor {
                     val stdout = if (trim) rawStdout.trim() else rawStdout
                     val stderr = if (trim) rawStderr.trim() else rawStderr
                     val exitCode = channel.exitStatus
-                    SshCommandResult(
-                        exitCode = exitCode,
-                        stdout = stdout,
-                        stderr = stderr,
-                        error = null
-                    )
+                    SshResult.Output(stdout, stderr, exitCode)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -221,12 +211,7 @@ internal object SshStreamExecutor {
                         shouldRetryDeadSession = true
                         null
                     } else {
-                        SshCommandResult(
-                            exitCode = -1,
-                            stdout = "",
-                            stderr = "",
-                            error = "ERROR: ${e.localizedMessage ?: "SSH command failed"}"
-                        )
+                        e.asSshFailure("SSH command failed")
                     }
                 } finally {
                     SshConnectionManager.releaseChannel(node)
@@ -243,22 +228,12 @@ internal object SshStreamExecutor {
             }
 
             if (commandResult == null) {
-                return@withContext SshCommandResult(
-                    exitCode = -1,
-                    stdout = "",
-                    stderr = "",
-                    error = "ERROR: Command timed out after ${timeoutMs}ms"
-                )
+                return@withContext SshResult.TimedOut("Command timed out after ${timeoutMs}ms")
             }
 
             return@withContext commandResult
         }
-        SshCommandResult(
-            exitCode = -1,
-            stdout = "",
-            stderr = "",
-            error = "ERROR: SSH command failed after reconnect retry"
-        )
+        SshResult.Failed("SSH command failed after reconnect retry")
     }
 
     suspend fun streamCommandOutput(

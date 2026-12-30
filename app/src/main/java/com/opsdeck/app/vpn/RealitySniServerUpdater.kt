@@ -5,6 +5,7 @@ import com.opsdeck.app.model.AppContainer
 import com.opsdeck.app.model.FleetNode
 import com.opsdeck.app.model.SafeLog
 import com.opsdeck.app.model.SshCommandCatalog
+import com.opsdeck.app.model.SshResult
 import com.opsdeck.app.model.knownPublicIp
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
@@ -64,10 +65,11 @@ object RealitySniServerUpdater {
             idempotent = false
         )
         // Restarting Xray also cuts an SSH connection that runs through this server's VPN, so the answer can be lost on the way
+        val isRefused = res.exitCode > 0
         val isDone = res.isSuccess && res.stdout.contains("OK:") ||
-            (!res.stdout.contains("ERROR:") && serverHasSni(context, node, cleanSni, sshRunner))
+            (!isRefused && serverHasSni(context, node, cleanSni, sshRunner))
         if (!isDone) {
-            val reason = res.error ?: res.stderr.ifBlank { res.stdout.ifBlank { "SSH update failed" } }
+            val reason = if (res is SshResult.Failure) res.asText() else res.stderr.ifBlank { res.stdout.ifBlank { "SSH update failed" } }
             SafeLog.w("RealitySniSync", "Failed updating SNI on ${node.hostname}: $reason")
             return Result.failure(IllegalStateException("Server SNI update failed on ${node.hostname}: ${reason.take(120)}"))
         }

@@ -99,7 +99,7 @@ interface SshTransportGateway {
         command: String,
         timeoutMs: Long = SshEngine.STRICT_TIMEOUT_MS.toLong(),
         context: Context? = null
-    ): SshCommandResult
+    ): SshResult
 }
 
 /** Interface boundary for Xray-core VPN bridge queries (backed by [XrayCoreBridge]). */
@@ -120,7 +120,7 @@ internal object DefaultSshTransportGateway : SshTransportGateway {
         command: String,
         timeoutMs: Long,
         context: Context?
-    ): SshCommandResult = SshEngine.executeCommandTyped(node, command, timeoutMs, context)
+    ): SshResult = SshEngine.executeCommandTyped(node, command, timeoutMs, context)
 }
 
 internal object DefaultVpnEngineGateway : VpnEngineGateway {

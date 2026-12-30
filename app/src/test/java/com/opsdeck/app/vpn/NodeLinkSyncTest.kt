@@ -4,8 +4,8 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.opsdeck.app.model.AppContainer
 import com.opsdeck.app.model.FleetNode
-import com.opsdeck.app.model.SshCommandResult
 import com.opsdeck.app.model.SshCommandRunner
+import com.opsdeck.app.model.SshResult
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -26,7 +26,7 @@ class NodeLinkSyncTest {
     private val cdn = "vless://$id@cdn.example.com:443?type=xhttp&security=tls&sni=cdn.example.com&host=cdn.example.com&path=/x#cdn"
 
     /** Answers one command after the other. */
-    private fun ssh(vararg answers: SshCommandResult) = object : SshCommandRunner {
+    private fun ssh(vararg answers: SshResult) = object : SshCommandRunner {
         val left = ArrayDeque(answers.toList())
         override suspend fun run(node: FleetNode, command: String, timeoutMs: Long, context: Context?, idempotent: Boolean) = left.removeFirst()
     }
@@ -38,7 +38,7 @@ class NodeLinkSyncTest {
 
     @Test
     fun `a link that cannot connect does not count as found`() = runTest {
-        suspend fun fetch(out: String) = VlessSshFetcher.fetchLiveVlessUri(node, context, ssh(SshCommandResult(0, out, "")))
+        suspend fun fetch(out: String) = VlessSshFetcher.fetchLiveVlessUri(node, context, ssh(SshResult.Output(out)))
         assertEquals(reality(), fetch(reality()).getOrNull())
         assertTrue(fetch(reality(pbk = "")).exceptionOrNull()?.message.orEmpty().contains("pbk"))
         assertTrue(fetch("vless://$id@:443?type=tcp&security=none").isFailure)
@@ -59,9 +59,9 @@ class NodeLinkSyncTest {
     @Test
     fun `an SNI change whose answer got lost is still saved in the app`() = runTest {
         prefs.saveVpnSettings(VpnSettings(profiles = listOf(VpnProfile("a", "Direct", reality(), nodeHostname = "charlie"))))
-        val lost = SshCommandResult(-1, "", "", "ERROR: session is down")
+        val lost = SshResult.Failed("session is down")
         val result = RealitySniServerUpdater.updateServerAndAppSni(
-            context, node, "www.example.net", sshRunner = ssh(lost, lost, SshCommandResult(0, reality(sni = "www.example.net", pbk = ""), ""))
+            context, node, "www.example.net", sshRunner = ssh(lost, lost, SshResult.Output(reality(sni = "www.example.net", pbk = "")))
         )
         assertTrue(result.isSuccess)
         assertTrue(prefs.loadVpnSettings().profiles.single().vlessUri.contains("sni=www.example.net"))
@@ -70,17 +70,17 @@ class NodeLinkSyncTest {
     @Test
     fun `an SNI change that failed leaves the app alone`() = runTest {
         prefs.saveVpnSettings(VpnSettings(profiles = listOf(VpnProfile("a", "Direct", reality(), nodeHostname = "charlie"))))
-        val refused = SshCommandResult(1, "ERROR: Failed restarting xray systemd service (restored backup)", "")
+        val refused = SshResult.Output("ERROR: Failed restarting xray systemd service (restored backup)", "", 1)
         assertTrue(RealitySniServerUpdater.updateServerAndAppSni(context, node, "www.example.net", sshRunner = ssh(refused)).isFailure)
-        val lost = SshCommandResult(-1, "", "", "ERROR: session is down")
-        val unchanged = SshCommandResult(0, reality(), "")
+        val lost = SshResult.Failed("session is down")
+        val unchanged = SshResult.Output(reality())
         assertTrue(RealitySniServerUpdater.updateServerAndAppSni(context, node, "www.example.net", sshRunner = ssh(lost, unchanged)).isFailure)
         assertTrue(prefs.loadVpnSettings().profiles.single().vlessUri.contains("sni=www.example.com"))
     }
 
     @Test
     fun `an SNI change finds an imported server by its address`() = runTest {
-        val ok = SshCommandResult(0, "OK: Updated", "")
+        val ok = SshResult.Output("OK: Updated")
         prefs.saveVpnSettings(VpnSettings(profiles = listOf(VpnProfile("a", "Imported", reality()))))
         val found = RealitySniServerUpdater.updateServerAndAppSni(context, node, "www.example.net", sshRunner = ssh(ok)).getOrThrow()
         assertTrue(found, "server + app" in found)

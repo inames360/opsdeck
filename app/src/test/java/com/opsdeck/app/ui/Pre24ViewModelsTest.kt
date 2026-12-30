@@ -9,7 +9,7 @@ import com.opsdeck.app.model.FleetNode
 import com.opsdeck.app.model.NodeCapabilities
 import com.opsdeck.app.model.NodeResources
 import com.opsdeck.app.model.NodeTelemetryGateway
-import com.opsdeck.app.model.SshCommandResult
+import com.opsdeck.app.model.SshResult
 import com.opsdeck.app.model.SshTransportGateway
 import com.opsdeck.app.ops.ServerTask
 import com.opsdeck.app.ui.components.NodeDetailViewModel
@@ -69,12 +69,12 @@ class Pre24ViewModelsTest {
                     command: String,
                     timeoutMs: Long,
                     context: Context?
-                ): SshCommandResult {
+                ): SshResult {
                     executedCommands.add(command)
                     return if (command == MaintenanceViewModel.AI_CHECK_SCRIPT) {
-                        SshCommandResult(exitCode = 0, stdout = "AI_STATUS|LiteLLM|active\nAI_STATUS|Ollama|stopped", stderr = "")
+                        SshResult.Output(exitCode = 0, stdout = "AI_STATUS|LiteLLM|active\nAI_STATUS|Ollama|stopped", stderr = "")
                     } else {
-                        SshCommandResult(exitCode = 0, stdout = "Filesystem 10G free", stderr = "")
+                        SshResult.Output(exitCode = 0, stdout = "Filesystem 10G free", stderr = "")
                     }
                 }
             },
@@ -126,7 +126,7 @@ class Pre24ViewModelsTest {
                     command: String,
                     timeoutMs: Long,
                     context: Context?
-                ): SshCommandResult = SshCommandResult(exitCode = 0, stdout = "ok", stderr = "")
+                ): SshResult = SshResult.Output(exitCode = 0, stdout = "ok", stderr = "")
             },
             nodeTelemetryGateway = object : NodeTelemetryGateway {
                 override fun getInitialNodes(): List<FleetNode> = listOf(sampleNode)

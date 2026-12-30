@@ -108,13 +108,13 @@ internal object SftpTransfers {
     }
 
     /** Runs [command] with [payload] on its standard input. */
-    suspend fun sendToCommand(node: FleetNode, session: Session, command: String, payload: ByteArray): SshCommandResult {
+    suspend fun sendToCommand(node: FleetNode, session: Session, command: String, payload: ByteArray): SshResult {
         val source = UploadSource("", payload.size.toLong()) { payload.inputStream() }
         return try {
             Upload(node, "", source, "", null, NO_DATA_LIMIT_MS) { _, _ -> }.sendToCommand(session, command)
-            SshCommandResult(0, "", "")
+            SshResult.Output("")
         } catch (e: TransferException) {
-            SshCommandResult(-1, "", "", e.message)
+            SshResult.Failed(e.message.orEmpty())
         }
     }
 
@@ -201,7 +201,7 @@ internal object SftpTransfers {
             val answer = SshEngine.executeCommandTyped(node, UploadCommands.prepare(path, uploadId, total), SHORT_COMMAND_MS, context, trim = false)
             stopIfCut(session, answer)
             val place = UploadCommands.placeOf(answer.stdout)
-                ?: throw TransferException(if (UploadCommands.wasRefused(answer.stdout)) reasonOf(answer) else answer.error?.removePrefix("ERROR:")?.trim() ?: refusal)
+                ?: throw TransferException(if (UploadCommands.wasRefused(answer.stdout)) reasonOf(answer) else (answer as? SshResult.Failure)?.reason?.trim() ?: refusal)
             var isFinished = false
             try {
                 val sent = sendToCommand(session, UploadCommands.receive(place))
@@ -264,12 +264,12 @@ internal object SftpTransfers {
         }
 
         /** A dead connection comes back as the text of a result. As an exception it leads to a new try. */
-        private fun stopIfCut(session: Session, result: SshCommandResult) {
-            if (result.error != null && !session.isConnected) throw ConnectionLostException()
+        private fun stopIfCut(session: Session, result: SshResult) {
+            if (result is SshResult.Failure && !session.isConnected) throw ConnectionLostException()
         }
 
-        private fun reasonOf(result: SshCommandResult): String =
-            readable((result.error ?: result.stderr).removePrefix("ERROR:").trim())
+        private fun reasonOf(result: SshResult): String =
+            readable(result.complaint.trim())
 
         private fun commandError(errors: ByteArrayOutputStream): String = readable(errors.toString("UTF-8").trim())
 

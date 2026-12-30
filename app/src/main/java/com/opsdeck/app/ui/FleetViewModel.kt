@@ -260,10 +260,10 @@ class FleetViewModel(
     fun rebootNode(node: FleetNode) {
         viewModelScope.launch {
             feedback("Rebooting ${node.hostname}…", FeedbackLevel.INFO)
-            val res = container.sshTransportGateway.execute(node, ServerTask.REBOOT.command, ServerTask.REBOOT.timeoutMs, appContext).toLegacyString()
-            if (res.startsWith("ERROR:")) {
+            val res = container.sshTransportGateway.execute(node, ServerTask.REBOOT.command, ServerTask.REBOOT.timeoutMs, appContext)
+            if (!res.isSuccess) {
                 feedback(
-                    "Reboot failed on ${node.hostname}: ${res.removePrefix("ERROR:").trim()}",
+                    "Reboot failed on ${node.hostname}: ${res.problem.trim()}",
                     FeedbackLevel.ERROR
                 )
             } else {

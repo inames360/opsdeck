@@ -13,7 +13,7 @@ interface SshCommandRunner {
         timeoutMs: Long = SshEngine.STRICT_TIMEOUT_MS.toLong(),
         context: Context? = null,
         idempotent: Boolean = false
-    ): SshCommandResult
+    ): SshResult
 }
 
 /** Default production implementation backed by [SshEngine.executeCommandTyped]. */
@@ -24,7 +24,7 @@ object SshEngineCommandRunner : SshCommandRunner {
         timeoutMs: Long,
         context: Context?,
         idempotent: Boolean
-    ): SshCommandResult = SshEngine.executeCommandTyped(
+    ): SshResult = SshEngine.executeCommandTyped(
         node = node,
         command = command,
         timeoutMs = timeoutMs,

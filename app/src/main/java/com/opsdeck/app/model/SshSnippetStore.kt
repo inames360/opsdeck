@@ -192,7 +192,7 @@ object SshSnippetStore {
                         if (isNotEmpty()) append("\n")
                         append(res.stderr.trim())
                     }
-                    if (isEmpty() && !res.error.isNullOrBlank()) append(res.error)
+                    if (isEmpty() && res is SshResult.Failure) append(res.asText())
                 }.ifBlank { if (res.isSuccess) "(ok, no output)" else "Exit ${res.exitCode}" }
                 SnippetNodeRunResult(
                     hostname = node.hostname,

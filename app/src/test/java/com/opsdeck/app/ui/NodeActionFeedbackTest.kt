@@ -32,8 +32,8 @@ import com.opsdeck.app.model.FleetNode
 import com.opsdeck.app.model.NodeNetworkSpeed
 import com.opsdeck.app.model.NodeTelemetryGateway
 import com.opsdeck.app.model.RestartCheck
-import com.opsdeck.app.model.SshCommandResult
 import com.opsdeck.app.model.SshConnectionManager
+import com.opsdeck.app.model.SshResult
 import com.opsdeck.app.model.SshSessionGateway
 import com.opsdeck.app.model.SshTransportGateway
 import com.opsdeck.app.ops.ServerTask
@@ -100,20 +100,18 @@ class NodeActionFeedbackTest {
 
     /** [answer] is what the server says to a command over the shared session. */
     private fun container(
-        runCommand: suspend (String) -> SshCommandResult = { SshCommandResult(0, "ok", "") },
-        answer: suspend (String) -> SshCommandResult = { SshCommandResult(0, "", "") }
+        runCommand: suspend (String) -> SshResult = { SshResult.Output("ok") },
+        answer: suspend (String) -> SshResult = { SshResult.Output("") }
     ): AppContainer = AppContainer(
         applicationContext = app,
         sshTransportGateway = object : SshTransportGateway {
-            override suspend fun execute(node: FleetNode, command: String, timeoutMs: Long, context: Context?): SshCommandResult = runCommand(command)
+            override suspend fun execute(node: FleetNode, command: String, timeoutMs: Long, context: Context?): SshResult = runCommand(command)
         },
         nodeTelemetryGateway = telemetry,
         dispatchers = directDispatchers,
         sshSession = object : SshSessionGateway by DefaultSshSessionGateway {
             override fun clearNetworkBackoff(node: FleetNode) = Unit
-            override suspend fun executeCommand(node: FleetNode, command: String, timeoutMs: Long, context: Context?, idempotent: Boolean, trim: Boolean): String =
-                answer(command).toLegacyString()
-            override suspend fun executeCommandTyped(node: FleetNode, command: String, timeoutMs: Long, context: Context?, idempotent: Boolean, trim: Boolean): SshCommandResult =
+            override suspend fun executeCommandTyped(node: FleetNode, command: String, timeoutMs: Long, context: Context?, idempotent: Boolean, trim: Boolean): SshResult =
                 answer(command)
         }
     )
@@ -183,7 +181,7 @@ class NodeActionFeedbackTest {
 
     @Test
     fun `a task that ends at once still brings its result into view`() {
-        val model = MaintenanceViewModel(app, container(runCommand = { SshCommandResult(-1, "", "", "ERROR: No SSH key") }))
+        val model = MaintenanceViewModel(app, container(runCommand = { SshResult.Failed("No SSH key") }))
         rule.setContent { OpsDeckTheme { QuickMaintenanceScreen(nodes = listOf(node.copy(publicIp = "192.0.2.5")), maintenanceViewModel = model) } }
         rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Clear memory cache"))
         rule.onNodeWithContentDescription("Close the result").assertDoesNotExist()
@@ -225,8 +223,8 @@ class NodeActionFeedbackTest {
             var success: String? = null
             var failure: String? = null
             val model = NodeDetailViewModel(app, container(
-                runCommand = { SshCommandResult(-1, "", "") },
-                answer = { SshCommandResult(0, status, "") }
+                runCommand = { SshResult.Output("", "", -1) },
+                answer = { SshResult.Output(status) }
             ))
             model.runTask(
                 node = node,
@@ -248,8 +246,8 @@ class NodeActionFeedbackTest {
 
         fun fromTasks(status: String): Boolean? {
             val model = MaintenanceViewModel(app, container(
-                runCommand = { SshCommandResult(-1, "", "") },
-                answer = { SshCommandResult(0, status, "") }
+                runCommand = { SshResult.Output("", "", -1) },
+                answer = { SshResult.Output(status) }
             ))
             model.runTask(node, ServerTask.RESTART_XRAY, onClearError = {}, onError = { throw it })
             repeat(5) { ShadowLooper.runUiThreadTasksIncludingDelayedTasks() }
@@ -264,9 +262,9 @@ class NodeActionFeedbackTest {
     fun `docker and systemd words for a fresh start are understood`() {
         listOf("Up Less than a second", "Up 1 second", "Up 12 seconds (health: starting)", "Up About a minute").forEach { assertTrue(it, RestartCheck.hasJustStarted(it)) }
         listOf("", "Up 7200 seconds", "Up 6 days", "Exited (1) 2 seconds ago", "Restarting (1) 1 second ago").forEach { assertFalse(it, RestartCheck.hasJustStarted(it)) }
-        assertTrue(RestartCheck.isAnswerLost(SshCommandResult(-1, "", "", "ERROR: Command timed out after 30000ms")))
-        assertFalse(RestartCheck.isAnswerLost(SshCommandResult(-1, "", "", "ERROR: SSH login failed for root@web1")))
-        assertFalse(RestartCheck.isAnswerLost(SshCommandResult(1, "", "no")))
+        assertTrue(RestartCheck.isAnswerLost(SshResult.TimedOut("Command timed out after 30000ms")))
+        assertFalse(RestartCheck.isAnswerLost(SshResult.Failed("SSH login failed for root@web1")))
+        assertFalse(RestartCheck.isAnswerLost(SshResult.Output("", "no", 1)))
     }
 
     @Test
@@ -274,7 +272,7 @@ class NodeActionFeedbackTest {
         val gate = CompletableDeferred<Unit>()
         val model = NodeDetailViewModel(app, container(runCommand = {
             gate.await()
-            SshCommandResult(0, "ok", "")
+            SshResult.Output("ok")
         }))
         model.runTask(node, ServerTask.CLEAR_CACHE, {}, {}, {}, {}, {})
         ShadowLooper.idleMainLooper()
@@ -301,7 +299,7 @@ class NodeActionFeedbackTest {
         val gate = CompletableDeferred<Unit>()
         val model = NodeDetailViewModel(app, container(answer = { command ->
             if (command == "update") gate.await()
-            SshCommandResult(0, """[{"Name":"web","Status":"running(2)","ConfigFiles":"/srv/web/compose.yml"}]""", "")
+            SshResult.Output("""[{"Name":"web","Status":"running(2)","ConfigFiles":"/srv/web/compose.yml"}]""")
         }))
         val reports = mutableListOf<Pair<String, FeedbackLevel>>()
         model.composeState("Feedback-1").runStackAction(node, ComposeStackInfo("web", "running(1)", ""), "Pull & Up", "update") { text, level -> reports += text to level }
@@ -317,13 +315,13 @@ class NodeActionFeedbackTest {
 
     @Test
     fun `a compose failure gives the reason and not the refused sudo try`() {
-        val portInUse = SshCommandResult(
+        val portInUse = SshResult.Output(
             exitCode = 1,
             stdout = "Container web Starting\nError response from daemon: port is already allocated",
             stderr = "sudo: a password is required\nweb Pulling\nweb Pulled"
         )
         assertEquals("Error response from daemon: port is already allocated", composeFailureReason(portInUse))
-        assertEquals("exit code 1", composeFailureReason(SshCommandResult(1, "", "sudo: a password is required")))
+        assertEquals("exit code 1", composeFailureReason(SshResult.Output("", "sudo: a password is required", 1)))
     }
 
     @Test

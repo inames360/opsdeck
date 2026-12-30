@@ -260,11 +260,12 @@ object AiGatewayProbeEngine {
      * count: a new SSH login alone can take longer than a second, and the gateway was then reported as slow.
      */
     private suspend fun askOverSsh(node: FleetNode, command: String, context: Context?): Pair<String, Long>? {
-        val login = SshEngine.executeCommand(node = node, command = "echo ok", timeoutMs = 4500L, context = context)
-        if (login.startsWith("ERROR:")) return null
+        val login = SshEngine.executeCommandTyped(node = node, command = "echo ok", timeoutMs = 4500L, context = context)
+        if (!login.isSuccess) return null
         val startNs = System.nanoTime()
-        val output = SshEngine.executeCommand(node = node, command = command, timeoutMs = 4500L, context = context)
-        if (output.startsWith("ERROR:") || output.isBlank()) return null
+        val answer = SshEngine.executeCommandTyped(node = node, command = command, timeoutMs = 4500L, context = context)
+        val output = answer.asText()
+        if (!answer.isSuccess || output.isBlank()) return null
         return output to ((System.nanoTime() - startNs) / 1_000_000.0).roundToLong()
     }
 

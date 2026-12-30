@@ -151,11 +151,11 @@ class MaintenanceViewModel(
             }
             try {
                 val res = container.sshTransportGateway.execute(node, task.command, task.timeoutMs, appContext)
-                val out = res.toLegacyString()
+                val out = res.asText()
                 // SSH may run through this Xray, and then the restart also cuts off its own answer
                 val isConfirmed = task == ServerTask.RESTART_XRAY && RestartCheck.isAnswerLost(res) &&
                     RestartCheck.confirm(container.sshSession, node, RestartCheck.XRAY_STATUS, appContext, RestartCheck::hasJustStarted)
-                val isOk = isConfirmed || res.isSuccess && !out.startsWith("ERROR:")
+                val isOk = isConfirmed || res.isSuccess
                 val finalOutput = if (isConfirmed) {
                     "[OK - The restart ended this connection. Asked again: Xray has just started]"
                 } else if (isOk) {
@@ -216,9 +216,9 @@ class MaintenanceViewModel(
             }
             try {
                 val res = container.sshTransportGateway.execute(node, AI_CHECK_SCRIPT, 15_000L, appContext)
-                val out = res.toLegacyString()
+                val out = res.asText()
                 val sb = StringBuilder(header).append('\n').append(out).append('\n')
-                val isOk = res.isSuccess && !out.startsWith("ERROR:")
+                val isOk = res.isSuccess
                 if (!isOk) {
                     sb.append("\nPROBE FAILED: Could not determine AI status over SSH\n")
                 } else {

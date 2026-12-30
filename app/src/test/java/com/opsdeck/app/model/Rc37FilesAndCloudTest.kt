@@ -36,13 +36,13 @@ class Rc37FilesAndCloudTest {
     fun tearDown() = AppContainer.resetForTests()
 
     /** Runs [command] in a real shell where sudo always refuses. */
-    private fun shell(command: String): SshCommandResult {
+    private fun shell(command: String): SshResult {
         val bin = File(folder.root, "bin").apply { mkdirs() }
         File(bin, "sudo").apply { writeText("#!/bin/sh\nexit 1\n"); setExecutable(true) }
         val process = ProcessBuilder("sh", "-c", command).apply { environment()["PATH"] = "${bin.path}:/usr/bin:/bin" }.start()
         val out = process.inputStream.bufferedReader().readText()
         val err = process.errorStream.bufferedReader().readText()
-        return SshCommandResult(process.waitFor(), out, err, null)
+        return SshResult.Output(out, err, process.waitFor())
     }
 
     @Test
@@ -92,10 +92,10 @@ class Rc37FilesAndCloudTest {
 
     @Test
     fun `an account for file transfer only is recognised`() {
-        fun outcome(exit: Int, out: String, error: String? = null) = SftpClient.stagedCopyOutcome(SshCommandResult(exit, out, "", error))
+        fun outcome(exit: Int, out: String) = SftpClient.stagedCopyOutcome(SshResult.Output(out, "", exit))
         assertEquals(SftpClient.StagedCopy.NO_SHELL, outcome(0, ""))
         assertEquals(SftpClient.StagedCopy.NO_SHELL, outcome(1, "This service allows sftp connections only."))
-        assertEquals(SftpClient.StagedCopy.FAILED, outcome(-1, "", "ERROR: Command timed out"))
+        assertEquals(SftpClient.StagedCopy.FAILED, SftpClient.stagedCopyOutcome(SshResult.TimedOut("Command timed out")))
     }
 
     @Test

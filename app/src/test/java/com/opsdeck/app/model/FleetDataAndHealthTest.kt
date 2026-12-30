@@ -286,13 +286,13 @@ class FleetDataAndHealthTest {
 
     @Test
     fun sshCommandResultMapsSuccessAndErrorsCleanly() {
-        val ok = SshCommandResult(exitCode = 0, stdout = "active", stderr = "")
+        val ok = SshResult.Output(exitCode = 0, stdout = "active", stderr = "")
         assertTrue(ok.isSuccess)
-        assertEquals("active", ok.toLegacyString())
+        assertEquals("active", ok.asText())
 
-        val fail = SshCommandResult(exitCode = 1, stdout = "", stderr = "permission denied")
+        val fail = SshResult.Output(exitCode = 1, stdout = "", stderr = "permission denied")
         assertFalse(fail.isSuccess)
-        assertTrue(fail.toLegacyString().startsWith("ERROR:"))
+        assertTrue(fail.asText().startsWith("ERROR:"))
     }
 
     @Test
@@ -336,7 +336,7 @@ class FleetDataAndHealthTest {
                 timeoutMs: Long,
                 context: android.content.Context?,
                 idempotent: Boolean
-            ): SshCommandResult = SshCommandResult(0, "ok:${node.hostname}:$command", "")
+            ): SshResult = SshResult.Output("ok:${node.hostname}:$command")
         }
         val res = fake.run(FleetNode(hostname = "charlie"), "uptime")
         assertTrue(res.isSuccess)

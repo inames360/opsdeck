@@ -113,7 +113,7 @@ class NodeDetailViewModel(
                 // SSH may run through this Xray, and then the restart also cuts off its own answer
                 val hasRestarted = task == ServerTask.RESTART_XRAY && RestartCheck.isAnswerLost(cmdResult) &&
                     RestartCheck.confirm(container.sshSession, node, RestartCheck.XRAY_STATUS, appContext, RestartCheck::hasJustStarted)
-                if (!hasRestarted && (!cmdResult.isSuccess || cmdResult.toLegacyString().startsWith("ERROR:"))) {
+                if (!hasRestarted && !cmdResult.isSuccess) {
                     onMessage("${task.label} failed on ${node.hostname}: ${RestartCheck.failureText(cmdResult)}")
                 } else {
                     onSuccess(task.doneText(node.hostname))

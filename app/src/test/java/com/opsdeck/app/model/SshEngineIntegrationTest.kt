@@ -156,15 +156,19 @@ class SshEngineIntegrationTest {
         Dispatchers.resetMain()
     }
 
+    /** What the app shows of the answer. */
+    private suspend fun textOf(node: FleetNode, command: String, timeoutMs: Long = 3_000L): String =
+        SshEngine.executeCommandTyped(node, command, timeoutMs).asText()
+
     @Test
     fun `real Ed25519 SSH login works without opening Config again`() = runBlocking {
-        assertEquals("connected", SshEngine.executeCommand(node, "echo connected"))
+        assertEquals("connected", textOf(node, "echo connected"))
     }
 
     @Test
     fun `rc4 remote command text and SFTP staging payload never reach the logs`() = runBlocking {
         val secretCommand = "echo connected; export DB_PASSWORD=rc4-inline-secret-77"
-        assertEquals("connected", SshEngine.executeCommand(node, secretCommand))
+        assertEquals("connected", textOf(node, secretCommand))
         val payload = "{\"apiKey\":\"rc4-file-secret-payload-0042\"}"
         assertTrue(SshEngine.writeFile(node, "/etc/xray/config.json", payload))
         val b64 = java.util.Base64.getEncoder().encodeToString(payload.toByteArray())
@@ -187,14 +191,14 @@ class SshEngineIntegrationTest {
     @Test
     fun `parallel first connections retain the correct identity`() = runBlocking {
         val results = (1..4).map {
-            async { SshEngine.executeCommand(node, "echo connected") }
+            async { textOf(node, "echo connected") }
         }.awaitAll()
         assertTrue(results.all { it == "connected" })
     }
 
     @Test
     fun `remote nonzero exit is an error even if stdout contains numbers`() = runBlocking {
-        val result = SshEngine.executeCommand(node, "fail")
+        val result = textOf(node, "fail")
         assertTrue(result.startsWith("ERROR: Remote command exited 7"))
     }
 
@@ -229,14 +233,14 @@ class SshEngineIntegrationTest {
         val session = SshEngine.getSession(node)
         SshEngine.configureCredentials("", "", "")
         assertFalse(session.isConnected)
-        assertTrue(SshEngine.executeCommand(node, "echo connected").contains("No SSH key or password"))
+        assertTrue(textOf(node, "echo connected").contains("No SSH key or password"))
     }
 
     @Test
     fun `command timeout is reported instead of returned as data`() = runBlocking {
         assertEquals(
             "ERROR: Command timed out after 100ms",
-            SshEngine.executeCommand(node, "hang", timeoutMs = 100)
+            textOf(node, "hang", timeoutMs = 100)
         )
     }
 
@@ -269,7 +273,7 @@ class SshEngineIntegrationTest {
     @Test
     fun `changing the SSH username cannot reuse another users authenticated session`() = runBlocking {
         val first = SshEngine.getSession(node)
-        val result = SshEngine.executeCommand(node.copy(sshUser = "wrong-user"), "echo connected")
+        val result = textOf(node.copy(sshUser = "wrong-user"), "echo connected")
         assertTrue(result.startsWith("ERROR: SSH login failed for wrong-user@"))
         assertTrue(first.isConnected)
     }
@@ -277,13 +281,13 @@ class SshEngineIntegrationTest {
     @Test
     fun `dual routing falls back after the first endpoint is refused`() = runBlocking {
         val fallbackNode = node.copy(tailscaleIp = "127.0.0.2")
-        assertEquals("connected", SshEngine.executeCommand(fallbackNode, "echo connected"))
+        assertEquals("connected", textOf(fallbackNode, "echo connected"))
     }
 
     @Test
     fun `concurrent callers share a single login`() = runBlocking {
         val results = (1..8).map {
-            async { SshEngine.executeCommand(node, "echo connected") }
+            async { textOf(node, "echo connected") }
         }.awaitAll()
         assertTrue(results.all { it == "connected" })
         assertEquals(1, sessionsCreated.get())
@@ -293,9 +297,9 @@ class SshEngineIntegrationTest {
     @Test
     fun `a rejected login backs off instead of retrying against the server`() = runBlocking {
         val wrongUser = node.copy(sshUser = "wrong-user")
-        assertTrue(SshEngine.executeCommand(wrongUser, "echo connected").startsWith("ERROR: SSH login failed"))
+        assertTrue(textOf(wrongUser, "echo connected").startsWith("ERROR: SSH login failed"))
         repeat(5) {
-            assertTrue(SshEngine.executeCommand(wrongUser, "echo connected").contains("retries paused"))
+            assertTrue(textOf(wrongUser, "echo connected").contains("retries paused"))
         }
         assertEquals(1, sessionsCreated.get())
         assertEquals(SshConnectionManager.State.AUTH_LOCKED, SshEngine.connectionStatus(wrongUser)?.state)
@@ -304,7 +308,7 @@ class SshEngineIntegrationTest {
     @Test
     fun `a rejected login is not repeated over the fallback route`() = runBlocking {
         val wrongUser = node.copy(sshUser = "wrong-user", tailscaleIp = "127.0.0.1", publicIp = "localhost")
-        SshEngine.executeCommand(wrongUser, "echo connected")
+        textOf(wrongUser, "echo connected")
         val key = SshConnectionManager.keyFor(wrongUser)
         assertEquals(1, SshConnectionManager.recentEvents().count { it.contains("SSH_CONNECT_FAILED $key ") })
         assertEquals(1, sessionsCreated.get())
@@ -312,14 +316,14 @@ class SshEngineIntegrationTest {
 
     @Test
     fun `a key-only login never sends a password`() = runBlocking {
-        SshEngine.executeCommand(node.copy(sshUser = "wrong-user"), "echo connected")
+        textOf(node.copy(sshUser = "wrong-user"), "echo connected")
         assertEquals(0, passwordAttempts.get())
     }
 
     @Test
     fun `a rejected key and password cost at most one password attempt`() = runBlocking {
         SshEngine.configureCredentials(privateKey, "wrong-password", "")
-        repeat(3) { SshEngine.executeCommand(node.copy(sshUser = "wrong-user"), "echo connected") }
+        repeat(3) { textOf(node.copy(sshUser = "wrong-user"), "echo connected") }
         assertEquals(1, passwordAttempts.get())
     }
 
@@ -339,7 +343,7 @@ class SshEngineIntegrationTest {
         server.activeSessions.toList().forEach { it.close(false).await(5_000) }
         withTimeout(5_000) { while (first.isConnected) delay(20) }
         val results = (1..4).map {
-            async { SshEngine.executeCommand(node, "echo connected") }
+            async { textOf(node, "echo connected") }
         }.awaitAll()
         assertTrue(results.all { it == "connected" })
         assertEquals(2, sessionsCreated.get())
@@ -359,7 +363,7 @@ class SshEngineIntegrationTest {
     @Test
     fun `100 sequential maintenance actions reuse 1 SSH login and report SSH Reusing Session`() = runBlocking {
         repeat(100) {
-            assertEquals("connected", SshEngine.executeCommand(node, "echo connected"))
+            assertEquals("connected", textOf(node, "echo connected"))
         }
         assertEquals(1, sessionsCreated.get())
         val status = SshEngine.connectionStatus(node)
@@ -554,7 +558,7 @@ class SshEngineIntegrationTest {
     @Test
     fun `leaving the app again and again does not use up the logins`() = runBlocking {
         repeat(8) {
-            assertEquals("connected", SshEngine.executeCommand(node, "echo connected"))
+            assertEquals("connected", textOf(node, "echo connected"))
             assertEquals(1, SshConnectionManager.disconnectIdleBackgroundSessions())
         }
         assertEquals(8, sessionsCreated.get())

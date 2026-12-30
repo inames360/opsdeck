@@ -33,8 +33,7 @@ internal object RestartCheck {
     }
 
     /** The command was sent, but the connection ended or the time ran out before its exit code came. */
-    fun isAnswerLost(result: SshCommandResult): Boolean =
-        result.exitCode == -1 && (result.error == null || result.error.startsWith("ERROR: Command timed out"))
+    fun isAnswerLost(result: SshResult): Boolean = result is SshResult.TimedOut || result is SshResult.Output && result.exitCode == -1
 
     fun hasJustStarted(status: String): Boolean {
         val text = status.trim()
@@ -46,9 +45,9 @@ internal object RestartCheck {
     fun hasStopped(status: String): Boolean = status.trim().startsWith("Exited")
 
     /** What to tell the user when the answer was lost and the server did not confirm either. */
-    fun failureText(result: SshCommandResult): String =
-        if (result.exitCode == -1 && result.error == null) "The connection ended before an answer came. Check the node before you try again"
-        else result.toLegacyString().removePrefix("ERROR:").trim()
+    fun failureText(result: SshResult): String =
+        if (result is SshResult.Output && result.exitCode == -1) "The connection ended before an answer came. Check the node before you try again"
+        else result.problem.trim()
 
     /** Asks for [statusCommand] until [isDone] or the tries run out. */
     suspend fun confirm(

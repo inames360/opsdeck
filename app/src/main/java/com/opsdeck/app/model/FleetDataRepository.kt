@@ -255,10 +255,11 @@ object FleetDataRepository {
             val warmSnapshot = NodeProbeScriptBuilder.getFreshSnapshot(node.hostname, probeStartedMonoMs)
             val probeScript = NodeProbeScriptBuilder.buildProbeScript(node, warmSnapshot)
 
-            val output = SshEngine.executeCommand(node, probeScript, 6000L)
+            val answer = SshEngine.executeCommandTyped(node, probeScript, 6000L)
             val probeFinishedMonoMs = NodeProbeScriptBuilder.monotonicNowMs()
-            if (output.startsWith("ERROR:") || output.isBlank()) {
-                val reason = output.removePrefix("ERROR:").trim().ifEmpty { "SSH Unreachable" }
+            val output = answer.asText()
+            if (!answer.isSuccess || output.isBlank()) {
+                val reason = answer.problem.trim().ifEmpty { "SSH Unreachable" }
                 // Invariant 2 & 3: Never open a raw out-of-pool TCP socket to sshd during refreshNodeTelemetry.
                 // Rely strictly on SshConnectionManager's verdict so AUTH_LOCKED / BACKOFF hosts receive zero packets.
                 val sshStatus = SshEngine.connectionStatus(node)

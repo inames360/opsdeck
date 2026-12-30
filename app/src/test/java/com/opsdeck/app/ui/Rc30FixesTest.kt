@@ -14,7 +14,7 @@ import com.opsdeck.app.model.FleetNode
 import com.opsdeck.app.model.NodeProbeScriptBuilder
 import com.opsdeck.app.model.NodeService
 import com.opsdeck.app.model.SshCommandCatalog
-import com.opsdeck.app.model.SshCommandResult
+import com.opsdeck.app.model.SshResult
 import com.opsdeck.app.model.SshTransportGateway
 import com.opsdeck.app.ops.ServerTask
 import com.opsdeck.app.ui.components.summarizeFleet
@@ -127,13 +127,13 @@ class Rc30FixesTest {
     @Test
     fun aCancelledTaskDoesNotEndTheNextOne() {
         val app = ApplicationProvider.getApplicationContext<Application>()
-        val answers = listOf(CompletableDeferred<SshCommandResult>(), CompletableDeferred())
+        val answers = listOf(CompletableDeferred<SshResult>(), CompletableDeferred())
         val slowToStop = CompletableDeferred<Unit>()
         var calls = 0
         val container = AppContainer(
             applicationContext = app,
             sshTransportGateway = object : SshTransportGateway {
-                override suspend fun execute(node: FleetNode, command: String, timeoutMs: Long, context: Context?): SshCommandResult {
+                override suspend fun execute(node: FleetNode, command: String, timeoutMs: Long, context: Context?): SshResult {
                     val call = calls++
                     try {
                         return answers[call].await()
@@ -155,7 +155,7 @@ class Rc30FixesTest {
         ShadowLooper.idleMainLooper()
         assertTrue(vm.uiState.value.isExecuting)
         assertEquals("Containers", vm.uiState.value.activeActionName)
-        answers[1].complete(SshCommandResult(exitCode = 0, stdout = "done", stderr = ""))
+        answers[1].complete(SshResult.Output(exitCode = 0, stdout = "done", stderr = ""))
         ShadowLooper.idleMainLooper()
         assertFalse(vm.uiState.value.isExecuting)
     }

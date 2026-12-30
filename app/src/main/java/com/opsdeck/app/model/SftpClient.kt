@@ -224,9 +224,7 @@ object SftpClient {
 
     internal fun shellQuote(path: String): String = "'" + path.replace("'", "'\\''") + "'"
 
-    /** Strips the legacy "ERROR:" prefix from a failed command result, falling back to [fallback] when empty. */
-    private fun SshCommandResult.failureReason(fallback: String): String =
-        toLegacyString().removePrefix("ERROR:").trim().ifEmpty { fallback }
+    private fun SshResult.failureReason(fallback: String): String = problem.trim().ifEmpty { fallback }
 
     suspend fun writeFileResult(
         node: FleetNode,
@@ -345,7 +343,7 @@ object SftpClient {
                             false
                         }
                         StagedCopy.FAILED -> {
-                            error = (copyRes.error ?: copyRes.stderr).removePrefix("ERROR:").trim().ifEmpty { fallbackError }
+                            error = copyRes.complaint.trim().ifEmpty { fallbackError }
                             false
                         }
                     }
@@ -426,9 +424,9 @@ object SftpClient {
     }
 
     /** An account for file transfer only answers with neither word, sometimes even with exit code 0. */
-    internal fun stagedCopyOutcome(result: SshCommandResult): StagedCopy = when {
+    internal fun stagedCopyOutcome(result: SshResult): StagedCopy = when {
         result.stdout.contains(COPY_DONE) -> StagedCopy.DONE
-        result.stdout.contains(COPY_FAILED) || result.error != null -> StagedCopy.FAILED
+        result.stdout.contains(COPY_FAILED) || result is SshResult.Failure -> StagedCopy.FAILED
         else -> StagedCopy.NO_SHELL
     }
 

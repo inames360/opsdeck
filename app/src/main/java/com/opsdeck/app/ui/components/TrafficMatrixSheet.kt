@@ -79,9 +79,10 @@ fun TrafficMatrixSheet(
                     async(Dispatchers.IO) {
                         // sed splits "eth0:123456" (no space once counters grow large) so awk field numbers stay valid
                         val cmd = "sed 's/:/ /' /proc/net/dev | awk 'NR>2 && \$1 != \"lo\" {rx+=\$2; tx+=\$10} END {printf \"%.2f|%.2f\", rx/1073741824, tx/1073741824}'"
-                        val out = sshSession.executeCommand(node, cmd, 3000L)
-                        if (out.startsWith("ERROR:") || !out.contains("|")) {
-                            NodeTrafficAccounting(node.hostname, node.regionShortCode, 0.0, 0.0, out)
+                        val answer = sshSession.executeCommandTyped(node, cmd, 3000L)
+                        val out = answer.asText()
+                        if (!answer.isSuccess || !out.contains("|")) {
+                            NodeTrafficAccounting(node.hostname, node.regionShortCode, 0.0, 0.0, if (answer.isSuccess) out else answer.problem)
                         } else {
                             val parts = out.split("|")
                             NodeTrafficAccounting(
@@ -248,7 +249,7 @@ private fun TrafficNodeCard(item: NodeTrafficAccounting, maxRxGb: Double) {
         } else {
             Spacer(Modifier.height(Spacing.xs))
             Text(
-                text = item.error.removePrefix("ERROR:").trim().ifEmpty { "No response over SSH" },
+                text = item.error.trim().ifEmpty { "No response over SSH" },
                 style = MaterialTheme.typography.bodySmall,
                 color = AppColors.textSecondary,
                 maxLines = 2,

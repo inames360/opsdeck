@@ -143,11 +143,12 @@ fun ProxyConfigDialog(
             vlessUri = null
             try {
                 val cmd = com.opsdeck.app.model.SshCommandCatalog.extractXrayVlessUri(node.hostname, node.publicIp, com.opsdeck.app.config.AppCatalog.current.dnsDomain)
-                val result = sshSession.executeCommand(node, cmd, 12_000L, context)
+                val answer = sshSession.executeCommandTyped(node, cmd, 12_000L, context)
+                val result = answer.asText()
                 val vlessLine = result.lines().firstOrNull { it.trim().startsWith("vless://") }?.trim()
                 if (vlessLine != null) {
                     vlessUri = vlessLine
-                } else if (result.startsWith("ERROR:")) {
+                } else if (!answer.isSuccess) {
                     errorText = result
                 } else {
                     errorText = "No active Xray config found at /opt/vpn-stack, /etc/xray, /usr/local/etc/xray, /opt/xray, or Docker xray container on ${node.hostname}."

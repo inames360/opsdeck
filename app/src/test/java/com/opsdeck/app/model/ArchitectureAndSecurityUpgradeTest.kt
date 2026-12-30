@@ -23,21 +23,21 @@ import org.robolectric.annotation.Config
 class ArchitectureAndSecurityUpgradeTest {
 
     @Test
-    fun `SshCommandResult distinguishes exitCode 0 content starting with ERROR from command failure`() {
-        val benignLogResult = SshCommandResult(
+    fun `SshResult distinguishes exitCode 0 content starting with ERROR from command failure`() {
+        val benignLogResult = SshResult.Output(
             exitCode = 0,
             stdout = "ERROR: benign kernel message in log file",
             stderr = ""
         )
         assertTrue(benignLogResult.isSuccess)
 
-        val failedResult = SshCommandResult(
+        val failedResult = SshResult.Output(
             exitCode = 7,
             stdout = "",
             stderr = "permission denied"
         )
         assertFalse(failedResult.isSuccess)
-        assertTrue(failedResult.toLegacyString().startsWith("ERROR: Remote command exited 7"))
+        assertTrue(failedResult.asText().startsWith("ERROR: Remote command exited 7"))
     }
 
     @Test
