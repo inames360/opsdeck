@@ -41,7 +41,6 @@
     <ID>LongMethod:ServicesScreen.kt:@Composable fun ServicesScreen</ID>
     <ID>LongMethod:SftpClient.kt:SftpClient$private suspend fun writeBytesInternal: SftpResult</ID>
     <ID>LongMethod:SftpExplorerSheet.kt:@OptIn(ExperimentalMaterial3Api::class) @Composable fun SftpExplorerSheet</ID>
-    <ID>LongMethod:SshInteractiveShellController.kt:SshInteractiveShellController$suspend fun startInteractiveShell</ID>
     <ID>LongMethod:TailscaleAclSheet.kt:@OptIn(ExperimentalMaterial3Api::class) @Composable fun TailscaleAclSheet</ID>
     <ID>LongMethod:TerminalQuickConnectAndMux.kt:@Composable internal fun FreeSshQuickConnectDialog</ID>
     <ID>LongMethod:VpnAutoSwitchCoordinator.kt:VpnAutoSwitchCoordinator$fun launchAutoSwitchLoop: Job</ID>

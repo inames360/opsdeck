@@ -15,6 +15,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -741,6 +742,36 @@ class SshEngineIntegrationTest {
         assertTrue(allOut.contains("Reconnected to ${node.hostname}"))
 
         shellJob.cancelAndJoin()
+    }
+
+    @Test
+    fun `a shell lost without a network waits for it and then logs in once`() = runBlocking {
+        val online = MutableStateFlow(true)
+        val statuses = CopyOnWriteArrayList<String>()
+        suspend fun awaitStatus(status: String, times: Int = 1) = withTimeout(8_000) {
+            while (statuses.count { it == status } < times) delay(25)
+        }
+        val wasInForeground = SshEngine.isAppInForeground
+        SshInteractiveShellController.networkOf = { online }
+        SshEngine.isAppInForeground = true
+        try {
+            val shellJob = launch {
+                SshEngine.startInteractiveShell(node = node, onStatusChange = { status, _ -> statuses.add(status) }, onOutput = {})
+            }
+            awaitStatus("SSH Connected")
+            online.value = false
+            server.activeSessions.toList().forEach { it.close(true) }
+            awaitStatus(SshInteractiveShellController.WAITING_FOR_NETWORK)
+            delay(1_500)
+            assertEquals("no login while there is no network", 1, sessionsCreated.get())
+            online.value = true
+            awaitStatus("SSH Connected", times = 2)
+            assertEquals(2, sessionsCreated.get())
+            shellJob.cancelAndJoin()
+        } finally {
+            SshInteractiveShellController.networkOf = PhoneNetwork::isOnline
+            SshEngine.isAppInForeground = wasInForeground
+        }
     }
 
     private class TestCommand(

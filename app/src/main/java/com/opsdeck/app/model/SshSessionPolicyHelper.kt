@@ -2,6 +2,7 @@ package com.opsdeck.app.model
 
 import com.jcraft.jsch.Session
 import com.jcraft.jsch.SocketFactory
+import java.io.FilterInputStream
 import java.io.InputStream
 import java.io.OutputStream
 import java.net.ConnectException
@@ -9,7 +10,10 @@ import java.net.NoRouteToHostException
 import java.net.Socket
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
+import java.util.Collections
 import java.util.Properties
+import java.util.WeakHashMap
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.launch
 
 /**
@@ -124,13 +128,29 @@ internal object SshSessionPolicyHelper {
 
         val viaVpn: Boolean get() = dialed?.viaVpn == true
 
+        private val received = AtomicLong()
+        /** Bytes that came from the server so far. Only an answer makes this grow; an open socket does not. */
+        val receivedBytes: Long get() = received.get()
+
         override fun createSocket(host: String, port: Int): Socket =
             SshVpnDialer.dial(host, port, connectTimeoutMs).also { dialed = it }.socket
 
         override fun getInputStream(socket: Socket): InputStream =
-            dialed?.takeIf { it.socket === socket }?.input ?: socket.getInputStream()
+            CountingInput(dialed?.takeIf { it.socket === socket }?.input ?: socket.getInputStream(), received)
         override fun getOutputStream(socket: Socket): OutputStream = socket.getOutputStream()
     }
+
+    private class CountingInput(input: InputStream, private val count: AtomicLong) : FilterInputStream(input) {
+        override fun read(): Int = super.read().also { if (it >= 0) count.incrementAndGet() }
+        override fun read(b: ByteArray, off: Int, len: Int): Int =
+            super.read(b, off, len).also { if (it > 0) count.addAndGet(it.toLong()) }
+    }
+
+    /** The sockets of the sessions opened here. The keys are weak, so a closed session does not stay in memory. */
+    private val socketsOf = Collections.synchronizedMap(WeakHashMap<Session, TcpSocketFactory>())
+
+    /** Bytes [session] has got from its server, or null when it was not opened here. */
+    fun receivedBytes(session: Session): Long? = socketsOf[session]?.receivedBytes
 
     fun createSession(
         user: String,
@@ -170,6 +190,7 @@ internal object SshSessionPolicyHelper {
             }
             val sockets = TcpSocketFactory(tcpConnectTimeoutMs)
             session.setSocketFactory(sockets)
+            socketsOf[session] = sockets
             session.timeout = sessionConnectTimeoutMs
             session.connect(sessionConnectTimeoutMs)
             (session.hostKeyRepository as? TofuHostKeyRepository)?.onLoggedIn()

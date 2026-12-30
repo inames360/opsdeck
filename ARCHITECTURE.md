@@ -68,6 +68,10 @@ app/src/androidTest/                 # MainActivitySmokeTest instrumentation col
   - The PTY read loop hands output to `PersistentTerminalSession.appendOutput` directly on the IO thread (it is lock-protected and marshals UI updates itself), so ANSI parsing no longer runs on the main thread.
   - `TerminalPage` holds what the page does with a tap or a typed line; `ActionsScreen` only arranges the parts.
   - `MainLockLifecycleEffect` ignores `ON_STOP` while the Activity is changing configuration (locale, font scale, density), so a config change neither locks the app nor drops SSH sessions as if it went to the background.
+- **Lost terminal connections (`ShellReconnect.kt`, `ShellConnection.kt`, `ServerPulse.kt`, `PhoneNetwork.kt`)**:
+  - Without a network of the phone, `ShellReconnect` waits for a `ConnectivityManager` callback (no polling, no tries, no time limit); with one it tries 5 times with growing pauses and stops. A pause is never shorter than the login budget asks for. After a wait, the login happens when the app is in front. Disconnect ends every wait at once.
+  - A connection is alive only when bytes come from the server after a keep-alive question (`TcpSocketFactory.receivedBytes`); 10 seconds without an answer count as lost. Questions go out as before: every 45 seconds in the foreground, on a return to the app and on a network change.
+  - Input typed for a lost shell is dropped, never sent again. While the phone has no network nothing is queued.
 
 ---
 

@@ -243,6 +243,11 @@ internal class TerminalPage(
         }
         // Spaces at the start matter to the remote side (Python, YAML in a heredoc)
         val line = typed.trimEnd('\r', '\n')
+        if (session.isWaitingForNetwork) {
+            input.command = line
+            session.appendOutput("\r\nNo network, so this was not sent: $trimmed\r\n")
+            return
+        }
         input.addToHistory(line)
         input.command = ""
 

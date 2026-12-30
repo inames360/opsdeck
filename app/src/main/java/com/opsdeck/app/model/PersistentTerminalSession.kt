@@ -60,6 +60,8 @@ class PersistentTerminalSession(
     /** Active target node (including ad-hoc SSH servers not in the saved fleet list). */
     var activeTargetNode by mutableStateOf<FleetNode?>(null)
         internal set
+    /** Reconnecting, but the phone has no network. Until it is back, nothing that is typed can be sent or waits to be sent. */
+    val isWaitingForNetwork: Boolean get() = isReconnecting && statusText == SshInteractiveShellController.WAITING_FOR_NETWORK
     /** True while this tab has a connection, or is getting one or getting it back. */
     val isLive: Boolean get() = isConnected || isConnecting || isReconnecting
     var selectedGridPreset by mutableStateOf("80×24")

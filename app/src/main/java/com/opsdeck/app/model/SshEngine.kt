@@ -24,6 +24,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -110,7 +111,9 @@ object SshEngine {
         @Volatile var terminalRows: Int = 24
         val shellWriteQueue = ConcurrentLinkedQueue<ByteArray>()
         val shellWakeupSignal = Channel<Unit>(Channel.CONFLATED)
-        val manualShellDisconnect = AtomicBoolean(false)
+        val manualShellDisconnect = ShellStop()
+        /** No network: what is typed now would run at an unknown time later, so it is refused. */
+        @Volatile var isWaitingForNetwork = false
         val networkChangePending = AtomicBoolean(false)
         @Volatile var lastNetworkChangeDesc: String = ""
         val foregroundHeartbeatPending = AtomicBoolean(false)
@@ -508,9 +511,6 @@ object SshEngine {
         }
     }
 
-    internal val manualShellDisconnect: AtomicBoolean
-        get() = slotFor(DEFAULT_SHELL_SESSION_ID).manualShellDisconnect
-
     /** Notifies all active PTY shells that the device's physical/VPN network changed so they probe/reconnect immediately. */
     fun notifyPtyNetworkChange(transitionDesc: String) {
         shellSlots.values.forEach { slot ->
@@ -523,8 +523,12 @@ object SshEngine {
     }
 
     /** False until the activity starts, so a process started only for background work counts as background. */
-    @Volatile
-    internal var isAppInForeground: Boolean = false
+    internal var isAppInForeground: Boolean
+        get() = appInForeground.value
+        set(value) {
+            appInForeground.value = value
+        }
+    internal val appInForeground = MutableStateFlow(false)
 
     /** Called when the app moves to background (ON_STOP) so idle PTY tabs stop waking the radio with heartbeats. */
     fun onAppBackgrounded() {

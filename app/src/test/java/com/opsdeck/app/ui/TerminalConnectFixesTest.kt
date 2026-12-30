@@ -5,6 +5,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -17,6 +18,7 @@ import com.opsdeck.app.model.NodeTelemetryGateway
 import com.opsdeck.app.model.PersistentTerminalSession
 import com.opsdeck.app.model.SshConnectionManager
 import com.opsdeck.app.model.SshEngine
+import com.opsdeck.app.model.SshInteractiveShellController
 import com.opsdeck.app.model.SshQuickConnectTarget
 import com.opsdeck.app.model.TERMINAL_GRID_SIZES
 import com.opsdeck.app.model.TerminalSessionGateway
@@ -238,5 +240,21 @@ class TerminalConnectFixesTest {
         live.appendOutput("\u001B[?1049h")
         send("clear")
         assertEquals("a full-screen program gets the line itself", "clear" to true, terminal.written.last())
+    }
+
+    @Test
+    fun aCommandTypedWithoutNetworkIsNotKeptForLater() {
+        val waiting = tab("t1", nodeA).apply {
+            isConnected = false
+            isReconnecting = true
+            statusText = SshInteractiveShellController.WAITING_FOR_NETWORK
+        }
+        val terminal = FakeTerminal(listOf(waiting))
+        show(terminal, listOf(nodeA))
+        composeRule.onNodeWithText("Waiting for a network…", substring = true).assertExists()
+        send("sudo reboot")
+        assertEquals(emptyList<Pair<String, Boolean>>(), terminal.written)
+        composeRule.onNodeWithText("No network, so this was not sent: sudo reboot").assertExists()
+        composeRule.onNode(hasSetTextAction() and hasText("sudo reboot")).assertExists()
     }
 }
