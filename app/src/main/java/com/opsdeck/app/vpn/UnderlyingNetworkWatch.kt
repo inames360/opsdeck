@@ -4,14 +4,16 @@ import android.net.ConnectivityManager
 import android.net.Network
 
 /**
- * What [OpsDeckVpnService] knows about the network below the VPN while a connection runs: whether there is one, and
- * when it changed, so that the connection is tested again.
+ * Watches the network below the VPN while a connection runs and tells [TunnelController] when it is lost or another one,
+ * so that the connection is tested again.
  */
 internal class UnderlyingNetworkWatch(
     private val connectivityManager: () -> ConnectivityManager?,
     /** Tells Android which network the tunnel uses now. */
     private val applyNetworks: (Array<Network>?) -> Unit,
-    private val wakeChecks: () -> Unit
+    /** What is known now, see [TunnelController.isOnline]. */
+    private val isOnline: () -> Boolean,
+    private val onEvent: (TunnelEvent) -> Unit
 ) {
     /** Regain and Wi-Fi/cellular handoff detection; decides when the tunnel is re-verified. */
     private val handoffTracker = VpnTransportHandoffTracker()
@@ -19,19 +21,11 @@ internal class UnderlyingNetworkWatch(
     @Volatile
     private var monitor: VpnNetworkMonitor? = null
 
-    /** False while no underlying (non-VPN) network exists: probes would only measure our own outage. */
-    @Volatile
-    var isAvailable: Boolean = true
-        private set
-
-    /** Set by a change until the checks have seen it. */
-    @Volatile
-    var hasDropped: Boolean = false
-
-    private val changes = java.util.concurrent.atomic.AtomicLong(0L)
-
-    /** Another value after each change: what a test found out before is about another network. */
-    val epoch: Long get() = changes.get()
+    /** Without a network a test would only measure our own outage. */
+    fun hasNetworkNow(): Boolean {
+        val manager = connectivityManager() ?: return true
+        return runCatching { manager.activeNetwork != null }.getOrDefault(true)
+    }
 
     fun isPrimaryValidated(): Boolean = monitor?.isPrimaryValidated() ?: true
 
@@ -41,9 +35,12 @@ internal class UnderlyingNetworkWatch(
         stop()
         handoffTracker.reset()
         val cm = connectivityManager() ?: return
-        isAvailable = runCatching { cm.activeNetwork != null }.getOrDefault(true)
         // Started without a network (boot, airplane mode): the first one that appears must be checked like a regained one
-        if (!isAvailable) handoffTracker.onAllNetworksLost()
+        if (!hasNetworkNow()) {
+            handoffTracker.onAllNetworksLost()
+            // Lost since the core started
+            if (isOnline()) report(TunnelEvent.NetworkLost)
+        }
         monitor = VpnNetworkMonitor(connectivityManager = cm, onOrderChanged = ::onOrderChanged, onNetworkLost = ::onNetworkLost).also { it.start() }
     }
 
@@ -55,15 +52,14 @@ internal class UnderlyingNetworkWatch(
     private fun onOrderChanged(networks: Array<Network>?) {
         applyNetworks(networks)
         val hasNetworks = !networks.isNullOrEmpty()
-        if (hasNetworks) isAvailable = true
         // Transport regained or handed off (e.g. Wi-Fi <-> 5G): clear pre-handoff proof-of-life and re-verify
-        if (handoffTracker.onOrderChanged(networks?.firstOrNull()?.networkHandle, hasNetworks)) onChanged()
+        val isAnother = handoffTracker.onOrderChanged(networks?.firstOrNull()?.networkHandle, hasNetworks)
+        if (isAnother || (hasNetworks && !isOnline())) report(TunnelEvent.NetworkChanged)
     }
 
     private fun onNetworkLost() {
-        isAvailable = false
         handoffTracker.onAllNetworksLost()
-        onChanged()
+        report(TunnelEvent.NetworkLost)
         VpnEventTimeline.record(
             kind = VpnEventKind.NETWORK_DROP,
             profileName = OpsDeckVpnService.state.value.activeProfileName,
@@ -71,10 +67,9 @@ internal class UnderlyingNetworkWatch(
         )
     }
 
-    private fun onChanged() {
+    private fun report(event: TunnelEvent) {
+        // Traffic from before proves nothing about the network now
         XrayCoreBridge.clearRecentProxyActivity()
-        changes.incrementAndGet()
-        hasDropped = true
-        wakeChecks()
+        onEvent(event)
     }
 }

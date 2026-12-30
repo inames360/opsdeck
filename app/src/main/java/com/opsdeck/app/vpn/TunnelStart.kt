@@ -229,7 +229,7 @@ internal class TunnelStart(private val tools: TunnelTools, private val turn: Lon
     ) {
         val settings = choice.settings
         val sessionId = OpsDeckVpnService.sessionCounter.incrementAndGet()
-        if (controller.send(TunnelEvent.CoreStarted(turn, sessionId, isOnline = true)) == null) return endLateCore()
+        if (controller.send(TunnelEvent.CoreStarted(turn, sessionId, tools.network.hasNetworkNow())) == null) return endLateCore()
         OpsDeckVpnService.runningRoutes = RunningRoutes(settings, routes)
         val localProxy = prepared.localProxy
         val vpnOnlyFor = if (localProxy.restDirect) kindsOnServers(routes) else null

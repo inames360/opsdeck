@@ -50,7 +50,8 @@ class OpsDeckVpnService : VpnService() {
     private val network: UnderlyingNetworkWatch = UnderlyingNetworkWatch(
         connectivityManager = { getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager },
         applyNetworks = { nets -> if (connection.tun.get() != null) runCatching { setUnderlyingNetworks(nets) } },
-        wakeChecks = { autoSwitchWakeSignal.trySend(Unit) }
+        isOnline = { controller.isOnline },
+        onEvent = controller::onNetwork
     )
 
     private val connection = TunnelConnection(controller, network, traffic = { trafficMonitor }, checks = { autoSwitchCoordinator })
@@ -79,9 +80,9 @@ class OpsDeckVpnService : VpnService() {
             scope = serviceScope,
             wakeSignal = autoSwitchWakeSignal,
             forceCheckRequested = forceCheckRequested,
-            isNetworkDropDetected = { network.hasDropped },
-            clearNetworkDropDetected = { network.hasDropped = false },
-            isUnderlyingNetworkAvailable = { network.isAvailable },
+            isNetworkDropDetected = { controller.hasUnseenNetworkChange },
+            clearNetworkDropDetected = controller::onNetworkChangeSeen,
+            isUnderlyingNetworkAvailable = { controller.isOnline },
             isUnderlyingNetworkValidated = network::isPrimaryValidated,
             currentSwitchRule = { _state.value.switchRule },
             isLiveSession = controller::isLive,
@@ -100,7 +101,7 @@ class OpsDeckVpnService : VpnService() {
                     previousServerId = _state.value.activeProfileId
                 ))
             },
-            networkEpoch = { network.epoch },
+            networkEpoch = { controller.networkEpoch },
             probeUntilFirst = { servers, url -> ServerProbePlanner.untilFirst(servers, url) }
         )
     }
