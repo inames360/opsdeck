@@ -7,7 +7,7 @@ plugins {
 
 android {
     namespace = "com.opsdeck.app"
-    compileSdk = 35
+    compileSdk = 37
 
     defaultConfig {
         applicationId = "com.opsdeck.app"
