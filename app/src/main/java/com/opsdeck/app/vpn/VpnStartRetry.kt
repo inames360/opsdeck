@@ -1,17 +1,10 @@
 package com.opsdeck.app.vpn
 
 import com.opsdeck.app.model.SafeLog
+import com.opsdeck.app.vpn.TunnelEffect.AfterFailedStart
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
-
-/** One try to start the tunnel. [unattended]: nobody is looking, because Android or the app itself asked for it. */
-internal data class VpnStartAttempt(
-    val unattended: Boolean,
-    val number: Int = 0,
-    /** Why this start is not the one the user asked for; shown while connected. */
-    val note: String = ""
-)
 
 /**
  * What happens after a failed start. A start by the user ends with the error on the screen, or on the server that ran
@@ -27,7 +20,12 @@ internal class VpnStartRetry(
     /** Ends the VPN interface: nothing is tried any more, so apps must not stay cut off. */
     private val releaseTraffic: () -> Unit = {},
     /** Runs the block unless a request newer than the given start ID came in; checked and started in one step. */
-    private val launch: (Int, suspend () -> Unit) -> Unit
+    private val launch: (Int, suspend () -> Unit) -> Unit,
+    /** Says what follows, or null when newer work took over. */
+    private val decide: suspend (startId: Int, attempt: VpnStartAttempt, canGoBack: Boolean, canRetry: Boolean) -> AfterFailedStart? =
+        { startId, attempt, canGoBack, canRetry ->
+            if (startId == requests.latestStartId && currentCoroutineContext().isActive) TunnelMachine.afterFailedStart(attempt, canGoBack, canRetry) else null
+        }
 ) {
     suspend fun onFailed(
         startId: Int,
@@ -39,35 +37,44 @@ internal class VpnStartRetry(
         goBack: (suspend () -> Unit)? = null,
         startAgain: suspend (VpnStartAttempt) -> Unit
     ) {
-        val waitMs = RETRY_DELAYS_MS.getOrNull(attempt.number)
-        // A newer request of the user must never be replaced by a retry of this one
-        val isLatest = startId == requests.latestStartId && currentCoroutineContext().isActive
-        if (!attempt.unattended && canRetry && isLatest && goBack != null) {
-            holdTraffic()
-            requests.waiting(snapshot.copy(state = VpnConnectionState.CONNECTING))
-            launch(startId, goBack)
-            return
-        }
-        if (attempt.unattended && canRetry && isLatest && waitMs != null) {
-            SafeLog.w(TAG, "Start failed, next try in ${waitMs / 1_000} s: ${snapshot.statusMessage}")
-            VpnEventTimeline.record(VpnEventKind.WATCHDOG, snapshot.activeProfileName, "Could not connect, next try in ${waitMs / 1_000} s: ${snapshot.statusMessage}")
-            holdTraffic()
-            requests.waiting(snapshot.copy(state = VpnConnectionState.CONNECTING, statusMessage = "Trying again soon. ${snapshot.statusMessage}"))
-            launch(startId) {
-                delay(waitMs)
-                if (userWantsVpn()) {
-                    startAgain(attempt.copy(number = attempt.number + 1))
-                } else {
-                    releaseTraffic()
-                    requests.fail(startId, snapshot)
-                }
+        when (val next = decide(startId, attempt, goBack != null, canRetry)) {
+            // Newer work takes the interface and the status over
+            null -> requests.finish(startId)
+            TunnelEffect.GoBack -> {
+                holdTraffic()
+                requests.waiting(snapshot.copy(state = VpnConnectionState.CONNECTING))
+                if (goBack != null) launch(startId, goBack)
             }
-            return
+            is TunnelEffect.TryAgain -> tryAgain(startId, snapshot, attempt, next.waitMs, startAgain)
+            TunnelEffect.GiveUp -> {
+                releaseTraffic()
+                if (coreFailed) requests.coreStartFailed(startId, snapshot) else requests.fail(startId, snapshot)
+                if (attempt.unattended) notifyStopped(snapshot.statusMessage)
+            }
         }
-        // A newer request that is already waiting takes the interface over
-        if (isLatest) releaseTraffic()
-        if (coreFailed) requests.coreStartFailed(startId, snapshot) else requests.fail(startId, snapshot)
-        if (attempt.unattended) notifyStopped(snapshot.statusMessage)
+    }
+
+    private fun tryAgain(
+        startId: Int,
+        snapshot: VpnRuntimeSnapshot,
+        attempt: VpnStartAttempt,
+        waitMs: Long,
+        startAgain: suspend (VpnStartAttempt) -> Unit
+    ) {
+        SafeLog.w(TAG, "Start failed, next try in ${waitMs / 1_000} s: ${snapshot.statusMessage}")
+        VpnEventTimeline.record(VpnEventKind.WATCHDOG, snapshot.activeProfileName, "Could not connect, next try in ${waitMs / 1_000} s: ${snapshot.statusMessage}")
+        holdTraffic()
+        requests.waiting(snapshot.copy(state = VpnConnectionState.CONNECTING, statusMessage = "Trying again soon. ${snapshot.statusMessage}"))
+        launch(startId) {
+            delay(waitMs)
+            if (userWantsVpn()) {
+                startAgain(attempt.copy(number = attempt.number + 1))
+            } else {
+                decide(startId, attempt, false, false)
+                releaseTraffic()
+                requests.fail(startId, snapshot)
+            }
+        }
     }
 
     /** A running VPN whose core keeps stopping is turned off, and a notification says so. [reason] is shown to the user. */
@@ -85,7 +92,7 @@ internal class VpnStartRetry(
 
     companion object {
         private const val TAG = "VpnStartRetry"
-        internal val RETRY_DELAYS_MS = listOf(5_000L, 30_000L, 120_000L)
+        internal val RETRY_DELAYS_MS get() = TunnelMachine.RETRY_DELAYS_MS
     }
 }
 
