@@ -55,11 +55,14 @@ import com.opsdeck.app.ui.components.AppSnackbarHost
 import com.opsdeck.app.ui.components.ErrorBoundaryBanner
 import com.opsdeck.app.ui.components.FeedbackLevel
 import com.opsdeck.app.ui.components.LocalAppMessenger
+import com.opsdeck.app.ui.components.QuickFixState
 import com.opsdeck.app.ui.components.isOnline
 import com.opsdeck.app.ui.components.level
+import com.opsdeck.app.ui.components.notify
 import com.opsdeck.app.ui.components.rememberAppMessenger
 import com.opsdeck.app.ui.components.rememberErrorBoundary
 import com.opsdeck.app.ui.components.rememberPhoneStatus
+import com.opsdeck.app.ui.components.splitBannerMessage
 import com.opsdeck.app.ui.screens.CONFIG_SECTION_ALL
 import com.opsdeck.app.ui.screens.CONFIG_SECTION_BACKUP
 import com.opsdeck.app.ui.screens.DashboardAction
@@ -167,6 +170,15 @@ fun MainScreen(
         fleetViewModel.applyServerToolsChange()
         if (showServerTools) AppLockSetupFlow.onServerToolsShown(securityPrefs)?.let { pinSetupReason = it }
     }
+    /** The lock was turned on by somebody who is in the app, so it closes only when they leave it. */
+    fun adoptLockSetting() {
+        if (securityPrefs.isLockEnabled && !isLockEnabled) {
+            isAppUnlocked = true
+            hasUnlockedThisProcess = true
+            lastBackgroundElapsedMs = 0L
+        }
+        isLockEnabled = securityPrefs.isLockEnabled
+    }
     val isRefreshingFleet by fleetViewModel.isRefreshingFleet.collectAsStateWithLifecycle()
     val isRefreshingAi by fleetViewModel.isRefreshingAi.collectAsStateWithLifecycle()
     val isRefreshingSsl by fleetViewModel.isRefreshingSsl.collectAsStateWithLifecycle()
@@ -188,6 +200,8 @@ fun MainScreen(
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     // The messages name servers. Behind the lock they wait, also where the VPN page is open to everybody
     val needsUnlock = isLockEnabled && !isAppUnlocked
+    var failedCheck by remember { mutableStateOf<FleetCheck?>(null) }
+    SideEffect { messenger.setLocked(needsUnlock) }
     LaunchedEffect(fleetViewModel, lifecycleOwner, needsUnlock) {
         if (needsUnlock) {
             snackbarHostState.currentSnackbarData?.dismiss()
@@ -197,7 +211,12 @@ fun MainScreen(
             fleetViewModel.events.collect { event ->
                 when (event) {
                     is FleetEvent.Feedback -> messenger.show(event.message, event.level)
-                    is FleetEvent.Failure -> errorBoundary.reportError(event.error)
+                    is FleetEvent.Failure -> {
+                        failedCheck = event.check
+                        errorBoundary.reportError(event.error)
+                        // The banner is part of the page, which an open sheet covers
+                        if (messenger.isPageCovered) errorBoundary.currentError?.let { messenger.show(splitBannerMessage(it).first, FeedbackLevel.ERROR) }
+                    }
                 }
             }
         }
@@ -214,7 +233,7 @@ fun MainScreen(
     val historyRevision by FleetMetricsHistory.revision.collectAsStateWithLifecycle()
     var fleetSeries by remember {
         mutableStateOf(
-            if (FleetMetricsHistory.isLoadedInMemory()) FleetMetricsHistory.fleetSeries(context) else emptyList()
+            if (FleetMetricsHistory.isLoadedInMemory()) FleetMetricsHistory.fleetSeries(context, nodeList.size) else emptyList()
         )
     }
     var historySamples by remember {
@@ -222,9 +241,9 @@ fun MainScreen(
             if (FleetMetricsHistory.isLoadedInMemory()) FleetMetricsHistory.allNodeSamples(context) else emptyMap()
         )
     }
-    LaunchedEffect(historyRevision) {
+    LaunchedEffect(historyRevision, nodeList.size) {
         val (series, samples) = withContext(Dispatchers.IO) {
-            FleetMetricsHistory.fleetSeries(context) to FleetMetricsHistory.allNodeSamples(context)
+            FleetMetricsHistory.fleetSeries(context, nodeList.size) to FleetMetricsHistory.allNodeSamples(context)
         }
         fleetSeries = series
         historySamples = samples
@@ -258,6 +277,7 @@ fun MainScreen(
     val consoleState = rememberFleetConsoleStateHolder(securityPrefs)
     val dismissedAlertIds = consoleState.dismissedAlertIds
     fun persistDismissedAlerts() = consoleState.persistDismissedAlerts()
+    val quickFixState = remember { QuickFixState() }
     fun snoozeIncidentForFourHours(id: String) = consoleState.snoozeIncidentForFourHours(id)
 
     val allAlerts = remember(nodeList) { FleetHealthMonitor.generateAlerts(nodeList) }
@@ -268,8 +288,9 @@ fun MainScreen(
     }
     // Scoped remember for Predictive Incident Triage Queue (Rule 7: no .toList()/.toMap() in remember keys)
     // Expired snoozes are dropped by the state holder's minute tick, which changes snoozedUntil and re-ranks here
-    val incidents = remember(activeAlerts, historySamples, sslCerts, snoozedUntil, showHealthAlertsSheet) {
-        IncidentTriageEngine.rank(
+    val incidents = remember(nodeList, activeAlerts, historySamples, sslCerts, snoozedUntil, showHealthAlertsSheet) {
+        IncidentTriageEngine.rankForNodes(
+            nodes = nodeList,
             alerts = activeAlerts,
             history = historySamples,
             certs = sslCerts,
@@ -298,8 +319,18 @@ fun MainScreen(
     val liveSpeedResults = fleetState.liveSpeedResults
     val livePingMap = fleetState.livePingMap
 
+    /** Without internet every check fails, and each node would be shown and saved as offline. The old values stay instead. */
+    fun isPhoneOffline(): Boolean {
+        if (phoneStatus.isOnline) return false
+        // These two cover the messages of the screen
+        val shown = if (showSslSheet || showNocConsole) null else messenger
+        shown.notify(context, "No internet. Showing the last values", FeedbackLevel.WARNING)
+        return true
+    }
+
     // Busy flags are set before launch: set inside the coroutine, two taps in one frame both passed the guard
     fun triggerLiveFleetProbe() {
+        if (isPhoneOffline()) return fleetViewModel.skipRefresh()
         errorBoundary.clear()
         // Without any SSH credential every node reads "offline": say why instead of only raising alerts
         val hasSshCredentials = securityPrefs.sshPrivateKey.isNotBlank() || securityPrefs.sshPassword.isNotEmpty() ||
@@ -312,9 +343,28 @@ fun MainScreen(
 
     fun triggerDnsVerifyAndSync() = fleetViewModel.verifyAndSyncDns()
 
-    fun triggerAiGatewayProbe() = fleetViewModel.probeAiGateway()
+    fun triggerAiGatewayProbe() {
+        if (!isPhoneOffline()) fleetViewModel.probeAiGateway()
+    }
 
-    fun triggerSslCertProbe() = fleetViewModel.probeSslCertificates()
+    fun triggerSslCertProbe() {
+        if (!isPhoneOffline()) fleetViewModel.probeSslCertificates()
+    }
+
+    fun triggerAllChecks() {
+        triggerLiveFleetProbe()
+        // The check of the nodes has already said it
+        if (!phoneStatus.isOnline) return
+        triggerAiGatewayProbe()
+        triggerSslCertProbe()
+    }
+
+    fun retry(check: FleetCheck) = when (check) {
+        FleetCheck.NODES -> triggerLiveFleetProbe()
+        FleetCheck.DNS -> triggerDnsVerifyAndSync()
+        FleetCheck.AI_GATEWAY -> triggerAiGatewayProbe()
+        FleetCheck.CERTIFICATES -> triggerSslCertProbe()
+    }
 
     fun launchTerminalForNode(node: FleetNode) {
         if (!showServerTools) {
@@ -350,10 +400,12 @@ fun MainScreen(
                 showHealthAlertsSheet = false
                 showSslSheet = true
             },
-            onUpdateNode = { fleetViewModel.updateNode(it) },
+            onUpdateNode = { fleetViewModel.updateNodeTelemetry(it) },
             onReplaceNodes = { fleetViewModel.replaceNodes(it) },
             onDismissAlert = { id ->
                 snoozeIncidentForFourHours(id)
+                // Under the id of the incident too, or the alerts do not say that one is snoozed
+                snoozeIncidentForFourHours("${alert.hostname}|${alert.title.ifBlank { "Node Alert" }}")
             },
             onOpenTerminal = { node ->
                 showHealthAlertsSheet = false
@@ -381,7 +433,8 @@ fun MainScreen(
         lastBackgroundElapsedMs = lastBackgroundElapsedMs,
         onUpdateUnlocked = { isAppUnlocked = it },
         onUpdateLastBackgroundElapsedMs = { lastBackgroundElapsedMs = it },
-        onTriggerLiveFleetProbe = { triggerLiveFleetProbe() }
+        onTriggerLiveFleetProbe = { triggerLiveFleetProbe() },
+        settingsVersion = pinVersion
     )
 
     fun copyToClipboard(text: String, label: String = "Text") {
@@ -392,6 +445,7 @@ fun MainScreen(
 
     fun handleRenameCustomHost(prior: FleetNode, newNode: FleetNode) {
         val savedHost = fleetViewModel.renameCustomHost(prior, newNode) ?: return
+        consoleState.renameHost(prior.hostname, savedHost)
         if (selectedNodeHost.equals(prior.hostname, ignoreCase = true)) {
             selectedNodeHost = savedHost
         }
@@ -529,11 +583,7 @@ fun MainScreen(
                     incidentCount = incidents.size,
                     isRefreshing = isRefreshingFleet || workUiState.isRunning,
                     onCloseSettings = { backDispatcher?.onBackPressed() ?: run { showSettings = false } },
-                    onRefresh = {
-                        triggerLiveFleetProbe()
-                        triggerAiGatewayProbe()
-                        triggerSslCertProbe()
-                    },
+                    onRefresh = { triggerAllChecks() },
                     onOpenAlerts = { showHealthAlertsSheet = true },
                     onOpenSettings = {
                         settingsSection = CONFIG_SECTION_ALL
@@ -568,7 +618,7 @@ fun MainScreen(
                 ) {
                     if (showServerTools && !needsUnlock) ErrorBoundaryBanner(
                         controller = errorBoundary,
-                        onRetry = { triggerLiveFleetProbe() },
+                        onRetry = failedCheck?.let { check -> { retry(check) } },
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
                     )
 
@@ -587,19 +637,15 @@ fun MainScreen(
                                 onToggleLock = {
                                     // Never guard the lock with the default PIN: with a saved custom PIN it turns on now, else after a new PIN is saved
                                     pinSetupReason = AppLockSetupFlow.onToggleRequested(securityPrefs, it)
-                                    isLockEnabled = securityPrefs.isLockEnabled
+                                    adoptLockSetting()
                                 },
                                 onChangePinRequested = { showChangePinDialog = true },
                                 onCopyText = { value, label -> copyToClipboard(value, label) },
                                 onRoutingModeSync = { routingMode = it },
                                 onBackupRestored = {
                                     pinVersion++
-                                    if (securityPrefs.isLockEnabled && !isLockEnabled) {
-                                        isAppUnlocked = true
-                                        hasUnlockedThisProcess = true
-                                        lastBackgroundElapsedMs = 0L
-                                    }
-                                    isLockEnabled = securityPrefs.isLockEnabled
+                                    adoptLockSetting()
+                                    fleetViewModel.onConfigImported()
                                     lockScope = securityPrefs.lockScope
                                     keepServerChecks = securityPrefs.keepServerChecks
                                     if (showServerTools != securityPrefs.showServerTools) {
@@ -669,11 +715,7 @@ fun MainScreen(
                                 livePingMap = livePingMap,
                                 onLivePingUpdated = { host, rtt -> fleetViewModel.recordLivePing(host, rtt) },
                                 scope = scope,
-                                onRefreshAll = {
-                                    triggerLiveFleetProbe()
-                                    triggerAiGatewayProbe()
-                                    triggerSslCertProbe()
-                                },
+                                onRefreshAll = { triggerAllChecks() },
                                 onRefreshFleet = { triggerLiveFleetProbe() },
                                 onRefreshAi = { triggerAiGatewayProbe() },
                                 onOpenAlerts = { showHealthAlertsSheet = true },
@@ -695,7 +737,7 @@ fun MainScreen(
                                 onAddHost = { handleAddHost(it) },
                                 onRemoveCustomHost = { handleRemoveCustomHost(it) },
                                 onRenameCustomHost = { prior, updated -> handleRenameCustomHost(prior, updated) },
-                                onNodeUpdated = { updated -> fleetViewModel.updateNode(updated) },
+                                onNodeUpdated = { updated -> fleetViewModel.updateNodeTelemetry(updated) },
                                 onOpenVpnProxyFetch = { target -> vpnProxyFetchHost = target.hostname },
                                 onToolsSegmentChange = {
                                     if (it != ToolsSegment.TERMINAL) isTerminalFullScreen = false
@@ -747,7 +789,7 @@ fun MainScreen(
                 showChangePinDialog = showChangePinDialog,
                 onDismissSelectedNode = { selectedNodeHost = null },
                 onOpenSelectedNode = { selectedNodeHost = it.hostname },
-                onUpdateNode = { updated -> fleetViewModel.updateNode(updated) },
+                onUpdateNode = { updated -> fleetViewModel.updateNodeTelemetry(updated) },
                 onLaunchTerminal = { target -> launchTerminalForNode(target) },
                 onRemoveCustomHost = { target -> handleRemoveCustomHost(target) },
                 onCopyText = { value, label -> copyToClipboard(value, label) },
@@ -759,6 +801,8 @@ fun MainScreen(
                 snoozedIncidentCount = consoleState.snoozedIncidentCount,
                 onUnmuteAllIncidents = { consoleState.unmuteAllPermanent() },
                 onExecuteAlertQuickFix = { alert -> handleAlertQuickFix(alert) },
+                quickFixState = quickFixState,
+                onQuickFixResultWhenClosed = { fleetViewModel.reportQuickFixResult(it) },
                 onDismissDiagnostics = {
                     showDiagnosticsSheet = false
                     diagnosticsTargetHost = null
@@ -783,11 +827,7 @@ fun MainScreen(
                 onSetRebootCandidate = { rebootCandidateHost = it.hostname },
                 onConfirmReboot = { runReboot(it) },
                 onDismissReboot = { rebootCandidateHost = null },
-                onRefreshAll = {
-                    triggerLiveFleetProbe()
-                    triggerAiGatewayProbe()
-                    triggerSslCertProbe()
-                },
+                onRefreshAll = { triggerAllChecks() },
                 onDismissNoc = { showNocConsole = false },
                 onDismissChangePin = { showChangePinDialog = false },
                 onPinChanged = { pinVersion++ }

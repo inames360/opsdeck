@@ -2,6 +2,7 @@ package com.opsdeck.app.ui.components
 
 import android.app.Application
 import android.net.Uri
+import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.AndroidViewModel
@@ -10,6 +11,7 @@ import com.opsdeck.app.model.AppContainer
 import com.opsdeck.app.model.FleetNode
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -105,6 +107,20 @@ object SftpPathHelper {
 @Immutable
 data class SftpUploadConflict(val uri: Uri, val fileName: String, val directory: String)
 
+/** A file that is in the app's cache now. [isSaving] is true while it is copied to a place the user chose. */
+@Immutable
+data class SftpDownload(val hostname: String, val name: String, val file: File, val bytes: Long, val isSaving: Boolean = false)
+
+/**
+ * Makes room for the next download. The newest file stays, because an app it was shared with may still be reading it.
+ * A `.part` file that nothing has written to for an hour is left over from a download that was cut off.
+ */
+internal fun removeOldDownloads(directory: File, nowMs: Long = System.currentTimeMillis()) {
+    val (parts, files) = directory.listFiles().orEmpty().filter { it.isFile }.partition { it.name.endsWith(".part") }
+    files.sortedByDescending { it.lastModified() }.drop(1).forEach { it.delete() }
+    parts.filter { nowMs - it.lastModified() > 3_600_000L }.forEach { it.delete() }
+}
+
 @Immutable
 data class SftpExplorerUiState(
     val hostKey: String = "",
@@ -114,7 +130,11 @@ data class SftpExplorerUiState(
     val activeFileToEdit: SftpFileItem? = null,
     val fileContent: String = "",
     val originalFileContent: String = "",
+    /** Set while the server deletes something, which can take minutes for a large folder. */
+    val deletingName: String? = null,
     val downloadingFile: String? = null,
+    /** The last download, until the user closes it. */
+    val download: SftpDownload? = null,
     /** A chosen file whose name is taken in the folder; waits for the user to replace it or not. */
     val uploadConflict: SftpUploadConflict? = null
 ) {
@@ -141,12 +161,16 @@ class SftpExplorerViewModel(
     private var directoryLoadJob: Job? = null
     private var activeLoadToken: Long = 0L
 
+    /** The view model outlives the sheet, so the list may be old when the sheet opens again. */
+    private var isListOld = false
+
     fun bindHost(node: FleetNode, onError: (Throwable) -> Unit, onClearError: () -> Unit) {
-        if (_uiState.value.hostKey == node.hostname && _uiState.value.fileItems.isNotEmpty()) return
+        if (_uiState.value.hostKey == node.hostname && _uiState.value.fileItems.isNotEmpty() && !isListOld) return
+        isListOld = false
         if (_uiState.value.hostKey != node.hostname) {
             directoryLoadJob?.cancel()
             activeLoadToken++
-            _uiState.value = SftpExplorerUiState(hostKey = node.hostname, currentPath = "/")
+            _uiState.value = SftpExplorerUiState(hostKey = node.hostname, currentPath = "/", download = _uiState.value.download)
         }
         loadDirectory(node, _uiState.value.currentPath, keepBanner = false, onError = onError, onClearError = onClearError)
     }
@@ -158,6 +182,15 @@ class SftpExplorerViewModel(
     fun closeEditor() {
         _uiState.update { it.copy(activeFileToEdit = null) }
     }
+
+    /** The sheet is gone, not only turned with the phone. */
+    fun leave() {
+        closeEditor()
+        isListOld = true
+    }
+
+    /** For a tap on Retry or Refresh: do not make the user wait after earlier network failures. Refused logins keep their wait. */
+    fun clearNetworkWait(node: FleetNode) = container.nodeTelemetryGateway.clearNetworkBackoff(node)
 
     fun navigateTo(
         node: FleetNode,
@@ -299,24 +332,54 @@ class SftpExplorerViewModel(
     fun downloadFile(
         node: FleetNode,
         item: SftpFileItem,
-        onDownloaded: (file: File, bytes: Long) -> Unit,
         onError: (Throwable) -> Unit
     ) {
         if (_uiState.value.downloadingFile != null) return
         viewModelScope.launch {
             _uiState.update { it.copy(downloadingFile = item.path) }
             try {
-                val outDir = File(appContext.cacheDir, "shared/sftp").apply { mkdirs() }
+                val outDir = File(appContext.cacheDir, "shared/sftp")
+                withContext(container.dispatchers.io) {
+                    outDir.mkdirs()
+                    removeOldDownloads(outDir)
+                }
                 val safeFileName = SftpPathHelper.sanitizeFileName(item.name, fallback = "download")
                 val destFile = File(outDir, "${node.hostname}_$safeFileName")
                 val bytes = sftpGateway.downloadFile(node, item.path, destFile, appContext)
-                onDownloaded(destFile, bytes)
+                _uiState.update { it.copy(download = SftpDownload(node.hostname, item.name, destFile, bytes)) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 onError(e)
             } finally {
                 _uiState.update { it.copy(downloadingFile = null) }
+            }
+        }
+    }
+
+    fun closeDownload() {
+        _uiState.update { it.copy(download = null) }
+    }
+
+    /** Copies the last download to [target], a document the user has just created. */
+    fun saveDownload(target: Uri, onSaved: (String) -> Unit, onMessage: (String) -> Unit) {
+        val download = _uiState.value.download?.takeUnless { it.isSaving } ?: return
+        viewModelScope.launch {
+            _uiState.update { it.copy(download = download.copy(isSaving = true)) }
+            try {
+                withContext(container.dispatchers.io) {
+                    val stream = appContext.contentResolver.openOutputStream(target, "wt") ?: throw IOException("the place can't be opened")
+                    stream.use { output -> download.file.inputStream().use { it.copyTo(output) } }
+                }
+                onSaved("Saved ${download.name} to the phone")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Half a file is worse than none
+                withContext(container.dispatchers.io) { runCatching { DocumentsContract.deleteDocument(appContext.contentResolver, target) } }
+                onMessage("Couldn't save ${download.name} to the phone: ${e.localizedMessage ?: "unknown reason"}")
+            } finally {
+                _uiState.update { if (it.download?.file == download.file) it.copy(download = download) else it }
             }
         }
     }
@@ -477,21 +540,30 @@ class SftpExplorerViewModel(
     ) {
         val currentDir = _uiState.value.currentPath
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true) }
+            _uiState.update { it.copy(isLoading = true, deletingName = targetItem.name) }
+            var reloadStarted = false
+            // Also after a failure, because a part of a folder may be gone by then
+            fun reload() {
+                if (!isSameHost(node.hostname) || _uiState.value.currentPath != currentDir) return
+                reloadStarted = true
+                loadDirectory(node, currentDir, keepBanner = true, onError = onError, onClearError = onClearError)
+            }
             try {
                 val res = sftpGateway.deletePath(node, targetItem.path, targetItem.isDirectory, appContext)
                 if (res.isSuccess) {
                     onSuccess(targetItem.name)
-                    if (isSameHost(node.hostname)) loadDirectory(node, currentDir, keepBanner = true, onError = onError, onClearError = onClearError)
                 } else {
                     onMessage(res.errorOrNull ?: "Delete failed")
                 }
+                reload()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 onMessage(e.localizedMessage ?: "Delete failed")
+                reload()
             } finally {
-                if (isSameHost(node.hostname)) _uiState.update { it.copy(isLoading = false) }
+                if (!reloadStarted && isSameHost(node.hostname)) _uiState.update { it.copy(isLoading = false) }
+                _uiState.update { it.copy(deletingName = null) }
             }
         }
     }

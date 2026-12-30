@@ -215,8 +215,11 @@ data class VpnSettings(
 
     /** The user's allowlist, the e-mail link hosts the user did not block, and the push hosts when [keepPushServices] is on. */
     val effectiveAllowedDomains: List<String>
-        get() = customAllowedDomains + keptEmailLinkDomains +
-            if (keepPushServices) AdBlockListSafety.PUSH_SERVICE_DOMAINS else emptyList()
+        get() = customAllowedDomains + keptEmailLinkDomains + keptPushDomains
+
+    /** A push host that the user blocks stays blocked. */
+    val keptPushDomains: List<String>
+        get() = if (keepPushServices) AdBlockListSafety.PUSH_SERVICE_DOMAINS - customBlockedDomains.toSet() else emptyList()
 
     val keptEmailLinkDomains: List<String> get() = AdBlockListSafety.KEPT_DOMAINS.filterNot { host ->
         customBlockedDomains.any { it == host || it.endsWith(".$host") || host.endsWith(".$it") }

@@ -33,12 +33,13 @@ interface FleetRepositoryGateway {
     fun saveNodesCache(context: Context?, nodes: List<FleetNode>?)
     fun saveCustomNode(context: Context?, newNode: FleetNode?)
     fun removeCustomNode(context: Context?, hostname: String?): List<FleetNode>
+    fun moveNodeData(context: Context?, fromHostname: String, toHostname: String)
     fun isBuiltInNode(hostname: String?): Boolean
     suspend fun refreshNodeTelemetry(node: FleetNode): FleetNode
     suspend fun refreshAllNodesLive(nodes: List<FleetNode>): List<FleetNode>
     fun mergeTelemetryIntoLatest(context: Context?, refreshed: List<FleetNode>): List<FleetNode>
     fun resolveRefreshState(previousRefreshMs: Long, updatedNodes: List<FleetNode>, wasFreshThisSession: Boolean): Pair<Long, Boolean>
-    suspend fun verifyAndSyncDns(nodes: List<FleetNode>): List<FleetNode>
+    suspend fun verifyAndSyncDns(nodes: List<FleetNode>, allNodes: List<FleetNode> = nodes, onProblem: (String) -> Unit = {}): List<FleetNode>
     fun getAiGatewayCache(context: Context?): AiGatewayStatus
     fun saveAiGatewayCache(context: Context?, status: AiGatewayStatus?)
     fun getSslCertificatesCache(context: Context?): List<SslCertificateInfo>
@@ -57,7 +58,8 @@ interface FleetRepositoryGateway {
         dnsRecordOverride: String? = null,
         sshAuthMode: String = HostSshAuthMode.GLOBAL_DEFAULT.storageKey,
         notes: String = "",
-        skipProbe: Boolean = false
+        skipProbe: Boolean = false,
+        isNameTaken: (String) -> Boolean = { false }
     ): FleetNode
 
     suspend fun migrateNodeIp(
@@ -83,6 +85,8 @@ internal object DefaultFleetRepositoryGateway : FleetRepositoryGateway {
     }
     override fun removeCustomNode(context: Context?, hostname: String?): List<FleetNode> =
         FleetDataRepository.removeCustomNode(context, hostname)
+    override fun moveNodeData(context: Context?, fromHostname: String, toHostname: String) =
+        FleetDataRepository.moveNodeData(context, fromHostname, toHostname)
     override fun isBuiltInNode(hostname: String?): Boolean = FleetDataRepository.isBuiltInNode(hostname)
     override suspend fun refreshNodeTelemetry(node: FleetNode): FleetNode = FleetDataRepository.refreshNodeTelemetry(node)
     override suspend fun refreshAllNodesLive(nodes: List<FleetNode>): List<FleetNode> = FleetDataRepository.refreshAllNodesLive(nodes)
@@ -93,7 +97,8 @@ internal object DefaultFleetRepositoryGateway : FleetRepositoryGateway {
         updatedNodes: List<FleetNode>,
         wasFreshThisSession: Boolean
     ): Pair<Long, Boolean> = FleetDataRepository.resolveRefreshState(previousRefreshMs, updatedNodes, wasFreshThisSession)
-    override suspend fun verifyAndSyncDns(nodes: List<FleetNode>): List<FleetNode> = FleetDataRepository.verifyAndSyncDns(nodes)
+    override suspend fun verifyAndSyncDns(nodes: List<FleetNode>, allNodes: List<FleetNode>, onProblem: (String) -> Unit): List<FleetNode> =
+        FleetDataRepository.verifyAndSyncDns(nodes, allNodes, onProblem)
     override fun getAiGatewayCache(context: Context?): AiGatewayStatus = FleetDataRepository.getAiGatewayCache(context)
     override fun saveAiGatewayCache(context: Context?, status: AiGatewayStatus?) {
         FleetDataRepository.saveAiGatewayCache(context, status)
@@ -118,7 +123,8 @@ internal object DefaultFleetRepositoryGateway : FleetRepositoryGateway {
         dnsRecordOverride: String?,
         sshAuthMode: String,
         notes: String,
-        skipProbe: Boolean
+        skipProbe: Boolean,
+        isNameTaken: (String) -> Boolean
     ): FleetNode = FleetDataRepository.probeAndDetectHost(
         hostInput = hostInput,
         customHostname = customHostname,
@@ -131,7 +137,8 @@ internal object DefaultFleetRepositoryGateway : FleetRepositoryGateway {
         dnsRecordOverride = dnsRecordOverride,
         sshAuthMode = sshAuthMode,
         notes = notes,
-        skipProbe = skipProbe
+        skipProbe = skipProbe,
+        isNameTaken = isNameTaken
     )
 
     override suspend fun migrateNodeIp(

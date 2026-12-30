@@ -74,9 +74,13 @@ fun MigrateIpDialog(
 
     var targetType by remember(node.hostname, initialTargetType) { mutableStateOf(initialTargetType) }
     var newIpAddress by remember(node.hostname, initialTargetType) {
-        mutableStateOf(if (targetType == IpTargetType.PUBLIC_IP) node.publicIp else node.tailscaleIp)
+        mutableStateOf(currentIpOf(node, targetType))
     }
-    var updateCloudflareDns by remember { mutableStateOf(true) }
+    val isCloudflareSetUp = remember(context) {
+        val prefs = AppContainer.get(context).securityPreferences
+        prefs.cloudflareApiToken.isNotBlank() && prefs.cloudflareZoneId.isNotBlank()
+    }
+    var updateCloudflareDns by remember { mutableStateOf(isCloudflareSetUp) }
     var syncVpnProfiles by remember { mutableStateOf(true) }
     var verifyRemoteConnectivity by remember { mutableStateOf(true) }
 
@@ -157,7 +161,7 @@ fun MigrateIpDialog(
         ConfirmActionDialog(
             title = "Replace ${node.hostname}'s public IP?",
             message = autoRotateConfirmMessage(
-                oldIp = node.publicIp,
+                oldIp = currentIpOf(node, IpTargetType.PUBLIC_IP).ifBlank { "the IP of ${node.publicIp}" },
                 providerLabel = autoRotateProviderLabel.orEmpty(),
                 dnsRecord = node.cloudflareDns.record.takeIf { updateCloudflareDns }.orEmpty(),
                 syncVpnProfiles = syncVpnProfiles
@@ -206,7 +210,7 @@ fun MigrateIpDialog(
                         selected = targetType,
                         onSelect = {
                             targetType = it
-                            newIpAddress = if (it == IpTargetType.PUBLIC_IP) node.publicIp else node.tailscaleIp
+                            newIpAddress = currentIpOf(node, it)
                         },
                         label = { it.label },
                         modifier = Modifier.fillMaxWidth()
@@ -235,7 +239,13 @@ fun MigrateIpDialog(
                     Spacer(Modifier.height(Spacing.xs))
 
                     if (targetType == IpTargetType.PUBLIC_IP && node.cloudflareDns.record.isNotBlank()) {
-                        CheckRow("Update the DNS record", node.cloudflareDns.record, updateCloudflareDns, { updateCloudflareDns = it })
+                        CheckRow(
+                            "Update the DNS record",
+                            if (isCloudflareSetUp) node.cloudflareDns.record else "Needs Cloudflare in Settings",
+                            updateCloudflareDns,
+                            { updateCloudflareDns = it },
+                            enabled = isCloudflareSetUp
+                        )
                     }
                     if (targetType == IpTargetType.PUBLIC_IP) {
                         CheckRow(
@@ -286,8 +296,10 @@ fun MigrateIpDialog(
                             Text(
                                 text = if (isRequestingCloudIp) {
                                     "Requesting a new IP to replace $migratedFromIp…"
+                                } else if (change?.newIp.isNullOrBlank()) {
+                                    "Setting up the new IP…"
                                 } else {
-                                    "Changing the IP to $newIpAddress…"
+                                    "Changing the IP to ${change?.newIp}…"
                                 },
                                 style = MaterialTheme.typography.titleMedium,
                                 color = AppColors.primary
@@ -445,6 +457,10 @@ fun MigrateIpDialog(
         TailscaleAclSheet(onDismiss = { showAclSheet = false })
     }
 }
+
+/** Blank for a node that was added by its domain: the field takes only an IP. */
+private fun currentIpOf(node: FleetNode, targetType: IpTargetType): String =
+    (if (targetType == IpTargetType.PUBLIC_IP) node.publicIp else node.tailscaleIp).takeIf { IpAddressValidator.isValidIp(it) }.orEmpty()
 
 /** Says what the one-tap cloud rotation gives up and what it updates, using the options ticked in the dialog. */
 internal fun autoRotateConfirmMessage(

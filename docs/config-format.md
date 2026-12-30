@@ -1,4 +1,4 @@
-# `opsdeck-config` — OpsDeck configuration file format (`1.1.0-rc.14`)
+# `opsdeck-config` — OpsDeck configuration file format (`1.1.0-rc.15`)
 
 OpsDeck exports and imports its whole configuration as one JSON document. The same format is used for an
 optional seed bundled by a private build (the public build bundles none and starts empty). Machine-readable schema:
@@ -16,7 +16,7 @@ optional seed bundled by a private build (the public build bundles none and star
   "format": "opsdeck-config",
   "schemaVersion": 2,
   "minReaderVersion": 1,
-  "appVersion": "1.1.0-rc.14",
+  "appVersion": "1.1.0-rc.15",
   "exportedAt": "2026-12-01T15:04:05Z",
   "sections": { "fleet.nodes": { "version": 1, "data": { "items": [] } } },
   "extensions": {},
@@ -52,7 +52,7 @@ Every section is `{ "version": <int>, "data": <payload> }` and can be imported o
 | `portForwardPresets` | 1 | `rules[]`: `label`, `remoteHost`, `remotePort`, `scheme`, `hostnames[]`, `roleKeywords[]`, `fallbackOnly` | – |
 | `regionRules` | 1 | `detect[]{region, ipPrefixes[], nameContains[]}`, `defaultRegion`, `regions[]{code, displayName, shortCode, ociRegion}`, `triageOrder[]`, `triagePrefixes[]{prefix, shortCode}`, `triageDefaultShortCode`, `domainHostAliases{}` | – |
 | `ssh.settings` | 1 | `routingMode` (`dual`/`public`/`tailscale`), `idleTimeoutMinutes`, `hasGlobalPrivateKey`*, `hasGlobalPassword`* | `ssh.credentials{privateKey, password, keyPassphrase}` |
-| `ssh.snippets` | 1 | `items[]`: `uuid`, `id`, `name`, `command`, `description`, `isDestructive` (custom snippets only) | – |
+| `ssh.snippets` | 1 | `items[]`: `uuid`, `id`, `name`, `command`, `description`, `isDestructive` (custom snippets only; an import ignores it, the app judges the command itself) | – |
 | `ssh.bookmarks` | 1 | `items[]`: `uuid`, `user`, `host`, `port` | – |
 | `ssh.startupCommands` | 1 | `commands{host: cmd}` (per-host command run when a terminal opens) | – |
 | `ssh.hostOverrides` | 1 | `items[]`: `hostname`, `authMode` | `ssh.hostOverrides{host: {privateKey, password, keyPassphrase}}` |

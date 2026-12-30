@@ -87,6 +87,32 @@ object FleetMetricsHistory {
         }
     }
 
+    /** The samples of a node that was renamed. Those of a former node with the new name go. */
+    fun renameHost(context: Context, fromHostname: String, toHostname: String) {
+        val oldKey = fromHostname.trim().lowercase()
+        val newKey = toHostname.trim().lowercase()
+        if (oldKey.isEmpty() || newKey.isEmpty() || oldKey == newKey) return
+        synchronized(lock) {
+            val map = loadLocked(context)
+            val samples = map.remove(oldKey) ?: return
+            map[newKey] = samples
+            pendingSamples.removeAll { it.first == newKey }
+            for (i in pendingSamples.indices) {
+                val (host, sample) = pendingSamples[i]
+                if (host == oldKey) pendingSamples[i] = Pair(newKey, sample)
+            }
+            val appCtx = context.applicationContext ?: context
+            runCatching { MetricsHistoryDatabase.get(appCtx).renameHost(oldKey, newKey) }
+                .onFailure { SafeLog.w("FleetMetricsHistory", "renameHost", it) }
+            runCatching {
+                val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                val saved = prefs.getString(KEY_PREFIX + oldKey, null)
+                if (saved != null) prefs.edit { putString(KEY_PREFIX + newKey, saved); remove(KEY_PREFIX + oldKey) }
+            }
+        }
+        _revision.update { it + 1 }
+    }
+
     fun record(context: Context, nodes: List<FleetNode>, forcePersist: Boolean = false, nowMs: Long = System.currentTimeMillis()) {
         if (nodes.isEmpty()) return
         synchronized(lock) {
@@ -179,9 +205,10 @@ object FleetMetricsHistory {
 
     /**
      * Groups samples by probe round directly from the in-memory ring buffers without allocating
-     * intermediate per-node list copies; rounds where only a single node was refreshed are skipped.
+     * intermediate per-node list copies; rounds where only a single node was refreshed are skipped, unless the
+     * fleet has only that one ([nodeCount]).
      */
-    fun fleetSeries(context: Context, maxPoints: Int = 60): List<FleetPoint> = synchronized(lock) {
+    fun fleetSeries(context: Context, nodeCount: Int, maxPoints: Int = 60): List<FleetPoint> = synchronized(lock) {
         val rounds = HashMap<Long, ArrayList<MetricSample>>()
         loadLocked(context).values.forEach { queue ->
             queue.forEach { sample ->
@@ -189,7 +216,7 @@ object FleetMetricsHistory {
             }
         }
         rounds.entries
-            .filter { it.value.size > 1 }
+            .filter { it.value.size > 1 || nodeCount == 1 }
             .sortedBy { it.key }
             .takeLast(maxPoints)
             .map { (timestamp, samples) ->

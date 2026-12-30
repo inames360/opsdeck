@@ -45,6 +45,12 @@ object AiGatewayProbeEngine {
         }
     }
 
+    /** Null when [rawJson] is no list of models, for example the health page of the gateway. */
+    internal fun modelIdsOrNull(rawJson: String?): List<String>? {
+        val ids = parseOpenAiModelIdsJson(rawJson)
+        return if (ids.isEmpty() && !rawJson.orEmpty().contains("\"data\"")) null else ids
+    }
+
     /**
      * Parses Ollama `/api/tags` JSON payloads (`{"models":[{"name":"..."}]}`) using [JsonParser].
      * Safely handles nested details objects, escaped quotes, empty arrays, and malformed JSON.
@@ -128,9 +134,38 @@ object AiGatewayProbeEngine {
         val (liteLlmOk, liteLlmLatency, liteLlmModels, liteLlmHostUsed) = liteLlmRes
         val (ollamaOk, ollamaLatency, ollamaModels, ollamaHostUsed) = ollamaRes
 
-        val modelStatuses = monitoredModelIds.map { modelId ->
+        AiGatewayStatus(
+            liteLlmStatus = when {
+                !liteLlmOk -> HealthStatus.UNAVAILABLE
+                liteLlmLatency > 1000 -> HealthStatus.DEGRADED
+                else -> HealthStatus.HEALTHY
+            },
+            liteLlmLatencyMs = liteLlmLatency,
+            // Set up for a node that is gone: that is a failure, not "not set up"
+            liteLlmHost = if (liteLlmHostUsed.isBlank()) gateway.liteLlm.hostname else "$liteLlmHostUsed:$liteLlmPort",
+            ollamaStatus = when {
+                !ollamaOk -> HealthStatus.UNAVAILABLE
+                ollamaLatency > 1000 -> HealthStatus.DEGRADED
+                else -> HealthStatus.HEALTHY
+            },
+            ollamaLatencyMs = ollamaLatency,
+            ollamaHost = if (ollamaHostUsed.isBlank()) gateway.ollama.hostname else "$ollamaHostUsed:$ollamaPort",
+            models = modelStatuses(monitoredModelIds, liteLlmModels, liteLlmLatency, ollamaModels.orEmpty(), ollamaLatency),
+            lastCheckTimestamp = System.currentTimeMillis()
+        )
+    }
+
+    /** [liteLlmModels] is null when the gateway answered but did not list them. */
+    internal fun modelStatuses(
+        modelIds: List<String>,
+        liteLlmModels: List<String>?,
+        liteLlmLatency: Long,
+        ollamaModels: List<String>,
+        ollamaLatency: Long
+    ): List<LlmModelStatus> =
+        modelIds.map { modelId ->
             val baseModelName = modelId.substringBefore(":")
-            val inLiteLlm = liteLlmModels.any {
+            val inLiteLlm = liteLlmModels.orEmpty().any {
                 it.contains(modelId, ignoreCase = true) || it.contains(baseModelName, ignoreCase = true)
             }
             val inOllama = ollamaModels.any {
@@ -161,35 +196,16 @@ object AiGatewayProbeEngine {
                 provider = provider,
                 isAvailable = isAvailable,
                 latencyMs = latency,
-                status = status
+                status = status,
+                isUnknown = !isAvailable && liteLlmModels == null
             )
         }
-
-        AiGatewayStatus(
-            liteLlmStatus = when {
-                !liteLlmOk -> HealthStatus.UNAVAILABLE
-                liteLlmLatency > 1000 -> HealthStatus.DEGRADED
-                else -> HealthStatus.HEALTHY
-            },
-            liteLlmLatencyMs = liteLlmLatency,
-            // Set up for a node that is gone: that is a failure, not "not set up"
-            liteLlmHost = if (liteLlmHostUsed.isBlank()) gateway.liteLlm.hostname else "$liteLlmHostUsed:$liteLlmPort",
-            ollamaStatus = when {
-                !ollamaOk -> HealthStatus.UNAVAILABLE
-                ollamaLatency > 1000 -> HealthStatus.DEGRADED
-                else -> HealthStatus.HEALTHY
-            },
-            ollamaLatencyMs = ollamaLatency,
-            ollamaHost = if (ollamaHostUsed.isBlank()) gateway.ollama.hostname else "$ollamaHostUsed:$ollamaPort",
-            models = modelStatuses,
-            lastCheckTimestamp = System.currentTimeMillis()
-        )
-    }
 
     private data class GatewayProbeResult(
         val ok: Boolean,
         val latencyMs: Long,
-        val models: List<String>,
+        /** Null when it answered without a list of its models. */
+        val models: List<String>?,
         val hostUsed: String
     )
 
@@ -210,7 +226,7 @@ object AiGatewayProbeEngine {
             val command = "curl -fsS --max-time 3 http://127.0.0.1:$liteLlmPort/v1/models 2>/dev/null || " +
                 "curl -fsS --max-time 3 http://localhost:$liteLlmPort/health/liveliness 2>/dev/null"
             askOverSsh(node, command, context)?.let { (output, elapsedMs) ->
-                return@withContext GatewayProbeResult(true, elapsedMs, parseOpenAiModelIdsJson(output), defaultHost)
+                return@withContext GatewayProbeResult(true, elapsedMs, modelIdsOrNull(output), defaultHost)
             }
         }
         GatewayProbeResult(false, -1L, emptyList(), defaultHost)
@@ -276,7 +292,7 @@ object AiGatewayProbeEngine {
         }
     }
 
-    private suspend fun probeLiteLlmHttp(hostIp: String): Triple<Boolean, Long, List<String>> = withContext(Dispatchers.IO) {
+    private suspend fun probeLiteLlmHttp(hostIp: String): Triple<Boolean, Long, List<String>?> = withContext(Dispatchers.IO) {
         if (!isPrivateOrTailscaleHost(hostIp)) {
             SafeLog.w("AiGatewayProbe", "Blocked cleartext HTTP LiteLLM probe to non-private host $hostIp (use Tailscale or SSH tunnel)")
             return@withContext Triple(false, -1L, emptyList())
@@ -287,11 +303,11 @@ object AiGatewayProbeEngine {
                 val resp = PrivateHttpProbe.get(hostIp, liteLlmPort, "/v1/models", timeoutMs = 2500)
                 val elapsedMs = ((System.nanoTime() - startTime) / 1_000_000.0).roundToLong()
                 if (resp.code in 200..399) {
-                    Triple(true, elapsedMs, parseOpenAiModelIdsJson(resp.body))
+                    Triple(true, elapsedMs, modelIdsOrNull(resp.body))
                 } else if (resp.code == 401 || resp.code == 403) {
                     // The gateway answered, it just needs an API key: it is up, model list unknown
                     SafeLog.w("AiGatewayProbe", "LiteLLM auth required (HTTP ${resp.code}) on $hostIp:$liteLlmPort")
-                    Triple(true, elapsedMs, emptyList())
+                    Triple(true, elapsedMs, null)
                 } else {
                     Triple(false, elapsedMs, emptyList())
                 }
@@ -328,15 +344,40 @@ object AiGatewayProbeEngine {
         } ?: Triple(false, -1L, emptyList())
     }
 
+    /** The DNS names of [nodes]. A node may have no website under its name. */
+    internal fun nodeDomains(nodes: List<FleetNode>): List<String> = nodes.mapNotNull { n ->
+        n.cloudflareDns.record.takeIf { it.isNotBlank() && it.contains(".") && !it.all { c -> c.isDigit() || c == '.' } }
+            ?: n.publicIp.takeIf { it.isNotBlank() && it.any { c -> c.isLetter() } && it.contains(".") }
+    }.distinct()
+
+    /** False when there is no name whose certificate could be checked: neither of a node nor in the settings. */
+    internal fun hasDomainsToCheck(nodes: List<FleetNode>): Boolean = targetDomains.isNotEmpty() || nodeDomains(nodes).isNotEmpty()
+
+    /** [known] are the results of the last check. They tell under which names there was a website before. */
     suspend fun fetchSslCertificates(
-        customDomains: List<String> = emptyList()
+        customDomains: List<String> = emptyList(),
+        known: List<SslCertificateInfo> = emptyList()
     ): List<SslCertificateInfo> = coroutineScope {
         val domainsToInspect = if (customDomains.isEmpty()) targetDomains else (customDomains + targetDomains).distinct()
-        domainsToInspect.map { domain ->
+        val checked = domainsToInspect.map { domain ->
             async(Dispatchers.IO) {
                 fetchSingleSslCertificate(domain)
             }
         }.awaitAll()
+        markNamesWithoutWebsite(checked, known)
+    }
+
+    /** Sets [SslCertificateInfo.maybeNoWebsite]. The domains in the settings are websites because the user said so. */
+    internal fun markNamesWithoutWebsite(
+        certs: List<SslCertificateInfo>,
+        known: List<SslCertificateInfo>,
+        websites: List<String> = targetDomains
+    ): List<SslCertificateInfo> {
+        val seen = (websites + known.filterNot { it.maybeNoWebsite }.map { it.domain }).map { it.trim().lowercase() }.toSet()
+        return certs.map { cert ->
+            val failed = !cert.isReachable || !cert.isTrustedChain
+            cert.copy(maybeNoWebsite = failed && cert.domain.trim().lowercase() !in seen)
+        }
     }
 
     private suspend fun fetchSingleSslCertificate(domain: String): SslCertificateInfo =

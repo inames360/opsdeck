@@ -1,5 +1,6 @@
 package com.opsdeck.app.ui.components
 
+import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -18,6 +19,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -76,6 +78,17 @@ class ErrorBoundaryController {
     fun clear() {
         currentError = null
     }
+
+    /** True while an [ErrorBoundaryBanner] for this controller is part of the screen. */
+    internal var isBannerShown = false
+
+    /** A result that comes after its page was closed goes to the message bar instead, so that it is seen. */
+    internal fun passOnIfHidden(messenger: AppMessenger?, context: Context) {
+        if (isBannerShown) return
+        val message = currentError ?: return
+        messenger.notify(context, splitBannerMessage(message).first, level, waitsForUnlock = true)
+        clear()
+    }
 }
 
 @Composable
@@ -103,6 +116,10 @@ fun ErrorBoundaryBanner(
     modifier: Modifier = Modifier,
     onRetry: (() -> Unit)? = null
 ) {
+    DisposableEffect(controller) {
+        controller.isBannerShown = true
+        onDispose { controller.isBannerShown = false }
+    }
     val message = controller.currentError ?: return
     val level = controller.level
     var showDetails by remember(message) { mutableStateOf(false) }

@@ -50,7 +50,9 @@ internal fun MainLockLifecycleEffect(
     lastBackgroundElapsedMs: Long,
     onUpdateUnlocked: (Boolean) -> Unit,
     onUpdateLastBackgroundElapsedMs: (Long) -> Unit,
-    onTriggerLiveFleetProbe: () -> Unit
+    onTriggerLiveFleetProbe: () -> Unit,
+    /** Changes when an import may have turned the background checks on. */
+    settingsVersion: Int = 0
 ) {
     // Android 13+ silently drops worker alert notifications unless POST_NOTIFICATIONS is granted at runtime
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
@@ -58,7 +60,7 @@ internal fun MainLockLifecycleEffect(
     ) { }
     var notificationPermissionAsked by rememberSaveable { mutableStateOf(false) }
 
-    LaunchedEffect(isAppUnlocked, isLockEnabled) {
+    LaunchedEffect(isAppUnlocked, isLockEnabled, settingsVersion) {
         if (!isLockEnabled || isAppUnlocked) {
             if (!notificationPermissionAsked &&
                 Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&

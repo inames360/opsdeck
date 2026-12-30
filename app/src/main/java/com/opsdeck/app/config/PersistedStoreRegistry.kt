@@ -32,6 +32,7 @@ object PersistedStoreRegistry {
         s("lock_enabled", ConfigSection.SECURITY), s("auto_lock_timeout", ConfigSection.SECURITY),
         x(SECURE, "custom_pin_set", "app lock bookkeeping, re-derived from the imported PIN hash"),
         x(SECURE, "pin_failed_attempts", "lockout counter"), x(SECURE, "pin_lockout_until_ms", "lockout counter"),
+        x(SECURE, "pin_lockout_elapsed_until", "lockout counter"), x(SECURE, "pin_lockout_boot", "lockout counter"),
         // ssh
         s("routing_mode", ConfigSection.SSH_SETTINGS), s("ssh_idle_timeout_min", ConfigSection.SSH_SETTINGS),
         s("ssh_private_key", ConfigSection.SSH_SETTINGS), s("ssh_password", ConfigSection.SSH_SETTINGS), s("ssh_key_passphrase", ConfigSection.SSH_SETTINGS),
@@ -57,6 +58,7 @@ object PersistedStoreRegistry {
         x(SECURE, "last_work_sync_ts", RUNTIME), x(SECURE, "last_work_sync_summary", RUNTIME),
         s("theme_mode", ConfigSection.UI), s("live_refresh_seconds", ConfigSection.UI), s("terminal_font_size_sp", ConfigSection.UI),
         s("show_server_tools", ConfigSection.UI), s("keep_server_checks", ConfigSection.UI), s("lock_scope", ConfigSection.SECURITY),
+        x(SECURE, "terminal_grid_size", "screen size of the terminal, chosen for this phone or tablet"),
         x(SECURE, "vpn_setup_done", "whether the first steps of the VPN page are over on this phone"),
         x(SECURE, "app_version_current", "written by the running app version"),
         // catalog (formerly hardcoded)

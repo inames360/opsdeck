@@ -69,6 +69,7 @@ fun RealitySniTesterDialog(
     var pushStatusMsg by remember { mutableStateOf<String?>(null) }
     var pushWasError by remember { mutableStateOf(false) }
     var results by remember { mutableStateOf<List<RealitySniProbeResult>>(emptyList()) }
+    var isDomainMissing by remember { mutableStateOf(false) }
 
     var probeJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
 
@@ -81,13 +82,18 @@ fun RealitySniTesterDialog(
             .distinct()
         if (all.isEmpty()) {
             results = emptyList()
+            isTesting = false
+            isDomainMissing = true
             return
         }
         probeJob = scope.launch {
             isTesting = true
+            isDomainMissing = false
             results = emptyList()
             try {
                 results = RealitySniTester.probeCandidates(all)
+                // Every domain gets a result, so there was none in the text
+                isDomainMissing = results.isEmpty()
             } finally {
                 if (probeJob == coroutineContext[kotlinx.coroutines.Job]) isTesting = false
             }
@@ -111,7 +117,7 @@ fun RealitySniTesterDialog(
             ) {
                 Text(
                     text = if (onApplyAppAndServer != null) {
-                        "Tap a domain to apply to App only, or tap Sync VPS to update BOTH the remote Xray server and app."
+                        "Tap a domain to $actionLabel. Tap VPS to set it on the server and in this app."
                     } else {
                         "Probes TLS 1.3 + HTTP/2 (h2) latency from your phone. Tap any green domain to $actionLabel."
                     },
@@ -143,6 +149,14 @@ fun RealitySniTesterDialog(
                             Text("Test", fontSize = 12.sp)
                         }
                     }
+                }
+
+                if (isDomainMissing) {
+                    Text(
+                        text = "Enter a domain such as www.example.com",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = AppColors.danger
+                    )
                 }
 
                 pushStatusMsg?.let { msg ->

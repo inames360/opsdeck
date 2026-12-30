@@ -66,7 +66,7 @@ fun BenchmarkHistorySheet(
             EmptyState(
                 icon = Icons.Default.Speed,
                 title = "No speed tests yet",
-                message = "Run a speed test from Tools → Speed & ping to start a history."
+                message = "Run a speed test from Tools → Speed to start a history."
             )
             Spacer(Modifier.height(Spacing.md))
         } else {

@@ -1,6 +1,7 @@
 package com.opsdeck.app.ui.vpn
 
 import com.opsdeck.app.ui.components.SettingsGroup
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -32,19 +33,22 @@ import com.opsdeck.app.ui.components.AppCard
 import com.opsdeck.app.ui.components.ConfirmActionDialog
 import com.opsdeck.app.ui.theme.AppColors
 import com.opsdeck.app.vpn.AdBlockDomainInspection
+import com.opsdeck.app.vpn.AdBlockDomainInspector
 import com.opsdeck.app.vpn.AdBlockDomainVerdict
 import com.opsdeck.app.vpn.AdBlockListManager
+import com.opsdeck.app.vpn.VpnProfile
 
 /** Find what broke a site, allow it in one tap, and manage the sites the user allowed or blocked. */
 internal fun LazyListScope.vpnBrokenSitePageItems(
     uiState: VpnUiState,
     inputs: VpnAdBlockInputs,
     isBlocking: Boolean,
+    adServer: VpnProfile?,
     start: AdBlockStart?,
     actions: VpnAdBlockActions
 ) {
     val settings = uiState.settings
-    item(key = "site_blocked") { VpnBlockedSitesCard(settings, isBlocking, start, onAllow = actions::allow) }
+    item(key = "site_blocked") { VpnBlockedSitesCard(settings, isBlocking, adServer, start, onAllow = actions::allow) }
     item(key = "site_check") {
         AppCard {
             CardTitle(stringResource(R.string.adb_test_domain), stringResource(R.string.adb_test_hint))
@@ -111,9 +115,39 @@ private fun SiteField(value: String, onChange: (String) -> Unit, modifier: Modif
     )
 }
 
+/** The name that a list or switch has on the pages, for a fixed name of [AdBlockDomainInspector]. */
+@StringRes
+internal fun sourceNameRes(source: String): Int? = when (source) {
+    AdBlockDomainInspector.SOURCE_OWN_SITES -> R.string.adb_own_sites
+    AdBlockDomainInspector.SOURCE_DNS_GUARD -> R.string.adb_strict_title
+    AdBlockDomainInspector.SOURCE_GEOSITE -> R.string.adb_geosite
+    AdBlockDomainInspector.SOURCE_GLOBAL -> R.string.adb_global_title
+    AdBlockDomainInspector.SOURCE_CN -> R.string.adb_cn_title
+    AdBlockDomainInspector.REASON_SMS -> R.string.adb_src_sms
+    AdBlockDomainInspector.REASON_NUMBER -> R.string.adb_src_number
+    AdBlockDomainInspector.REASON_EMAIL -> R.string.adb_src_email
+    AdBlockDomainInspector.REASON_EXCEPTION -> R.string.adb_src_exception
+    AdBlockDomainInspector.AD_DNS_NOTE -> R.string.adb_src_dns
+    else -> null
+}
+
+/** Downloaded lists keep their own names. */
+@Composable
+private fun sourceName(source: String): String {
+    val nameRes = sourceNameRes(source)
+    return when {
+        nameRes != null -> stringResource(nameRes)
+        source.startsWith("In ") && source.endsWith(AdBlockDomainInspector.OVER_LIMIT_SUFFIX) ->
+            stringResource(R.string.adb_src_over_limit, source.removePrefix("In ").removeSuffix(AdBlockDomainInspector.OVER_LIMIT_SUFFIX))
+        source.startsWith(AdBlockDomainInspector.OWN_LIST_PREFIX) ->
+            stringResource(R.string.adb_src_own_list, source.removePrefix(AdBlockDomainInspector.OWN_LIST_PREFIX).removeSuffix(")"))
+        else -> source
+    }
+}
+
 @Composable
 private fun InspectionResult(inspection: AdBlockDomainInspection, onAllow: (String) -> Unit, onBlock: (String) -> Unit) {
-    val sources = inspection.matchedSources.joinToString(", ")
+    val sources = inspection.matchedSources.map { sourceName(it) }.joinToString(", ")
     val isBlocked = inspection.verdict == AdBlockDomainVerdict.BLOCKED_CUSTOM ||
         inspection.verdict == AdBlockDomainVerdict.BLOCKED_FILTER
     val summary = when {

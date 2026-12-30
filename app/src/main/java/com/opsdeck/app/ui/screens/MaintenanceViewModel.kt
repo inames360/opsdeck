@@ -8,6 +8,8 @@ import com.opsdeck.app.model.AppContainer
 import com.opsdeck.app.model.FleetNode
 import com.opsdeck.app.model.NodeCapabilities
 import com.opsdeck.app.model.QuickMaintenanceResult
+import com.opsdeck.app.model.RestartCheck
+import com.opsdeck.app.model.SshCommandCatalog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -19,6 +21,8 @@ import kotlinx.coroutines.launch
 @Immutable
 data class MaintenanceUiState(
     val isExecuting: Boolean = false,
+    /** Grows with each task. One that fails at once is over before a screen has seen [isExecuting]. */
+    val startedTasks: Int = 0,
     val activeActionName: String? = null,
     val outputByHost: Map<String, String> = emptyMap(),
     val lastResultByHost: Map<String, QuickMaintenanceResult> = emptyMap()
@@ -63,7 +67,7 @@ class MaintenanceViewModel(
         _uiState.update { cur ->
             val updatedOutputs = if (hostname != null) {
                 val key = hostname.lowercase()
-                val next = ((cur.outputFor(hostname)) + "\n[Cancelled by user]").takeLast(MAX_OUTPUT_CHARS)
+                val next = ((cur.outputFor(hostname)) + "\n[Stopped waiting. The command may still run on the server.]").takeLast(MAX_OUTPUT_CHARS)
                 cur.outputByHost + (key to next)
             } else {
                 cur.outputByHost
@@ -73,7 +77,7 @@ class MaintenanceViewModel(
     }
 
     internal fun timeoutMs(command: String): Long =
-        if (command == com.opsdeck.app.model.SshCommandCatalog.RENEW_CERTS) 180_000L else 45_000L
+        if (command == SshCommandCatalog.RENEW_CERTS) 180_000L else 45_000L
 
     fun runSnippet(
         displayHost: String,
@@ -91,6 +95,7 @@ class MaintenanceViewModel(
             _uiState.update {
                 it.copy(
                     isExecuting = true,
+                    startedTasks = it.startedTasks + 1,
                     activeActionName = snippet.name,
                     outputByHost = it.outputByHost + (hostKey to header),
                     lastResultByHost = it.lastResultByHost - hostKey
@@ -141,6 +146,7 @@ class MaintenanceViewModel(
             _uiState.update {
                 it.copy(
                     isExecuting = true,
+                    startedTasks = it.startedTasks + 1,
                     activeActionName = actionName,
                     outputByHost = it.outputByHost + (hostKey to header),
                     lastResultByHost = it.lastResultByHost - hostKey
@@ -149,8 +155,13 @@ class MaintenanceViewModel(
             try {
                 val res = container.sshTransportGateway.execute(node, command, timeoutMs(command), appContext)
                 val out = res.toLegacyString()
-                val isOk = res.isSuccess && !out.startsWith("ERROR:")
-                val finalOutput = if (isOk) {
+                // SSH may run through this Xray, and then the restart also cuts off its own answer
+                val isConfirmed = command == SshCommandCatalog.RESTART_XRAY && RestartCheck.isAnswerLost(res) &&
+                    RestartCheck.confirm(container.sshSession, node, RestartCheck.XRAY_STATUS, appContext, RestartCheck::hasJustStarted)
+                val isOk = isConfirmed || res.isSuccess && !out.startsWith("ERROR:")
+                val finalOutput = if (isConfirmed) {
+                    "[OK - The restart ended this connection. Asked again: Xray has just started]"
+                } else if (isOk) {
                     out.ifEmpty { "[OK - Command executed successfully with exit status 0]" }
                 } else {
                     out
@@ -200,27 +211,26 @@ class MaintenanceViewModel(
             _uiState.update {
                 it.copy(
                     isExecuting = true,
+                    startedTasks = it.startedTasks + 1,
                     activeActionName = "Check AI Services",
                     outputByHost = it.outputByHost + (hostKey to header),
                     lastResultByHost = it.lastResultByHost - hostKey
                 )
             }
             try {
-                val res = container.sshTransportGateway.execute(node, AI_CHECK_SCRIPT, 8_000L, appContext)
+                val res = container.sshTransportGateway.execute(node, AI_CHECK_SCRIPT, 15_000L, appContext)
                 val out = res.toLegacyString()
                 val sb = StringBuilder(header).append('\n').append(out).append('\n')
                 val isOk = res.isSuccess && !out.startsWith("ERROR:")
                 if (!isOk) {
                     sb.append("\nPROBE FAILED: Could not determine AI status over SSH\n")
                 } else {
-                    val isLiteRunning = out.contains("LiteLLM|active", ignoreCase = true) || out.contains("LiteLLM|running", ignoreCase = true)
-                    val isOllamaRunning = out.contains("Ollama|active", ignoreCase = true) || out.contains("Ollama|running", ignoreCase = true)
                     sb.append("\nVERIFIED STATUS SUMMARY:\n")
                     if (caps.hasLiteLlm) {
-                        sb.append("• LiteLLM Service: ${if (isLiteRunning) "RUNNING 🟢" else "STOPPED 🔴"}\n")
+                        sb.append("• LiteLLM Service: ${aiStateText(out, "LiteLLM")}\n")
                     }
                     if (caps.hasOllama) {
-                        sb.append("• Ollama Backend: ${if (isOllamaRunning) "RUNNING 🟢" else "STOPPED 🔴"}\n")
+                        sb.append("• Ollama Backend: ${aiStateText(out, "Ollama")}\n")
                     }
                 }
                 val finalOutput = sb.toString().takeLast(MAX_OUTPUT_CHARS)
@@ -251,23 +261,13 @@ class MaintenanceViewModel(
     companion object {
         private const val MAX_OUTPUT_CHARS = 20_000
 
-        internal val AI_CHECK_SCRIPT: String = """
-            if systemctl is-active --quiet litellm 2>/dev/null; then
-                LITE_OK="active"
-            else
-                LITE_OK=$(sudo -n docker inspect -f '{{.State.Status}}' litellm 2>/dev/null || docker inspect -f '{{.State.Status}}' litellm 2>/dev/null || true)
-                LITE_OK=$(printf '%s' "${'$'}LITE_OK" | head -n1 | tr -d '\r\n')
-                [ -z "${'$'}LITE_OK" ] && LITE_OK="stopped"
-            fi
-            if systemctl is-active --quiet ollama 2>/dev/null; then
-                OLLAMA_OK="active"
-            else
-                OLLAMA_OK=$(sudo -n docker inspect -f '{{.State.Status}}' ollama 2>/dev/null || docker inspect -f '{{.State.Status}}' ollama 2>/dev/null || true)
-                OLLAMA_OK=$(printf '%s' "${'$'}OLLAMA_OK" | head -n1 | tr -d '\r\n')
-                [ -z "${'$'}OLLAMA_OK" ] && OLLAMA_OK="stopped"
-            fi
-            echo "AI_STATUS|LiteLLM|${'$'}LITE_OK"
-            echo "AI_STATUS|Ollama|${'$'}OLLAMA_OK"
-        """.trimIndent()
+        internal const val AI_CHECK_SCRIPT = SshCommandCatalog.AI_STATUS
+
+        /** The line of the summary for [service], from the `AI_STATUS|service|state` lines in [out]. */
+        internal fun aiStateText(out: String, service: String): String = when {
+            out.contains("$service|active", ignoreCase = true) || out.contains("$service|running", ignoreCase = true) -> "RUNNING 🟢"
+            out.contains("$service|unknown", ignoreCase = true) -> "UNKNOWN ⚪ (Docker did not answer, this login may not be allowed to use it)"
+            else -> "STOPPED 🔴"
+        }
     }
 }

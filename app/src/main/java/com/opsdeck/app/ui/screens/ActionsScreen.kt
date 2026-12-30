@@ -69,18 +69,22 @@ import com.opsdeck.app.model.SshQuickConnectParser
 import com.opsdeck.app.domain.HostStartupCommandPolicy
 import com.opsdeck.app.model.SshAdHocBookmarkStore
 import com.opsdeck.app.model.SshQuickConnectTarget
+import com.opsdeck.app.model.TERMINAL_GRID_SIZES
+import com.opsdeck.app.model.isSameSshTarget
 import com.opsdeck.app.ui.components.ConfirmActionDialog
 import com.opsdeck.app.ui.components.StatusDot
 import com.opsdeck.app.ui.components.StatusLevel
 import com.opsdeck.app.ui.terminal.FreeSshQuickConnectDialog
 import com.opsdeck.app.ui.terminal.MuxShortcut
 import com.opsdeck.app.ui.terminal.TerminalMuxBar
+import com.opsdeck.app.ui.terminal.TerminalOpenStep
 import com.opsdeck.app.ui.terminal.TerminalAccessoryAndCommandBar
 import com.opsdeck.app.ui.terminal.isSecretPrompt
 import com.opsdeck.app.ui.terminal.TerminalStartupCommandDialog
 import com.opsdeck.app.ui.terminal.TerminalTabStrip
 import com.opsdeck.app.ui.terminal.arrowsGoToShell
 import com.opsdeck.app.ui.terminal.terminalArrowSequence
+import com.opsdeck.app.ui.terminal.terminalOpenStep
 import com.opsdeck.app.ui.theme.AppColors
 import com.opsdeck.app.ui.theme.DarkAppPalette
 
@@ -153,6 +157,7 @@ fun ActionsScreen(
 
     var showQuickConnectDialog by remember { mutableStateOf(false) }
     var pendingHostSwitch by remember { mutableStateOf<FleetNode?>(null) }
+    var pendingAdHocRemoval by remember { mutableStateOf<FleetNode?>(null) }
     var pendingTabClose by remember { mutableStateOf<PersistentTerminalSession?>(null) }
     var showMuxBar by rememberSaveable { mutableStateOf(true) }
     val isConnected = termSession.isConnected &&
@@ -176,32 +181,44 @@ fun ActionsScreen(
     val commandHistory = termSession.commandHistory
     var historyIndex by remember(activeTabId) { mutableIntStateOf(commandHistory.size) }
 
-    val gridPresets = remember { listOf("80×24" to (80 to 24), "100×30" to (100 to 30), "120×36" to (120 to 36)) }
     val selectedGridPreset = termSession.selectedGridPreset
     val terminalText = termSession.terminalText
     val asksForSecret = remember(terminalText, isConnected) { isConnected && isSecretPrompt(termSession.emulator.cursorLineText()) }
-    LaunchedEffect(asksForSecret, activeTabId) { secretInput = if (asksForSecret) "" else null }
+    // Also when the connection comes or goes: without one there is nothing to type a password for
+    LaunchedEffect(asksForSecret, isConnected, activeTabId) { secretInput = if (asksForSecret) "" else null }
     val verticalScrollState = rememberScrollState()
     val horizontalScrollState = rememberScrollState()
 
     val isImeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     var pendingCmd by remember(activeTabId) { mutableStateOf<String?>(null) }
-    var pendingStartupCmd by remember(activeTabId) { mutableStateOf<String?>(null) }
+    var pendingCmdHost by remember(activeTabId) { mutableStateOf("") }
     var startupCommandsMap by remember(securityPrefs) {
         mutableStateOf(HostStartupCommandPolicy.decode(securityPrefs.hostStartupCommandsJson))
     }
     var showStartupCmdDialog by remember { mutableStateOf(false) }
     LaunchedEffect(activeTabId, selectedHostname) {
-        pendingCmd = null
+        if (!pendingCmdHost.equals(selectedHostname, ignoreCase = true)) pendingCmd = null
     }
 
     fun connectPtySession(target: FleetNode) {
         if (!selectedHostname.equals(target.hostname, ignoreCase = true)) {
             pendingCmd = null
         }
-        pendingStartupCmd = HostStartupCommandPolicy.resolveForHost(target.hostname, startupCommandsMap)
         selectedHostname = target.hostname
-        termSession.connect(target, context)
+        actionsViewModel.clearNetworkWait(target)
+        termSession.connect(target, context, startupCommand = HostStartupCommandPolicy.resolveForHost(target.hostname, startupCommandsMap))
+    }
+
+    fun openHost(target: FleetNode) {
+        when (val step = terminalOpenStep(target, termSession, terminalTabs)) {
+            TerminalOpenStep.Stay -> selectedHostname = target.hostname
+            is TerminalOpenStep.SelectTab -> actionsViewModel.selectTab(step.tabId)
+            TerminalOpenStep.AskToSwitch -> {
+                termSession.connectedHostname?.let { selectedHostname = it }
+                pendingHostSwitch = target
+            }
+            TerminalOpenStep.Connect -> connectPtySession(target)
+        }
     }
 
     fun connectAdHocTarget(
@@ -216,15 +233,24 @@ fun ActionsScreen(
         }
         // Typing "ssh user@host" without a password must not wipe a password entered earlier for that host
         if (!password.isNullOrEmpty()) actionsViewModel.setAdHocPassword(adHocNode.hostname, password)
-        connectPtySession(adHocNode)
+        openHost(adHocNode)
     }
 
     fun removeAdHocHost(adHoc: FleetNode) {
-        val wasSelected = selectedHostname.equals(adHoc.hostname, ignoreCase = true)
+        val inUse = termSession.activeTargetNode?.takeIf { it.hostname.equals(selectedHostname, ignoreCase = true) } ?: selectedNode
+        val wasSelected = inUse.isSameSshTarget(adHoc)
         SshAdHocBookmarkStore.removeNode(securityPrefs, adHoc)
         terminalTabs.forEach { it.removeAdHocTarget(adHoc) }
         if (wasSelected) {
             selectedHostname = (nodes.firstOrNull() ?: fallbackNode).hostname
+        }
+    }
+
+    fun askOrRemoveAdHocHost(adHoc: FleetNode) {
+        if (terminalTabs.any { it.isLive && it.activeTargetNode?.isSameSshTarget(adHoc) == true }) {
+            pendingAdHocRemoval = adHoc
+        } else {
+            removeAdHocHost(adHoc)
         }
     }
 
@@ -249,16 +275,10 @@ fun ActionsScreen(
         verticalScrollState.scrollTo(target) // ScrollState clamps to its max
     }
 
-    LaunchedEffect(isConnected, pendingCmd, pendingStartupCmd) {
+    LaunchedEffect(isConnected, pendingCmd) {
         if (isConnected && pendingCmd != null) {
             pendingCmd?.let { actionsViewModel.writeToShell(it, appendCarriageReturn = true, sessionId = termSession.sessionId) }
             pendingCmd = null
-            pendingStartupCmd = null
-        } else if (isConnected && !pendingStartupCmd.isNullOrBlank()) {
-            pendingStartupCmd?.let {
-                actionsViewModel.writeToShell(it, appendCarriageReturn = true, sessionId = termSession.sessionId)
-            }
-            pendingStartupCmd = null
         }
     }
 
@@ -277,13 +297,7 @@ fun ActionsScreen(
         if (shouldAutoConnectTerminal(initialTargetNode?.hostname, lastAutoConnectedHost)) {
             lastAutoConnectedHost = initialTargetNode?.hostname
             onTargetNodeConsumed()
-            val target = initialTargetNode ?: selectedNode
-            selectedHostname = target.hostname
-            val alreadyConnectedToTarget = termSession.isConnected &&
-                termSession.connectedHostname.equals(target.hostname, ignoreCase = true)
-            if (!alreadyConnectedToTarget) {
-                connectPtySession(target)
-            }
+            openHost(initialTargetNode ?: selectedNode)
         } else if (initialTargetNode == null) {
             lastAutoConnectedHost = null
         }
@@ -319,8 +333,14 @@ fun ActionsScreen(
         val trimmed = cmd.trim()
         // Spaces at the start matter to the remote side (Python, YAML in a heredoc)
         val line = cmd.trimEnd('\r', '\n')
-        if (trimmed.equals("clear", ignoreCase = true)) {
+        // In a full-screen program such as tmux "clear" is a line like any other: only the program can draw its screen again
+        val isFullScreenProgram = isConnected && termSession.emulator.isAlternateScreen
+        if (trimmed.equals("clear", ignoreCase = true) && !isFullScreenProgram) {
             termSession.clearScreen()
+            // Ctrl+L: the shell shows its prompt again. A password prompt would take it as part of the password
+            if (isConnected && !asksForSecret) {
+                actionsViewModel.writeToShell("\u000C", appendCarriageReturn = false, sessionId = termSession.sessionId)
+            }
             commandInput = ""
             return
         }
@@ -343,12 +363,21 @@ fun ActionsScreen(
             return
         }
 
+        if (selectedNode.hostname.isBlank()) {
+            commandInput = line
+            showQuickConnectDialog = true
+            return
+        }
+
         // If disconnected when the user sends a command, queue the command and connect the interactive PTY session
         termSession.appendOutput("\n$ $trimmed\n")
-        pendingCmd = line
         if (!isConnecting && !isReconnecting) {
             connectPtySession(selectedNode)
         }
+        // After connecting, which drops a command that waits for another host. The command runs instead of the startup command
+        termSession.dropStartupCommand()
+        pendingCmd = line
+        pendingCmdHost = selectedNode.hostname
     }
 
     fun handleSpecialKey(key: String) {
@@ -467,7 +496,7 @@ fun ActionsScreen(
                 isConnecting = isConnecting,
                 isReconnecting = isReconnecting,
                 onOpenQuickConnect = { showQuickConnectDialog = true },
-                onRemoveAdHoc = { adHoc -> removeAdHocHost(adHoc) },
+                onRemoveAdHoc = { adHoc -> askOrRemoveAdHocHost(adHoc) },
                 onPickAdHoc = { adHoc ->
                     if (isConnected || isReconnecting) pendingHostSwitch = adHoc else connectPtySession(adHoc)
                 },
@@ -481,7 +510,10 @@ fun ActionsScreen(
                         if (!isSameHost || (!isConnected && !isConnecting)) connectPtySession(node)
                     }
                 },
-                onConnect = { connectPtySession(selectedNode) },
+                onConnect = {
+                    // Without a node there is nothing to connect to yet
+                    if (selectedNode.hostname.isBlank()) showQuickConnectDialog = true else connectPtySession(selectedNode)
+                },
                 onDisconnect = { termSession.disconnect("user_disconnect_button") }
             )
         }
@@ -574,10 +606,11 @@ fun ActionsScreen(
                                     terminalFontSp = size
                                     securityPrefs.terminalFontSizeSp = size
                                 },
-                                gridSizes = gridPresets.map { it.first },
+                                gridSizes = TERMINAL_GRID_SIZES.map { it.first },
                                 selectedGridSize = selectedGridPreset,
                                 onGridSizeChange = { label ->
-                                    gridPresets.firstOrNull { it.first == label }?.let { (name, dims) -> termSession.resizeGrid(name, dims.first, dims.second) }
+                                    TERMINAL_GRID_SIZES.firstOrNull { it.first == label }?.let { (name, dims) -> termSession.resizeGrid(name, dims.first, dims.second) }
+                                    securityPrefs.nonSecretStore.terminalGridSize = label
                                 },
                                 startupCommand = HostStartupCommandPolicy.resolveForHost(selectedNode.hostname, startupCommandsMap),
                                 onEditStartupCommand = { showStartupCmdDialog = true },
@@ -591,7 +624,7 @@ fun ActionsScreen(
                         enter = expandVertically(),
                         exit = shrinkVertically()
                     ) {
-                        TerminalMuxBar(onShortcutClick = ::sendMuxShortcut)
+                        TerminalMuxBar(isConnected = isConnected, onShortcutClick = ::sendMuxShortcut)
                     }
                 }
 
@@ -663,7 +696,7 @@ fun ActionsScreen(
                 showQuickConnectDialog = false
                 connectAdHocTarget(target, password, pinBookmark)
             },
-            onRemoveRecent = { adHoc -> removeAdHocHost(adHoc) },
+            onRemoveRecent = { adHoc -> askOrRemoveAdHocHost(adHoc) },
             onClearRecent = { clearAllAdHocHosts() }
         )
     }
@@ -671,7 +704,7 @@ fun ActionsScreen(
     pendingHostSwitch?.let { target ->
         ConfirmActionDialog(
             title = "Switch to ${target.hostname}?",
-            message = "This ends the session on ${selectedNode.hostname} in this tab and clears its screen. " +
+            message = "This ends the session on ${termSession.connectedHostname ?: selectedNode.hostname} in this tab and clears its screen. " +
                 "Use + Tab to keep both open.",
             confirmLabel = "Switch",
             onConfirm = {
@@ -679,6 +712,16 @@ fun ActionsScreen(
                 connectPtySession(target)
             },
             onDismiss = { pendingHostSwitch = null }
+        )
+    }
+
+    pendingAdHocRemoval?.let { adHoc ->
+        ConfirmActionDialog(
+            title = "Remove ${adHoc.sshUser}@${adHoc.hostname}?",
+            message = "You are connected to this host. The session ends and its output is lost.",
+            confirmLabel = "Remove",
+            onConfirm = { removeAdHocHost(adHoc) },
+            onDismiss = { pendingAdHocRemoval = null }
         )
     }
 

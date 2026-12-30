@@ -34,8 +34,11 @@ data class FleetUiState(
 /** One-shot results for the UI. Buffered while the screen is stopped and delivered when it starts again. */
 sealed interface FleetEvent {
     data class Feedback(val message: String, val level: FeedbackLevel) : FleetEvent
-    data class Failure(val error: Throwable) : FleetEvent
+    /** [check] is what failed and can be tried again, or null. */
+    data class Failure(val error: Throwable, val check: FleetCheck? = null) : FleetEvent
 }
+
+enum class FleetCheck { NODES, DNS, AI_GATEWAY, CERTIFICATES }
 
 /** Pure state transitions for [FleetUiState], kept free of Android so they run in plain JVM tests. */
 internal object FleetStateReducer {
@@ -52,6 +55,35 @@ internal object FleetStateReducer {
             state.isLiveRefreshedThisSession
         )
         return state.copy(nodes = nodes, lastFleetRefreshMs = refreshMs, isLiveRefreshedThisSession = fresh)
+    }
+
+    /**
+     * What a check of one node found, put onto the node as it is now. The check can take minutes, and meanwhile the node
+     * may have got a new IP or newer values.
+     */
+    fun withNodeTelemetry(state: FleetUiState, refreshed: FleetNode): FleetUiState {
+        val current = state.nodeByHost(refreshed.hostname) ?: return state
+        val merged = com.opsdeck.app.model.FleetTelemetryMerger.mergeTelemetry(listOf(current), listOf(refreshed)).first()
+        return if (merged === current) state else withUpdatedNode(state, merged)
+    }
+
+    /**
+     * What a DNS check found, put onto the nodes as they are now. The check can take a while, and meanwhile a node may
+     * have been removed or changed.
+     */
+    fun withDnsResults(latest: List<FleetNode>, checked: List<FleetNode>): List<FleetNode> {
+        val dnsByHost = checked.associateBy { it.hostname.lowercase() }
+        return latest.map { current ->
+            val updatedDns = dnsByHost[current.hostname.lowercase()]?.cloudflareDns
+            if (updatedDns != null &&
+                (current.cloudflareDns.record.isBlank() ||
+                    updatedDns.record.equals(current.cloudflareDns.record, ignoreCase = true))
+            ) {
+                current.copy(cloudflareDns = updatedDns)
+            } else {
+                current
+            }
+        }
     }
 
     /** Adds [node] at the top, or replaces the node with the same hostname in place. */
@@ -74,6 +106,26 @@ internal object FleetStateReducer {
             else -> out.add(0, renamed)
         }
         return out
+    }
+
+    /** Speed and ping results are kept by name: they go to [toHostname], or away when it is null. */
+    fun withMovedResults(state: FleetUiState, fromHostname: String, toHostname: String?): FleetUiState {
+        fun <T> Map<String, T>.moved(): Map<String, T> {
+            val value = this[fromHostname] ?: return this
+            val rest = this - fromHostname
+            return if (toHostname == null) rest else rest + Pair(toHostname, value)
+        }
+        return state.copy(
+            liveSpeedResults = state.liveSpeedResults.moved(),
+            livePingMap = state.livePingMap.moved(),
+            benchmarkVersion = state.benchmarkVersion + 1
+        )
+    }
+
+    /** Speed results are saved under lower-case names, the screens look them up by the name of the node. */
+    fun <T> byNodeName(results: Map<String, T>, nodes: List<FleetNode>): Map<String, T> {
+        val names = nodes.associate { it.hostname.trim().lowercase() to it.hostname }
+        return results.mapKeys { (host, _) -> names[host.trim().lowercase()] ?: host }
     }
 
     /** Records one finished benchmark node: result, live ping (or its removal) and the node's ping field. */

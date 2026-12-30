@@ -88,7 +88,7 @@ fun SafeLogWarningsCard(modifier: Modifier = Modifier) {
     val errorCount = remember(allEntries) {
         allEntries.count { it.level == AppLogLevel.ERROR || it.level == AppLogLevel.CRASH }
     }
-    val timeFormatter = remember { SimpleDateFormat("HH:mm:ss", Locale.US) }
+    val timeFormatter = remember { SimpleDateFormat("MM-dd HH:mm:ss", Locale.US) }
 
     AppCard(modifier = modifier.fillMaxWidth()) {
         Row(
@@ -118,7 +118,7 @@ fun SafeLogWarningsCard(modifier: Modifier = Modifier) {
                         color = AppColors.textPrimary
                     )
                     Text(
-                        text = "Problems of the VPN, SSH and the app. Tap one for details.",
+                        text = "Problems of the VPN, SSH and the app. Tap one with a trace for details.",
                         style = MaterialTheme.typography.bodySmall,
                         color = AppColors.textSecondary
                     )
@@ -241,7 +241,7 @@ fun SafeLogWarningsCard(modifier: Modifier = Modifier) {
                     .padding(10.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                val visible = filtered.take(40)
+                val visible = filtered.take(MAX_VISIBLE_ENTRIES)
                 visible.forEachIndexed { idx, entry ->
                     LogEntryRow(
                         entry = entry,
@@ -257,9 +257,21 @@ fun SafeLogWarningsCard(modifier: Modifier = Modifier) {
                         HorizontalDivider(color = AppColors.outline.copy(alpha = 0.45f))
                     }
                 }
+                olderLogEntriesText(filtered.size - visible.size)?.let { older ->
+                    Text(text = older, style = MaterialTheme.typography.bodySmall, color = AppColors.textMuted)
+                }
             }
         }
     }
+}
+
+private const val MAX_VISIBLE_ENTRIES = 40
+
+/** Null when the page shows everything. */
+internal fun olderLogEntriesText(count: Int): String? = when {
+    count <= 0 -> null
+    count == 1 -> "1 older entry is not shown here. Use Copy to see all."
+    else -> "$count older entries are not shown here. Use Copy to see all."
 }
 
 @Composable
@@ -302,10 +314,11 @@ private fun LogEntryRow(
                 text = "[${entry.tag}]",
                 style = AppTextStyles.mono,
                 fontSize = 12.sp,
-                color = AppColors.textSecondary
+                color = AppColors.textSecondary,
+                // Takes the rest of the line, so a long tag leaves room for "Trace"
+                modifier = Modifier.weight(1f)
             )
             if (entry.stackTrace.isNotBlank()) {
-                Spacer(Modifier.weight(1f))
                 Text(
                     text = if (expanded) "Hide trace" else "Trace",
                     fontSize = 12.sp,

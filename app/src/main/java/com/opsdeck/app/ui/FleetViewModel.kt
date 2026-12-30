@@ -19,6 +19,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -30,6 +31,9 @@ import kotlinx.coroutines.job
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+/** Long enough for a pull indicator to see the refresh begin and end. */
+private const val SKIPPED_REFRESH_MS = 300L
 
 /**
  * Owns the fleet: nodes, AI gateway and TLS status, benchmark results and every operation that changes them
@@ -63,6 +67,9 @@ class FleetViewModel(
     }
 
     private fun feedback(message: String, level: FeedbackLevel) = emit(FleetEvent.Feedback(message, level))
+
+    /** The result of an alert's button when the alerts are closed by then. Like every message it waits behind the lock. */
+    fun reportQuickFixResult(result: String) = feedback(result.take(300), FeedbackLevel.INFO)
 
     private class DiskSnapshot(
         val nodes: List<FleetNode>,
@@ -99,7 +106,7 @@ class FleetViewModel(
                 aiGatewayStatus = disk.ai,
                 sslCerts = disk.ssl,
                 // A result that arrived while the disk was being read wins over the older cached one
-                liveSpeedResults = disk.benchmarks + cur.liveSpeedResults,
+                liveSpeedResults = FleetStateReducer.byNodeName(disk.benchmarks, disk.nodes.ifEmpty { cur.nodes }) + cur.liveSpeedResults,
                 benchmarkVersion = cur.benchmarkVersion + 1
             )
         }
@@ -138,6 +145,12 @@ class FleetViewModel(
     /** One node changed (detail sheet, quick fix, single probe): update it, its refresh stamp, and the cache. */
     fun updateNode(updatedNode: FleetNode) {
         _fleetState.update { FleetStateReducer.withUpdatedNode(it, updatedNode) }
+        persistNodesCacheAsync(_fleetState.value.nodes)
+    }
+
+    /** The result of a check or an action on one node, see [FleetStateReducer.withNodeTelemetry]. */
+    fun updateNodeTelemetry(refreshed: FleetNode) {
+        _fleetState.update { FleetStateReducer.withNodeTelemetry(it, refreshed) }
         persistNodesCacheAsync(_fleetState.value.nodes)
     }
 
@@ -200,39 +213,26 @@ class FleetViewModel(
         _isSyncingDns.value = true
         viewModelScope.launch {
             try {
-                val synced = fleetRepo.verifyAndSyncDns(_fleetState.value.nodes)
+                var problem = ""
+                val synced = fleetRepo.verifyAndSyncDns(_fleetState.value.nodes) { problem = it }
                 val merged = withContext(Dispatchers.IO) {
                     val latest = container.fleetInventoryStore.loadNodes(appContext)
-                    val out = if (latest.isEmpty()) {
-                        synced
-                    } else {
-                        val dnsByHost = synced.associateBy { it.hostname.lowercase() }
-                        latest.map { current ->
-                            val updatedDns = dnsByHost[current.hostname.lowercase()]?.cloudflareDns
-                            if (updatedDns != null &&
-                                (current.cloudflareDns.record.isBlank() ||
-                                    updatedDns.record.equals(current.cloudflareDns.record, ignoreCase = true))
-                            ) {
-                                current.copy(cloudflareDns = updatedDns)
-                            } else {
-                                current
-                            }
-                        }
-                    }
+                    val out = if (latest.isEmpty()) synced else FleetStateReducer.withDnsResults(latest, synced)
                     container.fleetInventoryStore.saveCache(appContext, out)
                     out
                 }
                 replaceNodes(merged)
                 val dnsTotal = merged.count { it.cloudflareDns.record.isNotBlank() }
                 val matches = merged.count { it.cloudflareDns.record.isNotBlank() && it.cloudflareDns.isVerifiedMatch }
+                val allMatch = dnsTotal > 0 && matches == dnsTotal
                 feedback(
-                    "Cloudflare DNS: $matches of $dnsTotal records match",
-                    if (dnsTotal > 0 && matches == dnsTotal) FeedbackLevel.SUCCESS else FeedbackLevel.WARNING
+                    "Cloudflare DNS: $matches of $dnsTotal records match" + if (allMatch || problem.isBlank()) "" else ". $problem",
+                    if (allMatch) FeedbackLevel.SUCCESS else FeedbackLevel.WARNING
                 )
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                emit(FleetEvent.Failure(e))
+                emit(FleetEvent.Failure(e, FleetCheck.DNS))
             } finally {
                 _isSyncingDns.value = false
             }
@@ -252,11 +252,28 @@ class FleetViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                emit(FleetEvent.Failure(e))
+                emit(FleetEvent.Failure(e, FleetCheck.AI_GATEWAY))
             } finally {
                 _isRefreshingAi.value = false
             }
         }
+    }
+
+    private fun currentGateway() = com.opsdeck.app.config.AppCatalog.current.aiGateway.copy(sslTargetDomains = emptyList())
+
+    private var lastKnownGateway = currentGateway()
+
+    /**
+     * A config was imported. The status names the gateway of the last check, so one that was set up, changed or taken away
+     * by the import starts again as not checked.
+     */
+    fun onConfigImported() {
+        val gateway = currentGateway()
+        if (gateway == lastKnownGateway) return
+        lastKnownGateway = gateway
+        val unchecked = AiGatewayStatus()
+        _fleetState.update { it.copy(aiGatewayStatus = unchecked) }
+        viewModelScope.launch(Dispatchers.IO) { fleetRepo.saveAiGatewayCache(appContext, unchecked) }
     }
 
     fun removeCustomHost(hostname: String) {
@@ -264,7 +281,7 @@ class FleetViewModel(
             val updated = withContext(Dispatchers.IO) {
                 fleetRepo.removeCustomNode(appContext, hostname)
             }
-            replaceNodes(updated)
+            _fleetState.update { FleetStateReducer.withMovedResults(it.copy(nodes = updated), hostname, null) }
             feedback("Removed custom host $hostname", FeedbackLevel.INFO)
         }
     }
@@ -299,11 +316,8 @@ class FleetViewModel(
         _isRefreshingSsl.value = true
         serverCheckScope.launch {
             try {
-                val customDomains = _fleetState.value.nodes.mapNotNull { n ->
-                    n.cloudflareDns.record.takeIf { it.isNotBlank() && it.contains(".") && !it.all { c -> c.isDigit() || c == '.' } }
-                        ?: n.publicIp.takeIf { it.isNotBlank() && it.any { c -> c.isLetter() } && it.contains(".") }
-                }.distinct()
-                val certs = AiGatewayProbeEngine.fetchSslCertificates(customDomains)
+                val known = withContext(Dispatchers.IO) { fleetRepo.getSslCertificatesCache(appContext) }
+                val certs = AiGatewayProbeEngine.fetchSslCertificates(AiGatewayProbeEngine.nodeDomains(_fleetState.value.nodes), known)
                 withContext(Dispatchers.IO) {
                     fleetRepo.saveSslCertificatesCache(appContext, certs)
                 }
@@ -311,9 +325,25 @@ class FleetViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                emit(FleetEvent.Failure(e))
+                emit(FleetEvent.Failure(e, FleetCheck.CERTIFICATES))
             } finally {
                 _isRefreshingSsl.value = false
+            }
+        }
+    }
+
+    /**
+     * The phone has no internet, so nothing is checked. The indicator of a pull goes away only when a refresh ends, so the
+     * refresh shows for a moment.
+     */
+    fun skipRefresh() {
+        if (_isRefreshingFleet.value) return
+        _isRefreshingFleet.value = true
+        viewModelScope.launch {
+            try {
+                delay(SKIPPED_REFRESH_MS)
+            } finally {
+                _isRefreshingFleet.value = false
             }
         }
     }
@@ -343,7 +373,7 @@ class FleetViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                emit(FleetEvent.Failure(e))
+                emit(FleetEvent.Failure(e, FleetCheck.NODES))
             } finally {
                 _isRefreshingFleet.value = false
             }
@@ -389,13 +419,9 @@ class FleetViewModel(
                     .filter { it.value.appToServerMbps != null || it.value.serverToAppMbps != null }
                     .maxByOrNull { maxOf(it.value.appToServerMbps ?: -1.0, it.value.serverToAppMbps ?: -1.0) }
                     ?.key
-                val msg = if (singleNode != null) {
-                    "Speed test finished for ${singleNode.hostname}"
-                } else {
-                    "Benchmark finished. Fastest node: ${winnerHostname ?: "N/A"}"
-                }
                 persistNodesCacheAsync(_fleetState.value.nodes)
-                feedback(msg, FeedbackLevel.SUCCESS)
+                val (msg, level) = benchmarkMessage(singleNode?.hostname, winnerHostname)
+                feedback(msg, level)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -464,7 +490,12 @@ class FleetViewModel(
         }
         val existing = _fleetState.value.nodeByHost(newNode.hostname)
         val nodeToSave = if (existing != null) mergePreservedTelemetry(existing, newNode) else newNode
-        _fleetState.update { it.copy(nodes = FleetStateReducer.withUpsertedNode(it.nodes, nodeToSave)) }
+        _fleetState.update { cur ->
+            val next = cur.copy(nodes = FleetStateReducer.withUpsertedNode(cur.nodes, nodeToSave))
+            // Only upper or lower case changed
+            if (existing == null || existing.hostname == nodeToSave.hostname) next
+            else FleetStateReducer.withMovedResults(next, existing.hostname, nodeToSave.hostname)
+        }
         persistCustomHost(nodeToSave, _fleetState.value.nodes)
     }
 
@@ -475,7 +506,11 @@ class FleetViewModel(
             return null
         }
         val nodeToSave = mergePreservedTelemetry(prior, newNode)
-        _fleetState.update { it.copy(nodes = FleetStateReducer.withRenamedNode(it.nodes, prior, nodeToSave)) }
+        _fleetState.update {
+            FleetStateReducer.withMovedResults(
+                it.copy(nodes = FleetStateReducer.withRenamedNode(it.nodes, prior, nodeToSave)), prior.hostname, nodeToSave.hostname
+            )
+        }
         persistRenamedCustomHost(prior, nodeToSave, _fleetState.value.nodes)
         return nodeToSave.hostname
     }
@@ -492,14 +527,15 @@ class FleetViewModel(
         viewModelScope.launch(persistDispatcher) {
             sshSession.disconnectNode(prior, "host_renamed", resetAuthLockout = true)
             sshSession.disconnectNode(nodeToSave, "host_config_updated", resetAuthLockout = true)
+            fleetRepo.moveNodeData(appContext, prior.hostname, nodeToSave.hostname)
             fleetRepo.removeCustomNode(appContext, prior.hostname)
             fleetRepo.saveCustomNode(appContext, nodeToSave)
             container.fleetInventoryStore.saveCache(appContext, snapshot)
         }
     }
 
-    fun mergePreservedTelemetry(existing: FleetNode, incoming: FleetNode): FleetNode =
-        if (incoming.status == "unprobed") {
+    fun mergePreservedTelemetry(existing: FleetNode, incoming: FleetNode): FleetNode {
+        val merged = if (incoming.status == "unprobed") {
             incoming.copy(
                 status = existing.status,
                 resources = existing.resources,
@@ -508,9 +544,26 @@ class FleetViewModel(
                 services = existing.services,
                 architecture = existing.architecture,
                 kernel = existing.kernel,
-                cloudflareDns = existing.cloudflareDns
+                ociCloudInfo = existing.ociCloudInfo,
+                // The status belongs to the record, so a changed record starts without one
+                cloudflareDns = if (existing.cloudflareDns.record.equals(incoming.cloudflareDns.record, ignoreCase = true)) existing.cloudflareDns
+                else incoming.cloudflareDns
             )
         } else {
             incoming
         }
+        // The edit form does not show these two, so a node built from it lacks them
+        return merged.copy(
+            oraclePrivateIp = merged.oraclePrivateIp.takeUnless { it.isBlank() || it == "--" } ?: existing.oraclePrivateIp,
+            wakeOnLanMac = merged.wakeOnLanMac.ifBlank { existing.wakeOnLanMac }
+        )
+    }
+}
+
+/** [winner] is the fastest node, or null when no direction of any test could be measured. */
+internal fun benchmarkMessage(singleHost: String?, winner: String?): Pair<String, FeedbackLevel> = when {
+    winner == null && singleHost != null -> "Speed test failed for $singleHost" to FeedbackLevel.WARNING
+    winner == null -> "Speed test failed. No node could be measured" to FeedbackLevel.WARNING
+    singleHost != null -> "Speed test finished for $singleHost" to FeedbackLevel.SUCCESS
+    else -> "Benchmark finished. Fastest node: $winner" to FeedbackLevel.SUCCESS
 }

@@ -175,7 +175,7 @@ fun MetricsScreen(
                 }
             }
 
-            items(rankedNodes, key = { it.hostname }, contentType = { "speed" }) { node ->
+            items(rankedNodes, key = { "node_${it.hostname}" }, contentType = { "speed" }) { node ->
                 val rawPing = livePingMap[node.hostname] ?: node.networkSpeed.pingMs
                 val isSane = rawPing > 0 && metricsViewModel.validatePingSanity(node, rawPing.toLong(), node.networkSpeed.lastMeasuredRoute)
                 NodeSpeedCard(
@@ -184,7 +184,7 @@ fun MetricsScreen(
                     noAnswer = !isSane && livePingMap.containsKey(node.hostname),
                     result = liveSpeedResults[node.hostname],
                     hops = liveHopMap[node.hostname] ?: node.networkSpeed.hopCount,
-                    hasRoute = liveTraceDetailsMap[node.hostname]?.first?.isNotEmpty() == true,
+                    hasRoute = liveTraceDetailsMap.containsKey(node.hostname),
                     isTesting = isBenchmarking && testingHostName == node.hostname,
                     isTracing = node.hostname in tracingHosts,
                     canTest = !isBenchmarking,

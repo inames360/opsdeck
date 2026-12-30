@@ -83,11 +83,13 @@ import com.opsdeck.app.ui.components.LocalAppMessenger
 import com.opsdeck.app.ui.components.NodeCard
 import com.opsdeck.app.ui.components.SkeletonListCard
 import com.opsdeck.app.ui.components.shouldShowFirstProbeBanner
+import com.opsdeck.app.ui.components.SshState
 import com.opsdeck.app.ui.components.StatusLevel
 import com.opsdeck.app.ui.components.healthLevel
 import com.opsdeck.app.ui.components.isOnline
 import com.opsdeck.app.ui.components.isUnprobed
 import com.opsdeck.app.ui.components.notify
+import com.opsdeck.app.ui.components.sshState
 import com.opsdeck.app.ui.theme.AppColors
 import com.opsdeck.app.ui.theme.Spacing
 import kotlinx.coroutines.Dispatchers
@@ -285,7 +287,7 @@ fun FleetScreen(
                             }
                         )
                     }
-                    else -> items(visibleNodes, key = { it.hostname }, contentType = { "node" }) { node ->
+                    else -> items(visibleNodes, key = { "node_${it.hostname}" }, contentType = { "node" }) { node ->
                         NodeCard(
                             node = node,
                             onClick = { onNodeSelect(node) },
@@ -309,7 +311,8 @@ fun FleetScreen(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(Spacing.lg),
-                icon = { Icon(Icons.Default.Add, contentDescription = if (isAtTop) null else "Add node") },
+                // The button keeps its text from screen readers
+                icon = { Icon(Icons.Default.Add, contentDescription = "Add node") },
                 text = { Text("Add node") },
                 containerColor = AppColors.primary,
                 contentColor = AppColors.onStatus
@@ -320,6 +323,7 @@ fun FleetScreen(
     if (showAddHostDialog || editingNode != null) {
         AddHostDialog(
             initialNode = editingNode,
+            existingHostnames = nodes.map { it.hostname },
             onDismiss = {
                 showAddHostDialog = false
                 editingNode = null
@@ -379,11 +383,17 @@ private fun SortMenu(sort: NodeSort, onSelect: (NodeSort) -> Unit) {
 }
 
 @OptIn(ExperimentalLayoutApi::class)
+/** [ownName] is the name of the node that is being edited; it may keep it. */
+internal fun isNodeNameTaken(name: String, ownName: String?, existingNames: List<String>): Boolean =
+    !name.equals(ownName, ignoreCase = true) &&
+        (FleetNodeSupport.isBuiltInNode(name) || existingNames.any { it.equals(name, ignoreCase = true) })
+
 @Composable
 fun AddHostDialog(
     onDismiss: () -> Unit,
     onAddHost: (FleetNode) -> Unit,
     initialNode: FleetNode? = null,
+    existingHostnames: List<String> = emptyList(),
     onRemoveCustomHost: (() -> Unit)? = null
 ) {
     var confirmRemoveHost by remember { mutableStateOf(false) }
@@ -479,8 +489,9 @@ fun AddHostDialog(
                 cleanPrimary
             }
         }
-        if (initialNode == null && FleetNodeSupport.isBuiltInNode(inferredKeyHost)) {
-            messenger.notify(context, "$inferredKeyHost already exists", FeedbackLevel.WARNING)
+        // Nodes and their SSH logins are saved by name, so a name in use would replace the other node
+        if (isNodeNameTaken(inferredKeyHost, initialNode?.hostname, existingHostnames)) {
+            messenger.notify(context, "$inferredKeyHost already exists. Choose another name", FeedbackLevel.WARNING)
             return
         }
         val overrideToSave = if (authMode == HostSshAuthMode.GLOBAL_DEFAULT) {
@@ -518,22 +529,29 @@ fun AddHostDialog(
                     dnsRecordOverride = dnsRecord.trim().takeIf { it.isNotEmpty() },
                     sshAuthMode = authMode.storageKey,
                     notes = notes.trim(),
-                    skipProbe = skipProbe
+                    skipProbe = skipProbe,
+                    isNameTaken = { isNodeNameTaken(it, initialNode?.hostname, existingHostnames) }
                 )
                 // Never let a probe that resolves to a protected built-in node silently replace that node's SSH login
                 val hitsOtherBuiltIn = FleetNodeSupport.isBuiltInNode(detected.hostname) &&
                     initialNode?.hostname?.equals(detected.hostname, ignoreCase = true) != true
-                if (!detected.hostname.equals(inferredKeyHost, ignoreCase = true) && overrideToSave != null && !hitsOtherBuiltIn) {
+                if (!detected.hostname.equals(inferredKeyHost, ignoreCase = true) && !hitsOtherBuiltIn) {
+                    // The check used the login under the first name; from here on only the final name is looked up
                     withContext(Dispatchers.IO) {
-                        check(AppContainer.get(context).securityPreferences.saveHostSshOverride(detected.hostname, overrideToSave)) { SSH_LOGIN_NOT_SAVED }
+                        val prefs = AppContainer.get(context).securityPreferences
+                        check(prefs.saveHostSshOverride(detected.hostname, overrideToSave)) { SSH_LOGIN_NOT_SAVED }
+                        prefs.removeHostSshOverride(inferredKeyHost)
                     }
                 }
-                val ok = detected.status == "online"
+                // "online" also means that a port is open and the login was refused
+                val sshState = detected.sshState()
+                val ok = sshState == SshState.CONNECTED
                 messenger.notify(
                     context,
                     when {
                         skipProbe -> "Saved ${detected.hostname}"
                         ok -> "Added ${detected.hostname} (${detected.architecture}, ${detected.containers.size} containers)"
+                        sshState == SshState.TCP_ONLY -> "Saved, but the SSH login did not work"
                         else -> "Added ${detected.hostname} (offline, checked again on the next refresh)"
                     },
                     if (ok || skipProbe) FeedbackLevel.SUCCESS else FeedbackLevel.WARNING

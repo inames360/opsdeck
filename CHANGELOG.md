@@ -5,6 +5,21 @@ All notable changes to OpsDeck are documented here. Versions follow `MAJOR.MINOR
 stage*100 + N` (stage 0 = pre, 1 = rc, 2 = final). Pre-releases up to 1.0.0-pre.99 used
 `major*1_000_000 + minor*10_000 + patch*100 + N`, which had no room after pre.99.
 
+## 1.1.0-rc.15 (versionCode 10100115) — 2026-12-30 — RELEASE CANDIDATE
+Bug fixes from a check of the whole app: every screen and button was followed through the code. Saved settings and configuration files stay as they are. Checked in tests and on an emulator, not on a physical device or with real servers.
+- Crashes: a node called "search" or "filters", a folder with two file names the app cannot read, and saving a PIN while the secure storage of the phone does not answer.
+- Messages: what a button in a sheet or dialog did is shown there. Before, it was hidden behind the open window, so the button seemed to do nothing. Results of maintenance, containers, stacks and alerts are also told when the page was left.
+- Refresh without internet keeps the last values instead of calling every node offline. A failed check says why, and a refused SSH login is no longer reported as success.
+- Alerts: a fix no longer hides later alerts for 4 hours, "Correct DNS" asks first and changes one node only, and muted alerts no longer notify. Certificates that were muted before have to be muted once more.
+- Nodes: a typed domain stays the address, a name in use is refused, an empty name is taken from the server, and a rename keeps history, startup command and VPN server.
+- Terminal: the screen commands that nano, tmux and vim need, "clear" with a prompt, a question before another server ends a running session, and Connect no longer waits after a network failure.
+- Files: a full disk no longer destroys the file that is saved over, downloads can be saved to the phone, large folders and slow connections get enough time, and edits come back after Cancel.
+- Server tasks work without sudo for root and find Compose and stopped containers. Own commands can be added and deleted in the app.
+- VPN: "Apply and reconnect" appears when it is needed, also after the app was closed. A server that cannot connect says why, a test without internet no longer marks servers as down, two servers of one node keep their own links, and Ads only stays on after "Reconnect".
+- Block ads: "Check a site" uses the names on the screen, "Always block" also works for push hosts, and a server with its own setting says so.
+- App lock: the wait after wrong PINs no longer depends on the clock of the phone. A copied secret is also cleared while another app is open.
+- Settings: a saved SSH sign-in can be removed, Tailscale asks before it replaces a sign-in, Android asks for notifications when background checks are turned on, and an export says when something could not be read.
+
 ## 1.1.0-rc.14 (versionCode 10100114) — 2026-12-30 — RELEASE CANDIDATE
 Plain words on the VPN pages, in English and Traditional Chinese. How traffic is routed, saved settings and configuration files stay as they are. Checked in tests, on rendered pages and on an emulator, not on a physical device.
 - VPN: where everything else goes without VPN, the status says what does use it, such as "Only AI uses the VPN", instead of "Protected". The top bar, the widget, the tile and the notification say the same.

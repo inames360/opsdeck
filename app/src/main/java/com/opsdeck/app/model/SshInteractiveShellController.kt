@@ -230,7 +230,7 @@ internal object SshInteractiveShellController {
                                 if (eofReached) {
                                     val tail = ptyUtf8.flush()
                                     if (tail.isNotEmpty()) onOutput(tail)
-                                    disconnectReason = if (session.isConnected && shellChannel.exitStatus == 0) "remote_exit_0" else "stream_eof"
+                                    disconnectReason = if (session.isConnected && shellChannel.exitStatus >= 0) "remote_exit_0" else "stream_eof"
                                     break
                                 }
                                 idleDelayMs = 8L
@@ -260,8 +260,9 @@ internal object SshInteractiveShellController {
                                     val sanitized = if (rawText.indexOf('\u001b') >= 0) rawText.replace(OSC_SEQUENCE_REGEX, "") else rawText
                                     onOutput(sanitized)
                                 }
+                                // `exit` hands on the status of the last command, so 1 or 130 is no lost connection. Without a status it is -1
                                 val exitCode = shellChannel.exitStatus
-                                disconnectReason = if (session.isConnected && exitCode == 0) "remote_exit_0" else "channel_closed(exit=$exitCode)"
+                                disconnectReason = if (session.isConnected && exitCode >= 0) "remote_exit_0" else "channel_closed(exit=$exitCode)"
                                 break
                             } else {
                                 val sinceInputMs = monotonicNowMs() - slot.lastShellWriteMs

@@ -54,13 +54,16 @@ object SftpClient {
 
     /** Budget for SFTP operations without a known payload size (listing, mkdir, rename, delete). Excludes login. */
     private const val SFTP_OP_TIMEOUT_MS = 9_000L
+    /** A folder with many files, such as node_modules, takes the server minutes to delete. */
+    private const val DELETE_FOLDER_TIMEOUT_MS = 10L * 60_000L
     private const val TRANSFER_BASE_TIMEOUT_MS = 10_000L
-    private const val TRANSFER_BYTES_PER_EXTRA_SECOND = 256L * 1024L
-    private const val TRANSFER_MAX_TIMEOUT_MS = 10L * 60_000L
+    /** About 0.25 Mbit/s. A connection that is dead ends earlier through the SSH keepalive. */
+    private const val TRANSFER_BYTES_PER_EXTRA_SECOND = 32L * 1024L
+    private const val TRANSFER_MAX_TIMEOUT_MS = 120L * 60_000L
     /** Download budget when the remote size cannot be stat'ed up front. */
     private const val UNKNOWN_SIZE_DOWNLOAD_TIMEOUT_MS = 120_000L
 
-    /** Transfer budget sized by payload: 10 s base + 1 s per 256 KB, capped at 10 minutes. Excludes login. */
+    /** Transfer budget sized by payload: 10 s base + 1 s per 32 KB, capped at 2 hours. Excludes login. */
     internal fun transferTimeoutMs(bytes: Long): Long {
         val extraSeconds = bytes.coerceAtLeast(0L) / TRANSFER_BYTES_PER_EXTRA_SECOND
         return (TRANSFER_BASE_TIMEOUT_MS + extraSeconds * 1_000L).coerceAtMost(TRANSFER_MAX_TIMEOUT_MS)
@@ -382,16 +385,25 @@ object SftpClient {
     private const val STAGED_COPY_TIMEOUT_MS = 8_000L
     private const val COPY_DONE = "od_copy_done"
     private const val COPY_FAILED = "od_copy_failed"
+    private const val DISK_FULL = "Not enough free space on the server. Nothing was saved."
 
     /**
      * `cat` writes into the existing file; `cp` with sudo is for files that only root may change. The source is opened
      * first: when it is already gone after a stalled connection, the shell must not have emptied the target yet.
-     * A folder is refused, because `cp` would put the file into it.
+     * A folder is refused, because `cp` would put the file into it. So is a file that does not fit on the disk: both
+     * ways empty the old one first. File systems without a size, such as /sys, are not asked. A new file made with sudo
+     * gets the usual mode, because the staged one can be read only by its owner.
      */
     internal fun stagedCopyCommand(tempPath: String, path: String): String {
         val source = shellQuote(tempPath)
         val target = shellQuote(path)
-        return "if [ ! -d $target ] && { { cat < $source > $target; } 2>/dev/null || sudo -n cp -- $source $target; }; then echo $COPY_DONE; else echo $COPY_FAILED; fi"
+        val fits = "{ f=$target; [ -e $target ] || f=\$(dirname $target); " +
+            "free=\$(df -Pk \"\$f\" 2>/dev/null | awk 'NR==2 && \$2>0 {print \$4}' 2>/dev/null); " +
+            "new=\$(wc -c < $source); old=\$({ wc -c < $target; } 2>/dev/null || echo 0); " +
+            "case \"\$free\" in ''|*[!0-9]*) true;; *) [ \$(((new - old) / 1024)) -lt \"\$free\" ] || { echo '$DISK_FULL' >&2; false; };; esac; }"
+        val withSudo = "if sudo -n test -e $target 2>/dev/null; then sudo -n cp -- $source $target; " +
+            "else sudo -n cp -- $source $target && { sudo -n chmod 644 $target 2>/dev/null || true; }; fi"
+        return "if [ ! -d $target ] && [ -r $source ] && $fits && { { cat < $source > $target; } 2>/dev/null || $withSudo; }; then echo $COPY_DONE; else echo $COPY_FAILED; fi"
     }
 
     /** An account for file transfer only answers with neither word, sometimes even with exit code 0. */
@@ -456,15 +468,14 @@ object SftpClient {
                 throw e
             } catch (e: Exception) {
                 SafeLog.d("SftpClient", "L396: ${e.javaClass.simpleName}")
-                val quoted = shellQuote(normalized)
                 val res = SshEngine.executeCommandTyped(
                     node = node,
-                    command = "mkdir -p -- $quoted 2>/dev/null || sudo -n mkdir -p -- $quoted",
+                    command = createFolderCommand(normalized),
                     timeoutMs = 5_000L,
                     context = context
                 )
                 if (!res.isSuccess) {
-                    error = res.failureReason("")
+                    error = res.stderr.trim().ifEmpty { res.failureReason("") }
                 } else {
                     SshConnectionManager.recordActivity(node)
                 }
@@ -488,11 +499,35 @@ object SftpClient {
 
     private const val NAME_TAKEN = "A file or folder with this name already exists"
 
+    /** Shell condition: something is at the quoted path [path], also a link that leads nowhere. */
+    private fun exists(path: String): String =
+        "{ test -e $path || test -L $path || sudo -n test -e $path || sudo -n test -L $path; } 2>/dev/null"
+
+    /** Runs [command], then once more with sudo. When both fail, the last run prints the reason. */
+    private fun withSudoFallback(command: String): String =
+        "$command 2>/dev/null || sudo -n $command 2>/dev/null || $command"
+
+    /** Without `-p`, which calls a folder that is already there a success. */
+    internal fun createFolderCommand(path: String): String {
+        val folder = shellQuote(path)
+        return "if ${exists(folder)}; then echo '$NAME_TAKEN' >&2; exit 17; fi; ${withSudoFallback("mkdir -- $folder")}"
+    }
+
+    private const val NOT_FOUND =
+        "Nothing was deleted, because the server has nothing with this name. If the name shows \uFFFD, the app cannot read it. Delete it in the terminal."
+
+    /** `rm -f` calls it a success when nothing has this name, so that is checked first. */
+    internal fun deleteCommand(path: String, isDirectory: Boolean): String {
+        val target = shellQuote(path)
+        return "if ! ${exists(target)}; then echo '$NOT_FOUND' >&2; exit 18; fi; " +
+            withSudoFallback(if (isDirectory) "rm -rf -- $target" else "rm -f -- $target")
+    }
+
     /** Never replaces anything at [newPath], also not a link that leads nowhere. */
     internal fun renameCommand(oldPath: String, newPath: String): String {
         val old = shellQuote(oldPath)
         val new = shellQuote(newPath)
-        return "if { test -e $new || test -L $new || sudo -n test -e $new || sudo -n test -L $new; } 2>/dev/null; " +
+        return "if ${exists(new)}; " +
             "then echo '$NAME_TAKEN' >&2; exit 17; fi; " +
             "mv -n -- $old $new 2>/dev/null || sudo -n mv -n -- $old $new"
     }
@@ -570,36 +605,37 @@ object SftpClient {
         val cleanTarget = normalizeSafeRemotePath(targetPath)
         require(cleanTarget.isNotEmpty() && cleanTarget != "/") { "Refusing to delete root path" }
         var error: String? = null
-        val ok = SshEngine.withSessionRetryTimeout(node, context, SFTP_OP_TIMEOUT_MS) { session ->
+        val timeoutMs = if (isDirectory) DELETE_FOLDER_TIMEOUT_MS else SFTP_OP_TIMEOUT_MS
+        val ok = SshEngine.withSessionRetryTimeout(node, context, timeoutMs) { session ->
             SshConnectionManager.acquireChannel(node)
             var channel: ChannelSftp? = null
             try {
                 val ch = session.openChannel("sftp") as ChannelSftp
                 channel = ch
-                ch.cancellable {
-                    ch.connect(6_000)
-                    if (isDirectory) {
-                        ch.rmdir(literalPath(cleanTarget))
-                    } else {
-                        ch.rm(literalPath(cleanTarget))
+                withTimeoutOrNull(SFTP_OP_TIMEOUT_MS) {
+                    ch.cancellable {
+                        ch.connect(6_000)
+                        if (isDirectory) {
+                            ch.rmdir(literalPath(cleanTarget))
+                        } else {
+                            ch.rm(literalPath(cleanTarget))
+                        }
                     }
-                }
+                } ?: throw IOException("SFTP delete timed out")
                 SshConnectionManager.recordActivity(node)
                 true
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 SafeLog.d("SftpClient", "L499: ${e.javaClass.simpleName}")
-                val qTarget = shellQuote(cleanTarget)
-                val rmCmd = if (isDirectory) "rm -rf -- $qTarget" else "rm -f -- $qTarget"
                 val res = SshEngine.executeCommandTyped(
                     node = node,
-                    command = "$rmCmd 2>/dev/null || sudo -n $rmCmd",
-                    timeoutMs = 5_000L,
+                    command = deleteCommand(cleanTarget, isDirectory),
+                    timeoutMs = if (isDirectory) DELETE_FOLDER_TIMEOUT_MS else 5_000L,
                     context = context
                 )
                 if (!res.isSuccess) {
-                    error = res.failureReason("")
+                    error = res.stderr.trim().ifEmpty { res.failureReason("") }
                 } else {
                     SshConnectionManager.recordActivity(node)
                 }
@@ -609,7 +645,7 @@ object SftpClient {
                 SshConnectionManager.releaseChannel(node)
             }
         } ?: run {
-            if (error == null) error = "SFTP delete timed out for $cleanTarget"
+            if (error == null) error = "Deleting $cleanTarget takes too long, so the app stopped waiting. The server may still be deleting it."
             false
         }
         if (ok) SftpResult.Success else SftpResult.Failure(error?.takeIf { it.isNotEmpty() } ?: "Delete failed for $targetPath")

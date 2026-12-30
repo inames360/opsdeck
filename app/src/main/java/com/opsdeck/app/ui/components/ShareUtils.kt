@@ -154,14 +154,33 @@ object ShareUtils {
             runCatching {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                     // Compare our unique tag, never the content, and only clear a clip that is still ours
-                    val current = clipboard.primaryClipDescription?.extras?.getString(EXTRA_OPSDECK_CLIP_TAG)
-                    if (current == tag) clipboard.clearPrimaryClip()
+                    clearIfOurs(clipboard, tag)
                 } else {
                     val current = clipboard.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString()
                     if (current == text) clipboard.setPrimaryClip(ClipData.newPlainText("", ""))
                 }
             }
         }, SENSITIVE_CLIP_CLEAR_MS)
+    }
+
+    /** A clip whose time is over while another app was open. */
+    @Volatile
+    private var expiredClipTag: String? = null
+
+    @androidx.annotation.RequiresApi(Build.VERSION_CODES.P)
+    private fun clearIfOurs(clipboard: ClipboardManager, tag: String) {
+        // From Android 10 on, an app in the background sees no clipboard and cannot clear it either
+        val clip = clipboard.primaryClipDescription
+        expiredClipTag = if (clip == null) tag else null
+        if (clip?.extras?.getString(EXTRA_OPSDECK_CLIP_TAG) == tag) clipboard.clearPrimaryClip()
+    }
+
+    /** Call it when the app is in front again: clears a sensitive clip that could not be cleared in time. */
+    fun clearExpiredClip(context: Context) {
+        val tag = expiredClipTag ?: return
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
+        runCatching { clearIfOurs(clipboard, tag) }
     }
 
     fun shareText(context: Context, subject: String, text: String) {

@@ -93,6 +93,7 @@ internal class VpnTrafficMonitor(
         var consecutiveCoreDownTicks = 0
         var consecutiveIdleTicks = 0
         var lastHadNonZeroRates = true
+        var isSpeedInNotification = false
         val sessionStartedMonoMs = monotonicNowMs()
         var sawCoreRunning = XrayCoreBridge.isRunning()
 
@@ -179,7 +180,8 @@ internal class VpnTrafficMonitor(
             if (!hasTraffic && !lastHadNonZeroRates && !routesChanged && (!updateNotification || lastNotifLine.isNotEmpty())) {
                 continue
             }
-            lastHadNonZeroRates = hasTraffic
+            // A notification that still shows a speed needs one more update once its time limit is over
+            lastHadNonZeroRates = hasTraffic || isSpeedInNotification
 
             val applied = updateSessionState(sessionId) {
                 it.copy(
@@ -207,6 +209,7 @@ internal class VpnTrafficMonitor(
                 lastRouteLines = routeLines
                 lastNotifLine = payload.notifKey
                 lastNotifPushMs = nowNotifMs
+                isSpeedInNotification = updateNotification && hasTraffic
                 runCatching {
                     nm.notify(
                         VpnNotificationFactory.NOTIFICATION_ID,

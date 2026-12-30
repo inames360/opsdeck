@@ -80,7 +80,7 @@ class Rc27SettingsAndAlertsTest {
             "Cloudflare DNS" to "API token",
             "Oracle and Google Cloud" to "With a cloud key",
             "Export and import" to "Save to a file",
-            "App log" to "Tap one for details."
+            "App log" to "Tap one with a trace for details."
         )
         pages.forEach { (title, content) ->
             row(title).performClick()
@@ -110,7 +110,7 @@ class Rc27SettingsAndAlertsTest {
         row("1 h").performClick()
         assertEquals(60, AppContainer.get(context).securityPreferences.periodicSyncIntervalMinutes)
         pressBack()
-        composeRule.onNodeWithText("Every 60 min").assertExists()
+        composeRule.onNodeWithText("Every 60 min. About every 6 hours while the screen is off").assertExists()
     }
 
     @Test

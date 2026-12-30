@@ -383,7 +383,10 @@ private suspend fun measureLiveDelay(context: Context, settings: VpnSettings, se
     // Updates snapshot.health; a failure also triggers an immediate failover check
     OpsDeckVpnService.updateMeasuredDelay(delayMs, context, pingSessionId)
     val pingedProfileId = session.activeProfileId
-    if (!pingedProfileId.isNullOrBlank()) {
+    // A disconnect or another server in the middle of the test also ends it without an answer
+    val isStillRunning = OpsDeckVpnService.state.value.let { it.state == VpnConnectionState.CONNECTED && it.sessionId == pingSessionId }
+    // Without internet no server answers, which says nothing about this one
+    if (!pingedProfileId.isNullOrBlank() && (delayMs > 0L || (isStillRunning && hasInternet(context)))) {
         withContext(Dispatchers.IO) {
             runCatching {
                 val recorded = if (delayMs > 0L) delayMs else com.opsdeck.app.vpn.VpnServerSwitchEngine.DELAY_UNREACHABLE

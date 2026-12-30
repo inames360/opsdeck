@@ -27,11 +27,13 @@ object IncidentTriageEngine {
     }
 
     internal fun trendSpanMsForMetric(samples: List<MetricSample>, metric: Metric, window: Int = 10): Long {
+        // The same samples as the slope: after an outage only the few newest ones have values, however old the ones before are
+        val tail = samples.takeLast(window)
         val valid = when (metric) {
-            Metric.DISK -> samples.filter { it.diskPercent >= 0f }
-            Metric.MEM -> samples.filter { it.memPercent >= 0f }
-            Metric.CPU -> samples.filter { it.cpuPercent >= 0f }
-            Metric.RX, Metric.TX, Metric.PING -> samples
+            Metric.DISK -> tail.filter { it.diskPercent >= 0f }
+            Metric.MEM -> tail.filter { it.memPercent >= 0f }
+            Metric.CPU -> tail.filter { it.cpuPercent >= 0f }
+            Metric.RX, Metric.TX, Metric.PING -> tail
         }
         return trendSpanMs(valid, window)
     }
@@ -66,6 +68,7 @@ object IncidentTriageEngine {
         nowMs: Long = System.currentTimeMillis(),
         nodes: List<FleetNode> = FleetInventory.INITIAL_NODES
     ): List<TriageIncident> {
+        val snoozes = lowercaseKeys(snoozedUntil)
         val normalizedHistory = history.entries.associate { (k, v) -> k.lowercase() to v }
         val scored = mutableListOf<ScoredIncident>()
         val coveredKeys = HashSet<String>()
@@ -90,11 +93,11 @@ object IncidentTriageEngine {
             val baseId = "${alert.hostname}|$category"
             coveredKeys.add("${hostKey}|${category.lowercase()}")
 
-            if (isSnoozed(baseId, alert.id, snoozedUntil, nowMs)) {
+            if (isSnoozed(baseId, alert.id, snoozes, nowMs)) {
                 continue
             }
             val incidentId = claimIncidentId(baseId, alert.id)
-            if (incidentId != baseId && isSnoozed(incidentId, alert.id, snoozedUntil, nowMs)) {
+            if (incidentId != baseId && isSnoozed(incidentId, alert.id, snoozes, nowMs)) {
                 continue
             }
 
@@ -183,7 +186,7 @@ object IncidentTriageEngine {
                 ) {
                     val baseId = "$displayHost|$diskCategory"
                     coveredKeys.add(diskKey)
-                    if (!isSnoozed(baseId, "disk_$hostKey", snoozedUntil, nowMs)) {
+                    if (!isSnoozed(baseId, "disk_$hostKey", snoozes, nowMs)) {
                         val incidentId = claimIncidentId(baseId, "disk_$hostKey")
                         val isCrit = latest.diskPercent >= FleetHealthMonitor.DISK_CRITICAL_PERCENT ||
                             (diskEtaHours != null && diskEtaHours < 24.0)
@@ -237,7 +240,7 @@ object IncidentTriageEngine {
                 if (latest.memPercent >= 85f || (memEtaHours != null && memEtaHours < 72.0)) {
                     val baseId = "$displayHost|$memCategory"
                     coveredKeys.add(memKey)
-                    if (!isSnoozed(baseId, "mem_$hostKey", snoozedUntil, nowMs)) {
+                    if (!isSnoozed(baseId, "mem_$hostKey", snoozes, nowMs)) {
                         val incidentId = claimIncidentId(baseId, "mem_$hostKey")
                         val isCrit = latest.memPercent >= 95f || (memEtaHours != null && memEtaHours < 12.0)
                         val sev = if (isCrit) "CRITICAL" else "WARNING"
@@ -281,19 +284,17 @@ object IncidentTriageEngine {
         // 3. Evaluate cached TLS certificate expiries and trust-chain validation
         for (cert in certs) {
             if (cert.isReachable && cert.isTrustedChain && cert.remainingDays > 30L) continue
+            if (cert.maybeNoWebsite) continue
             val host = hostFromDomain(cert.domain)
-            val category = if (cert.isReachable && !cert.isTrustedChain) {
-                "TLS Certificate Trust"
-            } else {
-                "TLS Certificate Expiry"
-            }
-            val baseId = "$host|$category"
+            val category = certificateCategory(cert)
+            // The whole domain: "www" alone is the same for every website
+            val baseId = certificateIncidentId(cert)
             val domainKey = cert.domain.trim().lowercase()
-            if (isSnoozed(baseId, "cert_$domainKey", snoozedUntil, nowMs)) {
+            if (isSnoozed(baseId, "cert_$domainKey", snoozes, nowMs)) {
                 continue
             }
             val incidentId = claimIncidentId(baseId, domainKey)
-            if (incidentId != baseId && isSnoozed(incidentId, "cert_$domainKey", snoozedUntil, nowMs)) {
+            if (incidentId != baseId && isSnoozed(incidentId, "cert_$domainKey", snoozes, nowMs)) {
                 continue
             }
             val days = cert.remainingDays.coerceAtLeast(0L)
@@ -336,7 +337,10 @@ object IncidentTriageEngine {
                         why = why,
                         etaHuman = etaHuman,
                         firstSeenMs = firstSeenMs,
-                        actions = actionsForCategory(category)
+                        // A website has often no node of the same name
+                        actions = actionsForCategory(category).filter { action ->
+                            action.kind != TriageActionKind.OPEN_NODE_DETAIL || nodes.any { it.hostname.equals(host, ignoreCase = true) }
+                        }
                     ),
                     etaSortHours = etaHours
                 )
@@ -352,7 +356,7 @@ object IncidentTriageEngine {
                 if (!hasIncidentForNode) {
                     val category = "Baseline Probe"
                     val baseId = "$emptyHost|$category"
-                    if (!isSnoozed(baseId, "baseline_$emptyHost", snoozedUntil, nowMs)) {
+                    if (!isSnoozed(baseId, "baseline_$emptyHost", snoozes, nowMs)) {
                         val incidentId = claimIncidentId(baseId, "baseline_$emptyHost")
                         scored.add(
                             ScoredIncident(
@@ -378,7 +382,7 @@ object IncidentTriageEngine {
             val defaultHost = nodes.firstOrNull()?.hostname?.takeIf { it.isNotBlank() } ?: "fleet"
             val category = "Baseline Probe"
             val baseId = "$defaultHost|$category"
-            if (!isSnoozed(baseId, "baseline_$defaultHost", snoozedUntil, nowMs)) {
+            if (!isSnoozed(baseId, "baseline_$defaultHost", snoozes, nowMs)) {
                 val incidentId = claimIncidentId(baseId, "baseline_$defaultHost")
                 scored.add(
                     ScoredIncident(
@@ -409,6 +413,37 @@ object IncidentTriageEngine {
             )
             .map { it.incident }
     }
+
+    /**
+     * [rank] for the [nodes] the app has. The history can still hold nodes that an import took away, and without any node
+     * there is nothing to check yet.
+     */
+    fun rankForNodes(
+        nodes: List<FleetNode>,
+        alerts: List<ActiveAlert>,
+        history: Map<String, List<MetricSample>>,
+        certs: List<SslCertificateInfo>,
+        snoozedUntil: Map<String, Long>,
+        nowMs: Long = System.currentTimeMillis()
+    ): List<TriageIncident> {
+        val names = nodes.map { it.hostname.lowercase() }.toSet()
+        val ranked = rank(alerts, history.filterKeys { it.lowercase() in names }, certs, snoozedUntil, nowMs, nodes)
+        return if (nodes.isEmpty()) ranked.filterNot { it.category == "Baseline Probe" } else ranked
+    }
+
+    /** True while the user muted or snoozed [alert]. The background checks ask this before they notify. */
+    fun isHiddenByUser(alert: ActiveAlert, snoozedUntil: Map<String, Long>, nowMs: Long): Boolean =
+        isSnoozed("${alert.hostname}|${alert.title.ifBlank { "Node Alert" }}", alert.id, lowercaseKeys(snoozedUntil), nowMs)
+
+    /** The same for the alert of a certificate. */
+    fun isHiddenByUser(cert: SslCertificateInfo, snoozedUntil: Map<String, Long>, nowMs: Long): Boolean =
+        isSnoozed(certificateIncidentId(cert), "cert_${cert.domain.trim().lowercase()}", lowercaseKeys(snoozedUntil), nowMs)
+
+    private fun certificateCategory(cert: SslCertificateInfo): String =
+        if (cert.isReachable && !cert.isTrustedChain) "TLS Certificate Trust" else "TLS Certificate Expiry"
+
+    private fun certificateIncidentId(cert: SslCertificateInfo): String =
+        "${cert.domain.trim().lowercase()}|${certificateCategory(cert)}"
 
     internal fun severityWeight(severity: String): Int = when (severity.uppercase()) {
         "CRITICAL" -> 50
@@ -532,21 +567,23 @@ object IncidentTriageEngine {
         return nowMs - 2 * ONE_HOUR_MS
     }
 
+    /** An alert names its node as the user wrote it, the history in lower case. A snooze counts for both. */
+    private fun lowercaseKeys(snoozedUntil: Map<String, Long>): Map<String, Long> {
+        val result = HashMap<String, Long>()
+        for ((id, until) in snoozedUntil) {
+            val key = id.lowercase()
+            result[key] = max(until, result[key] ?: 0L)
+        }
+        return result
+    }
+
+    /** [snoozes] has its keys in lower case. */
     private fun isSnoozed(
         incidentId: String,
         rawAlertId: String,
-        snoozedUntil: Map<String, Long>,
+        snoozes: Map<String, Long>,
         nowMs: Long
-    ): Boolean {
-        val until = max(
-            snoozedUntil[incidentId] ?: 0L,
-            max(
-                snoozedUntil[incidentId.lowercase()] ?: 0L,
-                snoozedUntil[rawAlertId] ?: (snoozedUntil[rawAlertId.lowercase()] ?: 0L)
-            )
-        )
-        return until > nowMs
-    }
+    ): Boolean = max(snoozes[incidentId.lowercase()] ?: 0L, snoozes[rawAlertId.lowercase()] ?: 0L) > nowMs
 
     internal fun regionForHost(hostname: String): String {
         val clean = hostname.trim().lowercase()
@@ -571,7 +608,7 @@ object IncidentTriageEngine {
             category.contains("Certificate", ignoreCase = true) || category.contains("SSL", ignoreCase = true) || category.contains("TLS", ignoreCase = true) ->
                 TriageAction("Preview renew", TriageActionKind.PREVIEW_RENEW)
             category.contains("DNS", ignoreCase = true) ->
-                TriageAction("Check DNS", TriageActionKind.DNS_CHECK)
+                TriageAction("Correct DNS", TriageActionKind.DNS_CHECK)
             category.contains("Baseline", ignoreCase = true) ->
                 TriageAction("Open node", TriageActionKind.OPEN_NODE_DETAIL)
             category.contains("Disconnected", ignoreCase = true) || category.contains("Offline", ignoreCase = true) ->

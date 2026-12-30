@@ -148,6 +148,7 @@ internal fun TerminalTabStrip(
 
 @Composable
 internal fun TerminalMuxBar(
+    isConnected: Boolean,
     onShortcutClick: (MuxShortcut) -> Unit,
     modifier: Modifier = Modifier,
     shortcuts: List<MuxShortcut> = DEFAULT_MUX_SHORTCUTS
@@ -162,6 +163,8 @@ internal fun TerminalMuxBar(
             val isPrefix = shortcut.label == "^B" || shortcut.label == "tmux attach"
             SuggestionChip(
                 onClick = { onShortcutClick(shortcut) },
+                // Key presses only reach a live shell; the chips with a command connect first
+                enabled = isConnected || shortcut.shellCommand != null,
                 label = {
                     Text(
                         text = shortcut.label,
@@ -173,7 +176,9 @@ internal fun TerminalMuxBar(
                 colors = SuggestionChipDefaults.suggestionChipColors(
                     // The mux bar sits on the always-dark terminal card, so its chips use the terminal surface in both themes
                     containerColor = if (isPrefix) DarkAppPalette.primary.copy(alpha = 0.16f) else AppColors.terminalSurface,
-                    labelColor = if (isPrefix) DarkAppPalette.primary else DarkAppPalette.textPrimary
+                    labelColor = if (isPrefix) DarkAppPalette.primary else DarkAppPalette.textPrimary,
+                    disabledContainerColor = AppColors.terminalSurface,
+                    disabledLabelColor = DarkAppPalette.textPrimary.copy(alpha = 0.4f)
                 )
             )
         }

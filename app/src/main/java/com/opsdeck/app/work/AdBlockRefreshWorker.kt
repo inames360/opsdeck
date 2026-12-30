@@ -3,6 +3,7 @@ package com.opsdeck.app.work
 import android.content.Context
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
+import com.opsdeck.app.config.VpnImportSignal
 import com.opsdeck.app.model.AppContainer
 import com.opsdeck.app.model.SafeLog
 import com.opsdeck.app.vpn.AdBlockListAttempts
@@ -94,22 +95,23 @@ class AdBlockRefreshWorker(
             }
             val succeeded = remoteResults.count { it.success }
             // A run for some lists marks all as fresh only once every enabled list is cached. Fetching a newly chosen
-            // list does not make the older ones fresh: one millisecond tells the page that something changed.
+            // list does not make the older ones fresh: one millisecond tells the page that something changed. On a new
+            // install there are no older ones, so the lists that did load count.
             val olderListsMs = settings.adBlockLastUpdatedMs
             val stamp = when {
                 onlyMissing && olderListsMs > 0L -> olderListsMs + 1
-                onlyListIds == null || AdBlockListManager.uncachedRemoteListIds(applicationContext, enabledIds, customUrls).isEmpty() -> summary.updatedAtMs
-                olderListsMs > 0L -> olderListsMs + 1
-                else -> null
+                olderListsMs <= 0L || onlyListIds == null ||
+                    AdBlockListManager.uncachedRemoteListIds(applicationContext, enabledIds, customUrls).isEmpty() -> summary.updatedAtMs
+                else -> olderListsMs + 1
             }
             if (succeeded in 1 until remoteResults.size && runAttemptCount < 3) {
                 // Some lists failed: retry soon with backoff rather than marking everything fresh for 48h+.
                 SafeLog.w(TAG, "AdBlock auto-refresh partial ($succeeded/${remoteResults.size}); retrying")
                 // The new lists count now: one host that is always unreachable must not hold back the others
-                if (stamp != null) markFreshAndApply(prefs, stamp)
+                markFreshAndApply(prefs, stamp)
                 Result.retry()
             } else if (succeeded > 0) {
-                if (stamp != null) markFreshAndApply(prefs, stamp)
+                markFreshAndApply(prefs, stamp)
                 SafeLog.i(
                     TAG,
                     "Auto-refreshed $succeeded/${remoteResults.size} AdBlock list(s) (${summary.totalUniqueDomains} unique domains)"
@@ -132,6 +134,8 @@ class AdBlockRefreshWorker(
         updatedAtMs: Long
     ) {
         prefs.updateVpnSettings { it.copy(adBlockLastUpdatedMs = updatedAtMs) }
+        // A tunnel reads the lists only when it starts, so the VPN page has to offer a reconnect
+        if (OpsDeckVpnService.state.value.adBlockEnabled) VpnImportSignal.markChanged()
         waitingSessionId = OpsDeckVpnService.state.value.sessionId
         applyWaiting(applicationContext)
     }

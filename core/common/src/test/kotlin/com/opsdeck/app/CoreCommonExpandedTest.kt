@@ -45,6 +45,23 @@ class CoreCommonExpandedTest {
     }
 
     @Test
+    fun logRedactor_masksIpv6AddressesAndMoreHostEndings() {
+        assertEquals("connect [2001::x]:443", LogRedactor.redactForLog("connect [2001:db8::1]:443"))
+        assertEquals("node:2001::x: refused", LogRedactor.redactForLog("node:2001:db8:1:2:3:4:5:6: refused"))
+        assertEquals("route fd7a::x/48 via ::x.x.x.x", LogRedactor.redactForLog("route fd7a:115c:a1e0::/48 via ::ffff:198.51.100.7"))
+        val keep = "at 12:34:56 on ::1 or :: from 02:00:00:aa:bb:cc, List::size in install.sh and geosite.dat"
+        assertEquals(keep, LogRedactor.redactForLog(keep))
+        listOf("cc", "tv", "ai").forEach { ending ->
+            val out = LogRedactor.redactForLog("connect node-a.corp-lab.$ending:22")
+            assertFalse(out, out.contains("corp-lab"))
+            assertTrue(out, out.endsWith(".$ending:22"))
+            assertEquals(out, LogRedactor.redactForLog(out))
+        }
+        // A long line of the same signs must not end the app
+        assertTrue(LogRedactor.redactForLog("a:".repeat(50_000)).isNotEmpty())
+    }
+
+    @Test
     fun passwordAead_sealsOpensAndRejectsWrongPassword() {
         val plaintext = "sensitive-fleet-config".toByteArray(Charsets.UTF_8)
         val aad = "opsdeck-config-v1".toByteArray(Charsets.UTF_8)
@@ -77,6 +94,22 @@ class CoreCommonExpandedTest {
         assertEquals(2, merged.get("b").asInt)
         assertTrue(merged.getAsJsonObject("nested").get("keep").asBoolean)
         assertEquals(9, merged.getAsJsonObject("nested").get("x").asInt)
+    }
+
+    @Test
+    fun configJsonMerge_keepsTwoRulesOfOneFileThatShareALabel() {
+        fun rules(vararg hosts: String) = JsonParser.parseString(
+            hosts.joinToString(",", "{\"rules\":[", "]}") { """{"label":"Web UI","remotePort":80,"hostnames":["$it"]}""" }
+        )
+        fun hostsOf(merged: com.google.gson.JsonElement) =
+            merged.asJsonObject.getAsJsonArray("rules").map { it.asJsonObject.getAsJsonArray("hostnames")[0].asString }
+        assertEquals(listOf("a", "b"), hostsOf(ConfigJsonMerge.merge(JsonParser.parseString("{\"rules\":[]}"), rules("a", "b"))))
+        assertEquals("the same file again", listOf("a", "b"), hostsOf(ConfigJsonMerge.merge(rules("a", "b"), rules("a", "b"))))
+        assertEquals("in another order", setOf("a", "b"), hostsOf(ConfigJsonMerge.merge(rules("a", "b"), rules("b", "a"))).toSet())
+        assertEquals("one changed rule still replaces the old one", listOf("c"), hostsOf(ConfigJsonMerge.merge(rules("a"), rules("c"))))
+        val nodes = JsonParser.parseString("""{"nodes":[{"hostname":"a","port":1},{"hostname":"A","port":2}]}""")
+        val merged = ConfigJsonMerge.merge(JsonParser.parseString("{\"nodes\":[]}"), nodes).asJsonObject.getAsJsonArray("nodes")
+        assertEquals("a name is still unique", 1, merged.size())
     }
 
     @Test

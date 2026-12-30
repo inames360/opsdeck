@@ -2,6 +2,7 @@ package com.opsdeck.app.ui.screens
 
 import kotlinx.coroutines.launch
 import android.content.Context
+import android.os.SystemClock
 import android.content.ContextWrapper
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -109,7 +110,10 @@ fun SecurityLockScreen(
     var isError by rememberSaveable { mutableStateOf(false) }
     var statusMessage by rememberSaveable { mutableStateOf<String?>(null) }
     var failedAttempts by remember { mutableIntStateOf(securityPrefs.pinFailedAttempts) }
-    var lockoutUntilMs by remember { mutableLongStateOf(securityPrefs.pinLockoutUntilMs) }
+    // On the time since the phone started: the user of the phone can change its clock
+    var lockoutUntilMs by remember {
+        mutableLongStateOf(securityPrefs.pinLockoutUntilMs.let { if (it > 0L) it - System.currentTimeMillis() + SystemClock.elapsedRealtime() else 0L })
+    }
     var lockoutRemainingSec by remember {
         mutableIntStateOf(
             ((securityPrefs.pinLockoutUntilMs - System.currentTimeMillis() + 999L) / 1000L)
@@ -120,13 +124,13 @@ fun SecurityLockScreen(
 
     val lockoutLifecycleOwner = LocalLifecycleOwner.current
     LaunchedEffect(lockoutUntilMs, lockoutLifecycleOwner) {
-        if (lockoutUntilMs <= System.currentTimeMillis()) {
+        if (lockoutUntilMs <= SystemClock.elapsedRealtime()) {
             lockoutRemainingSec = 0
             return@LaunchedEffect
         }
         lockoutLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
-                val remMs = lockoutUntilMs - System.currentTimeMillis()
+                val remMs = lockoutUntilMs - SystemClock.elapsedRealtime()
                 if (remMs <= 0L) {
                     lockoutRemainingSec = 0
                     break
@@ -169,7 +173,7 @@ fun SecurityLockScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     LaunchedEffect(Unit) {
         lifecycleOwner.lifecycle.withResumed {
-            if (lockoutUntilMs <= System.currentTimeMillis()) triggerBiometrics(userInitiated = false)
+            if (lockoutUntilMs <= SystemClock.elapsedRealtime()) triggerBiometrics(userInitiated = false)
         }
     }
 
@@ -190,7 +194,7 @@ fun SecurityLockScreen(
 
     fun handleKeyPress(key: String) {
         if (isVerifying || pinDataUnavailable) return
-        if (System.currentTimeMillis() < lockoutUntilMs || lockoutRemainingSec > 0) return
+        if (SystemClock.elapsedRealtime() < lockoutUntilMs || lockoutRemainingSec > 0) return
         if (enteredPin.length < targetPinLength) {
             enteredPin += key
             isError = false
@@ -216,9 +220,8 @@ fun SecurityLockScreen(
                     securityPrefs.pinFailedAttempts = nextFails
                     val cooldownMs = com.opsdeck.app.model.SecurityPreferences.computePinLockoutDurationMs(nextFails)
                     if (cooldownMs > 0L) {
-                        val until = System.currentTimeMillis() + cooldownMs
-                        lockoutUntilMs = until
-                        securityPrefs.pinLockoutUntilMs = until
+                        lockoutUntilMs = SystemClock.elapsedRealtime() + cooldownMs
+                        securityPrefs.pinLockoutUntilMs = System.currentTimeMillis() + cooldownMs
                     }
                     isError = true
                     statusMessage = null

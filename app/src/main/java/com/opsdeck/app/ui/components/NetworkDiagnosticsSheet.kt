@@ -61,6 +61,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.opsdeck.app.model.FleetNode
+import com.opsdeck.app.model.IpAddressValidator
 import com.opsdeck.app.model.RealNetworkProbeEngine
 import com.opsdeck.app.ui.theme.AppColors
 import com.opsdeck.app.ui.theme.AppTextStyles
@@ -143,7 +144,7 @@ fun NetworkDiagnosticsSheet(
 
     // Default to the node's Public IP instead of Tailscale IP for maximum reachability
     val nodeKey = initialNode?.hostname
-    var targetHost by remember(nodeKey) { mutableStateOf(initialNode?.publicIp ?: "") }
+    var targetHost by remember(nodeKey) { mutableStateOf(initialNode?.let { it.publicIp.ifBlank { it.tailscaleIp } }.orEmpty()) }
     var customPortInput by remember(nodeKey) { mutableStateOf((initialNode?.sshPort ?: com.opsdeck.app.config.AppCatalog.current.nodes.defaultSshPort).toString()) }
     val effectivePort = remember(customPortInput) { customPortInput.toIntOrNull()?.coerceIn(1, 65535) ?: com.opsdeck.app.config.AppCatalog.current.nodes.defaultSshPort }
 
@@ -152,7 +153,7 @@ fun NetworkDiagnosticsSheet(
 
     var tcpStatus by remember { mutableStateOf("Pending probe...") }
     var tcpOpen by remember { mutableStateOf<Boolean?>(null) }
-    var dnsResolvedIp by remember(nodeKey) { mutableStateOf(initialNode?.publicIp ?: "") }
+    var dnsResolvedIp by remember(nodeKey) { mutableStateOf(targetHost.takeIf { IpAddressValidator.isValidIp(it) }.orEmpty()) }
     var tracerouteNotice by remember { mutableStateOf<String?>(null) }
 
     val tracerouteHops = remember { mutableStateListOf<TracerouteHop>() }
@@ -189,7 +190,8 @@ fun NetworkDiagnosticsSheet(
                 tracerouteHops.addAll(realHops)
                 tracerouteNotice = notice
 
-                if (realHops.isNotEmpty()) {
+                // The time and number of a router on the way say nothing about the server
+                if (realHops.lastOrNull()?.isTarget == true) {
                     val savedNodes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                         fleetRepo.loadSavedNodes(context)
                     }
@@ -222,7 +224,7 @@ fun NetworkDiagnosticsSheet(
                             )
                         val updatedNode = matchedNode.copy(
                             networkSpeed = matchedNode.networkSpeed.copy(
-                                hopCount = realHops.size,
+                                hopCount = realHops.hopsToTarget() ?: matchedNode.networkSpeed.hopCount,
                                 pingMs = if (validPing) lastRtt else matchedNode.networkSpeed.pingMs
                             )
                         )
@@ -319,6 +321,7 @@ fun NetworkDiagnosticsSheet(
 
     val standardPorts = listOf(22, 2222, 443, 80, 41641, 8080)
     val isBusy = isTesting || isScanning
+    val canCheck = !isBusy && targetHost.isNotBlank()
 
     AppBottomSheet(onDismiss = onDismiss) {
         SheetHeader(
@@ -345,6 +348,12 @@ fun NetworkDiagnosticsSheet(
                         onValueChange = {
                             targetHost = it
                             tcpOpen = null
+                            // All results below belong to the old address
+                            dnsResolvedIp = ""
+                            tracerouteHops.clear()
+                            tracerouteNotice = null
+                            portScanResults.clear()
+                            banner.clear()
                         },
                         enabled = !isBusy,
                         modifier = Modifier.weight(2f),
@@ -401,7 +410,7 @@ fun NetworkDiagnosticsSheet(
                 Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                     Button(
                         onClick = { runDiagnostics() },
-                        enabled = !isBusy,
+                        enabled = canCheck,
                         modifier = Modifier
                             .weight(1f)
                             .heightIn(min = 48.dp),
@@ -417,7 +426,7 @@ fun NetworkDiagnosticsSheet(
                     }
                     FilledTonalButton(
                         onClick = { runNmapScan() },
-                        enabled = !isBusy,
+                        enabled = canCheck,
                         modifier = Modifier
                             .weight(1f)
                             .heightIn(min = 48.dp),
@@ -431,6 +440,14 @@ fun NetworkDiagnosticsSheet(
                             Text(text = "Scan ${COMMON_PORTS.size} ports", maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
+                }
+                if (targetHost.isBlank()) {
+                    Text(
+                        text = "Enter an address first",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = AppColors.textSecondary,
+                        modifier = Modifier.padding(top = Spacing.xs)
+                    )
                 }
             }
 
@@ -488,7 +505,7 @@ fun NetworkDiagnosticsSheet(
                         .fillMaxHeight()
                 ) {
                     Text(
-                        text = dnsResolvedIp,
+                        text = dnsResolvedIp.ifBlank { "--" },
                         style = MaterialTheme.typography.titleSmall.merge(AppTextStyles.mono),
                         color = AppColors.textPrimary,
                         maxLines = 2,
@@ -536,7 +553,7 @@ fun NetworkDiagnosticsSheet(
                     subtitle = when {
                         isTesting -> "Tracing route…"
                         hopCount == 0 -> null
-                        else -> "$hopCount ${if (hopCount == 1) "hop" else "hops"} to $dnsResolvedIp"
+                        else -> routeSummary(tracerouteHops, dnsResolvedIp)
                     }
                 )
                 // Fallback notice (non-root ICMP TTL probing is often restricted by Android)
@@ -549,6 +566,8 @@ fun NetworkDiagnosticsSheet(
                         Spacer(Modifier.height(Spacing.md))
                         DiagnosticsSkeletonRows(count = 3)
                     }
+                    // The notice above already says why there is no route
+                    hopCount == 0 && tracerouteNotice != null -> Unit
                     hopCount == 0 -> EmptyState(
                         icon = Icons.Default.Route,
                         title = "No route yet",
@@ -654,10 +673,10 @@ private fun RouteHopRow(hop: TracerouteHop, showDivider: Boolean) {
                 modifier = Modifier
                     .size(28.dp)
                     .background(badgeColor.softTint(), CircleShape)
-                    .clearAndSetSemantics { contentDescription = "Hop ${hop.hopNumber}" },
+                    .clearAndSetSemantics { contentDescription = if (hop.hopNumber > 0) "Hop ${hop.hopNumber}" else "Direct answer" },
                 contentAlignment = Alignment.Center
             ) {
-                Text(text = "${hop.hopNumber}", style = MaterialTheme.typography.labelMedium, color = badgeColor)
+                Text(text = if (hop.hopNumber > 0) "${hop.hopNumber}" else "–", style = MaterialTheme.typography.labelMedium, color = badgeColor)
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(

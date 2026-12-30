@@ -48,6 +48,7 @@ import com.opsdeck.app.model.FleetNode
 import com.opsdeck.app.ui.theme.AppColors
 import com.opsdeck.app.ui.theme.Spacing
 import com.opsdeck.app.ui.vpn.AdBlockStart
+import com.opsdeck.app.ui.vpn.AdsOnlyStartMessage
 import com.opsdeck.app.ui.vpn.VpnAdBlockActions
 import com.opsdeck.app.ui.vpn.VpnApplyButton
 import com.opsdeck.app.ui.vpn.VpnAdBlockInputs
@@ -69,6 +70,8 @@ import com.opsdeck.app.ui.vpn.VpnServerPageState
 import com.opsdeck.app.ui.vpn.VpnServerTestsCard
 import com.opsdeck.app.ui.vpn.VpnTrafficSheet
 import com.opsdeck.app.ui.vpn.VpnViewModel
+import com.opsdeck.app.ui.vpn.alreadySavedText
+import com.opsdeck.app.ui.vpn.getServersFromNodes
 import com.opsdeck.app.ui.vpn.rememberVpnPageStack
 import com.opsdeck.app.ui.vpn.rememberVpnSetup
 import com.opsdeck.app.ui.vpn.routeTroubleText
@@ -86,6 +89,7 @@ import com.opsdeck.app.vpn.OpsDeckVpnService
 import com.opsdeck.app.vpn.TrafficKind
 import com.opsdeck.app.vpn.VpnConnectionState
 import com.opsdeck.app.vpn.VpnProfile
+import com.opsdeck.app.vpn.VpnRuntimeSnapshot
 import com.opsdeck.app.vpn.VpnServerSwitchEngine
 import com.opsdeck.app.vpn.VpnServerSwitchRule
 import com.opsdeck.app.vpn.VpnTunnelMode
@@ -159,6 +163,7 @@ internal fun VpnControlPanel(
     // Survive the VPN-permission round trip even if the activity is recreated meanwhile
     var pendingStartProfileId by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingHonorSwitchRule by rememberSaveable { mutableStateOf(true) }
+    var adsOnlyAskedAt by remember { mutableStateOf<VpnRuntimeSnapshot?>(null) }
 
     var editingProfile by remember { mutableStateOf<VpnProfile?>(null) }
     var isAddingNewProfile by remember { mutableStateOf(false) }
@@ -216,14 +221,9 @@ internal fun VpnControlPanel(
                     if (bulk > 0) {
                         messenger.notify(context, resources.getString(R.string.vpn_qr_imported, bulk), FeedbackLevel.SUCCESS)
                     } else {
-                        val firstKey = com.opsdeck.app.vpn.VpnSubscriptionImporter.canonicalProfileKey(parsedBatch.first().vlessUri)
-                        val existing = settings.profiles.find { com.opsdeck.app.vpn.VpnSubscriptionImporter.canonicalProfileKey(it.vlessUri) == firstKey }
-                        if (existing != null) {
-                            vpnViewModel.persistSettings(settings.withChosenServer(existing.id), markDirtyIfConnected = false)
-                            messenger.notify(context, resources.getString(R.string.vpn_already_selected, existing.name), FeedbackLevel.INFO)
-                        } else {
-                            messenger.notify(context, resources.getString(R.string.vpn_qr_all_saved), FeedbackLevel.INFO)
-                        }
+                        val known = vpnViewModel.quickImportVless(clean)
+                        val text = if (known != null) alreadySavedText(context, vpnViewModel, known) else resources.getString(R.string.vpn_qr_all_saved)
+                        messenger.notify(context, text, FeedbackLevel.INFO)
                     }
                 }
             }
@@ -279,14 +279,12 @@ internal fun VpnControlPanel(
     ) { result ->
         if (result.resultCode == Activity.RESULT_OK) {
             if (pendingStartProfileId == OpsDeckVpnService.PROFILE_ID_ADBLOCK_ONLY) {
+                adsOnlyAskedAt = OpsDeckVpnService.state.value
                 val cur = vpnViewModel.uiState.value.settings
                 vpnViewModel.persistSettings(cur.copy(adBlockOnlyMode = true), markDirtyIfConnected = false)
             }
             vpnViewModel.clearPendingConfigChanges()
             OpsDeckVpnService.startVpn(context, pendingStartProfileId, honorSwitchRule = pendingHonorSwitchRule)
-            if (pendingStartProfileId == OpsDeckVpnService.PROFILE_ID_ADBLOCK_ONLY) {
-                messenger.notify(context, resources.getString(R.string.vpn_adonly_enabled), FeedbackLevel.SUCCESS)
-            }
             // First connect goes through the consent screen: still ask for notifications (Android 13+) so the VPN
             // notification with its Disconnect action is visible
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
@@ -375,10 +373,11 @@ internal fun VpnControlPanel(
             ) {
                 notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
             }
+            adsOnlyAskedAt = OpsDeckVpnService.state.value
             OpsDeckVpnService.startVpn(context, OpsDeckVpnService.PROFILE_ID_ADBLOCK_ONLY, honorSwitchRule = false)
-            messenger.notify(context, resources.getString(R.string.vpn_adonly_enabled), FeedbackLevel.SUCCESS)
         }
     }
+    AdsOnlyStartMessage(adsOnlyAskedAt, runtime, messenger, onTold = { adsOnlyAskedAt = null })
 
     /** Restarts the running mode with the saved settings: Block Ad Only stays Block Ad Only. */
     fun applyPendingChanges() {
@@ -462,13 +461,15 @@ internal fun VpnControlPanel(
         },
         onSelectRouting = { profile, mode ->
             val updatedProfiles = settings.profiles.map { if (it.id == profile.id) it.copy(routingModeOverride = mode) else it }
-            vpnViewModel.persistSettings(settings.copy(profiles = updatedProfiles))
+            vpnViewModel.persistSettings(settings.copy(profiles = updatedProfiles), markDirtyIfConnected = mode != profile.routingModeOverride && runtime.activeProfileId == profile.id)
         },
         onRemove = { confirmDeleteProfile = it }
     )
 
     val adBlockActions = VpnAdBlockActions(settings, adBlockInputs, vpnViewModel, context, messenger, isTunnelActive, ::applyPendingChanges)
 
+    // A server can have its own ad setting, which wins over the switch
+    val adServer = effectiveActiveProfile?.takeIf { !isAdBlockOnlyMode && settings.effectiveAdBlock(it) != settings.adBlockEnabled }
     val adBlockStart = when {
         isTunnelActive || !settings.usesAdBlockLists() -> null
         // Without a server only Ads only can block
@@ -587,6 +588,7 @@ internal fun VpnControlPanel(
                     settings = settings,
                     showsMainSwitch = page == pages.root && !isAdBlockOnlyMode,
                     isBlocking = isConnected && runtime.adBlockEnabled,
+                    adServer = adServer,
                     geositeRuleCount = uiState.geositeAdsCount,
                     isAdsOnlyRunning = isTunnelActive && runtime.activeProfileId == OpsDeckVpnService.PROFILE_ID_ADBLOCK_ONLY,
                     start = adBlockStart,
@@ -602,7 +604,7 @@ internal fun VpnControlPanel(
                 VpnPage.FILTER_LISTS -> vpnFilterListsPageItems(uiState, adBlockInputs, adBlockActions)
 
                 VpnPage.BROKEN_SITE -> vpnBrokenSitePageItems(
-                    uiState, adBlockInputs, isBlocking = isConnected && runtime.adBlockEnabled, start = adBlockStart, actions = adBlockActions
+                    uiState, adBlockInputs, isBlocking = isConnected && runtime.adBlockEnabled, adServer = adServer, start = adBlockStart, actions = adBlockActions
                 )
 
                 VpnPage.APPS -> vpnAppsPageItems(uiState, appsPage, isAdBlockOnlyMode, { vpnViewModel.persistSettings(it) }, context, messenger)
@@ -627,8 +629,8 @@ internal fun VpnControlPanel(
                     item(key = "vpn_more_everyday") {
                         VpnEverydaySettingsCard(
                             settings = settings,
-                            lanHttpPort = if (runtime.lanHttpPort > 0) runtime.lanHttpPort else 10809,
-                            lanSocksPort = if (runtime.lanSocksPort > 0) runtime.lanSocksPort else 10808,
+                            lanHttpPort = runtime.lanHttpPort,
+                            lanSocksPort = runtime.lanSocksPort,
                             onCopyProxyAddress = { address ->
                                 ShareUtils.copyToClipboard(context, address, "LAN Proxy", showLegacyToast = false)
                                 messenger.notify(context, resources.getString(R.string.vpn_copied, address), FeedbackLevel.SUCCESS)
@@ -697,7 +699,7 @@ internal fun VpnControlPanel(
                     } else if (single.id in existingIdsBefore) {
                         importUriInput = ""
                         showAddServerSheet = false
-                        messenger.notify(context, resources.getString(R.string.vpn_already_selected, single.name), FeedbackLevel.INFO)
+                        messenger.notify(context, alreadySavedText(context, vpnViewModel, single), FeedbackLevel.INFO)
                     } else {
                         importUriInput = ""
                         showAddServerSheet = false
@@ -751,19 +753,7 @@ internal fun VpnControlPanel(
             hasNodes = nodes.isNotEmpty(),
             onSyncNodes = {
                 showAddServerSheet = false
-                vpnViewModel.syncServersFromNodes(nodes) { ok, total, added ->
-                    if (added > 0) {
-                        messenger.notify(context, resources.getString(R.string.vpn_nodes_added, added, ok), FeedbackLevel.SUCCESS)
-                    } else if (total == 0) {
-                        messenger.notify(context, resources.getString(R.string.vpn_sync_none), FeedbackLevel.WARNING)
-                    } else {
-                        messenger.notify(
-                            context,
-                            resources.getString(R.string.vpn_synced, ok, total),
-                            if (ok == total) FeedbackLevel.SUCCESS else if (ok > 0) FeedbackLevel.WARNING else FeedbackLevel.ERROR
-                        )
-                    }
-                }
+                getServersFromNodes(vpnViewModel, nodes, context, messenger)
             },
             onEnterByHand = {
                 showAddServerSheet = false
@@ -800,6 +790,7 @@ internal fun VpnControlPanel(
         onReconnect = { profileId ->
             val live = OpsDeckVpnService.state.value.state
             if (live == VpnConnectionState.CONNECTED || live == VpnConnectionState.CONNECTING) applyPendingChanges()
+            else if (settings.adBlockOnlyMode) requestBlockAdOnly(true)
             else requestConnect(profileId, honorSwitchRule = false, isRestart = true)
         },
         onDismissEditor = {

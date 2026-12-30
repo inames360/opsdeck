@@ -32,15 +32,16 @@ class VpnBootReceiver : BroadcastReceiver() {
                 }.getOrNull() ?: return@launch
                 // prepare() makes an already-approved app the active VPN (revoking e.g. Tailscale or a work VPN),
                 // so only call it when the user actually asked for auto-connect and a TUN interface is needed
+                val startRequest = TunnelRouter.startRequest(settings)
+                val needsTun = startRequest.needsTun
                 if (isAppUpdate) {
-                    if (!VpnServiceRuntimeSupport.userWantsVpn(appCtx) || isAnotherVpnActive(appCtx)) return@launch
+                    // The local proxy works next to another VPN
+                    if (!VpnServiceRuntimeSupport.userWantsVpn(appCtx) || (needsTun && isAnotherVpnActive(appCtx))) return@launch
                 } else if (!settings.autoConnectOnBoot) {
                     return@launch
                 }
                 // Always-on VPN starts it by itself; a second start would cut every connection again
                 if (OpsDeckVpnService.isOnOrStarting) return@launch
-                val startRequest = TunnelRouter.startRequest(settings)
-                val needsTun = startRequest.needsTun
                 val hasVpnPermission = !needsTun || runCatching { VpnService.prepare(appCtx) == null }.getOrDefault(false)
 
                 if (!canAutoStart(settings, hasVpnPermission)) {

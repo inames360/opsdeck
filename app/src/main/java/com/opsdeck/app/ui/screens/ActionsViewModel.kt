@@ -21,7 +21,11 @@ class ActionsViewModel(
 
     init {
         container.terminalSessionGateway.restoreTabLayout(application.applicationContext)
+        terminalTabs.forEach { it.useSavedGridSize(savedGridSize) }
     }
+
+    private val savedGridSize: String
+        get() = container.securityPreferences.nonSecretStore.terminalGridSize
 
     val terminalTabs: List<PersistentTerminalSession>
         get() = container.terminalSessionGateway.terminalTabs
@@ -39,6 +43,9 @@ class ActionsViewModel(
         container.terminalSessionGateway.setAdHocPassword(hostname, password)
     }
 
+    /** The user asks for this server now: do not make them wait after earlier network failures. Refused logins keep their wait. */
+    fun clearNetworkWait(node: FleetNode) = container.nodeTelemetryGateway.clearNetworkBackoff(node)
+
     fun writeToShell(data: String, appendCarriageReturn: Boolean, sessionId: String): Boolean =
         container.terminalSessionGateway.writeToShell(data, appendCarriageReturn, sessionId)
 
@@ -47,7 +54,7 @@ class ActionsViewModel(
     }
 
     fun openNewTab(): PersistentTerminalSession =
-        container.terminalSessionGateway.openNewTerminalTab()
+        container.terminalSessionGateway.openNewTerminalTab().also { it.useSavedGridSize(savedGridSize) }
 
     fun closeTab(tabId: String) {
         container.terminalSessionGateway.closeTerminalTab(tabId)

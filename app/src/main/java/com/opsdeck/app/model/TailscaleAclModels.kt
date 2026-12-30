@@ -71,5 +71,7 @@ data class TailscaleDerpUpdateResult(
     val newHujson: String,
     val matchedHost: String,
     val previousIpv4: String,
-    val message: String
+    val message: String,
+    /** The entry has the new IP already, so there is nothing to change and nothing wrong. */
+    val isAlreadyCurrent: Boolean = false
 )

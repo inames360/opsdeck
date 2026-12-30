@@ -85,9 +85,19 @@ fun ConfigCloudReIpCard(reloadKey: Int = 0, onUnsavedChange: (Boolean) -> Unit =
         }
     }
 
-    var gcpJson by remember(settings) { mutableStateOf(settings.gcpAccount.serviceAccountJson) }
-    var gcpZone by remember(settings) { mutableStateOf(settings.gcpAccount.zone) }
-    var gcpInstance by remember(settings) { mutableStateOf(settings.gcpAccount.instanceName) }
+    /** Also when the stored values stay the same: then nothing else would reset what is typed. */
+    fun showOciAccount(account: OciRegionAccount) {
+        ociTenancy = account.tenancyOcid
+        ociUser = account.userOcid
+        ociFingerprint = account.fingerprint
+        ociCompartment = account.compartmentOcid
+        ociPem = account.privateKeyPem
+    }
+
+    // Not on all settings: saving an Oracle region must not drop a Google key that is typed but not saved yet
+    var gcpJson by remember(reloadKey, settings.gcpAccount) { mutableStateOf(settings.gcpAccount.serviceAccountJson) }
+    var gcpZone by remember(reloadKey, settings.gcpAccount) { mutableStateOf(settings.gcpAccount.zone) }
+    var gcpInstance by remember(reloadKey, settings.gcpAccount) { mutableStateOf(settings.gcpAccount.instanceName) }
 
     fun differs(region: String, draft: OciRegionAccount) =
         draft != (settings.ociAccounts[region] ?: OciRegionAccount(region = region)).copy(region = region)
@@ -254,6 +264,7 @@ fun ConfigCloudReIpCard(reloadKey: Int = 0, onUnsavedChange: (Boolean) -> Unit =
                             prefs.saveCloudReIpSettings(settings.copy(ociAccounts = settings.ociAccounts + (selectedTab to builtInAccount)))
                             settings = prefs.loadCloudReIpSettings()
                             ociDrafts.remove(selectedTab)
+                            showOciAccount(builtInAccount)
                             ociConfigPaste = ""
                             messenger.notify(context, "Restored built-in OCI account for $selectedTab", FeedbackLevel.INFO)
                         } else {
@@ -276,6 +287,7 @@ fun ConfigCloudReIpCard(reloadKey: Int = 0, onUnsavedChange: (Boolean) -> Unit =
                                 prefs.saveCloudReIpSettings(settings.copy(ociAccounts = settings.ociAccounts - region))
                                 settings = prefs.loadCloudReIpSettings()
                                 ociDrafts.remove(region)
+                                if (region == selectedTab) showOciAccount(OciRegionAccount(region = region))
                                 ociConfigPaste = ""
                                 messenger.notify(context, "Cleared OCI account for $region", FeedbackLevel.INFO)
                             }) { Text("Clear") }
@@ -364,7 +376,6 @@ fun ConfigCloudReIpCard(reloadKey: Int = 0, onUnsavedChange: (Boolean) -> Unit =
                             )
                             return@Button
                         }
-                        val parsed = GcpIpRotator.parseServiceAccountJson(gcpJson)
                         val acct = GcpCloudAccount(
                             serviceAccountJson = gcpJson.trim(),
                             zone = gcpZone.trim(),
@@ -373,11 +384,7 @@ fun ConfigCloudReIpCard(reloadKey: Int = 0, onUnsavedChange: (Boolean) -> Unit =
                         val next = settings.copy(gcpAccount = acct)
                         prefs.saveCloudReIpSettings(next)
                         settings = next
-                        val msg = parsed.fold(
-                            onSuccess = { sa -> "Saved GCP key for project ${sa.projectId} (${acct.zone}/${acct.instanceName})" },
-                            onFailure = { err -> "Saved draft — JSON check: ${err.message}" }
-                        )
-                        messenger.notify(context, msg, if (parsed.isSuccess) FeedbackLevel.SUCCESS else FeedbackLevel.WARNING)
+                        messenger.notify(context, gcpSavedMessage(acct), if (acct.isConfigured) FeedbackLevel.SUCCESS else FeedbackLevel.WARNING)
                     },
                     modifier = Modifier.weight(1f)
                 ) {
@@ -396,12 +403,27 @@ fun ConfigCloudReIpCard(reloadKey: Int = 0, onUnsavedChange: (Boolean) -> Unit =
                 val next = settings.copy(gcpAccount = GcpCloudAccount())
                 prefs.saveCloudReIpSettings(next)
                 settings = next
+                gcpJson = ""
+                gcpZone = ""
+                gcpInstance = ""
                 messenger.notify(context, "Google Cloud key cleared", FeedbackLevel.INFO)
             },
             onDismiss = { confirmClearGcp = false }
         )
     }
 }
+
+/** Says what is still missing: without a zone or an instance the account cannot change an IP. */
+internal fun gcpSavedMessage(account: GcpCloudAccount): String = GcpIpRotator.parseServiceAccountJson(account.serviceAccountJson).fold(
+    onSuccess = { sa ->
+        when {
+            account.zone.isBlank() -> "Saved. The zone is still missing"
+            account.instanceName.isBlank() -> "Saved. The instance name is still missing"
+            else -> "Saved GCP key for project ${sa.projectId} (${account.zone}/${account.instanceName})"
+        }
+    },
+    onFailure = { err -> "Saved draft — JSON check: ${err.message}" }
+)
 
 private val OCI_CONFIG_SNIPPET_REGEX = Regex("""(?m)^\s*(tenancy|fingerprint)\s*=""")
 private val OCI_REGION_KEY_REGEX = Regex("""^[a-z]{2,}-[a-z]+-[0-9]+$""")

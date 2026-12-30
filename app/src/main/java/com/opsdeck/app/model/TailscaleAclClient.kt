@@ -237,6 +237,7 @@ object TailscaleAclClient {
             newIp = newIp,
             hostHints = hostHints
         )
+        if (update.isAlreadyCurrent) return@withContext Result.success(update.message)
         if (!update.updated) {
             return@withContext Result.failure(IllegalStateException(update.message))
         }
@@ -307,26 +308,31 @@ object TailscaleAclClient {
 
         var matchedObjRange: IntRange? = null
         var matchedHost = ""
-        var matchedOldIp = ""
+        var bestRank = Int.MAX_VALUE
 
+        // The entry with the old IP is the right one. A similar name (bravo and bravo.example.net) counts only without it.
         for (objRange in leafObjects) {
             val snippet = derpBody.substring(objRange.first, objRange.last + 1)
             val hostName = extractJsonStringField(snippet, "HostName")
             val ipv4 = extractJsonStringField(snippet, "IPv4")
             val hostLower = hostName.lowercase()
 
-            val hostMatches = cleanHints.any { hint ->
-                hostLower == hint ||
-                    hostLower.startsWith("$hint.") ||
-                    hint.startsWith("$hostLower.")
+            val isSameHost = hostLower in cleanHints
+            val isSimilarHost = cleanHints.any { hint -> hostLower.startsWith("$hint.") || hint.startsWith("$hostLower.") }
+            val isOldIp = cleanOldIp.isNotBlank() && ipv4.equals(cleanOldIp, ignoreCase = true)
+            val rank = when {
+                isOldIp && isSameHost -> 0
+                isOldIp && isSimilarHost -> 1
+                isOldIp -> 2
+                isSameHost -> 3
+                isSimilarHost -> 4
+                else -> continue
             }
-            val ipMatches = cleanOldIp.isNotBlank() && ipv4.equals(cleanOldIp, ignoreCase = true)
 
-            if (hostMatches || ipMatches) {
+            if (rank < bestRank) {
+                bestRank = rank
                 matchedObjRange = objRange
                 matchedHost = hostName.ifBlank { extractJsonStringField(snippet, "Name") }
-                matchedOldIp = ipv4
-                break
             }
         }
 
@@ -360,7 +366,8 @@ object TailscaleAclClient {
                 newHujson = hujson,
                 matchedHost = matchedHost,
                 previousIpv4 = currentVal,
-                message = "DERP node '$matchedHost' in derpMap already points to $cleanNewIp."
+                message = "DERP node '$matchedHost' in derpMap already points to $cleanNewIp.",
+                isAlreadyCurrent = true
             )
         }
 

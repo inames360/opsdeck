@@ -102,6 +102,7 @@ class Rc38Test {
         val model = NodeDetailViewModel(ApplicationProvider.getApplicationContext())
         assertEquals(180_000L, model.maintenanceTimeoutMs(SshCommandCatalog.RENEW_CERTS))
         assertEquals(8_000L, model.maintenanceTimeoutMs(SshCommandCatalog.RELOAD_UFW))
+        assertEquals(30_000L, model.maintenanceTimeoutMs(SshCommandCatalog.RESTART_XRAY))
     }
 
     @Test

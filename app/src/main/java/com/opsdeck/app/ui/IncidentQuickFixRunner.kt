@@ -4,6 +4,7 @@ import com.opsdeck.app.model.SshCommands
 import android.content.Context
 import com.opsdeck.app.model.AppContainer
 import com.opsdeck.app.model.FleetAlert
+import com.opsdeck.app.model.FleetMetricsHistory
 import com.opsdeck.app.model.FleetNode
 import com.opsdeck.app.model.SshCommandCatalog
 import kotlinx.coroutines.Dispatchers
@@ -45,7 +46,6 @@ internal object IncidentQuickFixRunner {
                 val refreshed = gateways.fleetRepository.refreshNodeTelemetry(target)
                 onUpdateNode(refreshed)
                 if (refreshed.status.equals("online", ignoreCase = true)) {
-                    onDismissAlert(alert.id)
                     "Re-probed ${target.hostname}: ONLINE (${refreshed.networkSpeed.pingMs} ms)"
                 } else {
                     "Re-probed ${target.hostname}: Still offline (${refreshed.networkSpeed.vpnStatus})"
@@ -60,8 +60,11 @@ internal object IncidentQuickFixRunner {
                 ).toLegacyString()
                 val refreshed = gateways.fleetRepository.refreshNodeTelemetry(target)
                 onUpdateNode(refreshed)
+                // An alert can also come from the history, which would still end with the full memory
+                if (refreshed.resources.probedAtMs > target.resources.probedAtMs) {
+                    withContext(Dispatchers.IO) { FleetMetricsHistory.record(context, listOf(refreshed)) }
+                }
                 if (!res.startsWith("ERROR:")) {
-                    onDismissAlert(alert.id)
                     "Cleared kernel pagecache on ${target.hostname}. Free RAM: ${refreshed.resources.memoryAvailableMb} MB"
                 } else {
                     "Clear Cache on ${target.hostname}: $res"
@@ -77,7 +80,7 @@ internal object IncidentQuickFixRunner {
                 }
             }
             "Disk Usage" -> {
-                val duOut = gateways.sshTransportGateway.execute(target, SshCommandCatalog.DISK_USAGE, 10_000L, context).toLegacyString()
+                val duOut = gateways.sshTransportGateway.execute(target, SshCommandCatalog.DISK_USAGE, 45_000L, context).toLegacyString()
                 "Disk usage on ${target.hostname}:\n$duOut"
             }
             "Reboot Node" -> {
@@ -95,7 +98,6 @@ internal object IncidentQuickFixRunner {
                         }
                         gateways.fleetInventoryStore.saveCache(context, merged)
                     }
-                    onDismissAlert(alert.id)
                     "Triggered kernel reboot on ${target.hostname}."
                 } else {
                     "Reboot failed on ${target.hostname}: $res"
@@ -106,6 +108,7 @@ internal object IncidentQuickFixRunner {
                 val refreshed = gateways.fleetRepository.refreshNodeTelemetry(target)
                 onUpdateNode(refreshed)
                 if (!res.startsWith("ERROR:")) {
+                    // The count of failed logins stays, so only the snooze says that this was looked at
                     onDismissAlert(alert.id)
                     "Reloaded firewall rules on ${target.hostname}."
                 } else {
@@ -113,14 +116,15 @@ internal object IncidentQuickFixRunner {
                 }
             }
             "Sync DNS" -> {
-                val synced = gateways.fleetRepository.verifyAndSyncDns(currentNodes())
-                onReplaceNodes(synced)
-                withContext(Dispatchers.IO) { gateways.fleetInventoryStore.saveCache(context, synced) }
-                val updatedTarget = synced.find { it.hostname.equals(alert.hostname, ignoreCase = true) }
-                if (updatedTarget?.cloudflareDns?.isVerifiedMatch == true) {
-                    onDismissAlert(alert.id)
-                }
-                "Resolved ${target.cloudflareDns.record} ➔ ${updatedTarget?.cloudflareDns?.dnsIp ?: "Unresolved"} (${updatedTarget?.cloudflareDns?.status ?: "missing"})"
+                // Only the node of this alert: a check with a token also writes the record
+                var problem: String? = null
+                val checked = gateways.fleetRepository.verifyAndSyncDns(listOf(target), allNodes = currentNodes()) { problem = it }
+                val merged = FleetStateReducer.withDnsResults(currentNodes(), checked)
+                onReplaceNodes(merged)
+                withContext(Dispatchers.IO) { gateways.fleetInventoryStore.saveCache(context, merged) }
+                val updatedTarget = checked.firstOrNull()
+                problem
+                    ?: "Resolved ${target.cloudflareDns.record} ➔ ${updatedTarget?.cloudflareDns?.dnsIp ?: "Unresolved"} (${updatedTarget?.cloudflareDns?.status ?: "missing"})"
             }
             else -> {
                 val refreshed = gateways.fleetRepository.refreshNodeTelemetry(target)

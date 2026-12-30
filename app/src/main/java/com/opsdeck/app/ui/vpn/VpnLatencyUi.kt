@@ -82,6 +82,8 @@ internal suspend fun testServersInUse(context: Context, settings: VpnSettings, t
     val measured = withContext(Dispatchers.IO) {
         XrayCoreBridge.initCoreEnv(context.filesDir.absolutePath)
         VpnServerSwitchEngine.probeProfilesRealDelay(inUse.map { it.second }.distinctBy { it.id }, settings.probeTestUrl).also { results ->
+            // Without internet every server fails, which says nothing about them
+            if (results.values.none { it > 0L } && !hasInternet(context)) return@also
             VpnLatencyHistoryStore.recordBatch(context, results, now)
             AppContainer.get(context).securityPreferences.updateVpnSettings { cur ->
                 cur.copy(profiles = cur.profiles.map { p -> results[p.id]?.let { p.copy(lastRealDelayMs = it, lastDelayCheckedAtMs = now) } ?: p })

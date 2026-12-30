@@ -186,7 +186,8 @@ class Pre25RemainingViewModelsTest {
 
         assertEquals(34, livePings[sampleNode.hostname])
         assertEquals(34, vm.uiState.value.livePingMap[sampleNode.hostname])
-        assertEquals("online", currentNode.status)
+        // A ping does not try SSH, so the node still waits for its first check
+        assertEquals("unprobed", currentNode.status)
         assertEquals("Direct IP", currentNode.networkSpeed.lastMeasuredRoute)
 
         vm.traceSingleNode(
