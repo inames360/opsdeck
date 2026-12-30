@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -34,7 +35,7 @@ internal fun FleetNode.isSameSshTarget(other: FleetNode): Boolean =
 class PersistentTerminalSession(
     val sessionId: String = SshEngine.DEFAULT_SHELL_SESSION_ID,
     ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
-    mainDispatcher: CoroutineDispatcher = Dispatchers.Main.immediate
+    private val mainDispatcher: CoroutineDispatcher = Dispatchers.Main.immediate
 ) {
     private val scope = CoroutineScope(SupervisorJob() + ioDispatcher)
     private val uiScope = CoroutineScope(SupervisorJob() + mainDispatcher)
@@ -91,12 +92,9 @@ class PersistentTerminalSession(
     }
 
     private fun runOnUi(block: () -> Unit) {
-        try {
-            uiScope.launch { block() }
-        } catch (_: IllegalStateException) {
-            // Pure-JVM unit tests without an Android Main looper fall back to direct execution.
-            block()
-        }
+        // Plain unit tests have no main thread. A launch there fails in the background, and the next test gets the blame.
+        val hasMainThread = runCatching { mainDispatcher.isDispatchNeeded(EmptyCoroutineContext) }.isSuccess
+        if (hasMainThread) uiScope.launch { block() } else block()
     }
 
     private fun publishFrameLocked(resetCoalesceWindow: Boolean = false) {
