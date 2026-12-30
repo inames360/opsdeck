@@ -8,7 +8,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** Set when the app ends a shell on purpose. Everything that waits for a new connection sees it at once. */
-internal class ShellStop {
+class ShellStop {
     private val state = MutableStateFlow(false)
     val isSet: StateFlow<Boolean> get() = state
     fun get(): Boolean = state.value
@@ -18,7 +18,7 @@ internal class ShellStop {
 }
 
 /** How one shell ended. */
-internal class ShellEnd(
+class ShellEnd(
     val reason: String,
     /** The shell was open before it ended. */
     val wasConnected: Boolean,
@@ -28,7 +28,7 @@ internal class ShellEnd(
     val retryInMs: Long = 0L
 )
 
-internal sealed interface ShellStep {
+sealed interface ShellStep {
     class WaitsForNetwork(val reason: String) : ShellStep
     class TriesAgain(val attempt: Int, val pauseMs: Long, val isWaitingForBudget: Boolean, val reason: String) : ShellStep
     class GivesUp(val attempts: Int, val reason: String) : ShellStep
@@ -38,7 +38,7 @@ internal sealed interface ShellStep {
  * Brings a lost shell back. Without a network it waits until there is one, however long that takes, and tries nothing.
  * With a network it tries [maxAttempts] times with growing pauses and then stops.
  */
-internal class ShellReconnect(
+class ShellReconnect(
     private val isOnline: Flow<Boolean>,
     /** After a time without network a login waits until the user looks: in the background nobody needs the shell. */
     private val isInForeground: Flow<Boolean>,

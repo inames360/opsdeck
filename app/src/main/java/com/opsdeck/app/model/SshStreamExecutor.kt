@@ -124,59 +124,8 @@ internal class SshStreamExecutor(private val ssh: SshPool) {
         if (shown.isNotEmpty()) withContext(Dispatchers.Main) { shown.forEach(onLine) }
     }
 
-    companion object {
-        private const val PATH_PREFIX = "export PATH=\$PATH:/usr/local/bin:/usr/sbin:/sbin; "
-        internal const val MAX_EXEC_OUTPUT_CHARS = 2 * 1024 * 1024
-        internal const val MAX_STREAM_LINE_CHARS = 8192
-
-        internal fun readStreamBounded(
-            stream: InputStream,
-            maxChars: Int = MAX_EXEC_OUTPUT_CHARS,
-            isActiveCheck: () -> Boolean = { true },
-            onActivity: () -> Unit = {}
-        ): String {
-            val sb = StringBuilder()
-            val decoder = StreamingUtf8Decoder()
-            val buf = ByteArray(4096)
-            var truncated = false
-            try {
-                while (isActiveCheck()) {
-                    val n = stream.read(buf, 0, buf.size)
-                    if (n < 0) break
-                    if (n > 0) {
-                        onActivity()
-                        // Read on to the end: JSch would otherwise wait for room and hold up every channel of the session
-                        if (truncated) continue
-                        val decoded = decoder.decode(buf, 0, n)
-                        val remaining = maxChars - sb.length
-                        if (remaining > 0) {
-                            if (decoded.length <= remaining) {
-                                sb.append(decoded)
-                            } else {
-                                sb.append(decoded, 0, remaining)
-                                truncated = true
-                            }
-                        } else {
-                            truncated = true
-                        }
-                    }
-                }
-            } catch (e: IOException) {
-                if (isActiveCheck()) {
-                    // Pipe closure on timeout/channel disconnect is expected; avoid swallowing while active only if closed
-                    SafeLog.w("SshStreamExecutor", "readStreamToUtf8", e)
-                }
-            }
-            if (!truncated) {
-                val tail = decoder.flush()
-                val remaining = maxChars - sb.length
-                if (remaining > 0 && tail.isNotEmpty()) {
-                    sb.append(tail, 0, minOf(tail.length, remaining))
-                }
-            } else {
-                sb.append("\n[Output truncated]")
-            }
-            return sb.toString()
-        }
+    private companion object {
+        const val PATH_PREFIX = "export PATH=\$PATH:/usr/local/bin:/usr/sbin:/sbin; "
+        const val MAX_STREAM_LINE_CHARS = 8192
     }
 }

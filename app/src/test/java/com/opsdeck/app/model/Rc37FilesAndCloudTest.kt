@@ -130,7 +130,7 @@ class Rc37FilesAndCloudTest {
     @Test
     fun `a long output is read to its end`() {
         val stream = ByteArray(50_000) { 'x'.code.toByte() }.inputStream()
-        val text = SshStreamExecutor.readStreamBounded(stream, maxChars = 100)
+        val text = readStreamBounded(stream, maxChars = 100)
         assertEquals("x".repeat(100) + "\n[Output truncated]", text)
         assertEquals("Nothing may be left for JSch to wait on", 0, stream.available())
     }

@@ -3,7 +3,7 @@ package com.opsdeck.app
 import com.opsdeck.app.model.LogRedactor
 import com.opsdeck.app.model.RemoteFiles
 import com.opsdeck.app.model.SshQuickConnectParser
-import com.opsdeck.app.model.SshStreamExecutor
+import com.opsdeck.app.model.readStreamBounded
 import com.opsdeck.app.model.StreamingUtf8Decoder
 import com.opsdeck.app.model.TerminalEmulator
 import com.opsdeck.app.model.render
@@ -47,7 +47,7 @@ class Pre62TerminalAndSftpIoHardeningTest {
     @Test
     fun sshStreamExecutor_readStreamBounded_truncatesRunawayOutputSafely() {
         val payload = "A".repeat(4096).toByteArray(Charsets.UTF_8)
-        val out = SshStreamExecutor.readStreamBounded(
+        val out = readStreamBounded(
             stream = ByteArrayInputStream(payload),
             maxChars = 128
         )

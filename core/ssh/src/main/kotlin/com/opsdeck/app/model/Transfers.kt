@@ -1,7 +1,8 @@
 package com.opsdeck.app.model
 
-import com.jcraft.jsch.ChannelSftp
+import java.io.File
 import java.io.IOException
+import java.io.InputStream
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -11,14 +12,40 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 
-internal const val PIECE_BYTES = 32 * 1024
+/** Bytes so far, and the size of the whole file or [UNKNOWN_SIZE]. */
+typealias TransferProgress = (bytes: Long, total: Long) -> Unit
 
-internal class NoDataException(limitMs: Long) : IOException("No data for ${limitMs / 1000} seconds.")
+const val UNKNOWN_SIZE = -1L
 
-internal class ConnectionLostException(cause: Throwable? = null) : IOException("The connection was lost.", cause)
+/** A file on the phone. [open] is called again for each try, because an upload always starts at the beginning. */
+class UploadSource(val name: String, val sizeBytes: Long = UNKNOWN_SIZE, val open: () -> InputStream)
+
+/** Size and time of a remote file. When both are the same after a break, the bytes received before are still good. */
+data class RemoteVersion(val sizeBytes: Long, val modifiedSeconds: Int)
+
+/** A download that may go on after a break: [file] holds the first bytes of the remote file as it was at [version]. */
+class PartialDownload(val file: File) {
+    @Volatile
+    var version: RemoteVersion? = null
+}
+
+/** The reason is written for the user. Trying again without a change would give the same result. */
+class TransferException(message: String, cause: Throwable? = null) : IllegalStateException(message, cause)
+
+/** The connection ended or stood still in the middle, so it is worth another try. */
+class TransferCutException(message: String, cause: Throwable? = null) : IllegalStateException(message, cause)
+
+/** There was no connection to begin with. */
+class TransferConnectException(message: String, cause: Throwable? = null) : IllegalStateException(message, cause)
+
+const val PIECE_BYTES = 32 * 1024
+
+class NoDataException(limitMs: Long) : IOException("No data for ${limitMs / 1000} seconds.")
+
+class ConnectionLostException(cause: Throwable? = null) : IOException("The connection was lost.", cause)
 
 /** Remembers when the last data moved. */
-internal class DataWatch {
+class DataWatch {
     private val lastData = AtomicLong(System.nanoTime())
 
     val quietMs: Long get() = (System.nanoTime() - lastData.get()) / 1_000_000L
@@ -32,7 +59,7 @@ internal class DataWatch {
 private const val LAST_PIECE_NANOS = 240_000_000_000L
 
 /** Ends [block] when it does not report data for [limitMs]. The channel is closed then, which ends a waiting read or write. */
-internal suspend fun <T> withDataWatch(limitMs: Long, block: suspend (DataWatch) -> T): T = coroutineScope {
+suspend fun <T> withDataWatch(limitMs: Long, block: suspend (DataWatch) -> T): T = coroutineScope {
     val watch = DataWatch()
     val guard = launch(Dispatchers.Default) {
         while (true) {
@@ -46,18 +73,8 @@ internal suspend fun <T> withDataWatch(limitMs: Long, block: suspend (DataWatch)
     result
 }
 
-/** JSch has many texts for a channel that closed in the middle. [action] starts with a connected one. */
-internal inline fun <T> ChannelSftp.untilLost(action: () -> T): T = try {
-    action()
-} catch (e: CancellationException) {
-    throw e
-} catch (e: TransferException) {
-    throw e
-} catch (e: Exception) {
-    throw if (isConnected) e else ConnectionLostException(e)
-}
-
-internal suspend fun pump(
+/** Copies piece by piece from [start] on, tells [onProgress] after each one and stops at a cancel. */
+suspend fun copyPieces(
     start: Long,
     total: Long,
     read: (ByteArray) -> Int,
@@ -81,7 +98,7 @@ internal suspend fun pump(
 }
 
 /** A failure of the phone's own files is no reason to connect again. */
-internal inline fun <T> onPhone(verb: String, action: () -> T): T = try {
+inline fun <T> onPhone(verb: String, action: () -> T): T = try {
     action()
 } catch (e: CancellationException) {
     throw e

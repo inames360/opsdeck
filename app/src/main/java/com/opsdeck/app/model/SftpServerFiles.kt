@@ -3,6 +3,7 @@ package com.opsdeck.app.model
 import com.jcraft.jsch.ChannelSftp
 import com.jcraft.jsch.SftpATTRS
 import com.jcraft.jsch.SftpException
+import kotlinx.coroutines.CancellationException
 
 internal fun ChannelSftp.attributesOf(path: String): SftpATTRS? = try {
     stat(RemoteFiles.literalPath(path))
@@ -80,4 +81,15 @@ internal fun ChannelSftp.putInPlaceOf(temp: String, target: String) {
         }
         removeIfThere("$temp.old")
     }
+}
+
+/** JSch has many texts for a channel that closed in the middle. [action] starts with a connected one. */
+internal inline fun <T> ChannelSftp.untilLost(action: () -> T): T = try {
+    action()
+} catch (e: CancellationException) {
+    throw e
+} catch (e: TransferException) {
+    throw e
+} catch (e: Exception) {
+    throw if (isConnected) e else ConnectionLostException(e)
 }

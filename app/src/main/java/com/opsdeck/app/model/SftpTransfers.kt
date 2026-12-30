@@ -57,7 +57,7 @@ internal class SftpTransfers(private val ssh: SshPool) {
         val bytes = get(RemoteFiles.literalPath(path), null, have).use { input ->
             target.file.parentFile?.mkdirs()
             onPhone("save") { FileOutputStream(target.file, have > 0L) }.use { output ->
-                pump(have, total, input::read, { buffer, count -> onPhone("save") { output.write(buffer, 0, count) } }, onProgress)
+                copyPieces(have, total, input::read, { buffer, count -> onPhone("save") { output.write(buffer, 0, count) } }, onProgress)
             }
         }
         if (bytes < total && !isConnected) throw ConnectionLostException()

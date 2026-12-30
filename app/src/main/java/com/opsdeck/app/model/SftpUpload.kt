@@ -152,7 +152,7 @@ internal class SftpUpload(
         onProgress(0L, total)
         return onPhone("read") { source.open() }.use { input ->
             runWithCancelCleanup(onCancel = { input.close() }) {
-                pump(0L, total, { buffer -> onPhone("read") { input.read(buffer) } }, { buffer, count -> output.write(buffer, 0, count) }) { sum, all ->
+                copyPieces(0L, total, { buffer -> onPhone("read") { input.read(buffer) } }, { buffer, count -> output.write(buffer, 0, count) }) { sum, all ->
                     watch.onData()
                     lease.sawTraffic()
                     onProgress(sum, all)
