@@ -39,11 +39,13 @@ import com.opsdeck.app.ui.theme.Spacing
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AppBottomSheet(
-    onDismiss: () -> Unit,
-    sheetState: SheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-    content: @Composable ColumnScope.() -> Unit
-) {
+fun AppBottomSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) =
+    AppBottomSheet(onDismiss, rememberModalBottomSheetState(skipPartiallyExpanded = true), content)
+
+/** With a [sheetState] of its own, for a sheet that has to come back after a swipe. */
+@ExperimentalMaterial3Api
+@Composable
+fun AppBottomSheet(onDismiss: () -> Unit, sheetState: SheetState, content: @Composable ColumnScope.() -> Unit) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
