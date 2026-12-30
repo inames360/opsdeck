@@ -43,6 +43,7 @@ import com.opsdeck.app.ui.components.composeFailureReason
 import com.opsdeck.app.ui.components.containerState
 import com.opsdeck.app.ui.components.emptyLogText
 import com.opsdeck.app.ui.components.rememberAppMessenger
+import com.opsdeck.app.ui.screens.MaintenanceViewModel
 import com.opsdeck.app.ui.theme.OpsDeckTheme
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
@@ -212,13 +213,26 @@ class NodeActionFeedbackTest {
                 onError = { failure = it.message },
                 onNodeUpdated = {}
             )
-            ShadowLooper.runUiThreadTasksIncludingDelayedTasks()
+            // Each question to the server is posted by the one before
+            repeat(5) { ShadowLooper.runUiThreadTasksIncludingDelayedTasks() }
             return success to failure
         }
         assertEquals("Xray restarted" to null, restartXray("Up 4 seconds"))
         val (success, failure) = restartXray("Up 3 weeks")
         assertNull(success)
         assertTrue(failure.orEmpty(), failure.orEmpty().contains("connection ended before an answer came"))
+
+        fun fromTasks(status: String): Boolean? {
+            val model = MaintenanceViewModel(app, container(
+                runCommand = { SshCommandResult(-1, "", "") },
+                answer = { SshCommandResult(0, status, "") }
+            ))
+            model.runMaintenanceCommand(node, "Restart Xray", SshCommandCatalog.RESTART_XRAY, onClearError = {}, onError = { throw it })
+            repeat(5) { ShadowLooper.runUiThreadTasksIncludingDelayedTasks() }
+            return model.uiState.value.lastResultFor(node.hostname)?.isSuccess
+        }
+        assertEquals("the Tasks page", true, fromTasks("Up 4 seconds"))
+        assertEquals("the Tasks page", false, fromTasks("Up 3 weeks"))
         FleetMetricsHistory.removeHost(app, node.hostname)
     }
 
