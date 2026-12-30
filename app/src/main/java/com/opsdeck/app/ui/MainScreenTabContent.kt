@@ -10,6 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.opsdeck.app.model.SecurityPreferences
+import com.opsdeck.app.model.key
 import com.opsdeck.app.ui.components.PhoneStatus
 import com.opsdeck.app.ui.screens.ActionsScreen
 import com.opsdeck.app.ui.screens.CONFIG_SECTION_BACKUP
@@ -131,7 +132,7 @@ internal fun MainScreenTabContent(
                 }
                 NavTab.VPN -> VpnScreen(
                     nodes = vpnNodes,
-                    onOpenProxyDialogForNode = { sheets.open(Sheet.VpnLink(it.hostname)) },
+                    onOpenProxyDialogForNode = { sheets.open(Sheet.VpnLink(it.key)) },
                     // Set when AdBlock has its own tab
                     onOpenAdBlock = if (settings.showServerTools) null else ({ nav.show(NavTab.ADBLOCK) })
                 )
@@ -145,7 +146,7 @@ internal fun MainScreenTabContent(
                         QuickMaintenanceScreen(
                             nodes = nodes,
                             onOpenDiagnostics = { sheets.open(Sheet.Diagnostics(null)) },
-                            onOpenDiagnosticsForNode = { sheets.open(Sheet.Diagnostics(it.hostname)) }
+                            onOpenDiagnosticsForNode = { sheets.open(Sheet.Diagnostics(it.key)) }
                         )
                     },
                     performanceContent = { SpeedPage(fleet, viewModel, actions) },

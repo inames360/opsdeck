@@ -75,7 +75,7 @@ internal fun MainSheets(
                     }
                 )
                 is Sheet.Diagnostics -> NetworkDiagnosticsSheet(
-                    initialNode = fleet.nodeByHost(sheet.host) ?: sheets.all.filterIsInstance<Sheet.Node>().firstOrNull()?.let { fleet.nodeByHost(it.host) },
+                    initialNode = fleet.nodeByKey(sheet.nodeKey) ?: sheets.all.filterIsInstance<Sheet.Node>().firstOrNull()?.let { fleet.nodeByKey(it.nodeKey) },
                     onDismiss = close
                 )
                 is Sheet.PickNode -> NodePickerSheet(
@@ -91,7 +91,7 @@ internal fun MainSheets(
                     onDismiss = close,
                     onPick = { node -> actions.run(sheet.action, node) }
                 )
-                is Sheet.OfNode -> fleet.nodeByHost(sheet.host)?.let { NodeSheet(sheet, it, overview, viewModel, actions, close) }
+                is Sheet.OfNode -> fleet.nodeByKey(sheet.nodeKey)?.let { NodeSheet(sheet, it, overview, viewModel, actions, close) }
             }
         }
     }

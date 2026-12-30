@@ -8,6 +8,7 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import com.opsdeck.app.model.FleetNode
+import com.opsdeck.app.model.key
 import com.opsdeck.app.ui.screens.DashboardAction
 
 /** A sheet or dialog above the pages. A new one gets an entry here and a branch in [MainSheets]; the rest follows. */
@@ -18,22 +19,21 @@ internal sealed interface Sheet {
     data object Dns : Sheet
     data object ChangePin : Sheet
     data class SetUpPin(val reason: PinSetupReason) : Sheet
-    data class Diagnostics(val host: String?) : Sheet
+    data class Diagnostics(val nodeKey: String?) : Sheet
 
     /** Asks for the node on which [action] is done. */
     data class PickNode(val action: DashboardAction) : Sheet
 
-    /** A sheet about one node. It is not on the screen while no node has that name. */
+    /** A sheet about one node, by [FleetNode.key]: a new name of the node changes nothing. Without the node it is not on the screen. */
     sealed interface OfNode : Sheet {
-        val host: String
-        fun on(newHost: String): Sheet
+        val nodeKey: String
     }
 
-    data class Node(override val host: String) : OfNode { override fun on(newHost: String) = Node(newHost) }
-    data class VpnLink(override val host: String) : OfNode { override fun on(newHost: String) = VpnLink(newHost) }
-    data class Files(override val host: String) : OfNode { override fun on(newHost: String) = Files(newHost) }
-    data class Logs(override val host: String) : OfNode { override fun on(newHost: String) = Logs(newHost) }
-    data class Reboot(override val host: String) : OfNode { override fun on(newHost: String) = Reboot(newHost) }
+    data class Node(override val nodeKey: String) : OfNode
+    data class VpnLink(override val nodeKey: String) : OfNode
+    data class Files(override val nodeKey: String) : OfNode
+    data class Logs(override val nodeKey: String) : OfNode
+    data class Reboot(override val nodeKey: String) : OfNode
 }
 
 /** Knows which sheets are open. The one that was opened last lies on top, also after the phone was turned. */
@@ -60,15 +60,10 @@ internal class OpenSheets(initial: List<Sheet> = emptyList()) {
     }
 
     fun visible(nodes: List<FleetNode>): List<Sheet> =
-        all.filter { sheet -> sheet !is Sheet.OfNode || nodes.any { it.hostname.equals(sheet.host, ignoreCase = true) } }
-
-    /** The node of the open sheets got a new name. */
-    fun renameHost(oldName: String, newName: String) {
-        all = all.map { if (it is Sheet.OfNode && it.host.equals(oldName, ignoreCase = true)) it.on(newName) else it }
-    }
+        all.filter { sheet -> sheet !is Sheet.OfNode || nodes.any { it.key == sheet.nodeKey } }
 
     /** The node was removed. */
-    fun forgetHost(name: String) = closeWhere { it is Sheet.OfNode && it.host.equals(name, ignoreCase = true) }
+    fun forget(node: FleetNode) = closeWhere { it is Sheet.OfNode && it.nodeKey == node.key }
 
     companion object {
         val Saver: Saver<OpenSheets, Any> = Saver(
@@ -89,13 +84,13 @@ internal fun Sheet.toText(): String = when (this) {
     Sheet.Dns -> "dns"
     Sheet.ChangePin -> "change_pin"
     is Sheet.SetUpPin -> "set_up_pin ${reason.name}"
-    is Sheet.Diagnostics -> "diagnostics ${host.orEmpty()}"
+    is Sheet.Diagnostics -> "diagnostics ${nodeKey.orEmpty()}"
     is Sheet.PickNode -> "pick_node ${action.name}"
-    is Sheet.Node -> "node $host"
-    is Sheet.VpnLink -> "vpn_link $host"
-    is Sheet.Files -> "files $host"
-    is Sheet.Logs -> "logs $host"
-    is Sheet.Reboot -> "reboot $host"
+    is Sheet.Node -> "node $nodeKey"
+    is Sheet.VpnLink -> "vpn_link $nodeKey"
+    is Sheet.Files -> "files $nodeKey"
+    is Sheet.Logs -> "logs $nodeKey"
+    is Sheet.Reboot -> "reboot $nodeKey"
 }
 
 /** Null for a text of another version of the app. */

@@ -12,7 +12,7 @@ import org.junit.Test
 /** Which sheets and which page are open: one object each, without a screen. */
 class OpenSheetsTest {
 
-    private val one = FleetNode(hostname = "edge-1", publicIp = "192.0.2.10")
+    private val one = FleetNode(id = "1", hostname = "edge-1", publicIp = "192.0.2.10")
 
     @Test
     fun everySheetIsRestoredAsItWas() {
@@ -44,12 +44,11 @@ class OpenSheetsTest {
 
     @Test
     fun theSheetsOfANodeGoWithIt() {
-        val sheets = OpenSheets(listOf(Sheet.Node("Edge-1"), Sheet.Logs("edge-2"), Sheet.Dns))
-        assertEquals("no node has the other name", listOf(Sheet.Node("Edge-1"), Sheet.Dns), sheets.visible(listOf(one)))
-        sheets.renameHost("edge-1", "edge-9")
-        assertEquals(listOf(Sheet.Node("edge-9"), Sheet.Logs("edge-2"), Sheet.Dns), sheets.all)
-        sheets.forgetHost("EDGE-2")
-        assertEquals(listOf(Sheet.Node("edge-9"), Sheet.Dns), sheets.all)
+        val sheets = OpenSheets(listOf(Sheet.Node("1"), Sheet.Logs("2"), Sheet.Dns))
+        assertEquals("no node has the other ID", listOf(Sheet.Node("1"), Sheet.Dns), sheets.visible(listOf(one)))
+        assertEquals("a new name changes nothing", sheets.visible(listOf(one)), sheets.visible(listOf(one.copy(hostname = "edge-9"))))
+        sheets.forget(FleetNode(id = "2", hostname = "edge-2"))
+        assertEquals(listOf(Sheet.Node("1"), Sheet.Dns), sheets.all)
     }
 
     @Test

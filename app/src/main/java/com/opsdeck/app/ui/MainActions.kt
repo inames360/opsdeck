@@ -10,6 +10,7 @@ import com.opsdeck.app.model.FleetAlert
 import com.opsdeck.app.model.FleetNode
 import com.opsdeck.app.model.SafeLog
 import com.opsdeck.app.model.SecurityPreferences
+import com.opsdeck.app.model.key
 import com.opsdeck.app.ops.QuickFix
 import com.opsdeck.app.ui.components.AppMessenger
 import com.opsdeck.app.ui.components.ErrorBoundaryController
@@ -93,7 +94,7 @@ internal class MainActions(
         FleetCheck.CERTIFICATES -> checkCertificates()
     }
 
-    fun openNode(node: FleetNode) = sheets.open(Sheet.Node(node.hostname))
+    fun openNode(node: FleetNode) = sheets.open(Sheet.Node(node.key))
 
     fun openTerminal(node: FleetNode) {
         if (!settings.showServerTools) {
@@ -112,13 +113,12 @@ internal class MainActions(
     fun renameNode(prior: FleetNode, changed: FleetNode) {
         val savedHost = fleet.renameCustomHost(prior, changed) ?: return
         console.renameHost(prior.hostname, savedHost)
-        sheets.renameHost(prior.hostname, savedHost)
     }
 
     fun removeNode(node: FleetNode) {
         fleet.removeCustomHost(node.hostname)
         console.forgetHost(node.hostname)
-        sheets.forgetHost(node.hostname)
+        sheets.forget(node)
     }
 
     fun runBenchmark(targetBytes: Long, timeoutMs: Long, singleNode: FleetNode?) {
@@ -143,9 +143,9 @@ internal class MainActions(
         sheets.closeKind<Sheet.PickNode>()
         when (action) {
             DashboardAction.SSH -> openTerminal(node)
-            DashboardAction.FILES -> sheets.open(Sheet.Files(node.hostname))
-            DashboardAction.LOGS -> sheets.open(Sheet.Logs(node.hostname))
-            DashboardAction.REBOOT -> sheets.open(Sheet.Reboot(node.hostname))
+            DashboardAction.FILES -> sheets.open(Sheet.Files(node.key))
+            DashboardAction.LOGS -> sheets.open(Sheet.Logs(node.key))
+            DashboardAction.REBOOT -> sheets.open(Sheet.Reboot(node.key))
             DashboardAction.NOC, DashboardAction.DIAGNOSE, DashboardAction.SPEED_TEST, DashboardAction.SCREENSHOT -> run(action)
         }
     }
