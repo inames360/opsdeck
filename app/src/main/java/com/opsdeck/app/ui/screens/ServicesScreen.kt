@@ -43,6 +43,8 @@ import com.opsdeck.app.model.AppContainer
 import com.opsdeck.app.model.DockerContainer
 import com.opsdeck.app.model.FleetNode
 import com.opsdeck.app.model.NodeService
+import com.opsdeck.app.model.RestartCheck
+import com.opsdeck.app.model.SafeLog
 import com.opsdeck.app.model.SshCommands
 import com.opsdeck.app.model.SslCertificateInfo
 import com.opsdeck.app.ui.components.AiGatewayRow
@@ -68,7 +70,10 @@ import com.opsdeck.app.ui.components.notify
 import com.opsdeck.app.ui.components.rememberErrorBoundary
 import com.opsdeck.app.ui.components.summarizeFleet
 import com.opsdeck.app.ui.theme.AppColors
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
@@ -89,7 +94,7 @@ fun ServicesScreen(
     val messenger = LocalAppMessenger.current
     var pendingContainerAction by remember { mutableStateOf<Triple<FleetNode, DockerContainer, String>?>(null) }
     val context = LocalContext.current
-    val sshSession = remember(context) { AppContainer.get(context).sshSession }
+    val gateways = remember(context) { AppContainer.get(context) }
     val scope = actionScope
     val errorBoundary = rememberErrorBoundary()
 
@@ -106,16 +111,45 @@ fun ServicesScreen(
     val containerStatusMap = remember(allContainers) { mutableStateMapOf<String, String>() }
     val busyContainerKeys = remember { mutableStateListOf<String>() }
     val latestNodes by rememberUpdatedState(nodes)
+    val followUpChecks = remember { mutableMapOf<String, Job>() }
+
+    // Replaces the assumed state with the real one, also when the automatic refresh is off
+    fun checkSoon(node: FleetNode) {
+        followUpChecks[node.hostname]?.cancel()
+        followUpChecks[node.hostname] = scope.launch {
+            delay(FOLLOW_UP_CHECK_MS)
+            val latest = latestNodes.find { it.hostname == node.hostname } ?: node
+            try {
+                gateways.nodeTelemetryGateway.clearNetworkBackoff(latest)
+                onNodeUpdated(gateways.nodeTelemetryGateway.refreshNodeTelemetry(latest))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                SafeLog.w("ServicesScreen", "Check after an action failed for ${node.hostname}", e)
+            }
+        }
+    }
 
     fun runContainerAction(node: FleetNode, container: DockerContainer, verb: String, pastTense: String, optimisticStatus: String) {
         val key = "${node.hostname}_${container.id}"
         if (key in busyContainerKeys) return
         busyContainerKeys.add(key)
+        // A check that is still to come would read the state before this action
+        followUpChecks[node.hostname]?.cancel()
         scope.launch {
             try {
                 val cmd = buildDockerContainerActionCommand(verb, container.name)
-                val result = sshSession.executeCommand(node, cmd, 15_000L, context)
-                if (!result.startsWith("ERROR:")) {
+                val result = gateways.sshSession.executeCommandTyped(node, cmd, RestartCheck.TIMEOUT_MS, context)
+                // SSH may run through this container, and then the action also cuts off its own answer
+                val isDone = result.isSuccess || RestartCheck.isAnswerLost(result) &&
+                    RestartCheck.confirm(
+                        gateways.sshSession,
+                        node,
+                        RestartCheck.containerStatus(container.name),
+                        context,
+                        if (verb == "stop") RestartCheck::hasStopped else RestartCheck::hasJustStarted
+                    )
+                if (isDone) {
                     containerStatusMap[key] = optimisticStatus
                     // Re-read the node at completion so telemetry that arrived during the action isn't reverted
                     val base = latestNodes.find { it.hostname == node.hostname } ?: node
@@ -129,10 +163,12 @@ fun ServicesScreen(
                             resources = base.resources.copy(dockerContainers = runningCount)
                         )
                     )
-                    messenger.notify(context, "$pastTense ${container.name} on ${node.hostname}", FeedbackLevel.SUCCESS)
+                    messenger.notify(context, "$pastTense ${container.name} on ${node.hostname}", FeedbackLevel.SUCCESS, waitsForUnlock = true)
                 } else {
-                    errorBoundary.reportMessage("Could not $verb ${container.name} on ${node.hostname}: ${result.removePrefix("ERROR:").trim()}")
+                    errorBoundary.reportMessage("Could not $verb ${container.name} on ${node.hostname}: ${RestartCheck.failureText(result)}")
+                    errorBoundary.passOnIfHidden(messenger, context)
                 }
+                if (isDone || RestartCheck.isAnswerLost(result)) checkSoon(node)
             } finally {
                 busyContainerKeys.remove(key)
             }
@@ -332,7 +368,7 @@ fun ServicesScreen(
             destructive = stopping,
             onConfirm = {
                 if (stopping) {
-                    runContainerAction(node, container, "stop", "Stopped", "Stopped")
+                    runContainerAction(node, container, "stop", "Stopped", "Exited (0)")
                 } else {
                     runContainerAction(node, container, "restart", "Restarted", "Up · restarting")
                 }
@@ -341,6 +377,9 @@ fun ServicesScreen(
         )
     }
 }
+
+/** Long enough for a container to come up or to fail again. */
+private const val FOLLOW_UP_CHECK_MS = 5_000L
 
 private val ALLOWED_DOCKER_VERBS = setOf("start", "stop", "restart")
 

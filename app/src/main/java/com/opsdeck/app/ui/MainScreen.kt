@@ -62,6 +62,7 @@ import com.opsdeck.app.ui.components.notify
 import com.opsdeck.app.ui.components.rememberAppMessenger
 import com.opsdeck.app.ui.components.rememberErrorBoundary
 import com.opsdeck.app.ui.components.rememberPhoneStatus
+import com.opsdeck.app.ui.components.splitBannerMessage
 import com.opsdeck.app.ui.screens.CONFIG_SECTION_ALL
 import com.opsdeck.app.ui.screens.CONFIG_SECTION_BACKUP
 import com.opsdeck.app.ui.screens.DashboardAction
@@ -200,6 +201,7 @@ fun MainScreen(
     // The messages name servers. Behind the lock they wait, also where the VPN page is open to everybody
     val needsUnlock = isLockEnabled && !isAppUnlocked
     var failedCheck by remember { mutableStateOf<FleetCheck?>(null) }
+    SideEffect { messenger.setLocked(needsUnlock) }
     LaunchedEffect(fleetViewModel, lifecycleOwner, needsUnlock) {
         if (needsUnlock) {
             snackbarHostState.currentSnackbarData?.dismiss()
@@ -212,6 +214,8 @@ fun MainScreen(
                     is FleetEvent.Failure -> {
                         failedCheck = event.check
                         errorBoundary.reportError(event.error)
+                        // The banner is part of the page, which an open sheet covers
+                        if (messenger.isPageCovered) errorBoundary.currentError?.let { messenger.show(splitBannerMessage(it).first, FeedbackLevel.ERROR) }
                     }
                 }
             }

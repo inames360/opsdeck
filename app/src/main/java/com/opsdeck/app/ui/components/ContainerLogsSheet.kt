@@ -50,9 +50,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.opsdeck.app.model.DockerContainer
 import com.opsdeck.app.model.FleetNode
+import com.opsdeck.app.model.SshConnectionManager
 import com.opsdeck.app.ui.theme.AppColors
 import com.opsdeck.app.ui.theme.AppTextStyles
 import com.opsdeck.app.ui.theme.DarkAppPalette
@@ -87,6 +89,14 @@ internal fun isErrorLogLine(line: String): Boolean =
         line.contains("fail", ignoreCase = true) ||
         line.contains("fatal", ignoreCase = true) ||
         line.contains("panic", ignoreCase = true)
+
+/** What the empty log view says. A quiet container is not a connection that is still being made. */
+internal fun emptyLogText(hasLines: Boolean, isStreaming: Boolean, isConnected: Boolean): String = when {
+    hasLines -> "No line matches."
+    !isStreaming -> "No output."
+    isConnected -> "Waiting for new lines…"
+    else -> "Connecting over SSH…"
+}
 
 @Composable
 fun ContainerLogsSheet(
@@ -128,6 +138,8 @@ fun LiveLogSheet(
 ) {
     val context = LocalContext.current
     val sshSession = remember(context) { AppContainer.get(context).sshSession }
+    val sshRevision by sshSession.stateRevision.collectAsStateWithLifecycle()
+    val isConnected = remember(node, sshRevision) { sshSession.connectionStatus(node)?.state == SshConnectionManager.State.CONNECTED }
     val lifecycleOwner = LocalLifecycleOwner.current
     val listState = rememberLazyListState()
     val banner = rememberErrorBoundary()
@@ -286,11 +298,7 @@ fun LiveLogSheet(
                 if (filteredLogs.isEmpty()) {
                     item {
                         Text(
-                            text = when {
-                                liveLogs.isEmpty() && isStreaming -> "Connecting over SSH…"
-                                liveLogs.isNotEmpty() -> "No line matches."
-                                else -> "No output."
-                            },
+                            text = emptyLogText(hasLines = liveLogs.isNotEmpty(), isStreaming = isStreaming, isConnected = isConnected),
                             style = AppTextStyles.mono,
                             color = term.textMuted
                         )

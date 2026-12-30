@@ -15,7 +15,9 @@ data class LlmModelStatus(
     val provider: String, // "LiteLLM" or "Ollama"
     val isAvailable: Boolean,
     val latencyMs: Long,
-    val status: HealthStatus
+    val status: HealthStatus,
+    /** The gateway answered but did not show its models (it asks for a key), so nobody knows whether this one is there. */
+    val isUnknown: Boolean = false
 )
 
 @Immutable
@@ -37,6 +39,17 @@ data class AiGatewayStatus(
 
     val activeModelCount: Int
         get() = models.count { it.isAvailable }
+
+    /** "3 of 5 models available", without calling a model missing that the gateway only did not list. */
+    val modelSummary: String
+        get() {
+            val unknown = models.count { it.isUnknown }
+            return when {
+                unknown == 0 -> "$activeModelCount of ${models.size} models available"
+                unknown == models.size -> "Models not known"
+                else -> "$activeModelCount of ${models.size} models available, $unknown not known"
+            }
+        }
 
     /** Only the endpoints that are set up count: a gateway without Ollama is not half broken. */
     val overallStatus: HealthStatus

@@ -154,6 +154,7 @@ fun NocConsoleDialog(
     val dnsTracked = remember(nodes) { nodes.count { it.cloudflareDns.record.isNotBlank() } }
     val minSslDays = remember(sslCerts) { sslCerts.filter { it.isReachable && !it.maybeNoWebsite }.minOfOrNull { it.remainingDays } }
     val unreachableSsl = remember(sslCerts) { sslCerts.count { !it.isReachable && !it.maybeNoWebsite } }
+    val untrustedSsl = remember(sslCerts) { sslCerts.count { it.isReachable && !it.isTrustedChain && !it.maybeNoWebsite } }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -384,13 +385,14 @@ fun NocConsoleDialog(
                                             Text("SSL Watch", style = MaterialTheme.typography.labelSmall, color = AppColors.textSecondary)
                                             Text(
                                                 text = when {
+                                                    untrustedSsl > 0 -> "$untrustedSsl not trusted"
                                                     unreachableSsl > 0 -> "$unreachableSsl unreachable"
                                                     minSslDays == null -> "${sslCerts.size} certs"
                                                     minSslDays < 14 -> "Expiring: ${minSslDays}d"
                                                     else -> "Min ${minSslDays}d left"
                                                 },
                                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                                color = if (unreachableSsl > 0 || (minSslDays != null && minSslDays < 14)) AppColors.danger else AppColors.textPrimary
+                                                color = if (untrustedSsl > 0 || unreachableSsl > 0 || (minSslDays != null && minSslDays < 14)) AppColors.danger else AppColors.textPrimary
                                             )
                                         }
                                     }
