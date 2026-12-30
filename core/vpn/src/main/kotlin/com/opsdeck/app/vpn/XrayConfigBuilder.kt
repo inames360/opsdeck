@@ -187,6 +187,7 @@ object XrayConfigBuilder {
             add(XrayAdBlockConfigSupport.buildDirectOutbound(guardsThisPhone = allowLanProxy))
             add(XrayAdBlockConfigSupport.buildBlockOutbound())
             add(XrayConfigSections.dnsOutbound())
+            if (allowLanProxy) add(XrayAdBlockConfigSupport.buildLanDirectOutbound())
         })
 
         val blockedDomains = XrayAdBlockConfigSupport.serializeBlockedDomainsArrayJson(
@@ -202,7 +203,7 @@ object XrayConfigBuilder {
             // Before the ad rules: lists against private DNS also name the resolvers of this app
             add(XrayConfigSections.rule("direct", inboundTag = "dns-internal"))
             if (allowLanProxy) {
-                XrayAdBlockConfigSupport.buildLanLoopbackGuardRules(listOf("lan-socks-in", "lan-http-in")).forEach { add(it) }
+                XrayAdBlockConfigSupport.buildLanLoopbackGuardRules(XrayAdBlockConfigSupport.LAN_INBOUNDS).forEach { add(it) }
             }
             val ownBlocks = XrayAdBlockConfigSupport.ownBlocksBelowAllowed(customBlockedDomains, allowedSet)
             if (ownBlocks.isNotEmpty()) add(XrayAdBlockConfigSupport.buildAllowlistRoutingRule(ownBlocks, outboundTag = "block"))
@@ -212,8 +213,10 @@ object XrayConfigBuilder {
             add(XrayConfigSections.lanDirectRule())
             if (strictAdBlockDnsGuard) XrayAdBlockConfigSupport.buildStrictDnsGuardRules().forEach { add(it) }
             add(XrayConfigSections.blockQuicRule())
+            // The rest goes direct by default, which for other devices is a way of their own
+            if (allowLanProxy) add(XrayConfigSections.rule(TrafficRouteTags.LAN_DIRECT, network = "tcp,udp").apply { add("inboundTag", XrayConfigSections.strings(XrayAdBlockConfigSupport.LAN_INBOUNDS)) })
             XrayConfigSections.numberRefusals(this)
-        }
+        }.let { if (allowLanProxy) XrayAdBlockConfigSupport.sendLanDirectApart(it, XrayAdBlockConfigSupport.LAN_INBOUNDS) else it }
         root.add("routing", JsonObject().apply {
             // With LAN sharing, resolve hostnames that match no rule so the loopback SSRF guard also catches
             // domains (e.g. localhost, *.localtest.me) that resolve to 127.0.0.1.

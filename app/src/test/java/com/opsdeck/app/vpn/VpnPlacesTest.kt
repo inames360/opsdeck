@@ -261,7 +261,7 @@ class VpnPlacesTest {
             val second = shared.rules().filter { !it.has("inboundTag") || it.has("inboundTag", "allowed-lan-in") }
             assertEquals("this phone first", listOf("domain:localhost" to "block", "127.0.0.0/8" to "block"), listOf(second[0].has("domain", "domain:localhost"), second[1].has("ip", "127.0.0.0/8")).zip(second).map { (has, rule) -> (if (!has) "-" else if (rule.has("domain")) "domain:localhost" else "127.0.0.0/8") to rule.exit() })
             assertTrue("no filter and no loop", second.none { it.exit().startsWith("allowed-") || it.has("domain", "geosite:category-ads-all") })
-            assertEquals("direct", second.first { it.has("ip", "geoip:cn") }.exit())
+            assertEquals("not the direct way of this phone itself", "direct-lan", second.first { it.has("ip", "geoip:cn") && !it.has("user") }.exit())
         }
         assertTrue("AI below an allowed name", config(base.withPlace(VpnPlace.HONG_KONG), allowed = listOf("a.example.org")).rules().any { it.exit().startsWith("allowed-") })
     }

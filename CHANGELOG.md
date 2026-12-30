@@ -5,6 +5,12 @@ All notable changes to OpsDeck are documented here. Versions follow `MAJOR.MINOR
 stage*100 + N` (stage 0 = pre, 1 = rc, 2 = final). Pre-releases up to 1.0.0-pre.99 used
 `major*1_000_000 + minor*10_000 + patch*100 + N`, which had no room after pre.99.
 
+## 1.1.0-rc.16 (versionCode 10100116) — 2026-12-30 — RELEASE CANDIDATE
+Three changes to the VPN and to SSH. Saved settings and configuration files stay as they are. Checked in tests and on an emulator, not on a physical device or with real servers.
+- VPN: a backup is only used until your own server works again. The app tests your server every 5 minutes with the screen on, every 15 minutes with it off, and goes back after 3 good answers in a row. If your server then carries no traffic, the backup takes over at once and the next try waits longer. Open connections start again when the server changes.
+- VPN shared over the hotspot: other devices reach the internet through this phone, no longer the private networks the phone is in, such as Tailscale. While the VPN runs as a proxy only and is shared, this also holds for apps on this phone that use the proxy.
+- SSH: a server of your list that gets a new address has to show the key that was saved for the old one. Before, any key was accepted at a new address. If you moved or reinstalled the server, remove the old key in Settings > SSH sign-in; the message names it.
+
 ## 1.1.0-rc.15 (versionCode 10100115) — 2026-12-30 — RELEASE CANDIDATE
 Bug fixes from a check of the whole app: every screen and button was followed through the code. Saved settings and configuration files stay as they are. Checked in tests and on an emulator, not on a physical device or with real servers.
 - Crashes: a node called "search" or "filters", a folder with two file names the app cannot read, and saving a PIN while the secure storage of the phone does not answer.

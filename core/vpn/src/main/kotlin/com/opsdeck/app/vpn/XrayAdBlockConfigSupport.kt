@@ -49,14 +49,20 @@ internal object XrayAdBlockConfigSupport {
      * Sends traffic straight to the internet, over IPv4 only. [guardsThisPhone]: other devices use this proxy, and a
      * name that a rule sends direct is looked up only here, too late for [buildLanLoopbackGuardRules] to see its address.
      */
-    fun buildDirectOutbound(guardsThisPhone: Boolean = false): JsonObject = JsonObject().apply {
-        addProperty("tag", "direct")
+    fun buildDirectOutbound(guardsThisPhone: Boolean = false): JsonObject =
+        directOutbound("direct", if (guardsThisPhone) THIS_PHONE_RANGES else emptyList())
+
+    /** The direct way for other devices. A name can lead to a private address, which is only known when it is dialed. */
+    fun buildLanDirectOutbound(): JsonObject = directOutbound(TrafficRouteTags.LAN_DIRECT, CLOSED_TO_LAN)
+
+    private fun directOutbound(tag: String, blocked: List<String>): JsonObject = JsonObject().apply {
+        addProperty("tag", tag)
         addProperty("protocol", "freedom")
-        if (guardsThisPhone) add("settings", JsonObject().apply {
+        if (blocked.isNotEmpty()) add("settings", JsonObject().apply {
             add("firewall", JsonArray().apply {
                 add(JsonObject().apply {
                     addProperty("action", "block")
-                    add("ip", XrayConfigSections.strings(THIS_PHONE_RANGES))
+                    add("ip", XrayConfigSections.strings(blocked))
                     addProperty("delay", 0)
                 })
             })
@@ -115,16 +121,39 @@ internal object XrayAdBlockConfigSupport {
         JsonObject().apply {
             addProperty("type", "field")
             add("inboundTag", JsonArray().apply { inboundTags.forEach { add(it) } })
-            add("ip", XrayConfigSections.strings(THIS_PHONE_RANGES))
+            add("ip", XrayConfigSections.strings(CLOSED_TO_LAN))
             addProperty("outboundTag", "block")
         }
     )
+
+    /**
+     * What goes direct leaves through [buildLanDirectOutbound] when it comes from [lanInbounds]. The rules keep their
+     * order. Rules for a login are for the app itself.
+     */
+    fun sendLanDirectApart(rules: JsonArray, lanInbounds: List<String>): JsonArray = JsonArray().apply {
+        rules.map { it.asJsonObject }.forEach { rule ->
+            if (rule.get("outboundTag")?.asString == "direct" && !rule.has("user")) {
+                val from = rule.getAsJsonArray("inboundTag")?.map { it.asString }?.filter { it in lanInbounds } ?: lanInbounds
+                if (from.isNotEmpty()) add(rule.deepCopy().apply {
+                    add("inboundTag", XrayConfigSections.strings(from))
+                    addProperty("outboundTag", TrafficRouteTags.LAN_DIRECT)
+                })
+            }
+            add(rule)
+        }
+    }
 
     /**
      * 0.0.0.0/8 and ::/128 also hit local services on Linux. IPv4-mapped forms (::ffff:127.0.0.1) match the IPv4
      * ranges; Xray refuses to start when such a range is listed itself.
      */
     private val THIS_PHONE_RANGES = listOf("127.0.0.0/8", "0.0.0.0/8", "::1/128", "::/128")
+
+    /** Only there while the VPN is shared. */
+    val LAN_INBOUNDS = listOf("lan-socks-in", "lan-http-in")
+
+    /** Other devices may use the internet of this phone, not the networks it is in, such as Tailscale or the Wi-Fi at home. */
+    private val CLOSED_TO_LAN: List<String> get() = (THIS_PHONE_RANGES + PRIVATE_AND_TAILSCALE_CIDRS).distinct()
 
     /** Names whose last part is a number. No real site has one. */
     private const val NUMERIC_NAME_RULE = "regexp:(^|\\.)([0-9]+|0[xX][0-9a-fA-F]*)\\.?$"

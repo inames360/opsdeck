@@ -685,7 +685,10 @@ class CoreVpnModuleTest {
         assertFalse(lanHttp.has("settings"))
         val tunRules = tunLan.getAsJsonObject("routing").getAsJsonArray("rules").map { it.asJsonObject }
         val guardDomains = listOf("localhost", "domain:localhost", "full:ip6-localhost", "full:ip6-loopback", "regexp:(^|\\.)([0-9]+|0[xX][0-9a-fA-F]*)\\.?$")
-        val guardIps = listOf("127.0.0.0/8", "0.0.0.0/8", "::1/128", "::/128")
+        val guardIps = listOf(
+            "127.0.0.0/8", "0.0.0.0/8", "::1/128", "::/128",
+            "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "169.254.0.0/16", "fc00::/7", "fe80::/10"
+        )
         val tunDomainGuard = tunRules.firstOrNull { r ->
             r.get("outboundTag")?.asString == "block" &&
                 r.has("domain") &&
@@ -819,6 +822,39 @@ class CoreVpnModuleTest {
         ).forEach { bad ->
             assertFalse("Expected probe URL to be rejected: $bad", XrayConfigBuilder.isValidProbeTestUrl(bad))
         }
+    }
+
+    @Test
+    fun `devices that share the VPN never leave through the direct way of this phone`() {
+        val uri = "vless://11111111-2222-3333-4444-555555555555@node.example.net:443?security=tls&sni=node.example.net#LanTest"
+        val lan = listOf("lan-socks-in", "lan-http-in")
+        fun vpn(share: Boolean, tun: Boolean, mode: VpnRoutingMode, restDirect: Boolean) = XrayConfigBuilder.buildXrayConfigJson(
+            vlessUri = uri, routingMode = mode, hasGeoData = true, hasGeoIpData = true, includeGeositeAds = true, enableTunInbound = tun,
+            allowLanProxy = share, customAllowedDomains = listOf("a.example.org", "shop.example.cn"), cnAllowedDomains = setOf("shop.example.cn"), restDirect = restDirect
+        )
+        fun adsOnly(share: Boolean) = XrayConfigBuilder.buildAdBlockOnlyConfigJson(allowLanProxy = share, customAllowedDomains = listOf("a.example.org"))
+        val shared = VpnRoutingMode.entries.flatMap { mode -> listOf(true, false).flatMap { tun -> listOf(true, false).map { tun to vpn(true, tun, mode, it) } } } + (true to adsOnly(true))
+        shared.forEach { (tun, json) ->
+            val root = JsonParser.parseString(json).asJsonObject
+            val outbounds = root.getAsJsonArray("outbounds").map { it.asJsonObject }
+            fun closed(tag: String) = outbounds.single { it.get("tag").asString == tag }.toString()
+            listOf("100.64.0.0/10", "192.168.0.0/16", "10.0.0.0/8", "fc00::/7", "127.0.0.0/8").forEach { assertTrue(it, it in closed("direct-lan")) }
+            assertFalse("this phone keeps its own networks", "100.64.0.0/10" in closed("direct"))
+            val others = if (tun) lan else listOf("socks-in", "http-in")
+            // Rules are tried in order, so what a device in the network meets first decides
+            val taken = mutableSetOf<String>()
+            root.getAsJsonObject("routing").getAsJsonArray("rules").map { it.asJsonObject }.forEach { rule ->
+                val match = rule.deepCopy().apply { listOf("inboundTag", "outboundTag", "ruleTag").forEach { remove(it) } }.toString()
+                val from = rule.getAsJsonArray("inboundTag")?.map { it.asString } ?: others
+                when (rule.get("outboundTag")?.asString) {
+                    "direct-lan" -> taken += match
+                    "direct" -> if (from.any { it in others }) assertTrue("open to others: $rule", match in taken)
+                }
+            }
+        }
+        val ads = JsonParser.parseString(adsOnly(true)).asJsonObject.getAsJsonObject("routing").getAsJsonArray("rules").last().asJsonObject
+        assertEquals("the rest of Ads only", "direct-lan", ads.get("outboundTag").asString)
+        listOf(vpn(false, true, VpnRoutingMode.BYPASS_LAN_AND_CN, true), adsOnly(false)).forEach { assertFalse("direct-lan" in it) }
     }
 
     @Test

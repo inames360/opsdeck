@@ -411,7 +411,7 @@ object SshConnectionManager {
                 AppContainer.get(it).securityPreferences.strictHostKeyChecking
             } == true
             val prepared = try {
-                SshSessionPolicyHelper.createSession(user, endpoint.host, endpoint.port, credentials, isStrict) { SshEngine.recordTrustedHostKey(it) }
+                SshSessionPolicyHelper.createSession(user, endpoint.host, endpoint.port, credentials, isStrict, SshServerAddresses.knownServer(node, endpoint.host, endpoint.port)) { SshEngine.recordTrustedHostKey(it) }
             } catch (e: Exception) {
                 slot.state = State.IDLE
                 slot.lastError = e.message
@@ -426,7 +426,7 @@ object SshConnectionManager {
                 throw e
             } catch (e: Exception) {
                 val kind = classify(e)
-                val reason = e.localizedMessage ?: e.javaClass.simpleName
+                val reason = SshSessionPolicyHelper.failureReason(prepared, e)
                 failures += "$endpoint: $reason"
                 log("SSH_CONNECT_FAILED", "$key via $endpoint kind=$kind after ${SshSessionPolicyHelper.elapsedMs(startedNanos)}ms: $reason")
                 if (kind == FailureKind.AUTH) {

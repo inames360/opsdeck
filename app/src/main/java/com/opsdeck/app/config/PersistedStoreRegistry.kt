@@ -37,6 +37,7 @@ object PersistedStoreRegistry {
         s("routing_mode", ConfigSection.SSH_SETTINGS), s("ssh_idle_timeout_min", ConfigSection.SSH_SETTINGS),
         s("ssh_private_key", ConfigSection.SSH_SETTINGS), s("ssh_password", ConfigSection.SSH_SETTINGS), s("ssh_key_passphrase", ConfigSection.SSH_SETTINGS),
         s("strict_host_key_checking", ConfigSection.SSH_KNOWN_HOSTS), s("ssh_known_hosts_json", ConfigSection.SSH_KNOWN_HOSTS),
+        x(SECURE, "ssh_server_addresses_json", "where each server was last logged in to, learned again on every phone"),
         s("host_ssh_overrides_json", ConfigSection.SSH_HOST_OVERRIDES),
         s("ad_hoc_ssh_bookmarks_json", ConfigSection.SSH_BOOKMARKS),
         s("host_startup_commands_json", ConfigSection.SSH_STARTUP_COMMANDS),

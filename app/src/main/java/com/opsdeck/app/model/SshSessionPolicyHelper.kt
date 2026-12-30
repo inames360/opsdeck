@@ -124,13 +124,23 @@ internal object SshSessionPolicyHelper {
         port: Int,
         credentials: SshCredentials,
         isStrict: Boolean,
+        server: SshKnownServer? = null,
         onTrustNewHost: (String) -> Unit
     ): Session {
         val client = credentials.createClient(
             strictChecking = isStrict,
             onTrustNewHost = onTrustNewHost
         )
+        (client.hostKeyRepository as? TofuHostKeyRepository)?.server = server
         return client.getSession(user, host, port)
+    }
+
+    /** Why a login failed. JSch only says that a key changed, not that it was compared with the one of another address. */
+    fun failureReason(session: Session, e: Exception): String {
+        val previous = (session.hostKeyRepository as? TofuHostKeyRepository)?.differsFrom
+            ?: return e.localizedMessage ?: e.javaClass.simpleName
+        return "The server at this new address does not have the SSH key saved for $previous. If you moved or reinstalled " +
+            "it, remove the key of $previous in Settings > SSH sign-in. If not, someone may be intercepting the connection"
     }
 
     fun connectPreparedSession(
@@ -148,6 +158,7 @@ internal object SshSessionPolicyHelper {
             session.setSocketFactory(sockets)
             session.timeout = sessionConnectTimeoutMs
             session.connect(sessionConnectTimeoutMs)
+            (session.hostKeyRepository as? TofuHostKeyRepository)?.onLoggedIn()
             session.timeout = 0
             session.serverAliveInterval = keepAliveIntervalMs(SshEngine.isAppInForeground)
             session.serverAliveCountMax = 2

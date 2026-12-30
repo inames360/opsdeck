@@ -369,6 +369,8 @@ class SecurityPreferences(context: Context) {
         get() = nonSecretStore.knownHostsJson
         set(value) { nonSecretStore.knownHostsJson = value }
 
+    val sshServerAddresses: SshServerAddresses get() = nonSecretStore.sshServerAddresses
+
     fun getKnownHostEntries(): List<String> = nonSecretStore.getKnownHostEntries()
 
     fun addKnownHostEntry(entry: String): List<String> = nonSecretStore.addKnownHostEntry(entry)

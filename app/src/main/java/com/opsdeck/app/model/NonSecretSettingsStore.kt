@@ -196,6 +196,11 @@ class NonSecretSettingsStore(
             }
         }
 
+    val sshServerAddresses = SshServerAddresses(
+        read = { store.getString("ssh_server_addresses_json", "{}") },
+        write = { store.putString("ssh_server_addresses_json", it) }
+    )
+
     fun getKnownHostEntries(): List<String> {
         cachedKnownHosts?.let { return it }
         return synchronized(knownHostsLock) {

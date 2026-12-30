@@ -38,7 +38,7 @@
     <string name="vpn_history_row">平均 %1$sms · 最快 %2$sms · %3$s 次</string>
     <string name="vpn_history_offline">離線 · %1$s 次</string>
     <string name="vpn_lan_confirm_title">分享 VPN（沒有密碼）？</string>
-    <string name="vpn_lan_confirm_body">同一個 Wi-Fi 或熱點上的任何裝置都能使用這條連線。只在信任的網路開啟，用完請關閉。</string>
+    <string name="vpn_lan_confirm_body">同一個 Wi-Fi 或熱點上的任何裝置都能使用這條連線，但連不到你的私人網路（例如 Tailscale）。只在信任的網路開啟，用完請關閉。</string>
     <string name="vpn_share">分享</string>
     <string name="vpn_geoip_title">其他不經 VPN 的國家</string>
     <string name="vpn_geoip_hint">這些國家的網站直接連線</string>
@@ -233,7 +233,7 @@
     <string name="vpn_choose_country">指定國家</string>
     <string name="vpn_choose_country_hint">使用所選國家中最快的一台</string>
     <string name="vpn_switch_backup">連不上時換用備用伺服器</string>
-    <string name="vpn_switch_backup_hint">關閉：永遠留在你選的伺服器</string>
+    <string name="vpn_switch_backup_hint">你的伺服器恢復後自動切回</string>
     <string name="vpn_switch_steady">避免頻繁切換</string>
     <string name="vpn_switch_steady_hint">只有另一台快 40 ms 以上才切換</string>
     <string name="vpn_switch_abroad">全部連不上時使用其他國家</string>

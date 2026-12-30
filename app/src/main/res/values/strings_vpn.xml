@@ -38,7 +38,7 @@
     <string name="vpn_history_row">avg %1$sms · best %2$sms · %3$s tests</string>
     <string name="vpn_history_offline">offline · %1$s tests</string>
     <string name="vpn_lan_confirm_title">Share VPN without a password?</string>
-    <string name="vpn_lan_confirm_body">Any device on the same Wi-Fi or hotspot can use this connection. Turn it on only on networks you trust, and turn it off when you are done.</string>
+    <string name="vpn_lan_confirm_body">Any device on the same Wi-Fi or hotspot can use this connection, but not your private networks, such as Tailscale. Turn it on only on networks you trust, and turn it off when you are done.</string>
     <string name="vpn_share">Share</string>
     <string name="vpn_geoip_title">Other countries without VPN</string>
     <string name="vpn_geoip_hint">Sites in these countries open directly</string>
@@ -234,7 +234,7 @@
     <string name="vpn_choose_country">One country</string>
     <string name="vpn_choose_country_hint">Uses the fastest server of the country you choose</string>
     <string name="vpn_switch_backup">Switch to a backup if it fails</string>
-    <string name="vpn_switch_backup_hint">Off: always stays on your server</string>
+    <string name="vpn_switch_backup_hint">Comes back when your server works again</string>
     <string name="vpn_switch_steady">Avoid small switches</string>
     <string name="vpn_switch_steady_hint">Changes only when another is 40 ms faster</string>
     <string name="vpn_switch_abroad">Use other countries if all fail</string>

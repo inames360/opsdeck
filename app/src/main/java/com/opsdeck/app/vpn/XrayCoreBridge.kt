@@ -490,7 +490,7 @@ object XrayCoreBridge {
                 }
                 when (if (isRouted) "proxy" else tag) {
                     "proxy" -> if (dir == "downlink") proxyRx += value else if (dir == "uplink") proxyTx += value
-                    "direct" -> if (dir == "downlink") directRx += value else if (dir == "uplink") directTx += value
+                    "direct", TrafficRouteTags.LAN_DIRECT -> if (dir == "downlink") directRx += value else if (dir == "uplink") directTx += value
                 }
             }
         }

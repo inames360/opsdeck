@@ -129,7 +129,7 @@ internal class VpnRoutePlan(
         if (lookedUpAllowed.isNotEmpty()) keepFiltersOffAllowed(rules)
         if (restDirect) keepCoreTestsOnServer(rules)
         XrayConfigSections.numberRefusals(rules)
-        return rules
+        return if (allowLanProxy) XrayAdBlockConfigSupport.sendLanDirectApart(rules, guardedInbounds) else rules
     }
 
     /**
@@ -157,7 +157,11 @@ internal class VpnRoutePlan(
     private val lanInbounds: List<String> =
         if (!allowLanProxy) emptyList() else if (tunInbound) LAN_INBOUNDS else OWN_INBOUNDS - "tun-in"
 
+    /** With the second pass, where the address of an allowed site is known for the first time. */
+    private val guardedInbounds: List<String> get() = if (lookedUpAllowed.isEmpty()) lanInbounds else lanInbounds + ALLOWED_LAN_INBOUND
+
     fun addOutbounds(outbounds: JsonArray) {
+        if (allowLanProxy) outbounds.add(XrayAdBlockConfigSupport.buildLanDirectOutbound())
         if (lookedUpAllowed.isEmpty()) return
         fun loop(tag: String, inbound: String) = outbounds.add(JsonObject().apply {
             addProperty("tag", tag)
@@ -177,11 +181,7 @@ internal class VpnRoutePlan(
     private fun orderedRules(hasBlockedDomains: Boolean): JsonArray = JsonArray().apply {
         if (tunInbound) add(XrayConfigSections.tunDnsRule())
         routes.checkRules().forEach { add(it) }
-        if (allowLanProxy) {
-            // On the second pass too, where the address of an allowed site is known for the first time
-            val guarded = if (lookedUpAllowed.isEmpty()) lanInbounds else lanInbounds + ALLOWED_LAN_INBOUND
-            XrayAdBlockConfigSupport.buildLanLoopbackGuardRules(guarded).forEach { add(it) }
-        }
+        if (allowLanProxy) XrayAdBlockConfigSupport.buildLanLoopbackGuardRules(guardedInbounds).forEach { add(it) }
         // Before the ad rules: lists against private DNS also name the resolvers of this app
         addResolverRules(this)
         if (adBlockEnabled) {
@@ -347,7 +347,7 @@ internal class VpnRoutePlan(
         const val ALLOWED_LAN_AGAIN = "allowed-lan-again"
         const val ALLOWED_LAN_INBOUND = "allowed-lan-in"
         val OWN_INBOUNDS = listOf("tun-in", "socks-in", "http-in")
-        val LAN_INBOUNDS = listOf("lan-socks-in", "lan-http-in")
+        val LAN_INBOUNDS = XrayAdBlockConfigSupport.LAN_INBOUNDS
         val APP_INBOUNDS = OWN_INBOUNDS + LAN_INBOUNDS
 
         /** The resolvers for all names still follow, and together they must answer before Android gives up after 5 s. */

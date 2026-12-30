@@ -14,6 +14,7 @@ import java.io.ByteArrayInputStream
  *   [SecurityPreferences]. Key mismatches for pinned hosts are rejected (`CHANGED`) to block
  *   MITM / key-substitution attacks until explicitly removed in Settings — including the case where
  *   the host is pinned with a key of a different TYPE (JSch reports that as `NOT_INCLUDED`).
+ * - A host that is new, while its server is known from another address ([server]), has to show the key of that server.
  * - In strict mode (`strictChecking == true`): both unknown and changed host keys are rejected.
  */
 internal class TofuHostKeyRepository(
@@ -22,6 +23,26 @@ internal class TofuHostKeyRepository(
     private val strictChecking: Boolean,
     private val onTrustNewHost: ((String) -> Unit)? = null
 ) : HostKeyRepository {
+
+    /** Set when the connection is to a server of the user's list. */
+    var server: SshKnownServer? = null
+        @Synchronized set
+
+    /** The other address whose key the server did not have, after [check] refused it for that. */
+    var differsFrom: String? = null
+        private set
+
+    private var acceptedHost: String? = null
+
+    /** The key was fine and so was the login: from now on this is an address of the server. */
+    @Synchronized
+    fun onLoggedIn() {
+        acceptedHost?.let { host -> server?.onLoggedIn?.invoke(host) }
+    }
+
+    /** The address the server had before, where a key is saved for it and none for [host]. */
+    private fun previousHostOf(host: String): String? =
+        server?.previousHost?.takeIf { !it.equals(host, ignoreCase = true) && hasAnyKey(it) && !hasAnyKey(host) }
 
     private val delegate: HostKeyRepository = run {
         val repo = jsch.hostKeyRepository
@@ -76,7 +97,7 @@ internal class TofuHostKeyRepository(
     override fun check(host: String, key: ByteArray): Int {
         if (key.isEmpty()) return HostKeyRepository.NOT_INCLUDED
         val status = delegate.check(host, key)
-        if (status == HostKeyRepository.OK) return HostKeyRepository.OK
+        if (status == HostKeyRepository.OK) return accept(host)
 
         if (hasAnyKey(host)) {
             // Same-type mismatch (CHANGED) or a pin with a different key type (NOT_INCLUDED): never silently re-pin
@@ -85,8 +106,23 @@ internal class TofuHostKeyRepository(
             return HostKeyRepository.CHANGED
         }
 
-        if (!strictChecking && pin(host, key, "HOST_KEY_TOFU_PINNED")) return HostKeyRepository.OK
+        if (strictChecking) return HostKeyRepository.NOT_INCLUDED
+
+        val previous = previousHostOf(host)
+        if (previous != null && delegate.check(previous, key) != HostKeyRepository.OK) {
+            SafeLog.w("TofuHostKeyRepo", "The server at $host does not have the SSH key saved for $previous; blocking possible MITM")
+            SshConnectionManager.log("HOST_KEY_MISMATCH", "host=$host saved_for=$previous")
+            differsFrom = previous
+            return HostKeyRepository.CHANGED
+        }
+
+        if (pin(host, key, if (previous != null) "HOST_KEY_SAME_SERVER" else "HOST_KEY_TOFU_PINNED")) return accept(host)
         return HostKeyRepository.NOT_INCLUDED
+    }
+
+    private fun accept(host: String): Int {
+        acceptedHost = host
+        return HostKeyRepository.OK
     }
 
     @Synchronized
@@ -110,8 +146,11 @@ internal class TofuHostKeyRepository(
     override fun getHostKey(): Array<HostKey> = delegate.hostKey ?: emptyArray()
 
     @Synchronized
-    override fun getHostKey(host: String?, type: String?): Array<HostKey> =
-        delegate.getHostKey(host, type) ?: emptyArray()
+    override fun getHostKey(host: String?, type: String?): Array<HostKey> {
+        // JSch asks the server for a key of a type that is saved, or there would be nothing to compare
+        val known = host?.let { previousHostOf(it) } ?: host
+        return delegate.getHostKey(known, type) ?: emptyArray()
+    }
 
     companion object {
         private val SUPPORTED_KEY_TYPES = setOf(

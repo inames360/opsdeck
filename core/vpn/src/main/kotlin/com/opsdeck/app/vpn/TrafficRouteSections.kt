@@ -43,6 +43,9 @@ object TrafficRouteTags {
     const val MAIN = "proxy"
     const val DIRECT = "direct"
 
+    /** Direct traffic of other devices that share this VPN. */
+    const val LAN_DIRECT = "direct-lan"
+
     /** Login of the local HTTP proxy that reaches the core's own control interface. */
     const val CONTROL_LOGIN = "${PREFIX}control"
     internal const val CONTROL = "api"

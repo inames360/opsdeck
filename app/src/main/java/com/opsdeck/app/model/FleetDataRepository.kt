@@ -720,6 +720,7 @@ object FleetDataRepository {
             val found = existingCustom.find { it.hostname.equals(cleanHost, ignoreCase = true) }
             prefs.customNodesJson = gson.toJson(existingCustom.filter { !it.hostname.equals(cleanHost, ignoreCase = true) })
             prefs.removeHostSshOverride(cleanHost)
+            prefs.sshServerAddresses.forget(cleanHost)
             if (!isBuiltInNode(cleanHost)) {
                 val existingCached = try {
                     gson.fromJson<List<FleetNode?>>(prefs.cachedNodesJson, FLEET_NODE_LIST_TYPE).orEmpty().mapNotNull { sanitizeDecodedNode(it) }
@@ -751,6 +752,7 @@ object FleetDataRepository {
         FleetMetricsHistory.renameHost(context, oldName, newName)
         FleetCacheAndHistoryStore.renameBenchmarkHistory(context, oldName, newName, persistLock)
         val prefs = com.opsdeck.app.model.AppContainer.get(context).securityPreferences
+        prefs.sshServerAddresses.rename(oldName, newName)
         val commands = HostStartupCommandPolicy.decode(prefs.hostStartupCommandsJson)
         commands[oldName.lowercase()]?.let { command ->
             val moved = HostStartupCommandPolicy.updateForHost(commands - oldName.lowercase(), newName, command)

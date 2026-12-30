@@ -143,6 +143,7 @@ internal class VpnAutoSwitchCoordinator(
     private var lastRefreshProfileId: String? = null
     private var lastRefreshAtMs = 0L
     private var refreshesWithoutTraffic = 0
+    private val backupReturn = VpnBackupReturn(clock)
 
     /**
      * A tunnel that fails while its server answers is restarted once, and once more after the switch cooldown. If the
@@ -177,6 +178,32 @@ internal class VpnAutoSwitchCoordinator(
         onSwitchToProfile(sessionId, profile.id, "")
     }
 
+    /** Tests the user's own server while a backup runs, and goes back once it is reliable again. */
+    private suspend fun returnToOwnServer(sessionId: Long, settings: VpnSettings): Boolean {
+        val own = backupReturn.ownServer(settings)
+        if (own == null || !isUnderlyingNetworkAvailable() || runsWithoutMainServer(settings)) {
+            backupReturn.postpone()
+            return false
+        }
+        val testUrl = settings.probeTestUrl.ifBlank { VpnServerSwitchEngine.DEFAULT_PROBE_URL }
+        trackProbeEnter()
+        val ms = try {
+            probeProfiles(listOf(own), testUrl)[own.id] ?: VpnServerSwitchEngine.DELAY_UNREACHABLE
+        } finally {
+            trackProbeExit()
+        }
+        // A port that opens is no proof that traffic passes
+        if (!backupReturn.onTested(ms > 0L && VpnServerSwitchEngine.isRealDelay(own.id))) return false
+        // The user may have picked another server or mode during the test
+        val latest = (loadSettings ?: { com.opsdeck.app.model.AppContainer.get(context).securityPreferences.loadVpnSettings() })()
+        if (!isLiveSession(sessionId) || latest.wish() != settings.wish() || backupReturn.ownServer(latest)?.id != own.id) return false
+        backupReturn.onReturn(own.id)
+        wishAtSwitch = latest.wish()
+        SafeLog.i(TAG, "Going back to the user's own server from the backup")
+        onSwitchToProfile(sessionId, own.id, "Your server ${own.name} works again ($ms ms)")
+        return true
+    }
+
     fun launchAutoSwitchLoop(
         activeProfileId: String,
         sessionId: Long,
@@ -186,6 +213,7 @@ internal class VpnAutoSwitchCoordinator(
         if (VpnHealthPolicy.shouldSkipProxyFailover(activeProfileId)) {
             return kotlinx.coroutines.Job().apply { complete() }
         }
+        backupReturn.onSessionStart(activeProfileId)
         return scope.launch {
             val routeRequests = Channel<Boolean>(Channel.CONFLATED)
             val routeChecks = launch { checkRoutes(activeProfileId, sessionId, routeRequests) }
@@ -238,8 +266,12 @@ internal class VpnAutoSwitchCoordinator(
                 val nowWait = clock()
                 var isWakeCheck = false
                 var pausedMs = 0L
-                val eventDueAtMs = minOf(if (deferredFailoverDueAtMs > 0L) deferredFailoverDueAtMs else Long.MAX_VALUE, retryDueAtMs())
                 val snapSettings = readSettings()
+                val eventDueAtMs = minOf(
+                    if (deferredFailoverDueAtMs > 0L) deferredFailoverDueAtMs else Long.MAX_VALUE,
+                    retryDueAtMs(),
+                    backupReturn.nextTestAtMs(snapSettings, pm?.isInteractive != false && pm?.isPowerSaveMode != true)
+                )
                 if (!forceCheckRequested.get() && !isStallReported.get() && !isNetworkDropDetected() && nowWait < eventDueAtMs && snapSettings.wish() == checkedWish) {
                     val snapMode = VpnAutoCheckInterval.fromMinutes(snapSettings.autoCheckIntervalMinutes)
                     val isInteractive = pm?.isInteractive ?: true
@@ -342,13 +374,16 @@ internal class VpnAutoSwitchCoordinator(
                     nowMs = now,
                     lastCheckAtMs = lastCheckAtMs,
                     intervalMs = intervalMs,
-                    lastAutoSwitchAtMs = lastAutoSwitchAtMs,
+                    lastAutoSwitchAtMs = if (backupReturn.isOnTrial(activeProfileId)) 0L else lastAutoSwitchAtMs,
                     ruleChanged = ruleChanged
                 )
                 if (gate == VpnHealthPolicy.AutoCheckGate.SKIP) {
                     if (currentSwitchRule() != settings.switchRule) {
                         updateSessionState(sessionId) { it.copy(switchRule = settings.switchRule) }
                     }
+                    if (now >= backupReturn.nextTestAtMs(settings, pm?.isInteractive != false && pm?.isPowerSaveMode != true) &&
+                        returnToOwnServer(sessionId, settings)
+                    ) break
                     continue
                 }
                 if (!networkChanged) clearNetworkDropDetected()
@@ -535,8 +570,8 @@ internal class VpnAutoSwitchCoordinator(
                             // A port that opens does not outweigh a tunnel without traffic: once a restart did not help, a
                             // backup takes over
                             val isRealDelay = VpnServerSwitchEngine.isRealDelay(activeProfile.id)
-                            if (isRealDelay) effectiveActiveDelay = freshActiveMs
-                            if ((gate == VpnHealthPolicy.AutoCheckGate.QUICK_THEN_FULL ||
+                            if (isRealDelay && !backupReturn.isOnTrial(activeProfile.id)) effectiveActiveDelay = freshActiveMs
+                            if (!backupReturn.isOnTrial(activeProfile.id) && (gate == VpnHealthPolicy.AutoCheckGate.QUICK_THEN_FULL ||
                                     settings.switchRule == VpnServerSwitchRule.MANUAL_FAILOVER) &&
                                 mayRefreshTunnel(activeProfile.id, now, isNewSituation)
                             ) {
