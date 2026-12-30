@@ -117,12 +117,14 @@ internal object IncidentQuickFixRunner {
             }
             "Sync DNS" -> {
                 // Only the node of this alert: a check with a token also writes the record
-                val checked = gateways.fleetRepository.verifyAndSyncDns(listOf(target))
+                var problem: String? = null
+                val checked = gateways.fleetRepository.verifyAndSyncDns(listOf(target), allNodes = currentNodes()) { problem = it }
                 val merged = FleetStateReducer.withDnsResults(currentNodes(), checked)
                 onReplaceNodes(merged)
                 withContext(Dispatchers.IO) { gateways.fleetInventoryStore.saveCache(context, merged) }
                 val updatedTarget = checked.firstOrNull()
-                "Resolved ${target.cloudflareDns.record} ➔ ${updatedTarget?.cloudflareDns?.dnsIp ?: "Unresolved"} (${updatedTarget?.cloudflareDns?.status ?: "missing"})"
+                problem
+                    ?: "Resolved ${target.cloudflareDns.record} ➔ ${updatedTarget?.cloudflareDns?.dnsIp ?: "Unresolved"} (${updatedTarget?.cloudflareDns?.status ?: "missing"})"
             }
             else -> {
                 val refreshed = gateways.fleetRepository.refreshNodeTelemetry(target)

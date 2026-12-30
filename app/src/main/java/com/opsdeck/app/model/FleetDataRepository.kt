@@ -587,8 +587,8 @@ object FleetDataRepository {
     suspend fun verifyDnsReadOnly(nodes: List<FleetNode>): List<FleetNode> =
         CloudflareDnsClient.verifyDnsReadOnly(nodes)
 
-    suspend fun verifyAndSyncDns(nodes: List<FleetNode>, onProblem: (String) -> Unit = {}): List<FleetNode> =
-        CloudflareDnsClient.verifyAndSyncDns(nodes, onProblem)
+    suspend fun verifyAndSyncDns(nodes: List<FleetNode>, allNodes: List<FleetNode> = nodes, onProblem: (String) -> Unit = {}): List<FleetNode> =
+        CloudflareDnsClient.verifyAndSyncDns(nodes, allNodes, onProblem)
 
     internal fun parseCloudflareDnsRecordsJson(rawJson: String?): Map<String, String> =
         CloudflareDnsClient.parseDnsRecordsJson(rawJson)

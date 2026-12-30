@@ -32,10 +32,11 @@ object CloudflareDnsClient {
 
     /**
      * Verifies DNS records and upserts mismatched/missing A records to Cloudflare (user-initiated only).
-     * [onProblem] gets the first reason why a record could not be read or corrected.
+     * [onProblem] gets the first reason why a record could not be read or corrected. [allNodes] are the nodes of the app
+     * when only some are checked: a name that belongs to another one too is not changed.
      */
-    suspend fun verifyAndSyncDns(nodes: List<FleetNode>, onProblem: (String) -> Unit = {}): List<FleetNode> =
-        verifyDnsInternal(nodes, allowWrite = true, onProblem = onProblem)
+    suspend fun verifyAndSyncDns(nodes: List<FleetNode>, allNodes: List<FleetNode> = nodes, onProblem: (String) -> Unit = {}): List<FleetNode> =
+        verifyDnsInternal(nodes, allowWrite = true, allNodes = allNodes, onProblem = onProblem)
 
     /** DNS names of several nodes with different addresses. Correcting such a record would take it from the other node. */
     internal fun sharedRecordNames(nodes: List<FleetNode>): Set<String> = nodes
@@ -47,11 +48,12 @@ object CloudflareDnsClient {
     private suspend fun verifyDnsInternal(
         nodes: List<FleetNode>,
         allowWrite: Boolean,
+        allNodes: List<FleetNode> = nodes,
         onProblem: (String) -> Unit = {}
     ): List<FleetNode> = coroutineScope {
         val problem = AtomicReference<String?>(null)
         val snapshot = fetchZoneRecordsResult { problem.compareAndSet(null, it) }
-        val sharedNames = sharedRecordNames(nodes)
+        val sharedNames = sharedRecordNames(allNodes)
         val cfRecordsMap = snapshot?.records
         // An incomplete zone listing (failed page / page cap) cannot prove a record is absent,
         // so absent names become "unverified" and no writes are derived from it.

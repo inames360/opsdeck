@@ -39,7 +39,7 @@ interface FleetRepositoryGateway {
     suspend fun refreshAllNodesLive(nodes: List<FleetNode>): List<FleetNode>
     fun mergeTelemetryIntoLatest(context: Context?, refreshed: List<FleetNode>): List<FleetNode>
     fun resolveRefreshState(previousRefreshMs: Long, updatedNodes: List<FleetNode>, wasFreshThisSession: Boolean): Pair<Long, Boolean>
-    suspend fun verifyAndSyncDns(nodes: List<FleetNode>, onProblem: (String) -> Unit = {}): List<FleetNode>
+    suspend fun verifyAndSyncDns(nodes: List<FleetNode>, allNodes: List<FleetNode> = nodes, onProblem: (String) -> Unit = {}): List<FleetNode>
     fun getAiGatewayCache(context: Context?): AiGatewayStatus
     fun saveAiGatewayCache(context: Context?, status: AiGatewayStatus?)
     fun getSslCertificatesCache(context: Context?): List<SslCertificateInfo>
@@ -97,8 +97,8 @@ internal object DefaultFleetRepositoryGateway : FleetRepositoryGateway {
         updatedNodes: List<FleetNode>,
         wasFreshThisSession: Boolean
     ): Pair<Long, Boolean> = FleetDataRepository.resolveRefreshState(previousRefreshMs, updatedNodes, wasFreshThisSession)
-    override suspend fun verifyAndSyncDns(nodes: List<FleetNode>, onProblem: (String) -> Unit): List<FleetNode> =
-        FleetDataRepository.verifyAndSyncDns(nodes, onProblem)
+    override suspend fun verifyAndSyncDns(nodes: List<FleetNode>, allNodes: List<FleetNode>, onProblem: (String) -> Unit): List<FleetNode> =
+        FleetDataRepository.verifyAndSyncDns(nodes, allNodes, onProblem)
     override fun getAiGatewayCache(context: Context?): AiGatewayStatus = FleetDataRepository.getAiGatewayCache(context)
     override fun saveAiGatewayCache(context: Context?, status: AiGatewayStatus?) {
         FleetDataRepository.saveAiGatewayCache(context, status)

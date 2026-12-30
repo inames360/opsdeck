@@ -117,8 +117,9 @@ class HomeAlertsScreenTest {
     fun onlyTheNodeOfTheAlertGetsItsRecordCorrected() {
         val sent = mutableListOf<String>()
         val repo = object : FleetRepositoryGateway by DefaultFleetRepositoryGateway {
-            override suspend fun verifyAndSyncDns(nodes: List<FleetNode>): List<FleetNode> {
+            override suspend fun verifyAndSyncDns(nodes: List<FleetNode>, allNodes: List<FleetNode>, onProblem: (String) -> Unit): List<FleetNode> {
                 sent += nodes.map { it.hostname }
+                assertEquals("a name of two nodes is only seen among all of them", listOf("edge-1", "edge-2"), allNodes.map { it.hostname })
                 return nodes.map { it.copy(cloudflareDns = it.cloudflareDns.copy(status = "match")) }
             }
         }
