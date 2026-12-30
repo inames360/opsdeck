@@ -53,6 +53,9 @@ internal class VpnStartRequestTracker(
         syncSurfaces()
     }
 
+    /** Nothing changed for Android, but what the tile and the widget show may be old. */
+    fun refresh() = syncSurfaces()
+
     /** Tunnel is up: publish it and stay a started foreground service (sticky restart, notification, TUN bind). */
     fun connected(snapshot: VpnRuntimeSnapshot) {
         publish(snapshot)

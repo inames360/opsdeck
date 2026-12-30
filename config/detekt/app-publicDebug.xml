@@ -31,7 +31,6 @@
     <ID>LongMethod:NocConsoleDialog.kt:@Composable fun NocConsoleDialog</ID>
     <ID>LongMethod:NocConsoleDialog.kt:@Composable private fun NocNodeRowCard</ID>
     <ID>LongMethod:NodeIpMigrationUseCase.kt:NodeIpMigrationUseCase$suspend fun execute: NodeMigrationResult</ID>
-    <ID>LongMethod:OpsDeckVpnService.kt:OpsDeckVpnService$private suspend fun startTunnel: Unit</ID>
     <ID>LongMethod:QuickMaintenanceScreen.kt:@Composable fun QuickMaintenanceScreen</ID>
     <ID>LongMethod:QuickMaintenanceScreen.kt:internal fun buildMaintenanceCatalog: List&lt;MaintenanceAction&gt;</ID>
     <ID>LongMethod:RealitySniTesterDialog.kt:@Composable fun RealitySniTesterDialog</ID>
