@@ -7,7 +7,6 @@ import android.content.IntentFilter
 import android.net.ConnectivityManager
 import android.net.VpnService
 import android.os.Build
-import android.os.ParcelFileDescriptor
 import android.os.PowerManager
 import com.opsdeck.app.R
 import com.opsdeck.app.model.SafeLog
