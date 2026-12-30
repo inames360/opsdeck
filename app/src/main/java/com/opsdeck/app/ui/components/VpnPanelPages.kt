@@ -51,6 +51,7 @@ import com.opsdeck.app.ui.vpn.vpnFilterListsPageItems
 import com.opsdeck.app.ui.vpn.vpnRouteEditPageItems
 import com.opsdeck.app.ui.vpn.vpnRoutesPageItems
 import com.opsdeck.app.ui.vpn.vpnServerPageItems
+import com.opsdeck.app.vpn.info
 import com.opsdeck.app.vpn.ParsedVlessConfig
 import com.opsdeck.app.vpn.XrayConfigBuilder
 import com.opsdeck.app.vpn.appsOf
@@ -102,7 +103,7 @@ private fun VpnPanelHeader(panel: VpnPanel) {
     val page = panel.pages.current
     val settings = panel.settings
     VpnPageHeader(
-        title = stringResource(if (page == VpnPage.ROUTE_EDIT) panel.state.editedRoute.titleRes else page.titleRes),
+        title = stringResource(if (page == VpnPage.ROUTE_EDIT) panel.state.editedRoute.info.titleRes else page.titleRes),
         onBack = panel.pages::back
     ) {
         if (page == VpnPage.SERVER) {

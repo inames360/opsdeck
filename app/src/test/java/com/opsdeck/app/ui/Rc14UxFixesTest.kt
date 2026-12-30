@@ -25,7 +25,6 @@ import com.opsdeck.app.ui.vpn.filterListDescriptionRes
 import com.opsdeck.app.ui.vpn.latencyAge
 import com.opsdeck.app.ui.vpn.shortRes
 import com.opsdeck.app.ui.vpn.subtitleRes
-import com.opsdeck.app.ui.vpn.titleRes
 import com.opsdeck.app.ui.vpn.labelRes
 import com.opsdeck.app.ui.vpn.vpnTitleRes
 import com.opsdeck.app.vpn.AdBlockListManager
