@@ -359,7 +359,7 @@ class VpnOnlyModeTest {
 
     /** Back, in the window that opened last. */
     private fun back() {
-        composeRule.runOnUiThread { (ShadowDialog.getLatestDialog() as ComponentDialog).onBackPressedDispatcher.onBackPressed() }
+        composeRule.runOnUiThread { (ShadowDialog.getShownDialogs().last { it.isShowing } as ComponentDialog).onBackPressedDispatcher.onBackPressed() }
         settle()
     }
 

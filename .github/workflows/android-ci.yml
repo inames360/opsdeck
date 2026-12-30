@@ -86,6 +86,11 @@ jobs:
       - name: Unit tests & androidTest compile (core modules + public flavor)
         run: ./gradlew :core:common:testDebugUnitTest :core:ssh:testDebugUnitTest :core:ops:testDebugUnitTest :core:vpn:testDebugUnitTest :app:compilePublicDebugAndroidTestKotlin :app:testPublicDebugUnitTest --no-daemon --stacktrace
 
+      # Another test's error that ends a test later stands only in the files, not in the log
+      - name: Say what else went wrong in the tests
+        if: failure()
+        run: find . -path '*/build/test-results/*' -name 'TEST-*.xml' -print0 | xargs -0 -r grep -h -A12 'Suppressed:' | cut -c1-300 | head -80
+
       - name: Quality gate (0 !!, 0 GlobalScope/runBlocking, <=900 LOC)
         run: ./gradlew :app:verifyQualityGate --no-daemon --stacktrace
 
