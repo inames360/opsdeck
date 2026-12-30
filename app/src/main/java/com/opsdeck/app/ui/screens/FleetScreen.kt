@@ -311,7 +311,8 @@ fun FleetScreen(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(Spacing.lg),
-                icon = { Icon(Icons.Default.Add, contentDescription = if (isAtTop) null else "Add node") },
+                // The button keeps its text from screen readers
+                icon = { Icon(Icons.Default.Add, contentDescription = "Add node") },
                 text = { Text("Add node") },
                 containerColor = AppColors.primary,
                 contentColor = AppColors.onStatus

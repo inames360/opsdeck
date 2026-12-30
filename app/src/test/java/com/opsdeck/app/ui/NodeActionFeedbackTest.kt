@@ -11,8 +11,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.test.core.app.ApplicationProvider
 import com.opsdeck.app.domain.ComposeStackInfo
 import com.opsdeck.app.model.AiGatewayProbeEngine
@@ -43,7 +50,9 @@ import com.opsdeck.app.ui.components.composeFailureReason
 import com.opsdeck.app.ui.components.containerState
 import com.opsdeck.app.ui.components.emptyLogText
 import com.opsdeck.app.ui.components.rememberAppMessenger
+import com.opsdeck.app.ui.screens.FleetScreen
 import com.opsdeck.app.ui.screens.MaintenanceViewModel
+import com.opsdeck.app.ui.screens.QuickMaintenanceScreen
 import com.opsdeck.app.ui.theme.OpsDeckTheme
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
@@ -170,6 +179,23 @@ class NodeActionFeedbackTest {
         rule.waitForIdle()
         assertFalse(messenger?.isPageCovered == true)
         rule.onAllNodesWithText("web1 already exists").assertCountEquals(1)
+    }
+
+    @Test
+    fun `a task that ends at once still brings its result into view`() {
+        val model = MaintenanceViewModel(app, container(runCommand = { SshCommandResult(-1, "", "", "ERROR: No SSH key") }))
+        rule.setContent { OpsDeckTheme { QuickMaintenanceScreen(nodes = listOf(node), maintenanceViewModel = model) } }
+        rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Clear memory cache"))
+        rule.onNodeWithContentDescription("Close the result").assertDoesNotExist()
+        rule.onNodeWithText("Clear memory cache").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithContentDescription("Close the result").assertIsDisplayed()
+    }
+
+    @Test
+    fun `the button that adds a node has a name for screen readers`() {
+        rule.setContent { OpsDeckTheme { FleetScreen(nodes = listOf(node), onNodeSelect = {}, onCopyIp = {}, onAddHost = {}) } }
+        rule.onNodeWithContentDescription("Add node").assertIsDisplayed()
     }
 
     @Test

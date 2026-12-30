@@ -143,7 +143,13 @@ fun QuickMaintenanceScreen(
     val unsupported = remember(catalog) { catalog.filter { !it.supported }.map { it.label }.distinct() }
     val listState = rememberLazyListState()
     // The result shows at the top, so that is where to look as soon as a task starts
-    LaunchedEffect(isExecuting) { if (isExecuting) listState.animateScrollToItem(0) }
+    var seenTasks by remember { mutableStateOf(uiState.startedTasks) }
+    LaunchedEffect(uiState.startedTasks) {
+        if (uiState.startedTasks != seenTasks) {
+            seenTasks = uiState.startedTasks
+            listState.animateScrollToItem(0)
+        }
+    }
 
     fun run(action: MaintenanceAction) {
         val command = action.command

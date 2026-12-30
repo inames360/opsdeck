@@ -21,6 +21,8 @@ import kotlinx.coroutines.launch
 @Immutable
 data class MaintenanceUiState(
     val isExecuting: Boolean = false,
+    /** Grows with each task. One that fails at once is over before a screen has seen [isExecuting]. */
+    val startedTasks: Int = 0,
     val activeActionName: String? = null,
     val outputByHost: Map<String, String> = emptyMap(),
     val lastResultByHost: Map<String, QuickMaintenanceResult> = emptyMap()
@@ -93,6 +95,7 @@ class MaintenanceViewModel(
             _uiState.update {
                 it.copy(
                     isExecuting = true,
+                    startedTasks = it.startedTasks + 1,
                     activeActionName = snippet.name,
                     outputByHost = it.outputByHost + (hostKey to header),
                     lastResultByHost = it.lastResultByHost - hostKey
@@ -143,6 +146,7 @@ class MaintenanceViewModel(
             _uiState.update {
                 it.copy(
                     isExecuting = true,
+                    startedTasks = it.startedTasks + 1,
                     activeActionName = actionName,
                     outputByHost = it.outputByHost + (hostKey to header),
                     lastResultByHost = it.lastResultByHost - hostKey
@@ -207,6 +211,7 @@ class MaintenanceViewModel(
             _uiState.update {
                 it.copy(
                     isExecuting = true,
+                    startedTasks = it.startedTasks + 1,
                     activeActionName = "Check AI Services",
                     outputByHost = it.outputByHost + (hostKey to header),
                     lastResultByHost = it.lastResultByHost - hostKey
