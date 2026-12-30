@@ -137,9 +137,9 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set +e
-          # The release of the same push may still have to fetch its files. They expire after a day by themselves
+          # Another run may still have to fetch the files it starts or publishes. They expire after a day by themselves
           gh api --paginate "repos/${{ github.repository }}/actions/artifacts?per_page=100" \
-            --jq ".artifacts[] | select(.workflow_run.id != ${{ github.run_id }} and .expired == false and .name != \"release-dist\") | .id" \
+            --jq ".artifacts[] | select(.workflow_run.id != ${{ github.run_id }} and .expired == false and .name != \"release-dist\" and .name != \"minified-apk\") | .id" \
           | while read -r art_id; do
               [ -n "$art_id" ] && gh api -X DELETE "repos/${{ github.repository }}/actions/artifacts/${art_id}" >/dev/null 2>&1 || true
             done

@@ -142,6 +142,8 @@ android {
 
 // Offline UI screenshots (Robolectric, test fixture data, no network): ./gradlew :app:testDebugUnitTest -PrenderScreens=<label>
 tasks.withType<Test>().configureEach {
+    // The log of the CI has to say what was wrong, because the report is a download
+    testLogging.exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
     systemProperty("opsdeck.projectDir", rootProject.projectDir.absolutePath)
     // JVM unit tests have no Context: the config catalog falls back to a small synthetic test fixture
     systemProperty("opsdeck.testCatalogSeed", file("src/test/resources/test-catalog.json").absolutePath)
