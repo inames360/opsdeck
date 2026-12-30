@@ -60,6 +60,7 @@ class TunnelMachineTest {
         TunnelEvent.CoreStopped(6, 7, order = null) to row("-", "running" to "failed"),
         TunnelEvent.ServerAccepted(5) to row("-", "starting" to "starting", "changing" to "announced", "announced" to "announced", "replaced" to "replaced"),
         TunnelEvent.ServerRefused(5) to row("-", "changing" to "running", "announced" to "running"),
+        TunnelEvent.ServerMoved(5, 8) to row("-", "changing" to "running", "announced" to "running"),
         TunnelEvent.OldCoreEnded(5) to row("-", "starting" to "starting", "changing" to "replaced", "announced" to "replaced", "replaced" to "replaced"),
         TunnelEvent.CoreStarted(5, 8, isOnline = true) to row("-", "starting" to "running", "changing" to "running", "announced" to "running", "replaced" to "running"),
         TunnelEvent.CoreStarted(5, 8, isOnline = false) to row("-", "starting" to "offline", "changing" to "offline", "announced" to "offline", "replaced" to "offline"),
@@ -75,6 +76,14 @@ class TunnelMachineTest {
 
     private fun row(others: String, vararg exceptions: Pair<String, String>): Map<String, String> =
         states.keys.associateWith { others } + exceptions
+
+    @Test
+    fun `a move in the running core gives the connection a new number and keeps what is known about the network`() {
+        val offline = ChangingServer(5, toBeta, from = connection.copy(isOnline = false))
+        assertEquals(TunnelStep(Running(5, session = 8, isOnline = false)), TunnelMachine.next(offline, TunnelEvent.ServerMoved(5, 8)))
+        assertNull("a newer wish came in", TunnelMachine.next(offline.copy(turn = 6), TunnelEvent.ServerMoved(5, 8)))
+        assertNull("the core has ended", TunnelMachine.next(offline.copy(from = null), TunnelEvent.ServerMoved(5, 8)))
+    }
 
     @Test
     fun `every event in every state`() {

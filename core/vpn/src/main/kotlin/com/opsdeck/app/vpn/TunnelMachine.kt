@@ -37,6 +37,7 @@ object TunnelMachine {
 
         is TunnelEvent.ServerAccepted -> starting(state, event.turn)?.let { TunnelStep(if (it is ChangingServer) it.copy(isAnnounced = true) else it) }
         is TunnelEvent.ServerRefused -> starting(state, event.turn)?.connection?.let { TunnelStep(it.copy(turn = event.turn), TunnelEffect.ResumeChecks) }
+        is TunnelEvent.ServerMoved -> starting(state, event.turn)?.connection?.let { TunnelStep(it.copy(turn = event.turn, session = event.session)) }
         is TunnelEvent.OldCoreEnded -> starting(state, event.turn)?.let { TunnelStep(if (it is ChangingServer) it.copy(from = null) else it) }
         is TunnelEvent.CoreStarted -> starting(state, event.turn)?.let { TunnelStep(Running(event.turn, event.session, event.isOnline)) }
         is TunnelEvent.StartFailed -> startFailed(state, event)

@@ -112,6 +112,9 @@ sealed interface TunnelEvent {
     /** The start of [turn] cannot use its server, and the connection before still runs. */
     data class ServerRefused(val turn: Long) : TunnelEvent
 
+    /** The running core sends the main traffic to the server of [turn] now, so no other connection is needed. */
+    data class ServerMoved(val turn: Long, val session: Long) : TunnelEvent
+
     /** The new connection is ready, so the core of the one before was ended. */
     data class OldCoreEnded(val turn: Long) : TunnelEvent
 
