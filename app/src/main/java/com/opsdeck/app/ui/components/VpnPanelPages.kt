@@ -43,7 +43,6 @@ import com.opsdeck.app.ui.vpn.VpnSetupState
 import com.opsdeck.app.ui.vpn.rememberVpnSetup
 import com.opsdeck.app.ui.vpn.routeTroubleText
 import com.opsdeck.app.ui.vpn.runLatencyTest
-import com.opsdeck.app.ui.vpn.titleRes
 import com.opsdeck.app.ui.vpn.vpnAdBlockPageItems
 import com.opsdeck.app.ui.vpn.vpnAppsPageItems
 import com.opsdeck.app.ui.vpn.vpnBrokenSitePageItems
