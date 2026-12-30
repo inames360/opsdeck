@@ -207,17 +207,10 @@ object AiGatewayProbeEngine {
         }
         // Fallback: if LiteLLM is bound to 127.0.0.1 on its host, probe via SSH curl
         if (node != null) {
-            val startNs = System.nanoTime()
-            val sshOut = SshEngine.executeCommand(
-                node = node,
-                command = "curl -fsS --max-time 3 http://127.0.0.1:$liteLlmPort/v1/models 2>/dev/null || curl -fsS --max-time 3 http://localhost:$liteLlmPort/health/liveliness 2>/dev/null",
-                timeoutMs = 4500L,
-                context = context
-            )
-            if (!sshOut.startsWith("ERROR:") && sshOut.isNotBlank()) {
-                val elapsedMs = ((System.nanoTime() - startNs) / 1_000_000.0).roundToLong()
-                val modelIds = parseOpenAiModelIdsJson(sshOut)
-                return@withContext GatewayProbeResult(true, elapsedMs, modelIds, defaultHost)
+            val command = "curl -fsS --max-time 3 http://127.0.0.1:$liteLlmPort/v1/models 2>/dev/null || " +
+                "curl -fsS --max-time 3 http://localhost:$liteLlmPort/health/liveliness 2>/dev/null"
+            askOverSsh(node, command, context)?.let { (output, elapsedMs) ->
+                return@withContext GatewayProbeResult(true, elapsedMs, parseOpenAiModelIdsJson(output), defaultHost)
             }
         }
         GatewayProbeResult(false, -1L, emptyList(), defaultHost)
@@ -237,20 +230,25 @@ object AiGatewayProbeEngine {
         }
         // Fallback: if Ollama is bound to 127.0.0.1 on its host, probe via SSH curl
         if (node != null) {
-            val startNs = System.nanoTime()
-            val sshOut = SshEngine.executeCommand(
-                node = node,
-                command = "curl -fsS --max-time 3 http://127.0.0.1:$ollamaPort/api/tags 2>/dev/null",
-                timeoutMs = 4500L,
-                context = context
-            )
-            if (!sshOut.startsWith("ERROR:") && sshOut.isNotBlank()) {
-                val elapsedMs = ((System.nanoTime() - startNs) / 1_000_000.0).roundToLong()
-                val modelNames = parseOllamaModelNamesJson(sshOut)
-                return@withContext GatewayProbeResult(true, elapsedMs, modelNames, defaultHost)
+            val command = "curl -fsS --max-time 3 http://127.0.0.1:$ollamaPort/api/tags 2>/dev/null"
+            askOverSsh(node, command, context)?.let { (output, elapsedMs) ->
+                return@withContext GatewayProbeResult(true, elapsedMs, parseOllamaModelNamesJson(output), defaultHost)
             }
         }
         GatewayProbeResult(false, -1L, emptyList(), defaultHost)
+    }
+
+    /**
+     * The output of [command] on [node] and how long it took, or null when it failed. The login comes first and does not
+     * count: a new SSH login alone can take longer than a second, and the gateway was then reported as slow.
+     */
+    private suspend fun askOverSsh(node: FleetNode, command: String, context: Context?): Pair<String, Long>? {
+        val login = SshEngine.executeCommand(node = node, command = "echo ok", timeoutMs = 4500L, context = context)
+        if (login.startsWith("ERROR:")) return null
+        val startNs = System.nanoTime()
+        val output = SshEngine.executeCommand(node = node, command = command, timeoutMs = 4500L, context = context)
+        if (output.startsWith("ERROR:") || output.isBlank()) return null
+        return output to ((System.nanoTime() - startNs) / 1_000_000.0).roundToLong()
     }
 
     /**
@@ -260,9 +258,9 @@ object AiGatewayProbeEngine {
     internal fun isPrivateOrTailscaleHost(host: String): Boolean {
         val clean = host.trim().lowercase().removePrefix("[").removeSuffix("]")
         if (clean.isEmpty()) return false
-        if (clean == "localhost" || clean == "::1" || clean.startsWith("fc") || clean.startsWith("fd") || clean.startsWith("fe80:")) {
-            return true
-        }
+        if (clean == "localhost" || clean == "::1") return true
+        // Only an IPv6 address has a colon: a name such as fd.example.com is public
+        if (':' in clean) return clean.startsWith("fc") || clean.startsWith("fd") || clean.startsWith("fe80:")
         val parts = clean.split(".")
         if (parts.size != 4) return false
         val octets = parts.map { it.toIntOrNull() ?: return false }
@@ -286,12 +284,7 @@ object AiGatewayProbeEngine {
         val startTime = System.nanoTime()
         withTimeoutOrNull(3500L) {
             try {
-                val resp = HttpTransport.executeSuspend(
-                    method = "GET",
-                    url = "http://$hostIp:$liteLlmPort/v1/models",
-                    connectTimeoutMs = 2500,
-                    readTimeoutMs = 2500
-                )
+                val resp = PrivateHttpProbe.get(hostIp, liteLlmPort, "/v1/models", timeoutMs = 2500)
                 val elapsedMs = ((System.nanoTime() - startTime) / 1_000_000.0).roundToLong()
                 if (resp.code in 200..399) {
                     Triple(true, elapsedMs, parseOpenAiModelIdsJson(resp.body))
@@ -319,12 +312,7 @@ object AiGatewayProbeEngine {
         val startTime = System.nanoTime()
         withTimeoutOrNull(3500L) {
             try {
-                val resp = HttpTransport.executeSuspend(
-                    method = "GET",
-                    url = "http://$hostIp:$ollamaPort/api/tags",
-                    connectTimeoutMs = 2500,
-                    readTimeoutMs = 2500
-                )
+                val resp = PrivateHttpProbe.get(hostIp, ollamaPort, "/api/tags", timeoutMs = 2500)
                 val elapsedMs = ((System.nanoTime() - startTime) / 1_000_000.0).roundToLong()
                 if (resp.code in 200..399) {
                     Triple(true, elapsedMs, parseOllamaModelNamesJson(resp.body))

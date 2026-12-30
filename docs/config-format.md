@@ -1,4 +1,4 @@
-# `opsdeck-config` — OpsDeck configuration file format (`1.1.0-rc.12`)
+# `opsdeck-config` — OpsDeck configuration file format (`1.1.0-rc.13`)
 
 OpsDeck exports and imports its whole configuration as one JSON document. The same format is used for an
 optional seed bundled by a private build (the public build bundles none and starts empty). Machine-readable schema:
@@ -16,7 +16,7 @@ optional seed bundled by a private build (the public build bundles none and star
   "format": "opsdeck-config",
   "schemaVersion": 2,
   "minReaderVersion": 1,
-  "appVersion": "1.1.0-rc.12",
+  "appVersion": "1.1.0-rc.13",
   "exportedAt": "2026-12-01T15:04:05Z",
   "sections": { "fleet.nodes": { "version": 1, "data": { "items": [] } } },
   "extensions": {},
@@ -145,7 +145,8 @@ Envelope and per-section migrations (`ConfigMigrations` + `SectionMigrations`) r
 
 1. **Validate** — size/depth limits, strict JSON, envelope fields, section shapes, checksum, secrets/AAD shape.
 2. **Dry-run preview** — per-section diff: added / changed / removed / unchanged items, field-level change summaries,
-   applied migrations, and compatibility warnings, with quick presets (*Merge All*, *Replace All*, *Skip Unchanged*).
+   applied migrations, compatibility warnings, and every new or changed startup command with its server, with quick
+   presets (*Merge All*, *Replace All*, *Skip Unchanged*).
 3. **Mode per section** — *Merge* (add + update, keep items not in the file), *Replace* (section becomes
    exactly the file's content), *Skip*. Selective import = choosing a subset of sections.
    - A blank text field in the file does not clear a filled-in one in *Merge*, and a missing or blank credential never

@@ -118,6 +118,7 @@ class AuditRemediationTest {
         assertTrue(AiGatewayProbeEngine.isPrivateOrTailscaleHost("127.0.0.1"))
         assertTrue(AiGatewayProbeEngine.isPrivateOrTailscaleHost("localhost"))
         assertTrue(AiGatewayProbeEngine.isPrivateOrTailscaleHost("::1"))
+        assertTrue(AiGatewayProbeEngine.isPrivateOrTailscaleHost("[fd00::1]"))
 
         // Blocked public hosts
         assertFalse(AiGatewayProbeEngine.isPrivateOrTailscaleHost("1.1.1.1"))
@@ -126,6 +127,8 @@ class AuditRemediationTest {
         assertFalse(AiGatewayProbeEngine.isPrivateOrTailscaleHost("100.128.0.1"))
         assertFalse(AiGatewayProbeEngine.isPrivateOrTailscaleHost("172.32.0.1"))
         assertFalse(AiGatewayProbeEngine.isPrivateOrTailscaleHost("ai.example.com"))
+        assertFalse(AiGatewayProbeEngine.isPrivateOrTailscaleHost("fd.example.com"))
+        assertFalse(AiGatewayProbeEngine.isPrivateOrTailscaleHost("2001:db8::1"))
         assertFalse(AiGatewayProbeEngine.isPrivateOrTailscaleHost(""))
     }
 

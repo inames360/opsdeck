@@ -3,6 +3,7 @@ package com.opsdeck.app.config
 import com.google.gson.JsonArray
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
+import com.opsdeck.app.domain.HostStartupCommandPolicy
 import com.opsdeck.app.model.LockScope
 import com.opsdeck.app.vpn.VpnSubscriptionImporter
 
@@ -183,9 +184,46 @@ internal object ConfigImportPlanner {
                 else listOf("Hides the server tools and stops the checks and alerts of your servers")
             ConfigSection.SSH_KNOWN_HOSTS ->
                 if (turnsOff("strictHostKeyChecking")) listOf("Turns off strict SSH host key checking") else emptyList()
+            ConfigSection.SSH_STARTUP_COMMANDS -> startupCommandWarnings(current, final)
             else -> emptyList()
         }
     }
+
+    /** A startup command runs without a question when the terminal of its server opens, so each new one is shown. */
+    private fun startupCommandWarnings(current: JsonElement, final: JsonElement): List<String> {
+        val before = startupCommands(current)
+        val new = startupCommands(final).filter { (host, command) -> before[host] != command }
+        val shown = new.entries.take(MAX_SHOWN_COMMANDS).map { (host, command) ->
+            "Runs on ${visible(host)} each time its terminal opens: ${visible(command)}"
+        }
+        val hidden = new.size - shown.size
+        return if (hidden > 0) shown + "Adds or changes $hidden more startup commands" else shown
+    }
+
+    /** The commands as the import saves them, by server. */
+    private fun startupCommands(data: JsonElement): Map<String, String> =
+        data.asJsonObject.obj("commands").entrySet().mapNotNull { (host, value) ->
+            val name = host.trim().lowercase()
+            val command = HostStartupCommandPolicy.sanitizeCommand(value.asStringOrNull())
+            if (name.isEmpty() || command.isEmpty() || command == HostStartupCommandPolicy.DISABLED_SENTINEL) null else name to command
+        }.toMap()
+
+    /** Text from a file as the user has to see it: no gaps that push the end away, no characters that hide or turn text. */
+    private fun visible(text: String): String {
+        val plain = text.replace(WHITESPACE, " ").map { ch ->
+            if (ch.category in HIDING_CATEGORIES) "\\u%04x".format(java.util.Locale.US, ch.code) else ch.toString()
+        }.joinToString("")
+        val rest = plain.length - MAX_SHOWN_CHARS
+        return if (rest > 0) "${plain.take(MAX_SHOWN_CHARS)}… ($rest more characters)" else plain
+    }
+
+    private const val MAX_SHOWN_COMMANDS = 10
+    private const val MAX_SHOWN_CHARS = 300
+    private val WHITESPACE = Regex("\\s+")
+    private val HIDING_CATEGORIES = setOf(
+        CharCategory.CONTROL, CharCategory.FORMAT, CharCategory.LINE_SEPARATOR, CharCategory.PARAGRAPH_SEPARATOR,
+        CharCategory.SURROGATE
+    )
 
     private val VPN_LABELS = mapOf(
         "adBlockEnabled" to "AdBlock",

@@ -5,6 +5,13 @@ All notable changes to OpsDeck are documented here. Versions follow `MAJOR.MINOR
 stage*100 + N` (stage 0 = pre, 1 = rc, 2 = final). Pre-releases up to 1.0.0-pre.99 used
 `major*1_000_000 + minor*10_000 + patch*100 + N`, which had no room after pre.99.
 
+## 1.1.0-rc.13 (versionCode 10100113) — 2026-12-30 — RELEASE CANDIDATE
+Fixes a false alert about AI gateways and shows more before an import. Saved settings and configuration files stay as they are. Checked in tests and on an emulator, not on a physical device.
+- AI gateway: LiteLLM and Ollama in the home network or on Tailscale are asked directly again. Android refused this check in the public build, so a gateway that could not be asked over SSH either was reported as down.
+- AI gateway: when a gateway is asked over SSH, the time of the login no longer counts. A slow login could report a fast gateway as degraded.
+- AI gateway: a server name that only starts like a private IPv6 address, such as `fd.example.com`, is no longer asked over plain HTTP.
+- Import: the preview shows every new or changed startup command and the server it runs on. Such a command runs without a question when the terminal of the server opens.
+
 ## 1.1.0-rc.12 (versionCode 10100112) — 2026-12-29 — RELEASE CANDIDATE
 Verification and audit fixes for 1.1.0-rc.11. Checked with Xray-core 26.12.22 (matching `libv2ray.aar` v26.12.22) and CI tests, not on a physical phone.
 - App presets (correction to 1.1.0-rc.11): five Hong Kong package names added in 1.1.0-rc.11 (`com.hsbc.payme`, `com.lalamove.hkg`, `com.lalamove.driver.hkg`, `com.gogox.consumer`, `com.gogox.driver`) were wrong and return 404 on Google Play; removed them. The real Google Play packages (`hk.com.hsbc.paymefromhsbc`, `hk.easyvan.app.client`, `hk.gogovan.GoGoVanClient2`, `hk.gogovan.GoGoDriver`) were already matched by the `hk.` prefix. Also removed `lalamove.com` from Hong Kong sites because it serves multiple countries, and added `com.sankuai.sailor.courier` (Keeta Rider) to Hong Kong and 15 verified mainland China apps (`com.chinamworld.main`, `com.chinamworld.bocmbci`, `com.android.bankabc`, `com.bankcomm.Bankcomm`, `com.pingan.paces.ccms`, `com.yitong.mbank.psbc`, `com.Qunar`, `com.taobao.trip`, `com.wudaokou.hippo`, `com.douban.frodo`, `com.baidu.tieba`, `com.umetrip.android.msky.app`, `com.csair.mbp`, `com.rytong.ceair`, `cn.caocaokeji.user`) to direct China routing.

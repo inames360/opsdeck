@@ -2,6 +2,7 @@ package com.opsdeck.app.config
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.opsdeck.app.domain.HostStartupCommandPolicy
 import com.opsdeck.app.model.AppContainer
 import com.opsdeck.app.model.CloudReIpSettings
 import com.opsdeck.app.model.OciRegionAccount
@@ -45,6 +46,7 @@ class ConfigRoundTripBetweenPhonesTest {
         prefs.sshPassword = ""
         prefs.cloudflareZoneId = ""
         prefs.isLockEnabled = false
+        prefs.hostStartupCommandsJson = ""
     }
 
     private fun export(withSecrets: Boolean = true): String = ConfigExporter.export(
@@ -166,6 +168,48 @@ class ConfigRoundTripBetweenPhonesTest {
         assertEquals(setOf("LAN sharing", "blocked sites"), vpn.changedFields.toSet())
         assertEquals(1, vpn.warnings.size)
         assertEquals(1, preview.getValue(ConfigSection.SECURITY).warnings.size)
+    }
+
+    private fun startupWarnings(file: String, mode: ImportMode = ImportMode.MERGE): List<String> =
+        ConfigImporter.preview(context, plan(file), mapOf(ConfigSection.SSH_STARTUP_COMMANDS to mode))
+            .sections.first { it.section == ConfigSection.SSH_STARTUP_COMMANDS }.warnings
+
+    private fun saveStartupCommands(vararg commands: Pair<String, String>) {
+        prefs.hostStartupCommandsJson = HostStartupCommandPolicy.encode(mapOf(*commands))
+    }
+
+    @Test
+    fun `the preview shows each new or changed startup command`() {
+        saveStartupCommands("alpha" to "htop", "beta" to "tmux new -A -s main", "gamma" to "uptime")
+        val file = export()
+        assertTrue("nothing changes on the same phone", startupWarnings(file).isEmpty())
+        saveStartupCommands("alpha" to "htop", "beta" to "ls")
+        val expected = listOf(
+            "Runs on beta each time its terminal opens: tmux new -A -s main",
+            "Runs on gamma each time its terminal opens: uptime"
+        )
+        listOf(ImportMode.MERGE, ImportMode.REPLACE).forEach { mode -> assertEquals(mode.name, expected, startupWarnings(file, mode).sorted()) }
+        assertTrue("a skipped section changes nothing", startupWarnings(file, ImportMode.SKIP).isEmpty())
+    }
+
+    @Test
+    fun `a startup command cannot hide its end in the preview`() {
+        saveStartupCommands("alpha" to "htop" + " ".repeat(400) + "; reboot \u202Etxt", "beta" to "echo " + "a".repeat(400))
+        val file = export()
+        saveStartupCommands()
+        val warnings = startupWarnings(file).sorted()
+        assertEquals("Runs on alpha each time its terminal opens: htop ; reboot \\u202etxt", warnings[0])
+        assertTrue(warnings[1], warnings[1].endsWith("… (105 more characters)"))
+    }
+
+    @Test
+    fun `many startup commands end in a count`() {
+        saveStartupCommands(*Array(13) { "host$it" to "uptime" })
+        val file = export()
+        saveStartupCommands()
+        val warnings = startupWarnings(file)
+        assertEquals(11, warnings.size)
+        assertEquals("Adds or changes 3 more startup commands", warnings.last())
     }
 
     @Test
