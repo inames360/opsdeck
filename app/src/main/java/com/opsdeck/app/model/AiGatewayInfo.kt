@@ -60,7 +60,9 @@ data class SslCertificateInfo(
     val isReachable: Boolean = true,
     val errorMessage: String? = null,
     val isTrustedChain: Boolean = true,
-    val trustWarning: String? = null
+    val trustWarning: String? = null,
+    /** The check failed, the name is only that of a node, and no trusted certificate was ever seen there: no website, no alert. */
+    val maybeNoWebsite: Boolean = false
 ) {
     val status: HealthStatus
         get() = when {

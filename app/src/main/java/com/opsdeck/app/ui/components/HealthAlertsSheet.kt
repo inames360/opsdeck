@@ -36,6 +36,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -92,8 +94,16 @@ internal fun TriageAction.plainLabel(): String = when (label) {
     else -> label
 }
 
-/** Quick fixes that interrupt service get a confirmation step before running. */
-private val disruptiveQuickFixes = setOf("Reboot Node", "Sync UFW")
+/** Quick fixes that interrupt service or change something elsewhere get a confirmation step before running. */
+private val disruptiveQuickFixes = setOf("Reboot Node", "Sync UFW", "Sync DNS")
+
+/** Kept by the screen: a quick fix goes on when the sheet is closed, and a sheet that is opened again still shows it. */
+@Stable
+class QuickFixState {
+    var runningIncidentId by mutableStateOf<String?>(null)
+    var output by mutableStateOf<String?>(null)
+    internal var isSheetOpen = false
+}
 
 @Composable
 fun HealthAlertsSheet(
@@ -110,12 +120,23 @@ fun HealthAlertsSheet(
     onExecuteQuickFix: (suspend (FleetAlert) -> String)? = null,
     incidents: List<TriageIncident>? = null,
     // Long-lived scope from the caller so quick fixes survive the sheet closing
-    actionScope: CoroutineScope? = null
+    actionScope: CoroutineScope? = null,
+    quickFixState: QuickFixState? = null,
+    /** Gets the result of a quick fix that ends while no alerts are shown. */
+    onResultWhenClosed: (String) -> Unit = {}
 ) {
     val sheetScope = rememberCoroutineScope()
     val scope = actionScope ?: sheetScope
-    var runningIncidentId by remember { mutableStateOf<String?>(null) }
-    var lastActionOutput by remember { mutableStateOf<String?>(null) }
+    val fixState = quickFixState ?: remember { QuickFixState() }
+    DisposableEffect(fixState) {
+        fixState.isSheetOpen = true
+        onDispose {
+            fixState.isSheetOpen = false
+            fixState.output = null
+        }
+    }
+    val runningIncidentId = fixState.runningIncidentId
+    val lastActionOutput = fixState.output
     var pendingConfirmation by remember { mutableStateOf<Pair<FleetAlert, String?>?>(null) }
 
     val rankedIncidents = remember(incidents, alerts) {
@@ -141,22 +162,29 @@ fun HealthAlertsSheet(
     }
 
     fun runQuickFix(alert: FleetAlert, incidentId: String = alert.id) {
-        if (runningIncidentId != null) return
+        if (fixState.runningIncidentId != null) return
         val fix = onExecuteQuickFix
         if (fix == null) {
             onDismissAlert(incidentId)
             return
         }
+        fixState.runningIncidentId = incidentId
         scope.launch {
-            runningIncidentId = incidentId
             try {
-                lastActionOutput = fix(alert)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                lastActionOutput = "${alert.quickFixAction} failed on ${alert.hostname}: ${e.localizedMessage ?: e.javaClass.simpleName}"
+                val result = try {
+                    fix(alert)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    "${alert.quickFixAction} failed on ${alert.hostname}: ${e.localizedMessage ?: e.javaClass.simpleName}"
+                }
+                if (fixState.isSheetOpen) {
+                    fixState.output = result
+                } else {
+                    onResultWhenClosed(result)
+                }
             } finally {
-                runningIncidentId = null
+                fixState.runningIncidentId = null
             }
         }
     }
@@ -246,7 +274,7 @@ fun HealthAlertsSheet(
                             color = DarkAppPalette.textSecondary,
                             modifier = Modifier.weight(1f)
                         )
-                        IconButton(onClick = { lastActionOutput = null }) {
+                        IconButton(onClick = { fixState.output = null }) {
                             Icon(imageVector = Icons.Default.Clear, contentDescription = "Close result", tint = DarkAppPalette.textSecondary)
                         }
                     }
@@ -311,15 +339,20 @@ fun HealthAlertsSheet(
 
     pendingConfirmation?.let { (alert, incidentId) ->
         val isFirewall = alert.quickFixAction == "Sync UFW"
+        val isDns = alert.quickFixAction == "Sync DNS"
         ConfirmActionDialog(
-            title = if (isFirewall) "Reload firewall on ${alert.hostname}?" else "Reboot ${alert.hostname}?",
-            message = if (isFirewall) {
-                "If a saved ufw rule blocks SSH, you can lose access to ${alert.hostname}."
-            } else {
-                "All SSH and proxy sessions on ${alert.hostname} disconnect until it comes back online."
+            title = when {
+                isDns -> "Correct the DNS record of ${alert.hostname}?"
+                isFirewall -> "Reload firewall on ${alert.hostname}?"
+                else -> "Reboot ${alert.hostname}?"
             },
-            confirmLabel = if (isFirewall) "Reload" else "Reboot",
-            icon = if (isFirewall) Icons.Default.Warning else Icons.Default.RestartAlt,
+            message = when {
+                isDns -> "The record at Cloudflare is set to the public IP of ${alert.hostname}. Without a Cloudflare token in Settings it is only checked."
+                isFirewall -> "If a saved ufw rule blocks SSH, you can lose access to ${alert.hostname}."
+                else -> "All SSH and proxy sessions on ${alert.hostname} disconnect until it comes back online."
+            },
+            confirmLabel = if (isDns) "Correct" else if (isFirewall) "Reload" else "Reboot",
+            icon = if (isDns) Icons.Default.Dns else if (isFirewall) Icons.Default.Warning else Icons.Default.RestartAlt,
             onConfirm = { runQuickFix(alert, incidentId ?: alert.id) },
             onDismiss = { pendingConfirmation = null }
         )

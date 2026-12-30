@@ -179,9 +179,10 @@ object FleetMetricsHistory {
 
     /**
      * Groups samples by probe round directly from the in-memory ring buffers without allocating
-     * intermediate per-node list copies; rounds where only a single node was refreshed are skipped.
+     * intermediate per-node list copies; rounds where only a single node was refreshed are skipped, unless the
+     * fleet has only that one ([nodeCount]).
      */
-    fun fleetSeries(context: Context, maxPoints: Int = 60): List<FleetPoint> = synchronized(lock) {
+    fun fleetSeries(context: Context, nodeCount: Int, maxPoints: Int = 60): List<FleetPoint> = synchronized(lock) {
         val rounds = HashMap<Long, ArrayList<MetricSample>>()
         loadLocked(context).values.forEach { queue ->
             queue.forEach { sample ->
@@ -189,7 +190,7 @@ object FleetMetricsHistory {
             }
         }
         rounds.entries
-            .filter { it.value.size > 1 }
+            .filter { it.value.size > 1 || nodeCount == 1 }
             .sortedBy { it.key }
             .takeLast(maxPoints)
             .map { (timestamp, samples) ->

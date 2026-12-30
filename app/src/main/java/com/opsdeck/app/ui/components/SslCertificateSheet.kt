@@ -48,7 +48,10 @@ fun SslCertificateSheet(
     sslCerts: List<SslCertificateInfo>,
     isRefreshing: Boolean = false,
     onRefresh: () -> Unit = {},
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    /** False when no node has a DNS name, so there is nothing to check. */
+    hasDomains: Boolean = true,
+    isCheckedInBackground: Boolean = false
 ) {
     // Most urgent first: unreachable, then untrusted, then soonest expiry
     val sorted = remember(sslCerts) { sslCerts.sortedWith(compareBy({ it.isReachable }, { it.isTrustedChain }, { it.remainingDays })) }
@@ -61,12 +64,14 @@ fun SslCertificateSheet(
     AppBottomSheet(onDismiss = onDismiss) {
         SheetHeader(
             title = "Certificates",
-            subtitle = "${sslCerts.size} domains · re-checked every 2 hours",
+            // The worker runs every 6 hours. While the VPN saves battery and the screen is off it waits up to a day
+            subtitle = "${sslCerts.size} domains · " +
+                if (isCheckedInBackground) "background check every 6 to 24 hours" else "checked only when you refresh",
             icon = Icons.Default.Lock,
             iconTint = StatusLevel.worstOf(sslCerts.map { it.level() }).color(),
             onClose = onDismiss,
             actions = {
-                IconButton(onClick = onRefresh, enabled = !isRefreshing) {
+                IconButton(onClick = onRefresh, enabled = !isRefreshing && (hasDomains || sslCerts.isNotEmpty())) {
                     if (isRefreshing) {
                         CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
                     } else {
@@ -76,7 +81,13 @@ fun SslCertificateSheet(
             }
         )
 
-        if (sslCerts.isEmpty()) {
+        if (sslCerts.isEmpty() && !hasDomains) {
+            EmptyState(
+                icon = Icons.Default.Lock,
+                title = "No domain to check",
+                message = "Add a DNS name to a node to check its certificate."
+            )
+        } else if (sslCerts.isEmpty()) {
             EmptyState(
                 icon = Icons.Default.Lock,
                 title = if (isRefreshing) "Checking certificates…" else "No certificates checked yet",

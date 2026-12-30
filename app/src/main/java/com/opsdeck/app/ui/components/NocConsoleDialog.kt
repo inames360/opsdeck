@@ -152,8 +152,8 @@ fun NocConsoleDialog(
 
     val dnsMatched = remember(nodes) { nodes.count { it.cloudflareDns.isVerifiedMatch } }
     val dnsTracked = remember(nodes) { nodes.count { it.cloudflareDns.record.isNotBlank() } }
-    val minSslDays = remember(sslCerts) { sslCerts.filter { it.isReachable }.minOfOrNull { it.remainingDays } }
-    val unreachableSsl = remember(sslCerts) { sslCerts.count { !it.isReachable } }
+    val minSslDays = remember(sslCerts) { sslCerts.filter { it.isReachable && !it.maybeNoWebsite }.minOfOrNull { it.remainingDays } }
+    val unreachableSsl = remember(sslCerts) { sslCerts.count { !it.isReachable && !it.maybeNoWebsite } }
 
     Dialog(
         onDismissRequest = onDismiss,

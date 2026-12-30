@@ -19,6 +19,7 @@ import com.opsdeck.app.MainActivity
 import com.opsdeck.app.model.AiGatewayProbeEngine
 import com.opsdeck.app.model.FleetDataRepository
 import com.opsdeck.app.model.HealthStatus
+import com.opsdeck.app.model.IncidentTriageEngine
 import com.opsdeck.app.model.SafeLog
 import com.opsdeck.app.model.SshEngine
 import kotlinx.coroutines.CancellationException
@@ -60,11 +61,7 @@ class AiHealthAndSslWorker(
             val gateway = com.opsdeck.app.config.AppCatalog.current.aiGateway
             val aiConfigured = gateway.liteLlm.hostname.isNotBlank() || gateway.liteLlm.fallbackHosts.isNotEmpty() ||
                 gateway.ollama.hostname.isNotBlank() || gateway.ollama.fallbackHosts.isNotEmpty()
-            val hasCustomSslDomains = nodes.any { n ->
-                (n.cloudflareDns.record.isNotBlank() && n.cloudflareDns.record.contains(".") && !n.cloudflareDns.record.all { c -> c.isDigit() || c == '.' }) ||
-                    (n.publicIp.isNotBlank() && n.publicIp.any { c -> c.isLetter() } && n.publicIp.contains("."))
-            } || gateway.sslTargetDomains.isNotEmpty()
-            if (!aiConfigured && !hasCustomSslDomains) {
+            if (!aiConfigured && !AiGatewayProbeEngine.hasDomainsToCheck(nodes)) {
                 return@withContext Result.success()
             }
 
@@ -99,35 +96,45 @@ class AiHealthAndSslWorker(
                 dedupPrefs.edit { remove("last_ai_alert_sig") }
             }
 
-            val customDomains = nodes.mapNotNull { n ->
-                n.cloudflareDns.record.takeIf { it.isNotBlank() && it.contains(".") && !it.all { c -> c.isDigit() || c == '.' } }
-                    ?: n.publicIp.takeIf { it.isNotBlank() && it.any { c -> c.isLetter() } && it.contains(".") }
-            }.distinct()
-            val sslCerts = AiGatewayProbeEngine.fetchSslCertificates(customDomains)
+            val sslCerts = AiGatewayProbeEngine.fetchSslCertificates(
+                customDomains = AiGatewayProbeEngine.nodeDomains(nodes),
+                known = FleetDataRepository.getSslCertificatesCache(context)
+            )
             FleetDataRepository.saveSslCertificatesCache(context, sslCerts)
 
-            val alertCerts = sslCerts.filter { !it.isReachable || !it.isTrustedChain || it.remainingDays < 14 }
+            val snoozedUntil = IncidentTriageEngine.parseSnoozedJson(prefs.dismissedAlertsJson)
+            val alertCerts = sslCerts.filter {
+                (!it.isReachable || !it.isTrustedChain || it.remainingDays < 14) &&
+                    !it.maybeNoWebsite && !IncidentTriageEngine.isHiddenByUser(it, snoozedUntil, System.currentTimeMillis())
+            }
             if (alertCerts.isNotEmpty()) {
-                val domainsList = alertCerts.joinToString(", ") {
+                val certAlerts = alertCerts.map {
                     when {
                         !it.isReachable -> "${it.domain} (unreachable)"
                         !it.isTrustedChain -> "${it.domain} (untrusted TLS)"
                         else -> "${it.domain} (${it.remainingDays}d)"
                     }
                 }
-                val prevSslSig = dedupPrefs.getString("last_ssl_alert_sig", null)
-                if (prefs.backgroundNotificationsEnabled && domainsList != prevSslSig) {
+                val domainsList = certAlerts.joinToString(", ")
+                val toldBefore = dedupPrefs.getString("last_ssl_alert_sig", null).orEmpty().split(", ")
+                // One less is no news: the others were told before
+                if (toldBefore.containsAll(certAlerts)) {
+                    dedupPrefs.edit { putString("last_ssl_alert_sig", domainsList) }
+                } else if (prefs.backgroundNotificationsEnabled) {
                     val posted = postNotification(
                         context = context,
                         title = "WARNING: SSL Certificate Issue",
                         message = "SSL Certificate alerts (<14d expiry, untrusted chain, or unreachable): $domainsList",
-                        notificationId = 8802
+                        notificationId = SSL_NOTIFICATION_ID
                     )
                     if (posted) {
                         dedupPrefs.edit { putString("last_ssl_alert_sig", domainsList) }
                     }
                 }
             } else {
+                if (dedupPrefs.contains("last_ssl_alert_sig")) {
+                    (context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager)?.cancel(SSL_NOTIFICATION_ID)
+                }
                 dedupPrefs.edit { remove("last_ssl_alert_sig") }
             }
 
@@ -207,5 +214,6 @@ class AiHealthAndSslWorker(
 
     companion object {
         internal const val KEY_LAST_SUCCESS_MS = "last_ai_ssl_success_ms"
+        private const val SSL_NOTIFICATION_ID = 8802
     }
 }

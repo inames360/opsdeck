@@ -37,6 +37,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.opsdeck.app.model.AiGatewayProbeEngine
 import com.opsdeck.app.model.AiGatewayStatus
 import com.opsdeck.app.model.AppContainer
 import com.opsdeck.app.model.DockerContainer
@@ -144,15 +145,17 @@ fun ServicesScreen(
         }
     }
 
-    val expiring = remember(sslCerts) { sslCerts.count { it.isReachable && it.remainingDays < 14 } }
-    val expiringMonth = remember(sslCerts) { sslCerts.count { it.isReachable && it.remainingDays in 14..30 } }
-    val reachableCertsCount = remember(sslCerts) { sslCerts.count { it.isReachable } }
-    val untrusted = remember(sslCerts) { sslCerts.count { it.isReachable && !it.isTrustedChain } }
-    val certLevel = remember(sslCerts, expiring, untrusted) {
+    // The name of a node without a website is no problem. The certificate page still shows it
+    val websites = remember(sslCerts) { sslCerts.filterNot { it.maybeNoWebsite } }
+    val expiring = remember(websites) { websites.count { it.isReachable && it.remainingDays < 14 } }
+    val expiringMonth = remember(websites) { websites.count { it.isReachable && it.remainingDays in 14..30 } }
+    val reachableCertsCount = remember(websites) { websites.count { it.isReachable } }
+    val untrusted = remember(websites) { websites.count { it.isReachable && !it.isTrustedChain } }
+    val certLevel = remember(websites, expiring, untrusted) {
         when {
-            sslCerts.isEmpty() -> StatusLevel.UNKNOWN
+            websites.isEmpty() -> StatusLevel.UNKNOWN
             expiring > 0 || untrusted > 0 -> StatusLevel.CRITICAL
-            sslCerts.any { !it.isReachable || it.remainingDays <= 30 } -> StatusLevel.WARNING
+            websites.any { !it.isReachable || it.remainingDays <= 30 } -> StatusLevel.WARNING
             else -> StatusLevel.OK
         }
     }
@@ -198,12 +201,14 @@ fun ServicesScreen(
                     NavRow(
                         title = "Certificates",
                         hint = when {
+                            sslCerts.isEmpty() && !AiGatewayProbeEngine.hasDomainsToCheck(nodes) -> "No domain to check. Add a DNS name to a node."
                             sslCerts.isEmpty() -> "Not checked yet"
-                            untrusted > 0 -> "$untrusted of ${sslCerts.size} not trusted"
+                            websites.isEmpty() -> "No website found on your nodes"
+                            untrusted > 0 -> "$untrusted of ${websites.size} not trusted"
                             expiring > 0 -> "$expiring expire${if (expiring == 1) "s" else ""} within 14 days"
-                            reachableCertsCount < sslCerts.size -> "${sslCerts.size - reachableCertsCount} of ${sslCerts.size} could not be checked"
+                            reachableCertsCount < websites.size -> "${websites.size - reachableCertsCount} of ${websites.size} could not be checked"
                             expiringMonth > 0 -> "$expiringMonth expire${if (expiringMonth == 1) "s" else ""} within 30 days"
-                            else -> "All ${sslCerts.size} are valid"
+                            else -> "All ${websites.size} are valid"
                         },
                         icon = Icons.Default.Lock,
                         iconTint = if (certLevel == StatusLevel.UNKNOWN) AppColors.textSecondary else certLevel.color(),

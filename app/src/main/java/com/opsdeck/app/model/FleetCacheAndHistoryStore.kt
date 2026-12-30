@@ -171,7 +171,7 @@ internal object FleetCacheAndHistoryStore {
             context.getSharedPreferences("ssl_certs_cache", Context.MODE_PRIVATE)
                 .edit()
                 .putString("ssl_certs_json", json)
-                .putInt("ssl_certs_schema", 2)
+                .putInt("ssl_certs_schema", 3)
                 .apply()
             sslCachePersisted = true
         } catch (e: Exception) {
@@ -185,11 +185,13 @@ internal object FleetCacheAndHistoryStore {
         return try {
             val prefs = context.getSharedPreferences("ssl_certs_cache", Context.MODE_PRIVATE)
             val json = prefs.getString("ssl_certs_json", null) ?: return emptyList()
-            val hasTrustSchema = prefs.getInt("ssl_certs_schema", 1) >= 2
+            val schema = prefs.getInt("ssl_certs_schema", 1)
             gson.fromJson<List<SslCertificateInfo?>>(json, SSL_CERT_LIST_TYPE)
                 .orEmpty()
                 .mapNotNull { sanitizeSslCertInfo(it) }
-                .map { if (hasTrustSchema) it else it.copy(isTrustedChain = true, trustWarning = null) }
+                .map { if (schema >= 2) it else it.copy(isTrustedChain = true, trustWarning = null) }
+                // Older versions did not note whether there was ever a website under the name of a node
+                .let { if (schema >= 3) it else AiGatewayProbeEngine.markNamesWithoutWebsite(it, known = emptyList()) }
                 .also { cachedSslCerts = it }
         } catch (e: Exception) {
             SafeLog.d("FleetCacheAndHistoryStore", "getSslCertificatesCache: ${e.javaClass.simpleName}")

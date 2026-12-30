@@ -279,7 +279,7 @@ fun ConfigScreen(
                         NavRow(
                             title = "In the background",
                             hint = if (configState.periodicSyncEnabled) {
-                                "Every ${com.opsdeck.app.work.FleetSyncBatteryPolicy.effectiveIntervalMinutes(configState.periodicIntervalMin.toLong(), savesBattery)} min"
+                                com.opsdeck.app.ui.config.backgroundCheckText(configState.periodicIntervalMin, savesBattery)
                             } else "Off",
                             icon = Icons.Default.Sync,
                             onClick = { page = SettingsPage.BACKGROUND }

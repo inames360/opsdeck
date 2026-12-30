@@ -20,6 +20,7 @@ import com.opsdeck.app.ui.components.NocConsoleDialog
 import com.opsdeck.app.ui.components.NodeDetailSheet
 import com.opsdeck.app.ui.components.NodePickerSheet
 import com.opsdeck.app.ui.components.ProxyConfigDialog
+import com.opsdeck.app.ui.components.QuickFixState
 import com.opsdeck.app.ui.components.SftpExplorerSheet
 import com.opsdeck.app.ui.components.SslCertificateSheet
 import com.opsdeck.app.ui.components.StatusLevel
@@ -76,6 +77,8 @@ internal fun MainModalSheetsHost(
     snoozedIncidentCount: Int = 0,
     onUnmuteAllIncidents: () -> Unit = {},
     onExecuteAlertQuickFix: suspend (FleetAlert) -> String,
+    quickFixState: QuickFixState,
+    onQuickFixResultWhenClosed: (String) -> Unit,
     onDismissDiagnostics: () -> Unit,
     onRefreshSsl: () -> Unit,
     onDismissSsl: () -> Unit,
@@ -142,7 +145,9 @@ internal fun MainModalSheetsHost(
                 onDismissHealthAlerts()
             },
             onExecuteQuickFix = onExecuteAlertQuickFix,
-            actionScope = scope
+            actionScope = scope,
+            quickFixState = quickFixState,
+            onResultWhenClosed = onQuickFixResultWhenClosed
         )
     }
 
@@ -159,7 +164,9 @@ internal fun MainModalSheetsHost(
             sslCerts = sslCerts,
             isRefreshing = isRefreshingSsl,
             onRefresh = onRefreshSsl,
-            onDismiss = onDismissSsl
+            onDismiss = onDismissSsl,
+            hasDomains = com.opsdeck.app.model.AiGatewayProbeEngine.hasDomainsToCheck(nodeList),
+            isCheckedInBackground = remember { securityPrefs.periodicSyncEnabled }
         )
     }
 
