@@ -104,6 +104,15 @@ object XrayCoreBridge {
         false
     }
 
+    /** Whether this build brings the core, without loading it: that takes a moment and memory. For buttons and hints. */
+    fun isCoreBundled(): Boolean = coreAvailableOverride?.invoke() ?: try {
+        Class.forName("libv2ray.Libv2ray", false, XrayCoreBridge::class.java.classLoader)
+        true
+    } catch (e: ClassNotFoundException) {
+        SafeLog.d(TAG, "no core in this build: ${e.message}")
+        false
+    }
+
     fun coreVersion(): String = try {
         Libv2ray.checkVersionX().trim().ifEmpty { "Xray-core (libv2ray)" }
     } catch (t: Throwable) {

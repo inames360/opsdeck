@@ -12,6 +12,7 @@ import android.widget.RemoteViews
 import com.opsdeck.app.MainActivity
 import com.opsdeck.app.R
 import com.opsdeck.app.model.SafeLog
+import kotlin.concurrent.thread
 
 /**
  * Non-exported receiver handling Home Screen Widget 1-tap toggle broadcasts so external apps
@@ -56,7 +57,7 @@ class VpnStatusWidgetProvider : AppWidgetProvider() {
             val current = OpsDeckVpnService.state.value
             // Also between the tap and the first sign of life: a second tap then cancels
             val isActive = OpsDeckVpnService.isOnOrStarting
-            if (!isActive && !XrayCoreBridge.isCoreAvailable()) {
+            if (!isActive && !XrayCoreBridge.isCoreBundled()) {
                 SafeLog.w(TAG, "$sourceLabel tapped without libv2ray.aar; opening MainActivity")
                 val launch = Intent(appCtx, MainActivity::class.java).apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
@@ -140,6 +141,17 @@ class VpnStatusWidgetProvider : AppWidgetProvider() {
             )
         }
 
+        /** Once per process start. The name of the server comes from the encrypted settings, so not on the main thread. */
+        fun updateAfterProcessStart(context: Context) {
+            val ids = runCatching {
+                AppWidgetManager.getInstance(context).getAppWidgetIds(ComponentName(context, VpnStatusWidgetProvider::class.java))
+            }.getOrNull()
+            if (ids == null || ids.isEmpty()) return
+            thread(name = "vpn-widget", isDaemon = true) { requestWidgetUpdate(context) }
+        }
+
+        // One at a time, so that an older status never replaces a newer one
+        @Synchronized
         fun requestWidgetUpdate(
             context: Context,
             snapshotOverride: VpnRuntimeSnapshot? = null

@@ -269,7 +269,13 @@ data class VpnRuntimeSnapshot(
     val vpnOnlyFor: List<TrafficKind>? = null,
     /** All other traffic goes direct and nothing is set to use the main server, so [health] is about the phone's own connection. */
     val isMainServerIdle: Boolean = false
-)
+) {
+    /** The same status with all speeds and amounts at 0. */
+    fun withoutTraffic(): VpnRuntimeSnapshot = copy(
+        proxyRxBytesPerSec = 0L, proxyTxBytesPerSec = 0L, directRxBytesPerSec = 0L, directTxBytesPerSec = 0L,
+        proxyTotalRxBytes = 0L, proxyTotalTxBytes = 0L, directTotalRxBytes = 0L, directTotalTxBytes = 0L
+    )
+}
 
 /** [kind] leaves by [via] for now: a country, [TrafficRoute.DIRECT] or [TrafficRoute.MAIN_SERVER]. */
 @Immutable

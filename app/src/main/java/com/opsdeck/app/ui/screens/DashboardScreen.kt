@@ -110,11 +110,11 @@ fun DashboardScreen(
     val secPrefs = remember(context) { com.opsdeck.app.model.AppContainer.get(context).securityPreferences }
     var importBannerDismissed by remember {
         androidx.compose.runtime.mutableStateOf(
-            secPrefs.getConfigValue(com.opsdeck.app.config.ConfigDeviceBridge.KEY_IMPORT_BANNER_DISMISSED) == "true"
+            secPrefs.rawPrefs().contains(com.opsdeck.app.config.ConfigDeviceBridge.KEY_IMPORT_BANNER_DISMISSED)
         )
     }
     val hasUserImported = remember(state.nodes.size) {
-        secPrefs.getConfigValue(com.opsdeck.app.config.ConfigDeviceBridge.KEY_USER_IMPORT_DONE) == "true"
+        secPrefs.rawPrefs().contains(com.opsdeck.app.config.ConfigDeviceBridge.KEY_USER_IMPORT_DONE)
     }
     val showPublicImportBanner = shouldShowPublicImportOnboarding(
         isPrivateFlavor = com.opsdeck.app.BuildConfig.PRIVATE_DATA_FLAVOR,

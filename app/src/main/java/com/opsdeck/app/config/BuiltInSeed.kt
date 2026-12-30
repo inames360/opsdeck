@@ -110,7 +110,7 @@ object BuiltInSeed {
     fun isFreshInstall(context: Context): Boolean {
         val prefs = AppContainer.get(context).securityPreferences
         val raw = prefs.rawPrefs()
-        return prefs.getConfigValue(ConfigDeviceBridge.KEY_SEED_VERSION) == null &&
+        return !raw.contains(ConfigDeviceBridge.KEY_SEED_VERSION) &&
             USER_DATA_KEYS.none { raw.contains(it) || prefs.nonSecretStore.contains(it) }
     }
 
@@ -119,7 +119,7 @@ object BuiltInSeed {
     fun ensureApplied(context: Context): Outcome {
         val appCtx = context.applicationContext ?: context
         val prefs = AppContainer.get(appCtx).securityPreferences
-        if (prefs.getConfigValue(ConfigDeviceBridge.KEY_SEED_VERSION) != null) return Outcome.AlreadySeeded
+        if (prefs.rawPrefs().contains(ConfigDeviceBridge.KEY_SEED_VERSION)) return Outcome.AlreadySeeded
         val raw0 = prefs.rawPrefs()
         if (USER_DATA_KEYS.any { raw0.contains(it) || prefs.nonSecretStore.contains(it) }) {
             // Never overwrite an existing installation with seed data

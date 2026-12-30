@@ -20,11 +20,19 @@ object IncidentTriageEngine {
     const val DEFAULT_SNOOZE_DURATION_MS = 4 * ONE_HOUR_MS
     private val INTEGER_NUMBER_REGEX = Regex("""(\d+)""")
 
-    private val REGION_ORDER: Map<String, Int>
-        get() = com.opsdeck.app.config.AppCatalog.current.regionRules.triageOrder.mapIndexed { i, code -> code.uppercase() to i }.toMap()
+    /** Made once per catalog: ranking asks for them for each alert and in each comparison. */
+    private class Regions(val of: com.opsdeck.app.config.AppCatalogData) {
+        val order: Map<String, Int> = of.regionRules.triageOrder.mapIndexed { i, code -> code.uppercase() to i }.toMap()
+        val byHost: Map<String, String> = FleetDataRepository.getInitialNodes().associate { it.hostname.lowercase() to it.regionShortCode }
+    }
 
-    private val KNOWN_NODE_REGIONS: Map<String, String>
-        get() = FleetDataRepository.getInitialNodes().associate { it.hostname.lowercase() to it.regionShortCode }
+    @Volatile
+    private var lastRegions: Regions? = null
+
+    private fun regions(): Regions {
+        val catalog = com.opsdeck.app.config.AppCatalog.current
+        return lastRegions?.takeIf { it.of === catalog } ?: Regions(catalog).also { lastRegions = it }
+    }
 
     /**
      * Ranks incidents from cached [alerts], [history] ring buffers, [certs], and [snoozedUntil].
@@ -537,14 +545,14 @@ object IncidentTriageEngine {
 
     internal fun regionForHost(hostname: String): String {
         val clean = hostname.trim().lowercase()
-        KNOWN_NODE_REGIONS[clean]?.let { return it }
+        regions().byHost[clean]?.let { return it }
         val rules = com.opsdeck.app.config.AppCatalog.current.regionRules
         return rules.triagePrefixes.firstOrNull { it.prefix.isNotBlank() && clean.startsWith(it.prefix.lowercase()) }?.shortCode
             ?: rules.triageDefaultShortCode
     }
 
     private fun regionRank(region: String): Int =
-        REGION_ORDER[region.trim().uppercase()] ?: REGION_ORDER.size
+        regions().order.let { it[region.trim().uppercase()] ?: it.size }
 
     private fun hostFromDomain(domain: String): String {
         val prefix = domain.trim().lowercase().substringBefore(".")

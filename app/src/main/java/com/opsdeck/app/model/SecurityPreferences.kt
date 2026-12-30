@@ -1,11 +1,10 @@
 package com.opsdeck.app.model
 
-import com.opsdeck.app.vpn.withRoutesForNewServers
 import android.content.Context
 import android.content.SharedPreferences
-import kotlinx.coroutines.flow.MutableStateFlow
+import com.opsdeck.app.vpn.VpnProfile
+import com.opsdeck.app.vpn.VpnSettings
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import java.security.MessageDigest
 import java.security.SecureRandom
 
@@ -381,163 +380,26 @@ class SecurityPreferences(context: Context) {
         get() = nonSecretStore.savedAppVersion
         set(value) { nonSecretStore.savedAppVersion = value }
 
-    fun loadVpnSettings(): com.opsdeck.app.vpn.VpnSettings {
-        cachedVpnSettings?.let { return it }
-        val defaultSeed = com.opsdeck.app.vpn.VpnSettings(
-            profiles = com.opsdeck.app.vpn.DEFAULT_FLEET_VPN_PROFILES,
-            activeProfileId = com.opsdeck.app.vpn.DEFAULT_FLEET_VPN_PROFILES.firstOrNull()?.id
-        )
-        val raw = prefs.getString("xray_vpn_settings_json", null)
-            ?: return defaultSeed.also { if (!isVpnSettingsUnreadable()) cachedVpnSettings = it }
-        val saved = readSaved<com.opsdeck.app.vpn.VpnSettings>("xray_vpn_settings_json", raw, "VPN settings")
-        areVpnSettingsLost = saved.isDamaged && saved.value == null
-        val decoded = saved.value ?: return defaultSeed.also { if (saved.isDamaged) cachedVpnSettings = it }
-        return sanitizeDecodedVpnSettings(decoded, withBuiltInServers(cleanProfiles(decoded.profiles))).also { cachedVpnSettings = it }
-    }
+    /** Servers, rules and everything else about the VPN, see [VpnSettingsStore]. */
+    private val vpnSettings = VpnSettingsStore(
+        prefs = { prefs },
+        delays = VpnDelayStore(nonSecretStore),
+        readSaved = { raw -> readSaved(VpnSettingsStore.KEY, raw, "VPN settings") },
+        isUnreadable = { isUnreadable(VpnSettingsStore.KEY) }
+    )
 
-    private fun withBuiltInServers(profiles: List<com.opsdeck.app.vpn.VpnProfile>): List<com.opsdeck.app.vpn.VpnProfile> {
-        val builtIn = com.opsdeck.app.vpn.DEFAULT_FLEET_VPN_PROFILES
-        val builtinById = builtIn.associateBy { it.id }
-        val backfilled = profiles.map { p ->
-            val preset = builtinById[p.id] ?: return@map p
-            p.copy(vlessUri = p.vlessUri.ifBlank { preset.vlessUri }, countryCode = p.countryCode.ifBlank { preset.countryCode })
-        }
-        if (prefs.getBoolean("vpn_builtin_9_seeded", false)) return backfilled
-        prefs.edit().putBoolean("vpn_builtin_9_seeded", true).apply()
-        // Only re-seed an empty list on first migration; a user who deleted every server keeps an empty list.
-        if (backfilled.isEmpty()) return builtIn
-        val haveIds = backfilled.map { it.id }.toSet()
-        val haveUris = backfilled.map { it.vlessUri.trim() }.filter { it.isNotEmpty() }.toSet()
-        return backfilled + builtIn.filter { it.id !in haveIds && it.vlessUri.trim() !in haveUris }
-    }
+    fun loadVpnSettings(): VpnSettings = vpnSettings.load()
 
-    @Suppress("USELESS_ELVIS", "SENSELESS_COMPARISON")
-    private fun cleanProfiles(profiles: List<com.opsdeck.app.vpn.VpnProfile?>?): List<com.opsdeck.app.vpn.VpnProfile> =
-        (profiles ?: emptyList()).mapNotNull { rawProfile ->
-            if (rawProfile == null) return@mapNotNull null
-            val safeId = rawProfile.id ?: return@mapNotNull null
-            rawProfile.copy(
-                id = safeId,
-                name = rawProfile.name ?: safeId,
-                vlessUri = rawProfile.vlessUri ?: "",
-                nodeHostname = rawProfile.nodeHostname ?: "",
-                countryCode = rawProfile.countryCode ?: "",
-                lastRealDelayMs = if (rawProfile.lastRealDelayMs == 0L) com.opsdeck.app.vpn.VpnServerSwitchEngine.DELAY_UNTESTED else rawProfile.lastRealDelayMs,
-                cdnAddressOverride = rawProfile.cdnAddressOverride ?: "",
-                cdnPortOverride = rawProfile.cdnPortOverride.coerceIn(0, 65535)
-            )
-        }
+    /** Atomic read-modify-write so UI, workers, and OpsDeckVpnService never clobber concurrent edits. */
+    fun updateVpnSettings(transform: (VpnSettings) -> VpnSettings): VpnSettings = vpnSettings.update(transform)
 
-    /** An unknown kind (from a newer version) is left out, and a target has to be a country code or direct. */
-    @Suppress("USELESS_ELVIS", "SENSELESS_COMPARISON", "UNNECESSARY_SAFE_CALL")
-    private fun cleanTrafficRoutes(routes: List<com.opsdeck.app.vpn.TrafficRoute?>?): List<com.opsdeck.app.vpn.TrafficRoute>? =
-        routes?.mapNotNull { route ->
-            if (route == null || route.kind == null) return@mapNotNull null
-            route.copy(
-                target = com.opsdeck.app.vpn.TrafficRoute.cleanTarget(route.target),
-                addedApps = cleanStrings(route.addedApps),
-                removedApps = cleanStrings(route.removedApps),
-                sites = cleanStrings(route.sites).mapNotNull { com.opsdeck.app.vpn.AdBlockListManager.normalizeCustomDomain(it) }.distinct()
-            )
-        }?.distinctBy { it.kind }
+    /** The user changed [base] to [changed] on the screen. What the service or a worker saved meanwhile stays. */
+    fun changeVpnSettings(base: VpnSettings, changed: VpnSettings): VpnSettings = vpnSettings.change(base, changed)
 
-    @Suppress("USELESS_ELVIS", "SENSELESS_COMPARISON")
-    /** Gson fills lists without checking for nulls, and a hand-edited file may hold blanks and repeats. */
-    private fun cleanStrings(values: List<String?>?): List<String> =
-        values.orEmpty().mapNotNull { it?.trim()?.takeIf { s -> s.isNotEmpty() } }.distinct()
+    fun saveVpnSettings(settings: VpnSettings) = vpnSettings.save(settings)
 
-    fun sanitizeDecodedVpnSettings(
-        decoded: com.opsdeck.app.vpn.VpnSettings?,
-        overrideProfiles: List<com.opsdeck.app.vpn.VpnProfile>? = null
-    ): com.opsdeck.app.vpn.VpnSettings {
-        val base = decoded ?: com.opsdeck.app.vpn.VpnSettings()
-        val safeProfiles = overrideProfiles ?: cleanProfiles(base.profiles)
-        val safeCustomPresets = (base.customPerAppPresets ?: emptyList()).mapNotNull { rawPreset ->
-            if (rawPreset == null) return@mapNotNull null
-            val safeId = (rawPreset.id ?: "").trim()
-            val safeName = (rawPreset.name ?: "").trim()
-            val safeMode = when (rawPreset.mode) {
-                com.opsdeck.app.vpn.PerAppProxyMode.BYPASS_SELECTED -> com.opsdeck.app.vpn.PerAppProxyMode.BYPASS_SELECTED
-                else -> com.opsdeck.app.vpn.PerAppProxyMode.ONLY_SELECTED
-            }
-            val safePackages = buildList {
-                for (pkg in (rawPreset.packages ?: emptyList())) {
-                    val clean = (pkg ?: "").trim()
-                    if (clean.isNotEmpty() && !contains(clean)) add(clean)
-                }
-            }
-            if (safeId.isEmpty() || safeName.isEmpty() || safePackages.isEmpty()) return@mapNotNull null
-            com.opsdeck.app.vpn.CustomPerAppPreset(
-                id = safeId,
-                name = safeName,
-                mode = safeMode,
-                packages = safePackages
-            )
-        }.distinctBy { it.id }
-        val safeBypassGeoIp = com.opsdeck.app.vpn.XrayConfigBuilder.normalizeGeoIpBypassCountries(
-            buildList {
-                for (code in (base.bypassGeoIpCountries ?: emptyList())) {
-                    val clean = (code ?: "").trim()
-                    if (clean.isNotEmpty()) add(clean)
-                }
-            }
-        )
-        return base.copy(
-            profiles = safeProfiles,
-            activeProfileId = base.activeProfileId ?: safeProfiles.firstOrNull()?.id,
-            defaultRoutingMode = base.defaultRoutingMode ?: com.opsdeck.app.vpn.VpnRoutingMode.GLOBAL_NO_ROUTING,
-            bypassGeoIpCountries = safeBypassGeoIp,
-            enabledAdBlockListIds = base.enabledAdBlockListIds?.let(::cleanStrings) ?: com.opsdeck.app.vpn.AdBlockListManager.DEFAULT_ENABLED_LIST_IDS,
-            customAdBlockListUrls = cleanStrings(base.customAdBlockListUrls),
-            customBlockedDomains = cleanStrings(base.customBlockedDomains),
-            customAllowedDomains = cleanStrings(base.customAllowedDomains),
-            adBlockOnlyAllApps = base.adBlockOnlyAllApps ?: true,
-            geositeAdsEnabled = base.geositeAdsEnabled ?: true,
-            perAppMode = base.perAppMode ?: com.opsdeck.app.vpn.PerAppProxyMode.ALL_APPS,
-            selectedAppPackages = cleanStrings(base.selectedAppPackages),
-            onlyModeApps = base.onlyModeApps?.let(::cleanStrings),
-            bypassModeApps = base.bypassModeApps?.let(::cleanStrings),
-            chooserSwitchesOff = base.chooserSwitchesOff?.let(::cleanStrings),
-            customPerAppPresets = safeCustomPresets,
-            trafficRoutes = cleanTrafficRoutes(base.trafficRoutes),
-            placeRoutes = com.opsdeck.app.vpn.cleanPlaceRoutes(base.placeRoutes),
-            switchRule = base.switchRule ?: com.opsdeck.app.vpn.VpnServerSwitchRule.MANUAL_FAILOVER,
-            preferredCountryCode = com.opsdeck.app.vpn.VpnServerSwitchEngine.twoLetterCode((base.preferredCountryCode ?: "").trim().uppercase()),
-            autoCheckIntervalMinutes = com.opsdeck.app.vpn.VpnAutoCheckInterval.fromMinutes(base.autoCheckIntervalMinutes).minutes,
-            hysteresisMarginMs = if (base.hysteresisMarginMs >= 10) base.hysteresisMarginMs else 40,
-            probeTestUrl = base.probeTestUrl?.trim()?.takeIf { com.opsdeck.app.vpn.XrayConfigBuilder.isValidProbeTestUrl(it) } ?: com.opsdeck.app.vpn.VpnServerSwitchEngine.DEFAULT_PROBE_URL,
-            tunnelMode = base.tunnelMode ?: com.opsdeck.app.vpn.VpnTunnelMode.TUN_VPN,
-            tunMtu = if (base.tunMtu in listOf(1280, 1400, 1500)) base.tunMtu else com.opsdeck.app.vpn.VpnSettings().tunMtu,
-            schemaVersion = com.opsdeck.app.vpn.VpnSettings.CURRENT_SCHEMA_VERSION
-        )
-    }
-
-    /** Atomic serialized read-modify-write so UI, workers, and OpsDeckVpnService never clobber concurrent edits. */
-    @Synchronized
-    fun updateVpnSettings(
-        transform: (com.opsdeck.app.vpn.VpnSettings) -> com.opsdeck.app.vpn.VpnSettings
-    ): com.opsdeck.app.vpn.VpnSettings {
-        val current = loadVpnSettings()
-        val updated = transform(current).withRoutesForNewServers(current)
-        // Nothing of the saved text could be read. Without a new server there is nothing worth replacing it with
-        if (areVpnSettingsLost && updated.profiles == current.profiles) return updated
-        saveVpnSettings(updated)
-        return updated
-    }
-
-    @Synchronized
-    fun saveVpnSettings(settings: com.opsdeck.app.vpn.VpnSettings) {
-        // These come from the defaults: the next load must read the stored ones again
-        cachedVpnSettings = settings.takeUnless { isVpnSettingsUnreadable() }
-        areVpnSettingsLost = false
-        _vpnSettingsVersion.value = _vpnSettingsVersion.value + 1L
-        try {
-            val encoded = FleetDataRepository.gson.toJson(settings)
-            prefs.edit().putString("xray_vpn_settings_json", encoded).apply()
-        } catch (e: Exception) { SafeLog.w("SecurityPrefs", "catch", e) }
-    }
-
-    private fun isVpnSettingsUnreadable(): Boolean = isUnreadable("xray_vpn_settings_json")
+    fun sanitizeDecodedVpnSettings(decoded: VpnSettings?, overrideProfiles: List<VpnProfile>? = null): VpnSettings =
+        VpnSettingsStore.sanitize(decoded, overrideProfiles)
 
     val hasDefaultCredentials: Boolean
         get() = com.opsdeck.app.config.BuiltInSeed.defaultCredentials().let { d ->
@@ -578,7 +440,10 @@ class SecurityPreferences(context: Context) {
     // ---------- opsdeck-config engine support ----------
 
     /** Raw access for the config importer's snapshot/rollback (values come back decrypted). */
-    internal fun rawPrefs(): SharedPreferences = prefs
+    internal fun rawPrefs(): SharedPreferences {
+        VpnSettingsStore.finishWriting()
+        return prefs
+    }
 
     internal fun getConfigValue(key: String): String? = prefs.getString(key, null)
 
@@ -599,11 +464,12 @@ class SecurityPreferences(context: Context) {
 
     /** Drops in-memory caches after the config importer wrote or rolled back raw values. */
     internal fun invalidateCaches() {
-        cachedVpnSettings = null
+        VpnSettingsStore.finishWriting()
+        VpnSettingsStore.forget()
         cachedHostSshOverrides = null
         cachedTailscaleApiSettings = null
         nonSecretStore.invalidateCaches()
-        _vpnSettingsVersion.value = _vpnSettingsVersion.value + 1L
+        VpnSettingsStore.onChanged()
     }
 
     fun updatePin(oldPin: String, newPin: String): Boolean {
@@ -702,15 +568,7 @@ class SecurityPreferences(context: Context) {
         var isSecretWriteBlocked: Boolean = false
             private set
 
-        private val _vpnSettingsVersion = MutableStateFlow(0L)
-        val vpnSettingsVersion: StateFlow<Long> = _vpnSettingsVersion.asStateFlow()
-
-        @Volatile
-        private var cachedVpnSettings: com.opsdeck.app.vpn.VpnSettings? = null
-
-        /** The saved text is broken as a whole, so [cachedVpnSettings] holds the defaults. */
-        @Volatile
-        private var areVpnSettingsLost = false
+        val vpnSettingsVersion: StateFlow<Long> get() = VpnSettingsStore.version
 
         @Volatile
         private var cachedHostSshOverrides: Map<String, HostSshOverride>? = null
@@ -743,7 +601,7 @@ class SecurityPreferences(context: Context) {
                     createPrefs(appCtx).also {
                         cachedPrefs = it
                         cachedPrefsAppHash = hash
-                        cachedVpnSettings = null
+                        VpnSettingsStore.forget()
                         cachedHostSshOverrides = null
                         cachedTailscaleApiSettings = null
                     }
@@ -816,7 +674,7 @@ class SecurityPreferences(context: Context) {
                     val encrypted = KeystoreEncryptedPrefs.create(appCtx, "opsdeck_keystore_sec")
                     cachedPrefs = encrypted
                     cachedPrefsAppHash = System.identityHashCode(appCtx)
-                    cachedVpnSettings = null
+                    VpnSettingsStore.forget()
                     cachedHostSshOverrides = null
                     cachedTailscaleApiSettings = null
                     isPlaintextFallbackActive = false

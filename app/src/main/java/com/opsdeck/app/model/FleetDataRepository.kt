@@ -11,6 +11,7 @@ import kotlinx.coroutines.withContext
 import com.google.gson.reflect.TypeToken
 import java.lang.reflect.Type
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -26,7 +27,7 @@ object FleetDataRepository {
     internal val SSL_CERT_LIST_TYPE: Type = object : TypeToken<List<SslCertificateInfo>>() {}.type
     internal val STRING_LIST_TYPE: Type = object : TypeToken<List<String>>() {}.type
 
-    internal const val MAX_CONCURRENT_FOREGROUND_PROBES = 4
+    internal const val MAX_CONCURRENT_FOREGROUND_PROBES = 8
     private val foregroundProbeSemaphore = Semaphore(MAX_CONCURRENT_FOREGROUND_PROBES)
 
     // Pre-compiled Regex patterns reused across telemetry and DNS probes
@@ -472,23 +473,10 @@ object FleetDataRepository {
                     ufwRules = if (hasUfwAnswer) ufwRules else node.resources.ufwRules
                 ),
                 networkSpeed = run {
-                    val (isRouteOpen, realPingMs, routeLabel) = RealNetworkProbeEngine.probeBestRoute(node, 2000)
-                    val previousPingValid = node.networkSpeed.pingMs > 0 &&
-                        RealNetworkProbeEngine.validatePingSanity(
-                            node,
-                            node.networkSpeed.pingMs.toLong(),
-                            node.networkSpeed.lastMeasuredRoute
-                        )
-                    val finalPing = when {
-                        isRouteOpen && realPingMs > 0 && RealNetworkProbeEngine.validatePingSanity(node, realPingMs, routeLabel) -> realPingMs.toInt()
-                        routeLabel.contains("Suspicious", ignoreCase = true) -> -1
-                        previousPingValid -> node.networkSpeed.pingMs
-                        else -> -1
-                    }
-                    val finalRoute = if (isRouteOpen) routeLabel else node.networkSpeed.lastMeasuredRoute.ifBlank { "Auto" }
+                    val ping = NodePing.measure(node)
                     node.networkSpeed.copy(
-                        pingMs = finalPing,
-                        lastMeasuredRoute = finalRoute,
+                        pingMs = ping.ms,
+                        lastMeasuredRoute = ping.route ?: node.networkSpeed.lastMeasuredRoute.ifBlank { "Auto" },
                         vpnStatus = "SSH Telemetry Verified",
                         proxyMode = node.roles.firstOrNull() ?: "Node"
                     )
@@ -552,10 +540,30 @@ object FleetDataRepository {
     internal fun parseOciMeta(jsonStr: String): OciCloudInfo =
         NodeTelemetryParser.parseOciMeta(jsonStr)
 
-    suspend fun refreshAllNodesLive(nodes: List<FleetNode>): List<FleetNode> {
-        suspend fun check(node: FleetNode) = withContext(Dispatchers.IO) { foregroundProbeSemaphore.withPermit { refreshNodeTelemetry(node) } }
-        val checked = coroutineScope { nodes.map { async { check(it) } }.awaitAll() }
-        return OutagePolicy.withSecondTry(nodes, checked) { check(it) }
+    /** Checks all [nodes]. [onChecked] gets each one as soon as it is known; one that seems gone gets a second try first. */
+    suspend fun refreshAllNodesLive(nodes: List<FleetNode>, onChecked: (FleetNode) -> Unit = {}): List<FleetNode> =
+        checkAll(nodes, isConnected = { SshEngine.connectionStatus(it)?.state == SshConnectionManager.State.CONNECTED }, onChecked = onChecked) {
+            refreshNodeTelemetry(it)
+        }
+
+    internal suspend fun checkAll(
+        nodes: List<FleetNode>,
+        isConnected: (FleetNode) -> Boolean,
+        onChecked: (FleetNode) -> Unit,
+        waitMs: Long = OutagePolicy.SECOND_TRY_AFTER_MS,
+        checkOne: suspend (FleetNode) -> FleetNode
+    ): List<FleetNode> {
+        suspend fun check(node: FleetNode) = foregroundProbeSemaphore.withPermit { withContext(Dispatchers.IO) { checkOne(node) } }
+        // The quick answers first: open sessions, then nodes that were there last time. A dead one takes up to 13 seconds
+        val inOrder = nodes.sortedBy { if (isConnected(it)) 0 else if (it.status.equals("online", ignoreCase = true)) 1 else 2 }
+        val checked = coroutineScope {
+            inOrder.map { node ->
+                async(start = CoroutineStart.UNDISPATCHED) {
+                    check(node).also { if (!OutagePolicy.needsSecondTry(node, it)) onChecked(it) }
+                }
+            }.awaitAll()
+        }.associateBy { it.hostname.lowercase() }
+        return OutagePolicy.withSecondTry(nodes, nodes.map { checked[it.hostname.lowercase()] ?: it }, waitMs) { node -> check(node).also(onChecked) }
     }
 
     private fun isOutOfReach(node: FleetNode): Boolean {

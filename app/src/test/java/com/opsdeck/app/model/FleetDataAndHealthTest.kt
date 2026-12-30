@@ -205,8 +205,8 @@ class FleetDataAndHealthTest {
     }
 
     @Test
-    fun `foreground fleet refresh bounds concurrent SSH probes to four`() {
-        assertEquals(4, FleetDataRepository.MAX_CONCURRENT_FOREGROUND_PROBES)
+    fun `foreground fleet refresh bounds concurrent SSH probes to eight`() {
+        assertEquals(8, FleetDataRepository.MAX_CONCURRENT_FOREGROUND_PROBES)
     }
 
     @Test

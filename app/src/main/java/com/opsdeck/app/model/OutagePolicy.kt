@@ -37,6 +37,9 @@ object OutagePolicy {
             TunnelRouter.needsTun(AppContainer.get(context).securityPreferences.loadVpnSettings()))
     }
 
+    fun needsSecondTry(before: FleetNode, after: FleetNode): Boolean =
+        before.status.equals("online", ignoreCase = true) && after.status.equals("offline", ignoreCase = true)
+
     /** A node that was fine [before] and is gone [after] one check gets a second one. A phone loses single connections. */
     suspend fun withSecondTry(
         before: List<FleetNode>,
@@ -44,9 +47,8 @@ object OutagePolicy {
         waitMs: Long = SECOND_TRY_AFTER_MS,
         check: suspend (FleetNode) -> FleetNode
     ): List<FleetNode> {
-        fun FleetNode.has(status: String) = this.status.equals(status, ignoreCase = true)
-        val wereOnline = before.filter { it.has("online") }.map { it.hostname.lowercase() }.toSet()
-        val lost = after.filter { it.has("offline") && it.hostname.lowercase() in wereOnline }
+        val earlier = before.associateBy { it.hostname.lowercase() }
+        val lost = after.filter { node -> earlier[node.hostname.lowercase()]?.let { needsSecondTry(it, node) } == true }
         if (lost.isEmpty()) return after
         delay(waitMs)
         val gate = Semaphore(CHECKS_AT_ONCE)

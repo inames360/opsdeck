@@ -43,6 +43,7 @@ class MainActivity : FragmentActivity() {
         com.opsdeck.app.config.BuiltInSeed.ensureApplied(applicationContext)
         com.opsdeck.app.model.AppMode.setUp(applicationContext, isFresh)
         val prefs = container.securityPreferences
+        AppWarmUp.start(applicationContext)
         // Android starts a closed app again with the old intent. That is not another tap on the notification
         if (savedInstanceState == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) readRequestedPage(intent)
         setContent {

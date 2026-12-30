@@ -338,7 +338,7 @@ fun MainScreen(
     }
 
     // Busy flags are set before launch: set inside the coroutine, two taps in one frame both passed the guard
-    fun triggerLiveFleetProbe() {
+    fun triggerLiveFleetProbe(isAutomatic: Boolean = false) {
         if (isPhoneOffline()) return fleetViewModel.skipRefresh()
         errorBoundary.clear()
         // Without any SSH credential every node reads "offline": say why instead of only raising alerts
@@ -347,7 +347,7 @@ fun MainScreen(
         if (!hasSshCredentials) {
             messenger.show("No SSH credentials yet: add a key or password in Settings > SSH sign-in to read node metrics", FeedbackLevel.WARNING)
         }
-        fleetViewModel.refreshFleetLive()
+        fleetViewModel.refreshFleetLive(isAutomatic)
     }
 
     fun triggerDnsVerifyAndSync() = fleetViewModel.verifyAndSyncDns()
@@ -442,7 +442,7 @@ fun MainScreen(
         lastBackgroundElapsedMs = lastBackgroundElapsedMs,
         onUpdateUnlocked = { isAppUnlocked = it },
         onUpdateLastBackgroundElapsedMs = { lastBackgroundElapsedMs = it },
-        onTriggerLiveFleetProbe = { triggerLiveFleetProbe() },
+        onTriggerLiveFleetProbe = { triggerLiveFleetProbe(isAutomatic = true) },
         settingsVersion = pinVersion
     )
 

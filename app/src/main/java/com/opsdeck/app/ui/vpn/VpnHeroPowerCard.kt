@@ -96,7 +96,7 @@ fun VpnHeroPowerCard(
     val messenger = LocalAppMessenger.current
     val runtime by OpsDeckVpnService.state.collectAsStateWithLifecycle()
     var isMeasuringDelay by remember { mutableStateOf(false) }
-    val isCoreAvailable = remember { XrayCoreBridge.isCoreAvailable() }
+    val isCoreAvailable = remember { XrayCoreBridge.isCoreBundled() }
     val isConnected = runtime.state == VpnConnectionState.CONNECTED
     // Service-verified end-to-end traffic health: "Protected" is only shown once traffic actually flows
     val isDegraded = isConnected && runtime.health == VpnHealth.DEGRADED

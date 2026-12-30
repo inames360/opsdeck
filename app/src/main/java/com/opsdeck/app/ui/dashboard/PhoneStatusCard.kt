@@ -28,7 +28,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.opsdeck.app.model.AppContainer
 import com.opsdeck.app.ui.components.AppCard
 import com.opsdeck.app.ui.components.PhoneStatus
@@ -38,7 +37,7 @@ import com.opsdeck.app.ui.components.color
 import com.opsdeck.app.ui.theme.AppColors
 import com.opsdeck.app.ui.theme.AppTextStyles
 import com.opsdeck.app.ui.theme.Spacing
-import com.opsdeck.app.vpn.OpsDeckVpnService
+import com.opsdeck.app.ui.vpn.rememberVpnStatus
 import com.opsdeck.app.vpn.TunnelRouter
 import com.opsdeck.app.vpn.VpnConnectionState
 import java.util.Locale
@@ -46,7 +45,7 @@ import java.util.Locale
 @Composable
 fun PhoneStatusCard(phone: PhoneStatus, routingMode: String, modifier: Modifier = Modifier) {
     val context = LocalContext.current
-    val vpnState = OpsDeckVpnService.state.collectAsStateWithLifecycle().value.state
+    val vpnState = rememberVpnStatus().value.state
     // Android runs one VPN at a time, so that of OpsDeck turns Tailscale off. As a local proxy it is no VPN
     val isOwnVpnOn = remember(vpnState) {
         (vpnState == VpnConnectionState.CONNECTED || vpnState == VpnConnectionState.CONNECTING) &&

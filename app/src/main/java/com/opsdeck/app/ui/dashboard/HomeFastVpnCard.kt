@@ -58,7 +58,7 @@ fun HomeFastVpnCard(onOpenVpn: () -> Unit, modifier: Modifier = Modifier) {
         prefs.loadVpnSettings()
     }
     val savedProfile = settingsSnapshot.activeProfile
-    val isCoreAvailable = remember { com.opsdeck.app.vpn.XrayCoreBridge.isCoreAvailable() }
+    val isCoreAvailable = remember { com.opsdeck.app.vpn.XrayCoreBridge.isCoreBundled() }
     val isReady = remember(settingsSnapshot) {
         if (settingsSnapshot.adBlockOnlyMode) {
             true

@@ -206,6 +206,11 @@ class NonSecretSettingsStore(
         write = { store.putString("ssh_server_addresses_json", it) }
     )
 
+    /** See [VpnDelayStore]. */
+    var vpnServerDelaysJson: String
+        get() = store.getString("vpn_server_delays_json", "{}")
+        set(value) = store.putString("vpn_server_delays_json", value)
+
     fun getKnownHostEntries(): List<String> {
         cachedKnownHosts?.let { return it }
         return synchronized(knownHostsLock) {

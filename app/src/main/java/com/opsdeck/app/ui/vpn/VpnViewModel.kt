@@ -132,7 +132,7 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
                     refreshAdBlockCounts()
                 }
         }
-        VpnLatencyHistoryStore.init(appContext)
+        viewModelScope.launch(Dispatchers.IO) { VpnLatencyHistoryStore.init(appContext) }
         refreshAdBlockCounts()
     }
 
@@ -147,9 +147,9 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
         val dirty = isActiveTunnel && (markDirtyIfConnected || updated.trafficRoutes != changed.trafficRoutes)
         _uiState.update { it.copy(settings = updated) }
         if (dirty) VpnImportSignal.markChanged()
-        // Synchronous: saveVpnSettings updates the in-memory cache and uses SharedPreferences.apply(),
-        // so writes stay ordered and the service never reads a stale snapshot.
-        prefs.saveVpnSettings(updated)
+        // Counts at once for the whole app, so the service never reads an older state. What it saved itself stays
+        val saved = prefs.changeVpnSettings(base = previousSettings, changed = updated)
+        if (saved != updated) _uiState.update { it.copy(settings = saved) }
         OpsDeckVpnService.notifyAutoSwitchSettingsChanged()
         val listsChanged = updated.enabledAdBlockListIds != previousSettings.enabledAdBlockListIds ||
             updated.customAdBlockListUrls != previousSettings.customAdBlockListUrls

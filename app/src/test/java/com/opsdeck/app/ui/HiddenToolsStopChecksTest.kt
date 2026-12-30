@@ -42,7 +42,7 @@ class HiddenToolsStopChecksTest {
     private var sweeps = 0
 
     private val repo = object : FleetRepositoryGateway by DefaultFleetRepositoryGateway {
-        override suspend fun refreshAllNodesLive(nodes: List<FleetNode>): List<FleetNode> {
+        override suspend fun refreshAllNodesLive(nodes: List<FleetNode>, onChecked: (FleetNode) -> Unit): List<FleetNode> {
             for (host in listOf("edge-1", "edge-2")) withContext(Dispatchers.IO) {
                 // Like a login with JSch, which does not notice that it was cancelled
                 withContext(NonCancellable) {

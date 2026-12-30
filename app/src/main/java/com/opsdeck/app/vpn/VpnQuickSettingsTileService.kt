@@ -65,7 +65,7 @@ class VpnQuickSettingsTileService : TileService() {
         val current = OpsDeckVpnService.state.value
         // Also between the tap and the first sign of life: a second tap then cancels
         val isActive = OpsDeckVpnService.isOnOrStarting
-        if (!isActive && !XrayCoreBridge.isCoreAvailable()) {
+        if (!isActive && !XrayCoreBridge.isCoreBundled()) {
             SafeLog.w(TAG, "Quick Settings tile tapped without libv2ray.aar; opening app")
             openAppForVpnSetup()
             return

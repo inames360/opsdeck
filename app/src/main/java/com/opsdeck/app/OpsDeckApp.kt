@@ -19,7 +19,7 @@ class OpsDeckApp : Application() {
         CoreLog.debugSink = { tag, message -> SafeLog.d(tag, message) }
         if (!AppProcess.isMain(this)) return
         XrayCoreBridge.serverTests = ServerTestClient(this)
-        VpnStatusWidgetProvider.requestWidgetUpdate(this)
+        VpnStatusWidgetProvider.updateAfterProcessStart(this)
         VpnQuickSettingsTileService.requestTileSync(this)
     }
 }

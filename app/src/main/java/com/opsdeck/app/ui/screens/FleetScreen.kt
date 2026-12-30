@@ -141,11 +141,14 @@ fun FleetScreen(
         if (codes.size < 2 && regionFilter == "All") emptyList() else (listOf("All") + codes + regionFilter).distinct()
     }
 
+    // Once per node: this builds all alerts of the node, and a sort asks for it again and again
+    val levels = remember(nodes) { nodes.associate { it.hostname to it.healthLevel() } }
+    fun hasIssue(node: FleetNode) = levels[node.hostname].let { it == StatusLevel.WARNING || it == StatusLevel.CRITICAL }
     val visibleNodes = remember(nodes, searchQuery, statusFilter, regionFilter, sort, knownRegionCodes) {
         nodes.filter { node ->
             val matchesStatus = when (statusFilter) {
                 NodeStatusFilter.ALL -> true
-                NodeStatusFilter.ISSUES -> node.healthLevel() == StatusLevel.WARNING || node.healthLevel() == StatusLevel.CRITICAL
+                NodeStatusFilter.ISSUES -> hasIssue(node)
                 NodeStatusFilter.OFFLINE -> node.isDown
             }
             val matchesRegion = when (regionFilter) {
@@ -163,7 +166,7 @@ fun FleetScreen(
             matchesStatus && matchesRegion && matchesSearch
         }.let { filtered ->
             when (sort) {
-                NodeSort.HEALTH -> filtered.sortedWith(compareBy({ healthRank(it.healthLevel()) }, { it.hostname }))
+                NodeSort.HEALTH -> filtered.sortedWith(compareBy({ healthRank(levels[it.hostname] ?: it.healthLevel()) }, { it.hostname }))
                 NodeSort.NAME -> filtered.sortedBy { it.hostname }
                 NodeSort.CPU -> filtered.sortedByDescending { it.resources.cpuFraction ?: -1f }
                 NodeSort.MEMORY -> filtered.sortedByDescending { it.resources.memoryUsedFraction ?: -1f }
@@ -173,7 +176,7 @@ fun FleetScreen(
             }
         }
     }
-    val issues = remember(nodes) { nodes.count { it.healthLevel() == StatusLevel.WARNING || it.healthLevel() == StatusLevel.CRITICAL } }
+    val issues = remember(nodes) { nodes.count { hasIssue(it) } }
     val offline = remember(nodes) { nodes.count { it.isDown } }
     val showSkeleton = remember(isRefreshing, nodes) { isRefreshing && nodes.isNotEmpty() && nodes.all { it.isUnprobed } }
     val showFirstProbeBanner = remember(nodes) { shouldShowFirstProbeBanner(nodes) }

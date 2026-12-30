@@ -18,7 +18,19 @@ import java.net.URLEncoder
  */
 object ProxyUriCodec {
 
+    private const val REMEMBERED_LINKS = 512
+
+    /** The pages and the switch rules ask for the same links again and again. The last ones used stay in memory. */
+    private val parsed = object : LinkedHashMap<String, ParsedVlessConfig>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ParsedVlessConfig>?): Boolean = size > REMEMBERED_LINKS
+    }
+
     fun parseProxyUri(rawUri: String): ParsedVlessConfig? {
+        synchronized(parsed) { parsed[rawUri] }?.let { return it }
+        return parse(rawUri)?.also { synchronized(parsed) { parsed[rawUri] = it } }
+    }
+
+    private fun parse(rawUri: String): ParsedVlessConfig? {
         val trimmed = rawUri.trim()
         return when {
             trimmed.startsWith("vless://", ignoreCase = true) -> parseVlessInternal(trimmed)

@@ -19,6 +19,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -34,6 +36,7 @@ import kotlinx.coroutines.withContext
 
 /** Long enough for a pull indicator to see the refresh begin and end. */
 private const val SKIPPED_REFRESH_MS = 300L
+private const val SAVE_CHECKED_EVERY_MS = 3_000L
 
 /**
  * Owns the fleet: nodes, AI gateway and TLS status, benchmark results and every operation that changes them
@@ -348,13 +351,14 @@ class FleetViewModel(
         }
     }
 
-    fun refreshFleetLive() {
+    /** Each node shows as soon as it was checked. [isAutomatic]: the timer asks, so servers that were gone keep their pause. */
+    fun refreshFleetLive(isAutomatic: Boolean = false) {
         if (_isRefreshingFleet.value) return
         _isRefreshingFleet.value = true
         serverCheckScope.launch {
             try {
-                sshSession.clearAllNetworkBackoffs()
-                val refreshed = fleetRepo.refreshAllNodesLive(_fleetState.value.nodes)
+                if (!isAutomatic) sshSession.clearAllNetworkBackoffs()
+                val refreshed = refreshAndShowEach(_fleetState.value.nodes)
                 // Apply telemetry onto the latest saved list so edits made during the probe (Re-IP, add/edit) survive
                 val updated = withContext(Dispatchers.IO) {
                     val merged = fleetRepo.mergeTelemetryIntoLatest(appContext, refreshed)
@@ -377,6 +381,29 @@ class FleetViewModel(
             } finally {
                 _isRefreshingFleet.value = false
             }
+        }
+    }
+
+    /** Also saves what is known every few seconds: the user may leave before the last node answers. */
+    private suspend fun refreshAndShowEach(nodes: List<FleetNode>): List<FleetNode> = coroutineScope {
+        val done = java.util.concurrent.ConcurrentLinkedQueue<FleetNode>()
+        val saving = launch(Dispatchers.IO) {
+            var saved = 0
+            while (true) {
+                delay(SAVE_CHECKED_EVERY_MS)
+                val known = done.toList()
+                if (known.size == saved) continue
+                saved = known.size
+                container.fleetInventoryStore.saveCache(appContext, fleetRepo.mergeTelemetryIntoLatest(appContext, known))
+            }
+        }
+        try {
+            fleetRepo.refreshAllNodesLive(nodes) { node ->
+                done += node
+                _fleetState.update { FleetStateReducer.withNodeTelemetry(it, node) }
+            }
+        } finally {
+            saving.cancelAndJoin()
         }
     }
 

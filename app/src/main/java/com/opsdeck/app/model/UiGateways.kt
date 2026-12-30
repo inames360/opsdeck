@@ -37,7 +37,8 @@ interface FleetRepositoryGateway {
     fun moveNodeData(context: Context?, fromHostname: String, toHostname: String)
     fun isBuiltInNode(hostname: String?): Boolean
     suspend fun refreshNodeTelemetry(node: FleetNode): FleetNode
-    suspend fun refreshAllNodesLive(nodes: List<FleetNode>): List<FleetNode>
+    /** [onChecked] gets each node as soon as its check is done. */
+    suspend fun refreshAllNodesLive(nodes: List<FleetNode>, onChecked: (FleetNode) -> Unit = {}): List<FleetNode>
     fun mergeTelemetryIntoLatest(context: Context?, refreshed: List<FleetNode>): List<FleetNode>
     fun resolveRefreshState(previousRefreshMs: Long, updatedNodes: List<FleetNode>, wasFreshThisSession: Boolean): Pair<Long, Boolean>
     suspend fun verifyAndSyncDns(nodes: List<FleetNode>, allNodes: List<FleetNode> = nodes, onProblem: (String) -> Unit = {}): List<FleetNode>
@@ -91,7 +92,8 @@ internal object DefaultFleetRepositoryGateway : FleetRepositoryGateway {
         FleetDataRepository.moveNodeData(context, fromHostname, toHostname)
     override fun isBuiltInNode(hostname: String?): Boolean = FleetDataRepository.isBuiltInNode(hostname)
     override suspend fun refreshNodeTelemetry(node: FleetNode): FleetNode = FleetDataRepository.refreshNodeTelemetry(node)
-    override suspend fun refreshAllNodesLive(nodes: List<FleetNode>): List<FleetNode> = FleetDataRepository.refreshAllNodesLive(nodes)
+    override suspend fun refreshAllNodesLive(nodes: List<FleetNode>, onChecked: (FleetNode) -> Unit): List<FleetNode> =
+        FleetDataRepository.refreshAllNodesLive(nodes, onChecked)
     override fun mergeTelemetryIntoLatest(context: Context?, refreshed: List<FleetNode>): List<FleetNode> =
         FleetDataRepository.mergeTelemetryIntoLatest(context, refreshed)
     override fun resolveRefreshState(

@@ -54,6 +54,7 @@ object PersistedStoreRegistry {
         s("tailscale_api_settings_json", ConfigSection.TAILSCALE),
         s("xray_vpn_settings_json", ConfigSection.VPN),
         s(ConfigDeviceBridge.VPN_PRESETS_SEEDED_KEY, ConfigSection.VPN),
+        x(SECURE, "vpn_server_delays_json", "last test result of each VPN server ($RUNTIME)"),
         x(SECURE, "custom_nodes_json_broken", BROKEN), x(SECURE, "host_ssh_overrides_json_broken", BROKEN),
         x(SECURE, "cloud_reip_settings_json_broken", BROKEN), x(SECURE, "tailscale_api_settings_json_broken", BROKEN),
         x(SECURE, "xray_vpn_settings_json_broken", BROKEN),

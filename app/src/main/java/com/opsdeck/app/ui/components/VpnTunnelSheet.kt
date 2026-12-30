@@ -27,6 +27,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -74,6 +75,7 @@ import com.opsdeck.app.ui.vpn.alreadySavedText
 import com.opsdeck.app.ui.vpn.getServersFromNodes
 import com.opsdeck.app.ui.vpn.rememberVpnPageStack
 import com.opsdeck.app.ui.vpn.rememberVpnSetup
+import com.opsdeck.app.ui.vpn.rememberVpnStatus
 import com.opsdeck.app.ui.vpn.routeTroubleText
 import com.opsdeck.app.ui.vpn.runLatencyTest
 import com.opsdeck.app.ui.vpn.titleRes
@@ -110,7 +112,9 @@ fun VpnTunnelSheet(
     onOpenProxyDialogForNode: ((FleetNode) -> Unit)? = null
 ) {
     val sheetAppContext = LocalContext.current.applicationContext
-    val coreVersion = remember { com.opsdeck.app.model.AppContainer.get(sheetAppContext).vpnEngineGateway.coreVersion() }
+    val coreVersion by produceState("") {
+        value = withContext(Dispatchers.IO) { com.opsdeck.app.model.AppContainer.get(sheetAppContext).vpnEngineGateway.coreVersion() }
+    }
     AppBottomSheet(onDismiss = onDismiss) {
         SheetHeader(
             title = "Xray-core VPN",
@@ -139,9 +143,9 @@ internal fun VpnControlPanel(
     val uiState by vpnViewModel.uiState.collectAsStateWithLifecycle()
     val settings = uiState.settings
 
-    // Coarse connection state & switch reason only — 2-3s speed ticks stay isolated inside VpnHeroPowerCard
+    // Without the speed: only VpnHeroPowerCard reads that, or this whole page would be drawn again every few seconds
     val connectionState by vpnViewModel.connectionState.collectAsStateWithLifecycle()
-    val runtime by OpsDeckVpnService.state.collectAsStateWithLifecycle()
+    val runtime by rememberVpnStatus()
     val lastSwitchReason by vpnViewModel.lastSwitchReason.collectAsStateWithLifecycle()
 
     val pages = rememberVpnPageStack(rootPage)

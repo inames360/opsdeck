@@ -209,7 +209,7 @@ class OpsDeckVpnService : VpnService() {
     override fun onCreate() {
         super.onCreate()
         com.opsdeck.app.model.SafeLog.init(applicationContext)
-        VpnLatencyHistoryStore.init(applicationContext)
+        serviceScope.launch { VpnLatencyHistoryStore.init(applicationContext) }
         val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
         screenInteractiveFlow.value = pm?.isInteractive ?: true
         val receiver = object : BroadcastReceiver() {
@@ -752,9 +752,8 @@ class OpsDeckVpnService : VpnService() {
         var activeLocalHttpProxy: LocalHttpProxyEndpoint = LocalHttpProxyEndpoint(10809)
             internal set
 
-        private val _state = MutableStateFlow(
-            VpnRuntimeSnapshot(coreVersion = XrayCoreBridge.coreVersion())
-        )
+        // Without the version of the core: asking for it loads the whole library, and every start of the app comes by here
+        private val _state = MutableStateFlow(VpnRuntimeSnapshot())
         val state: StateFlow<VpnRuntimeSnapshot> = _state.asStateFlow()
 
         private fun updateState(snapshot: VpnRuntimeSnapshot) {
