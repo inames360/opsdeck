@@ -42,28 +42,23 @@ internal object VpnNotificationFactory {
         }
     }
 
-    fun shortRoutingLabel(routingMode: VpnRoutingMode): String =
-        if (OpsDeckVpnService.activeLocalHttpProxy.restDirect) "Chosen routes" else routingMode.shortLabel
-
+    /** The card of a running tunnel: what uses the VPN, then one line for each route. */
     fun buildForegroundNotification(
         context: Context,
         profileName: String,
-        routingMode: VpnRoutingMode,
         adBlockOn: Boolean,
-        lowPower: Boolean
-    ): Notification {
-        val subMeta = buildString {
-            append(shortRoutingLabel(routingMode))
-            if (adBlockOn) append(" · AdBlock")
-            if (lowPower) append(" · Eco")
-        }
-        return build(
-            context = context,
-            title = profileName,
-            subText = subMeta,
-            contentText = "Connected · Monitoring Proxy & Direct traffic"
-        )
-    }
+        /** See [VpnRuntimeSnapshot.carriesOnly]. */
+        carriesOnly: List<TrafficKind>? = null,
+        routeLines: List<String> = emptyList(),
+        /** Null = no speed in the notification. */
+        speed: VpnServiceRuntimeSupport.TrafficNotificationPayload? = null
+    ): Notification = build(
+        context = context,
+        title = if (carriesOnly != null) context.getString(onlyTitleRes(carriesOnly)) else profileName,
+        subText = if (adBlockOn) context.getString(R.string.vpn_notif_ads) else "",
+        contentText = speed?.compactLine ?: context.getString(if (carriesOnly != null) onlyHintRes(carriesOnly) else R.string.vpn_notif_connected),
+        inboxLines = routeLines + speed?.inboxLines.orEmpty()
+    )
 
     fun build(
         context: Context,
@@ -97,7 +92,7 @@ internal object VpnNotificationFactory {
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setContentIntent(openIntent)
-            .addAction(0, "Disconnect", stopIntent)
+            .addAction(0, context.getString(R.string.vpn_notif_disconnect), stopIntent)
         if (inboxLines.isNotEmpty()) {
             val style = NotificationCompat.InboxStyle()
             inboxLines.forEach { style.addLine(it) }
@@ -107,11 +102,11 @@ internal object VpnNotificationFactory {
     }
 
     fun postConsentRequiredNotification(context: Context) =
-        postToggleNotification(context, CONSENT_NOTIFICATION_ID, "VPN consent required", "Tap to grant Android VPN permission and connect.")
+        postToggleNotification(context, CONSENT_NOTIFICATION_ID, context.getString(R.string.vpn_notif_allow), context.getString(R.string.vpn_notif_allow_hint))
 
     /** The VPN ended although the user did not turn it off. Without this it would only show inside the app. */
     fun postVpnStoppedNotification(context: Context, reason: String) =
-        postToggleNotification(context, STOPPED_NOTIFICATION_ID, "VPN is off", "Tap to connect again. $reason")
+        postToggleNotification(context, STOPPED_NOTIFICATION_ID, context.getString(R.string.vpn_notif_off), "$reason ${context.getString(R.string.vpn_notif_tap_connect)}")
 
     /** Both offer to connect, so they must be gone once the VPN is started or stopped another way. */
     fun cancelConnectNotifications(context: Context) {

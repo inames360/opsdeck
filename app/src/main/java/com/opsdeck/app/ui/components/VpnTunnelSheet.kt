@@ -95,6 +95,7 @@ import com.opsdeck.app.vpn.VpnServerSwitchRule
 import com.opsdeck.app.vpn.VpnTunnelMode
 import com.opsdeck.app.vpn.XrayConfigBuilder
 import com.opsdeck.app.vpn.appsOf
+import com.opsdeck.app.vpn.knownMainServerUse
 import com.opsdeck.app.vpn.withPickedServer
 import com.opsdeck.app.vpn.withAiThroughServer
 import com.opsdeck.app.vpn.withPlace
@@ -169,6 +170,11 @@ internal fun VpnControlPanel(
     var confirmDeleteProfile by remember { mutableStateOf<VpnProfile?>(null) }
 
     val nodesByHostname = remember(nodes) { nodes.associateBy { it.hostname.lowercase() } }
+
+    fun openAddServer() {
+        addServerNotice = null
+        showAddServerSheet = true
+    }
 
     fun findLinkedNode(profile: VpnProfile): FleetNode? {
         if (profile.nodeHostname.isBlank()) return null
@@ -307,11 +313,7 @@ internal fun VpnControlPanel(
         }
         val allowAutoPickOther = honorSwitchRule && currentSettings.switchRule != VpnServerSwitchRule.MANUAL_STRICT && anySynced
         if (XrayConfigBuilder.parseProxyUri(targetProfile.vlessUri) == null && !allowAutoPickOther) {
-            messenger.notify(
-                context,
-                resources.getString(R.string.vpn_needs_uri, targetProfile.name),
-                FeedbackLevel.WARNING
-            )
+            messenger.notify(context, resources.getString(R.string.vpn_needs_uri, targetProfile.name), FeedbackLevel.WARNING)
             pages.open(VpnPage.SERVER)
             return
         }
@@ -417,6 +419,7 @@ internal fun VpnControlPanel(
     }
     val effectiveActiveProfile = (if (isConnected) settings.profiles.find { it.id == runtime.activeProfileId } else null)
         ?: settings.activeProfile
+    val mainUse = settings.knownMainServerUse(effectiveActiveProfile, isConnected).takeUnless { isAdBlockOnlyMode }
     val parsedUrisById = remember(settings.profiles) {
         settings.profiles.associate { it.id to XrayConfigBuilder.parseVlessUri(it.vlessUri) }
     }
@@ -520,10 +523,7 @@ internal fun VpnControlPanel(
                     item(key = "vpn_setup") {
                         VpnSetupCard(
                             settings = settings,
-                            onAddServer = {
-                                addServerNotice = null
-                                showAddServerSheet = true
-                            },
+                            onAddServer = ::openAddServer,
                             onChoosePlace = { vpnViewModel.persistSettings(settings.withPlace(it)) },
                             onConnect = { requestConnect(settings.activeProfile?.id, honorSwitchRule = true) },
                             onBlockAdsOnly = { requestBlockAdOnly(true) },
@@ -573,16 +573,15 @@ internal fun VpnControlPanel(
                         syncingProfileIds = uiState.syncingProfileIds,
                         isTestingSpeed = uiState.isProbingDelays,
                         runningProfileId = if (isConnected) runtime.activeProfileId else null,
-                        lastSwitchReason = if (isConnected) lastSwitchReason else ""
+                        lastSwitchReason = if (isConnected) lastSwitchReason else "",
+                        mainUse = mainUse
                     ),
                     findLinkedNode = ::findLinkedNode,
                     actions = serverActions,
                     onChangeRule = { vpnViewModel.persistSettings(it, markDirtyIfConnected = false) },
                     onTestSpeed = { runLatencyTest(vpnViewModel, context, messenger) },
-                    onAddServer = {
-                        addServerNotice = null
-                        showAddServerSheet = true
-                    }
+                    onAddServer = ::openAddServer,
+                    onOpenRoutes = { pages.open(VpnPage.ROUTES) }
                 )
 
                 VpnPage.ADBLOCK -> vpnAdBlockPageItems(
@@ -615,6 +614,7 @@ internal fun VpnControlPanel(
                     adBlockOn = settings.effectiveAdBlock(effectiveActiveProfile),
                     selfPackage = context.packageName,
                     trouble = routeTrouble,
+                    mainUse = mainUse,
                     onChange = { vpnViewModel.persistSettings(it) },
                     onEdit = { kind ->
                         editedRoute = kind

@@ -66,6 +66,7 @@ import com.opsdeck.app.ui.components.ChoiceRow
 import com.opsdeck.app.ui.components.SegmentedChoice
 import com.opsdeck.app.ui.components.SwitchRow
 import com.opsdeck.app.ui.theme.AppColors
+import com.opsdeck.app.vpn.MainServerUse
 import com.opsdeck.app.vpn.ParsedVlessConfig
 import com.opsdeck.app.vpn.VpnProfile
 import com.opsdeck.app.vpn.VpnRoutingMode
@@ -82,7 +83,9 @@ internal data class VpnServerPageState(
     val isTestingSpeed: Boolean,
     /** Server the tunnel uses right now, or null. */
     val runningProfileId: String?,
-    val lastSwitchReason: String
+    val lastSwitchReason: String,
+    /** Null while it is not known. */
+    val mainUse: MainServerUse? = null
 )
 
 /** Everything a server row or its menu can do. */
@@ -102,7 +105,8 @@ internal fun LazyListScope.vpnServerPageItems(
     actions: VpnServerActions,
     onChangeRule: (VpnSettings) -> Unit,
     onTestSpeed: () -> Unit,
-    onAddServer: () -> Unit
+    onAddServer: () -> Unit,
+    onOpenRoutes: () -> Unit = {}
 ) {
     if (settings.profiles.isEmpty()) {
         item(key = "vpn_servers_empty") {
@@ -116,6 +120,11 @@ internal fun LazyListScope.vpnServerPageItems(
             }
         }
         return
+    }
+
+    val mainUse = state.mainUse
+    if (mainUse != null && mainUse != MainServerUse.Everything) {
+        item(key = "vpn_main_use") { MainServerUseCard(mainUse, onOpenRoutes) }
     }
 
     item(key = "vpn_chooser") { VpnServerChooserCard(settings, state.lastSwitchReason, onChangeRule) }
@@ -141,7 +150,8 @@ internal fun LazyListScope.vpnServerPageItems(
         val isOnBackup = isUserChoice && state.runningProfileId != null && settings.activeProfile?.let { it.id != state.runningProfileId } == true
         VpnServerRow(
             roleLabel = when {
-                profile.id == state.runningProfileId -> stringResource(if (isOnBackup) R.string.vpn_server_backup_in_use else R.string.vpn_server_in_use)
+                profile.id == state.runningProfileId -> mainServerUseText(state.mainUse)
+                    ?: stringResource(if (isOnBackup) R.string.vpn_server_backup_in_use else R.string.vpn_server_in_use)
                 isOnBackup && profile.id == settings.activeProfile?.id -> stringResource(R.string.vpn_server_your_choice)
                 else -> null
             },
@@ -154,6 +164,15 @@ internal fun LazyListScope.vpnServerPageItems(
             actions = actions,
             modifier = Modifier.clip(groupedRowShape(index, settings.profiles.size))
         )
+    }
+}
+
+/** Why the server chosen on this page does little or nothing now, and where to change that. */
+@Composable
+private fun MainServerUseCard(use: MainServerUse, onOpenRoutes: () -> Unit) {
+    AppCard(modifier = Modifier.padding(bottom = 8.dp), contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 4.dp)) {
+        Text(mainServerUseReason(use).orEmpty(), style = MaterialTheme.typography.bodyMedium, color = AppColors.textPrimary)
+        TextButton(onClick = onOpenRoutes, contentPadding = PaddingValues(0.dp)) { Text(stringResource(R.string.vpn_main_change)) }
     }
 }
 

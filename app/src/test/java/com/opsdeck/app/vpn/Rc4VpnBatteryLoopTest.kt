@@ -145,9 +145,7 @@ class Rc4VpnBatteryLoopTest {
             sessionId = 1L,
             profileId = "alpha",
             profileName = "alpha",
-            routingMode = VpnRoutingMode.GLOBAL_NO_ROUTING,
             adBlockOn = false,
-            perAppSummary = "",
             lowPower = false,
             updateNotification = false
         )
@@ -185,9 +183,7 @@ class Rc4VpnBatteryLoopTest {
             sessionId = 1L,
             profileId = "alpha",
             profileName = "alpha",
-            routingMode = VpnRoutingMode.GLOBAL_NO_ROUTING,
             adBlockOn = false,
-            perAppSummary = "",
             lowPower = false,
             updateNotification = false
         )

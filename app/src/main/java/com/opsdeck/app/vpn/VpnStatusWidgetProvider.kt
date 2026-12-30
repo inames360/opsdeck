@@ -164,7 +164,7 @@ class VpnStatusWidgetProvider : AppWidgetProvider() {
                     if (s.adBlockOnlyMode) "Ads only" else s.activeProfile?.name.orEmpty()
                 }.getOrDefault("")
             }
-            val (title, subtitle) = formatWidgetStatus(snapshot, fallbackName)
+            val (title, subtitle) = snapshot.onlyTexts(context) ?: formatWidgetStatus(snapshot, fallbackName)
             val isOn = snapshot.state == VpnConnectionState.CONNECTED || snapshot.state == VpnConnectionState.CONNECTING
 
             val views = RemoteViews(context.packageName, R.layout.widget_vpn_status)
@@ -242,14 +242,14 @@ class VpnStatusWidgetProvider : AppWidgetProvider() {
         /** Fixed texts of [formatWidgetStatus]; anything else (server names, errors) is shown as it is. */
         internal val WIDGET_TEXTS: Map<String, Int> = mapOf(
             "VPN Off" to R.string.vpn_widget_status_off,
-            "VPN Error" to R.string.vpn_widget_error,
+            "VPN problem" to R.string.vpn_widget_error,
             "Connecting…" to R.string.vpn_title_connecting,
             "AdBlock Active" to R.string.vpn_widget_adblock,
             "Ads only" to R.string.adb_only,
             "Direct internet (no VPN)" to R.string.vpn_widget_direct,
             "VPN Protected" to R.string.vpn_widget_protected,
-            "VPN Verifying…" to R.string.vpn_widget_verifying,
-            "VPN Connected · No traffic" to R.string.vpn_widget_no_traffic,
+            "VPN checking…" to R.string.vpn_widget_verifying,
+            "VPN on, but no internet" to R.string.vpn_widget_no_traffic,
             "Tap Connect to start" to R.string.vpn_widget_subtitle_default,
             "Tap to inspect" to R.string.vpn_widget_inspect
         )
@@ -277,7 +277,7 @@ class VpnStatusWidgetProvider : AppWidgetProvider() {
                     }
                 }
                 VpnConnectionState.CONNECTING -> "Connecting…" to shortName.ifBlank { "Starting Xray…" }
-                VpnConnectionState.ERROR -> "VPN Error" to snapshot.statusMessage.ifBlank { "Tap to inspect" }
+                VpnConnectionState.ERROR -> "VPN problem" to snapshot.statusMessage.ifBlank { "Tap to inspect" }
                 VpnConnectionState.DISCONNECTED -> "VPN Off" to shortName.ifBlank { "Tap Connect to start" }
             }
         }

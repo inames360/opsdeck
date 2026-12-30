@@ -69,8 +69,8 @@ class VpnPlaceCardTest {
         composeRule.setContent { OpsDeckTheme(themeMode = ThemeMode.DARK) { VpnScreen(nodes = emptyList()) } }
     }
 
-    private fun reach(text: String) {
-        composeRule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText(text))
+    private fun reach(text: String, isPart: Boolean = false) {
+        composeRule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText(text, substring = isPart))
     }
 
     private fun tap(label: String) {
@@ -90,8 +90,8 @@ class VpnPlaceCardTest {
         assertEquals(VpnPlace.HONG_KONG, prefs.loadVpnSettings().activePlace)
         assertTrue(prefs.loadVpnSettings().sendsRestDirect)
         composeRule.onNode(hasText("Hong Kong") and hasClickAction()).assertIsSelected()
-        reach("Only AI uses a server. Everything else goes direct.")
-        reach("Only the chosen routes")
+        reach("Only AI uses the VPN. Everything else goes without it.")
+        reach("Only what you chose in Different routes")
         assertTrue("a VPN that is off stays off", startedServices().none { it.action == OpsDeckVpnService.ACTION_START })
     }
 
@@ -114,11 +114,11 @@ class VpnPlaceCardTest {
         fakeVpnSession(VpnRuntimeSnapshot(state = VpnConnectionState.CONNECTED, activeProfileId = "sg", activeProfileName = "sg"))
         org.robolectric.shadows.ShadowVpnService.setPrepareResult(null)
         show(base.withPlace(VpnPlace.ABROAD))
-        reach("AI and Hong Kong sites and apps use a server. Everything else goes direct.")
+        reach("AI and Hong Kong sites and apps use the VPN. Everything else goes without it.")
         startedServices()
-        tap("AI through a server")
+        tap("Use the VPN for AI")
         assertEquals("DIRECT", prefs.loadVpnSettings().routeOf(com.opsdeck.app.vpn.TrafficKind.AI).target)
-        reach("Only Hong Kong sites and apps use a server. Everything else goes direct.")
+        reach("Only Hong Kong sites and apps use the VPN. Everything else goes without it.")
         assertEquals("a running VPN uses it at once", 1, startedServices().count { it.action == OpsDeckVpnService.ACTION_START })
     }
 
@@ -126,8 +126,8 @@ class VpnPlaceCardTest {
     fun inHongKongAiAlwaysNeedsAServerSoThereIsNoSwitch() {
         network("")
         show(base.withPlace(VpnPlace.HONG_KONG))
-        reach("Only AI uses a server. Everything else goes direct.")
-        composeRule.onNode(hasText("AI through a server")).assertDoesNotExist()
+        reach("Only AI uses the VPN. Everything else goes without it.")
+        composeRule.onNode(hasText("Use the VPN for AI")).assertDoesNotExist()
     }
 
     @Test
@@ -165,10 +165,11 @@ class VpnPlaceCardTest {
         show(base.withPlace(VpnPlace.MAINLAND))
         tap("Different routes")
         reach("Everything else")
-        composeRule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText("Uses the VPN server, as set under Traffic."))
-        composeRule.onAllNodes(hasText("Direct") and hasClickAction()).let { chips -> chips[chips.fetchSemanticsNodes().size - 1].performClick() }
+        reach("Goes through your main server.")
+        // The card for everything else is the first one with choices
+        composeRule.onAllNodes(hasText("No VPN") and hasClickAction()).onFirst().performClick()
         composeRule.waitForIdle()
         assertTrue(prefs.loadVpnSettings().sendsRestDirect)
-        reach("Goes direct, without a server. Block ads still works.")
+        reach("because everything else goes without VPN.", isPart = true)
     }
 }

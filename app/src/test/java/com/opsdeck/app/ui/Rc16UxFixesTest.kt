@@ -119,7 +119,7 @@ class Rc16UxFixesTest {
     @Test
     fun choosingAServerInServersLeavesAdsOnlyMode() {
         showVpn(VpnSettings(profiles = profiles, activeProfileId = "p0", adBlockOnlyMode = true))
-        openPage("Server")
+        openPage("Main server")
         list().performScrollToNode(hasText("Frankfurt"))
         composeRule.onNode(hasText("Frankfurt") and isSelectable()).performClick()
         composeRule.waitForIdle()
@@ -145,7 +145,7 @@ class Rc16UxFixesTest {
     @Test
     fun routingOfAServerIsPickedFromANamedMenu() {
         showVpn()
-        openPage("Server")
+        openPage("Main server")
         list().performScrollToNode(hasText("Tokyo"))
         assertNull(prefs.loadVpnSettings().profiles.first().routingModeOverride)
         composeRule.onNodeWithContentDescription("More actions for Tokyo").performClick()
@@ -169,7 +169,7 @@ class Rc16UxFixesTest {
     @Test
     fun skippingHongKongAndChinaIsSavedAndNamesServersWithoutACountry() {
         showVpn(VpnSettings(profiles = profiles.mapIndexed { i, p -> if (i == 0) p else p.copy(countryCode = "JP") }, activeProfileId = "p0"))
-        openPage("Server")
+        openPage("Main server")
         val warning = hasText("No country set, so these are not skipped: ${profiles[0].name}.", substring = true)
         assertTrue(composeRule.onAllNodes(warning).fetchSemanticsNodes().isEmpty())
         composeRule.onNodeWithText("Skip Hong Kong and China").performClick()

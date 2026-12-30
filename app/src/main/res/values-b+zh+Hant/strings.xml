@@ -6,11 +6,11 @@
     <string name="vpn_widget_subtitle_default">點「連接」開始</string>
     <string name="vpn_widget_action_connect">連接</string>
     <string name="vpn_widget_action_on">開</string>
-    <string name="vpn_widget_error">VPN 錯誤</string>
+    <string name="vpn_widget_error">VPN 出現問題</string>
     <string name="vpn_widget_adblock">正在封鎖廣告</string>
     <string name="vpn_widget_direct">直接上網（沒有 VPN）</string>
     <string name="vpn_widget_protected">VPN 已受保護</string>
-    <string name="vpn_widget_verifying">VPN 驗證中…</string>
-    <string name="vpn_widget_no_traffic">VPN 已連接 · 沒有流量</string>
+    <string name="vpn_widget_verifying">VPN 檢查中…</string>
+    <string name="vpn_widget_no_traffic">VPN 已開啟，但不能上網</string>
     <string name="vpn_widget_inspect">點一下查看</string>
 </resources>

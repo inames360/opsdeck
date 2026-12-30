@@ -13,9 +13,18 @@ import com.opsdeck.app.ui.components.FeedbackLevel
 import com.opsdeck.app.ui.components.StatusLevel
 import com.opsdeck.app.ui.components.textOnTint
 import com.opsdeck.app.ui.components.notify
+import com.opsdeck.app.model.AppContainer
 import com.opsdeck.app.ui.theme.AppColors
+import com.opsdeck.app.vpn.VpnLatencyHistoryStore
 import com.opsdeck.app.vpn.VpnProfile
+import com.opsdeck.app.vpn.VpnRuntimeSnapshot
 import com.opsdeck.app.vpn.VpnServerSwitchEngine
+import com.opsdeck.app.vpn.VpnSettings
+import com.opsdeck.app.vpn.XrayCoreBridge
+import com.opsdeck.app.vpn.carriesOnly
+import com.opsdeck.app.vpn.routeWays
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 private const val STALE_AFTER_MS = 24 * 60 * 60_000L
 
@@ -55,6 +64,35 @@ internal fun VpnLatencyText(profile: VpnProfile, nowMs: Long = System.currentTim
         )
         if (age != null) Text(age, style = MaterialTheme.typography.labelSmall, color = AppColors.textMuted, maxLines = 1)
     }
+}
+
+/**
+ * Where nothing uses the main server, its delay says nothing. This tests the servers that carry the traffic now:
+ * "AI · United States 1: 180 ms". The second value is false when one of them does not answer.
+ */
+internal suspend fun testServersInUse(context: Context, settings: VpnSettings, tunnel: VpnRuntimeSnapshot): Pair<String, Boolean> {
+    val main = settings.profiles.find { it.id == tunnel.activeProfileId } ?: settings.activeProfile
+    val inUse = tunnel.carriesOnly.orEmpty().mapNotNull { kind ->
+        val options = main?.let { settings.routeWays(kind, it) }?.options.orEmpty().map { it.server }
+        val standIn = tunnel.standIns.find { it.kind == kind }?.via
+        (options.find { VpnServerSwitchEngine.inferCountryCode(it) == standIn } ?: options.firstOrNull())?.let { kind to it }
+    }
+    if (inUse.isEmpty()) return context.getString(R.string.vpn_only_none) to false
+    val now = System.currentTimeMillis()
+    val measured = withContext(Dispatchers.IO) {
+        XrayCoreBridge.initCoreEnv(context.filesDir.absolutePath)
+        VpnServerSwitchEngine.probeProfilesRealDelay(inUse.map { it.second }.distinctBy { it.id }, settings.probeTestUrl).also { results ->
+            VpnLatencyHistoryStore.recordBatch(context, results, now)
+            AppContainer.get(context).securityPreferences.updateVpnSettings { cur ->
+                cur.copy(profiles = cur.profiles.map { p -> results[p.id]?.let { p.copy(lastRealDelayMs = it, lastDelayCheckedAtMs = now) } ?: p })
+            }
+        }
+    }
+    val lines = inUse.map { (kind, server) ->
+        val ms = measured[server.id] ?: VpnServerSwitchEngine.DELAY_UNREACHABLE
+        "${context.getString(kind.titleRes)} · ${server.name}: ${if (ms > 0L) "$ms ms" else context.getString(R.string.vpn_fix_unreachable)}"
+    }
+    return lines.joinToString("\n") to inUse.all { (measured[it.second.id] ?: 0L) > 0L }
 }
 
 /** Tests every server and reports the result; the switch rule may then move a running VPN to a better server. */

@@ -9,6 +9,7 @@ import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.os.PowerManager
+import com.opsdeck.app.R
 import com.opsdeck.app.model.SafeLog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -92,7 +93,7 @@ class OpsDeckVpnService : VpnService() {
                 }
             },
             onWatchdogGiveUp = { sessionId ->
-                tunnelJobs.launchAutomaticRestart(sessionId) { tunnelMutex.withLock { startRetry.giveUp("The VPN engine kept stopping.", _state.value) } }
+                tunnelJobs.launchAutomaticRestart(sessionId) { tunnelMutex.withLock { startRetry.giveUp(getString(R.string.vpn_err_kept_stopping), _state.value) } }
             }
         )
     }
@@ -260,7 +261,7 @@ class OpsDeckVpnService : VpnService() {
                 if (promoted.isFailure) {
                     // Android can refuse a background restart; never crash, show why and let the user reconnect.
                     SafeLog.w(TAG, "Foreground start refused: ${promoted.exceptionOrNull()?.message}")
-                    VpnNotificationFactory.postVpnStoppedNotification(applicationContext, "Android stopped it.")
+                    VpnNotificationFactory.postVpnStoppedNotification(applicationContext, getString(R.string.vpn_err_android_stopped))
                     // Also closes an interface that is still open, or apps would stay offline behind it
                     tunnelJobs.launch { tunnelMutex.withLock { stopTunnel("VPN stopped by Android. Tap Connect to resume.", startId) } }
                     return START_NOT_STICKY
@@ -324,22 +325,18 @@ class OpsDeckVpnService : VpnService() {
         if (profile == null) {
             endStart(VpnRuntimeSnapshot(
                 state = VpnConnectionState.ERROR,
-                statusMessage = "No VPN profile selected. Import a vless:// link or fetch one from a server.",
+                statusMessage = getString(R.string.vpn_err_no_server),
                 coreVersion = XrayCoreBridge.coreVersion()
             ))
             return@withLock
         }
 
         // Checked before anything of the running connection changes
-        val refusal = when {
-            !isAdBlockOnly && profile.vlessUri.isBlank() -> "${profile.name} needs a vless:// link — open VPN > Server to sync or edit it."
-            !isAdBlockOnly && XrayConfigBuilder.parseProxyUri(profile.vlessUri) == null -> "Invalid VLESS/proxy config URI"
-            !isAdBlockOnly -> VpnServerSwitchEngine.unsupportedReason(profile)
-            else -> null
-        } ?: if (XrayCoreBridge.isCoreAvailable()) null else "Xray-core library unavailable (${XrayCoreBridge.coreVersion()})"
+        val refusal = VpnStartProblem.find(this, profile, isAdBlockOnly)
         if (refusal != null) {
-            if (!keepRunningConnection(profile, refusal)) {
-                endStart(VpnCoreLaunchSupport.profileErrorSnapshot(profile, refusal), canRetry = false)
+            if (!keepRunningConnection(profile, refusal.log)) {
+                VpnEventTimeline.record(VpnEventKind.ERROR, profile.name, refusal.log)
+                endStart(VpnCoreLaunchSupport.profileErrorSnapshot(profile, refusal.text), canRetry = false)
             }
             return@withLock
         }
@@ -450,7 +447,8 @@ class OpsDeckVpnService : VpnService() {
 
             if (result.isSuccess) {
                 runningRoutes = RunningRoutes(settings, runningRules)
-                promoteToForeground(profile.name, routingMode, adBlockOn, settings.lowPowerBatteryMode)
+                val vpnOnlyFor = if (localProxy.restDirect) kindsOnServers(runningRules) else null
+                promoteToForeground(VpnRuntimeSnapshot(activeProfileId = profile.id, activeProfileName = profile.name, adBlockEnabled = adBlockOn, vpnOnlyFor = vpnOnlyFor))
                 // Only an automatic switch starts the cooldown. After a normal start a dead server must fail over at once.
                 if (switchReason.isNotBlank()) {
                     autoSwitchCoordinator.lastAutoSwitchAtMs = System.currentTimeMillis()
@@ -471,7 +469,7 @@ class OpsDeckVpnService : VpnService() {
                     switchReason = resolvedReason,
                     isAdBlockOnly = isAdBlockOnly,
                     sessionId = sessionId
-                ))
+                ).copy(vpnOnlyFor = vpnOnlyFor, isMainServerIdle = localProxy.restDirect && !settings.usesMainServer))
                 VpnEventTimeline.record(
                     kind = if (switchReason.isNotBlank()) VpnEventKind.FAILOVER else VpnEventKind.CONNECTED,
                     profileName = profile.name,
@@ -483,9 +481,7 @@ class OpsDeckVpnService : VpnService() {
                     sessionId = sessionId,
                     profileId = profile.id,
                     profileName = profile.name,
-                    routingMode = routingMode,
                     adBlockOn = adBlockOn,
-                    perAppSummary = labels.perAppSummary,
                     lowPower = settings.lowPowerBatteryMode,
                     updateNotification = settings.showLiveMetricsNotification,
                     hasTunInterface = !isProxyOnly
@@ -506,23 +502,20 @@ class OpsDeckVpnService : VpnService() {
                 }
             } else {
                 com.opsdeck.app.model.SafeLog.e(TAG, "Xray start failed (${profile.name})", result.exceptionOrNull())
-                VpnEventTimeline.record(
-                    kind = VpnEventKind.ERROR,
-                    profileName = profile.name,
-                    detail = result.exceptionOrNull()?.localizedMessage ?: "Xray start failed"
-                )
+                val problem = VpnStartProblem.of(this, result.exceptionOrNull())
+                VpnEventTimeline.record(VpnEventKind.ERROR, profile.name, problem.log)
                 stopCoreKeepTun()
                 // Terminal: release the start request (no "Connected" FGS left behind) and stop the sticky retry loop
-                endStart(VpnCoreLaunchSupport.errorSnapshot(
-                    labels, "Xray start failed: ${result.exceptionOrNull()?.localizedMessage ?: "Unknown error"}"
-                ), coreFailed = true)
+                endStart(VpnCoreLaunchSupport.errorSnapshot(labels, problem.text), coreFailed = true)
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             SafeLog.e(TAG, "Failed to establish VPN tunnel (${profile.name})", e)
             stopCoreKeepTun()
-            endStart(VpnCoreLaunchSupport.profileErrorSnapshot(profile, e.localizedMessage ?: "VPN tunnel error"), canRetry = e !is VpnConsentRequiredException)
+            val problem = VpnStartProblem.of(this, e)
+            VpnEventTimeline.record(VpnEventKind.ERROR, profile.name, problem.log)
+            endStart(VpnCoreLaunchSupport.profileErrorSnapshot(profile, problem.text), canRetry = e !is VpnConsentRequiredException)
         }
     }
 
@@ -539,7 +532,7 @@ class OpsDeckVpnService : VpnService() {
         updateSessionState(running.sessionId) {
             it.copy(statusMessage = "Could not use ${refused.name}: $reason. Still connected to ${it.activeProfileName}.")
         }
-        promoteToForeground(running.activeProfileName, running.routingMode, running.adBlockEnabled, running.lowPowerBatteryMode)
+        promoteToForeground(running)
         // An automatic restart ends the check loop before it asks for the restart
         val activeId = running.activeProfileId
         if (activeId != null && activeId != PROFILE_ID_ADBLOCK_ONLY && autoSwitchJob?.isActive != true) {
@@ -549,8 +542,8 @@ class OpsDeckVpnService : VpnService() {
         return true
     }
 
-    private fun promoteToForeground(profileName: String, routingMode: VpnRoutingMode, adBlockOn: Boolean, lowPower: Boolean) {
-        VpnServiceRuntimeSupport.promoteToForeground(this, profileName, routingMode, adBlockOn, lowPower)
+    private fun promoteToForeground(tunnel: VpnRuntimeSnapshot) {
+        VpnServiceRuntimeSupport.promoteToForeground(this, tunnel.activeProfileName, tunnel.adBlockEnabled, tunnel.carriesOnly, tunnel.runningRouteLines(this))
         startRequests.onPromotedToForeground()
     }
 

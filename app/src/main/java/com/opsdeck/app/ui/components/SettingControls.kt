@@ -170,6 +170,7 @@ fun NavRow(
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                 Text(title, style = MaterialTheme.typography.bodySmall, color = AppColors.textSecondary)
                 Text(value, style = MaterialTheme.typography.titleSmall, color = valueColor, maxLines = valueMaxLines, overflow = TextOverflow.Ellipsis)
+                if (hint.isNotEmpty()) Text(hint, style = MaterialTheme.typography.bodySmall, color = AppColors.textSecondary)
             }
         }
         trailing()

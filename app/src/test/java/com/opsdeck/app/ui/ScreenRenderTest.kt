@@ -428,6 +428,8 @@ class ScreenRenderTest {
         routes: List<com.opsdeck.app.vpn.TrafficRoute>? = null,
         place: com.opsdeck.app.vpn.VpnPlace? = null,
         network: String = "",
+        /** Replaces the usual servers and settings. */
+        own: VpnSettings? = null,
         interact: () -> Unit = {}
     ) {
         OpsDeckVpnService.resetStateForTests()
@@ -458,7 +460,7 @@ class ScreenRenderTest {
                     com.opsdeck.app.vpn.CustomPerAppPreset("c1", "Work phone", com.opsdeck.app.vpn.PerAppProxyMode.ONLY_SELECTED, listOf("com.android.chrome", "com.google.android.gm"))
                 ),
                 customBlockedDomains = listOf("ads.example.com"), customAllowedDomains = listOf("shop.example.com")
-            ).let { if (place == null) it else it.withPlace(place) }
+            ).let { own ?: if (place == null) it else it.withPlace(place) }
         )
         render(name, mode, interact = {
             page?.let { clickText(composeRule.activity.getString(it)) }
@@ -508,6 +510,35 @@ class ScreenRenderTest {
         renderVpn("vpn_routes_zh", ThemeMode.LIGHT, R.string.vpn_page_routes, apps = com.opsdeck.app.vpn.PerAppProxyMode.BYPASS_SELECTED, routes = threeRoutes)
     @Test @Config(qualifiers = TALL) fun vpnRouteEdit() =
         renderVpn("vpn_route_edit", ThemeMode.DARK, R.string.vpn_page_routes, routes = threeRoutes) { clickText("Apps and your own sites") }
+    /** AI through the United States, everything else without VPN, and a main server in Japan that is only a backup. */
+    private val onlyAi = VpnSettings(
+        trafficRoutesEnabled = true, trafficRoutes = listOf(com.opsdeck.app.vpn.TrafficRoute(com.opsdeck.app.vpn.TrafficKind.AI, "US")), restDirect = true,
+        profiles = listOf("Japan" to "JP", "United States" to "US", "South Korea" to "KR", "Hong Kong" to "HK").mapIndexed { i, (label, country) ->
+            VpnProfile(
+                id = "p$i", name = "$label 1", countryCode = country, lastRealDelayMs = 60L + 40L * i, lastDelayCheckedAtMs = System.currentTimeMillis() - 300_000L,
+                vlessUri = "vless://11111111-2222-3333-4444-555555555555@node-$i.example.net:443?security=tls&type=ws&host=node-$i.example.net&path=/x"
+            )
+        },
+        activeProfileId = "p0"
+    )
+    private val onlyAiSession get() = session(VpnConnectionState.CONNECTED, VpnHealth.OK)
+        .copy(activeProfileName = "Japan 1", vpnOnlyFor = listOf(com.opsdeck.app.vpn.TrafficKind.AI), isMainServerIdle = true)
+
+    private fun renderOnlyAi(name: String, page: Int? = null) {
+        com.opsdeck.app.vpn.XrayCoreBridge.coreAvailableOverride = { true }
+        try {
+            renderVpn(name, ThemeMode.DARK, page, onlyAiSession, own = onlyAi)
+        } finally {
+            com.opsdeck.app.vpn.XrayCoreBridge.coreAvailableOverride = null
+        }
+    }
+    @Test @Config(qualifiers = "w400dp-h1100dp-xhdpi") fun onlyAiHome() = renderOnlyAi("only_ai_home")
+    @Test @Config(qualifiers = "w400dp-h1700dp-xhdpi") fun onlyAiRoutes() = renderOnlyAi("only_ai_routes", R.string.vpn_page_routes)
+    @Test @Config(qualifiers = "w400dp-h1100dp-xhdpi") fun onlyAiServer() = renderOnlyAi("only_ai_server", R.string.vpn_page_server)
+    @Test @Config(qualifiers = "b+zh+Hant-w400dp-h1100dp-xhdpi") fun onlyAiHomeChinese() = renderOnlyAi("only_ai_home_zh")
+    @Test @Config(qualifiers = "b+zh+Hant-w400dp-h1700dp-xhdpi") fun onlyAiRoutesChinese() = renderOnlyAi("only_ai_routes_zh", R.string.vpn_page_routes)
+    @Test @Config(qualifiers = "b+zh+Hant-w400dp-h1100dp-xhdpi") fun onlyAiServerChinese() = renderOnlyAi("only_ai_server_zh", R.string.vpn_page_server)
+
     @Test fun vpnAdsOnly() = renderVpn("vpn_home_ads_only", ThemeMode.DARK, adBlockOnly = true)
     @Test @Config(qualifiers = TALL) fun vpnServerMe() = renderVpn("vpn_server_me", ThemeMode.DARK, R.string.vpn_page_server, session(VpnConnectionState.CONNECTED, VpnHealth.OK))
     @Test @Config(qualifiers = TALL) fun vpnServerFastest() = renderVpn("vpn_server_fastest", ThemeMode.LIGHT, R.string.vpn_page_server, rule = com.opsdeck.app.vpn.VpnServerSwitchRule.SMART_STICKY)
@@ -538,7 +569,7 @@ class ScreenRenderTest {
         com.opsdeck.app.ui.vpn.AddField(
             value = "hello", onValueChange = {}, label = "Paste a link", placeholder = "vless://", actionLabel = "Add", isBusy = false,
             notice = com.opsdeck.app.ui.vpn.VpnAddNotice(
-                com.opsdeck.app.ui.vpn.VpnAddField.LINK, "Invalid proxy URI (supported: vless://, vmess://, trojan://, ss://)", isError = true
+                com.opsdeck.app.ui.vpn.VpnAddField.LINK, "This link does not work. It has to start with vless://, vmess://, trojan:// or ss://", isError = true
             ),
             onSubmit = {}
         )
@@ -575,7 +606,7 @@ class ScreenRenderTest {
     @Test fun vpnNoTraffic() = renderVpn("vpn_state_no_traffic", ThemeMode.DARK, session = session(VpnConnectionState.CONNECTED, VpnHealth.DEGRADED))
     @Test fun vpnError() = renderVpn(
         "vpn_state_error", ThemeMode.DARK,
-        session = session(VpnConnectionState.ERROR, message = "Tokyo WS needs a vless:// link — open VPN > Server to sync or edit it.")
+        session = session(VpnConnectionState.ERROR, message = "Tokyo WS has no link yet. Open Main server, then edit it or choose another one.")
     )
     @Test @Config(qualifiers = "w860dp-h400dp-land-xhdpi") fun vpnLandscape() = renderVpn("vpn_landscape", ThemeMode.DARK)
 
