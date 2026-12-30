@@ -85,7 +85,13 @@ fun ServiceHealthCard(
                 else -> (
                     aiEndpoints.map { (name, status) ->
                         "$name ${latencyLabel(if (name == "Ollama") ai.ollamaLatencyMs else ai.liteLlmLatencyMs, status)}"
-                    } + listOfNotNull(if (ai.models.isNotEmpty()) "${ai.activeModelCount} of ${ai.models.size} models" else null)
+                    } + listOfNotNull(
+                        when {
+                            ai.models.isEmpty() -> null
+                            ai.models.any { it.isUnknown } -> ai.modelSummary.replaceFirstChar { it.lowercase() }
+                            else -> "${ai.activeModelCount} of ${ai.models.size} models"
+                        }
+                    )
                     ).joinToString(" · ")
             },
             level = if (aiEndpoints.isEmpty() || !aiChecked) StatusLevel.UNKNOWN else ai.overallStatus.toLevel(),

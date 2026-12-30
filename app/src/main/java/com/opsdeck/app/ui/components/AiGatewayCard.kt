@@ -63,7 +63,7 @@ fun AiGatewayRow(status: AiGatewayStatus, isRefreshing: Boolean = false, onRefre
         hint = when {
             checkedAt == null && status.models.isEmpty() -> "Not checked yet"
             status.models.isEmpty() -> "Checked $checkedAt"
-            else -> "${status.activeModelCount} of ${status.models.size} models available"
+            else -> status.modelSummary
         }.let { text ->
             val down = if (checkedAt == null) emptyList() else status.endpoints.filter { it.second == HealthStatus.UNAVAILABLE }.map { it.first }
             when (down.size) {
@@ -88,7 +88,8 @@ fun AiGatewayRow(status: AiGatewayStatus, isRefreshing: Boolean = false, onRefre
     EndpointLine("LiteLLM", status.liteLlmHost, status.liteLlmStatus, status.liteLlmLatencyMs)
     EndpointLine("Ollama", status.ollamaHost, status.ollamaStatus, status.ollamaLatencyMs)
     status.models.forEach { model ->
-        StateLine(model.name, model.provider, if (model.isAvailable) latencyText(model.status, model.latencyMs) else "Offline", model.status.level())
+        if (model.isUnknown) StateLine(model.name, model.provider, "Not known", StatusLevel.UNKNOWN)
+        else StateLine(model.name, model.provider, if (model.isAvailable) latencyText(model.status, model.latencyMs) else "Offline", model.status.level())
     }
     NavRow(
         title = if (isRefreshing) "Checking…" else "Check again",
