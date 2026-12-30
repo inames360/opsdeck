@@ -5,6 +5,14 @@ All notable changes to OpsDeck are documented here. Versions follow `MAJOR.MINOR
 stage*100 + N` (stage 0 = pre, 1 = rc, 2 = final). Pre-releases up to 1.0.0-pre.99 used
 `major*1_000_000 + minor*10_000 + patch*100 + N`, which had no room after pre.99.
 
+## 1.1.0-rc.19 (versionCode 10100119) — 2026-12-31 — RELEASE CANDIDATE
+A terminal you can scroll back in, and uploads and downloads that show how far they are. Saved settings and configuration files stay as they are. Checked in tests and on an emulator, not on a physical device or with real servers.
+- Terminal: the last 2,000 lines that left the screen can be read again. The view follows the output until you scroll up, and "Jump to end" goes back. Bold, underlined and marked text and all colours are shown, such as the selected line in htop.
+- Terminal: without internet it waits, also for a long time, and connects again when the network is back and the app is open. Before, it gave up after a few tries. What you type while the connection is lost is dropped and not sent later.
+- Files: uploads and downloads show their progress, can be cancelled and tried again, and go on when you leave the page. After a cut connection they try again twice by themselves, and a download goes on where it stopped.
+- Files: uploads go piece by piece, so files above 25 MB work too. The old file stays until the new one has arrived whole. Servers without SFTP take larger files than before.
+- VPN: one list for the settings of a link and one for the kinds of routes. A setting the editor does not show is kept when you save.
+
 ## 1.1.0-rc.18 (versionCode 10100118) — 2026-12-31 — RELEASE CANDIDATE
 Mostly work inside the app: clearer parts, so that later changes are safer. Pages, buttons and texts look the same. Saved settings and configuration files stay as they are. Checked in tests and on an emulator, not on a physical device or with real servers.
 - Nodes: a rename takes everything along that this phone keeps for the node, and a removal leaves nothing behind that a new node with the same name could get.
