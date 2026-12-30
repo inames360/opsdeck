@@ -47,7 +47,6 @@
     <ID>LongMethod:TerminalQuickConnectAndMux.kt:@Composable internal fun FreeSshQuickConnectDialog</ID>
     <ID>LongMethod:VpnAutoSwitchCoordinator.kt:VpnAutoSwitchCoordinator$fun launchAutoSwitchLoop: Job</ID>
     <ID>LongMethod:VpnHeroPowerCard.kt:@Composable fun VpnHeroPowerCard</ID>
-    <ID>LongMethod:VpnProfileEditorDialog.kt:@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class) @Composable fun VpnProfileEditorDialog</ID>
     <ID>LongMethod:VpnRecoverySheet.kt:@Composable fun VpnRecoverySheet</ID>
     <ID>LongMethod:VpnServerSwitchEngine.kt:VpnServerSwitchEngine$fun evaluateSwitchRule: SwitchDecision</ID>
     <ID>LongMethod:VpnServerTestsCard.kt:@OptIn(ExperimentalLayoutApi::class) @Composable internal fun VpnServerTestsCard</ID>

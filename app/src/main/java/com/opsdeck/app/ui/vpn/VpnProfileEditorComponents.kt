@@ -16,6 +16,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -37,12 +38,30 @@ internal val VPN_SECURITY_OPTIONS = listOf("none", "tls", "reality")
 internal val VPN_FINGERPRINT_OPTIONS = listOf(
     "chrome", "firefox", "safari", "ios", "android", "edge", "360", "qq", "random", "randomized"
 )
-internal val VPN_PROTOCOL_OPTIONS = listOf(
-    "vless" to "VLESS",
-    "vmess" to "VMess",
-    "trojan" to "Trojan",
-    "shadowsocks" to "SS"
-)
+
+/** The title above a card. */
+@Composable
+internal fun EditorHeading(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelMedium,
+        color = AppColors.textSecondary,
+        modifier = Modifier.padding(start = 4.dp)
+    )
+}
+
+/** A field of one line over the whole width. */
+@Composable
+internal fun EditorTextField(value: String, onValueChange: (String) -> Unit, label: String, placeholder: String) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        modifier = Modifier.fillMaxWidth(),
+        singleLine = true,
+        label = { Text(label) },
+        placeholder = { Text(placeholder) }
+    )
+}
 
 @Composable
 internal fun EditorSectionCard(content: @Composable () -> Unit) {

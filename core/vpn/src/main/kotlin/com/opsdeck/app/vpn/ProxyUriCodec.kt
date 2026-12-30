@@ -11,7 +11,8 @@ import java.net.URLEncoder
 
 /**
  * Codec for parsing and serializing multi-protocol proxy URIs (`vless://`, `vmess://`,
- * `trojan://`, and `ss://` Shadowsocks SIP002/legacy).
+ * `trojan://`, and `ss://` Shadowsocks SIP002/legacy). It knows how each kind of link is built; the parameters of the
+ * links are in [LinkSettings]. Parameters that are not there are left out.
  *
  * Delegated to by [XrayConfigBuilder.parseProxyUri], [XrayConfigBuilder.parseVlessUri],
  * and [XrayConfigBuilder.buildProxyUri].
@@ -32,139 +33,58 @@ object ProxyUriCodec {
 
     private fun parse(rawUri: String): ParsedVlessConfig? {
         val trimmed = rawUri.trim()
-        return when {
-            trimmed.startsWith("vless://", ignoreCase = true) -> parseVlessInternal(trimmed)
-            trimmed.startsWith("vmess://", ignoreCase = true) -> parseVmessInternal(trimmed)
-            trimmed.startsWith("trojan://", ignoreCase = true) -> parseTrojanInternal(trimmed)
-            trimmed.startsWith("ss://", ignoreCase = true) -> parseShadowsocksInternal(trimmed)
-            else -> null
+        return when (ProxyProtocol.ofLink(trimmed)) {
+            ProxyProtocol.VLESS -> parseWithQuery(ProxyProtocol.VLESS, trimmed)
+            ProxyProtocol.VMESS -> parseVmess(trimmed)
+            ProxyProtocol.TROJAN -> parseWithQuery(ProxyProtocol.TROJAN, trimmed)
+            ProxyProtocol.SHADOWSOCKS -> parseShadowsocksInternal(trimmed)
+            null -> null
         }?.let { it.copy(address = asciiHost(it.address), sni = asciiHost(it.sni), hostHeader = asciiHost(it.hostHeader)) }
     }
 
     private fun urlEnc(s: String): String = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
 
     fun buildProxyUri(cfg: ParsedVlessConfig): String {
-        val proto = cfg.protocol.trim().lowercase().ifEmpty { "vless" }
+        val protocol = cfg.proxyProtocol
         val host = cfg.address.trim().removePrefix("[").removeSuffix("]")
-        val hostFormatted = if (host.contains(":")) "[$host]" else host
         val port = cfg.port.coerceIn(1, 65535)
-        val remarkEnc = cfg.remark.trim().takeIf { it.isNotEmpty() }?.let { "#${urlEnc(it)}" }.orEmpty()
-        val netParam = if (cfg.network.equals("raw", ignoreCase = true)) "tcp" else cfg.network.trim().lowercase().ifEmpty { "tcp" }
+        val settings = LinkSettings.write(cfg)
+        if (protocol == ProxyProtocol.VMESS) return vmessLink(cfg, host, port, settings)
 
-        return when (proto) {
-            "vmess" -> {
-                val obj = JsonObject().apply {
-                    addProperty("v", "2")
-                    addProperty("ps", cfg.remark.trim().ifEmpty { "$host:$port" })
-                    addProperty("add", host)
-                    addProperty("port", port.toString())
-                    addProperty("id", cfg.uuid.trim())
-                    addProperty("aid", "0")
-                    addProperty("scy", cfg.method.trim().ifEmpty { "auto" })
-                    addProperty("net", netParam)
-                    addProperty("type", cfg.headerType.trim().ifEmpty { "none" })
-                    addProperty("host", cfg.hostHeader.trim())
-                    addProperty("path", if (netParam == "grpc") cfg.serviceName.trim() else cfg.path.trim())
-                    addProperty("tls", if (cfg.security.equals("none", ignoreCase = true)) "" else cfg.security.trim().lowercase())
-                    addProperty("sni", cfg.sni.trim())
-                    addProperty("fp", cfg.fingerprint.trim())
-                    if (cfg.alpn.isNotBlank()) addProperty("alpn", cfg.alpn.trim())
-                    if ((netParam == "xhttp" || netParam == "splithttp") && cfg.xhttpMode.isNotBlank()) addProperty("mode", cfg.xhttpMode.trim())
-                    if ((netParam == "xhttp" || netParam == "splithttp") && cfg.xhttpExtraJson.isNotBlank()) addProperty("extra", cfg.xhttpExtraJson.trim())
-                    if (cfg.security.equals("tls", ignoreCase = true) && cfg.echConfigList.isNotBlank()) addProperty("ech", cfg.echConfigList.trim())
-                    if (netParam == "grpc" && cfg.grpcMode.equals("multi", ignoreCase = true)) addProperty("mode", "multi")
-                    if (netParam == "grpc" && cfg.authority.isNotBlank()) addProperty("authority", cfg.authority.trim())
-                    if (cfg.allowInsecure) addProperty("allowInsecure", true)
-                    if (cfg.pinnedCertSha256.isNotBlank()) addProperty("pcs", cfg.pinnedCertSha256.trim())
-                    if (cfg.verifyCertName.isNotBlank()) addProperty("vcn", cfg.verifyCertName.trim())
-                    if (cfg.finalMaskJson.isNotBlank()) addProperty("fm", cfg.finalMaskJson.trim())
-                }
-                "vmess://" + Base64Compat.encodeToString(obj.toString().toByteArray(Charsets.UTF_8))
-            }
-            "shadowsocks" -> {
-                val method = cfg.method.trim().ifEmpty { "aes-256-gcm" }
-                val userInfo = Base64Compat.encodeUrlSafeNoPadding("$method:${cfg.uuid.trim()}".toByteArray(Charsets.UTF_8))
-                // What Xray refuses is written too, or the server would look usable after an edit and never answer
-                val q = mutableListOf<String>()
-                if (cfg.plugin.isNotBlank()) q.add("plugin=${urlEnc(cfg.plugin.trim())}")
-                if (netParam != "tcp") q.add("type=${urlEnc(netParam)}")
-                val sec = cfg.security.trim().lowercase()
-                if (sec.isNotEmpty() && sec != "none") q.add("security=${urlEnc(sec)}")
-                val query = if (q.isEmpty()) "" else "/?${q.joinToString("&")}"
-                "ss://$userInfo@$hostFormatted:$port$query$remarkEnc"
-            }
-            "trojan" -> {
-                val q = mutableListOf<String>()
-                q.add("type=${urlEnc(netParam)}")
-                val sec = cfg.security.trim().lowercase().ifEmpty { "tls" }
-                q.add("security=${urlEnc(sec)}")
-                if (cfg.sni.isNotBlank()) q.add("sni=${urlEnc(cfg.sni.trim())}")
-                if (cfg.fingerprint.isNotBlank()) q.add("fp=${urlEnc(cfg.fingerprint.trim())}")
-                if (cfg.alpn.isNotBlank()) q.add("alpn=${urlEnc(cfg.alpn.trim())}")
-                if (cfg.headerType.isNotBlank() && cfg.headerType != "none") q.add("headerType=${urlEnc(cfg.headerType.trim())}")
-                if (cfg.hostHeader.isNotBlank()) q.add("host=${urlEnc(cfg.hostHeader.trim())}")
-                if (netParam == "grpc" && cfg.serviceName.isNotBlank()) {
-                    q.add("serviceName=${urlEnc(cfg.serviceName.trim())}")
-                } else if (cfg.path.isNotBlank()) {
-                    q.add("path=${urlEnc(cfg.path.trim())}")
-                }
-                if (sec == "reality") {
-                    if (cfg.publicKey.isNotBlank()) q.add("pbk=${urlEnc(cfg.publicKey.trim())}")
-                    if (cfg.shortId.isNotBlank()) q.add("sid=${urlEnc(cfg.shortId.trim())}")
-                    if (cfg.spiderX.isNotBlank()) q.add("spx=${urlEnc(cfg.spiderX.trim())}")
-                    if (cfg.mldsa65Verify.isNotBlank()) q.add("pqv=${urlEnc(cfg.mldsa65Verify.trim())}")
-                }
-                if ((netParam == "xhttp" || netParam == "splithttp") && cfg.xhttpMode.isNotBlank()) q.add("mode=${urlEnc(cfg.xhttpMode.trim())}")
-                if ((netParam == "xhttp" || netParam == "splithttp") && cfg.xhttpExtraJson.isNotBlank()) q.add("extra=${urlEnc(cfg.xhttpExtraJson.trim())}")
-                if (sec == "tls" && cfg.echConfigList.isNotBlank()) q.add("ech=${urlEnc(cfg.echConfigList.trim())}")
-                if (netParam == "grpc" && cfg.grpcMode.equals("multi", ignoreCase = true)) q.add("mode=multi")
-                if (netParam == "grpc" && cfg.authority.isNotBlank()) q.add("authority=${urlEnc(cfg.authority.trim())}")
-                if (cfg.allowInsecure) q.add("allowInsecure=1")
-                if (cfg.pinnedCertSha256.isNotBlank()) q.add("pcs=${urlEnc(cfg.pinnedCertSha256.trim())}")
-                if (cfg.verifyCertName.isNotBlank()) q.add("vcn=${urlEnc(cfg.verifyCertName.trim())}")
-                if (cfg.finalMaskJson.isNotBlank()) q.add("fm=${urlEnc(cfg.finalMaskJson.trim())}")
-                "trojan://${urlEnc(cfg.uuid.trim())}@$hostFormatted:$port?${q.joinToString("&")}$remarkEnc"
-            }
-            else -> {
-                val q = mutableListOf<String>()
-                q.add("encryption=${urlEnc(cfg.encryption.trim().ifEmpty { "none" })}")
-                if (cfg.flow.isNotBlank() && !cfg.flow.equals("none", ignoreCase = true)) {
-                    q.add("flow=${urlEnc(cfg.flow.trim())}")
-                }
-                q.add("type=${urlEnc(netParam)}")
-                val sec = cfg.security.trim().lowercase().ifEmpty { "none" }
-                q.add("security=${urlEnc(sec)}")
-                if (cfg.headerType.isNotBlank() && cfg.headerType != "none") q.add("headerType=${urlEnc(cfg.headerType.trim())}")
-                if (cfg.hostHeader.isNotBlank()) q.add("host=${urlEnc(cfg.hostHeader.trim())}")
-                if (netParam == "grpc" && cfg.serviceName.isNotBlank()) {
-                    q.add("serviceName=${urlEnc(cfg.serviceName.trim())}")
-                } else if (cfg.path.isNotBlank()) {
-                    q.add("path=${urlEnc(cfg.path.trim())}")
-                }
-                if (sec == "tls" || sec == "reality") {
-                    if (cfg.sni.isNotBlank()) q.add("sni=${urlEnc(cfg.sni.trim())}")
-                    if (cfg.fingerprint.isNotBlank()) q.add("fp=${urlEnc(cfg.fingerprint.trim())}")
-                    if (cfg.alpn.isNotBlank()) q.add("alpn=${urlEnc(cfg.alpn.trim())}")
-                }
-                if (sec == "reality") {
-                    if (cfg.publicKey.isNotBlank()) q.add("pbk=${urlEnc(cfg.publicKey.trim())}")
-                    if (cfg.shortId.isNotBlank()) q.add("sid=${urlEnc(cfg.shortId.trim())}")
-                    if (cfg.spiderX.isNotBlank()) q.add("spx=${urlEnc(cfg.spiderX.trim())}")
-                    if (cfg.mldsa65Verify.isNotBlank()) q.add("pqv=${urlEnc(cfg.mldsa65Verify.trim())}")
-                }
-                if ((netParam == "xhttp" || netParam == "splithttp") && cfg.xhttpMode.isNotBlank()) q.add("mode=${urlEnc(cfg.xhttpMode.trim())}")
-                if ((netParam == "xhttp" || netParam == "splithttp") && cfg.xhttpExtraJson.isNotBlank()) q.add("extra=${urlEnc(cfg.xhttpExtraJson.trim())}")
-                if (sec == "tls" && cfg.echConfigList.isNotBlank()) q.add("ech=${urlEnc(cfg.echConfigList.trim())}")
-                if (netParam == "grpc" && cfg.grpcMode.equals("multi", ignoreCase = true)) q.add("mode=multi")
-                if (netParam == "grpc" && cfg.authority.isNotBlank()) q.add("authority=${urlEnc(cfg.authority.trim())}")
-                if (cfg.allowInsecure) q.add("allowInsecure=1")
-                if (cfg.pinnedCertSha256.isNotBlank()) q.add("pcs=${urlEnc(cfg.pinnedCertSha256.trim())}")
-                if (cfg.verifyCertName.isNotBlank()) q.add("vcn=${urlEnc(cfg.verifyCertName.trim())}")
-                if (cfg.finalMaskJson.isNotBlank()) q.add("fm=${urlEnc(cfg.finalMaskJson.trim())}")
-                "vless://${urlEnc(cfg.uuid.trim())}@$hostFormatted:$port?${q.joinToString("&")}$remarkEnc"
-            }
+        val server = "${if (host.contains(":")) "[$host]" else host}:$port"
+        val query = settings.joinToString("&") { (setting, value) -> "${setting.nameIn(protocol)}=${urlEnc(value)}" }
+        val remark = cfg.remark.trim().takeIf { it.isNotEmpty() }?.let { "#${urlEnc(it)}" }.orEmpty()
+        return if (protocol == ProxyProtocol.SHADOWSOCKS) {
+            // What Xray refuses is in the query too, or the server would look usable after an edit and never answer
+            val user = "${cfg.method.trim().ifEmpty { protocol.defaultCipher }}:${cfg.uuid.trim()}".toByteArray(Charsets.UTF_8)
+            "ss://${Base64Compat.encodeUrlSafeNoPadding(user)}@$server${if (query.isEmpty()) "" else "/?$query"}$remark"
+        } else {
+            "${protocol.scheme}://${urlEnc(cfg.uuid.trim())}@$server?$query$remark"
         }
     }
+
+    private fun vmessLink(cfg: ParsedVlessConfig, host: String, port: Int, settings: List<Pair<LinkSetting, String>>): String {
+        val json = JsonObject().apply {
+            addProperty("v", "2")
+            addProperty("ps", cfg.remark.trim().ifEmpty { "$host:$port" })
+            addProperty("add", host)
+            addProperty("port", port.toString())
+            addProperty("id", cfg.uuid.trim())
+            addProperty("aid", "0")
+            settings.forEach { (setting, value) ->
+                val name = setting.nameIn(ProxyProtocol.VMESS)
+                if (setting.isFlag) addProperty(name, true) else addProperty(name, value)
+            }
+        }
+        return "vmess://" + Base64Compat.encodeToString(json.toString().toByteArray(Charsets.UTF_8))
+    }
+
+    /** A server of which nothing but the address and the login is known yet. */
+    private fun server(protocol: ProxyProtocol, login: String, address: String, port: Int, remark: String, method: String = "") = ParsedVlessConfig(
+        uuid = login, address = address, port = port, network = "raw", security = protocol.defaultSecurity, sni = "", fingerprint = "",
+        publicKey = "", shortId = "", flow = "", path = "", hostHeader = "", serviceName = "",
+        remark = remark.ifEmpty { "$address:$port" }, protocol = protocol.id, method = method
+    )
 
     private fun parseQueryParams(rawQuery: String?): Map<String, String> {
         val params = mutableMapOf<String, String>()
@@ -230,56 +150,23 @@ object ProxyUriCodec {
         if (host.all { it.code < 128 }) host else runCatching { IDN.toASCII(host, IDN.ALLOW_UNASSIGNED) }
             .onFailure { CoreLog.d("ProxyUriCodec", "IDN: ${it.javaClass.simpleName}") }.getOrDefault(host)
 
-    private fun parseVlessInternal(trimmed: String): ParsedVlessConfig? = try {
-        val (uri, parsedRemark) = parseShareUriLenient(trimmed)
-        val uuid = userInfoOf(uri)
+    /** VLESS and Trojan: `scheme://login@host:port?settings#remark`. */
+    private fun parseWithQuery(protocol: ProxyProtocol, trimmed: String): ParsedVlessConfig? = try {
+        val (uri, remark) = parseShareUriLenient(trimmed)
+        val login = userInfoOf(uri)
         val (address, port) = endpointOf(uri) ?: return null
-        if (uuid.isEmpty() || address.isEmpty()) null else {
+        if (login.isEmpty() || address.isEmpty()) null else {
             val params = parseQueryParams(uri.rawQuery)
-            val remark = parsedRemark
-            val rawNet = params["type"].orEmpty().lowercase().ifEmpty { "tcp" }
-            val normalizedNet = if (rawNet == "tcp") "raw" else rawNet
-            ParsedVlessConfig(
-                uuid = uuid,
-                address = address,
-                port = port,
-                network = normalizedNet,
-                security = params["security"].orEmpty().lowercase().ifEmpty { "none" },
-                sni = params["sni"].orEmpty(),
-                fingerprint = params["fp"].orEmpty().ifEmpty { "chrome" },
-                publicKey = params["pbk"].orEmpty(),
-                shortId = params["sid"].orEmpty(),
-                flow = params["flow"].orEmpty(),
-                path = params["path"].orEmpty(),
-                hostHeader = params["host"].orEmpty(),
-                serviceName = params["servicename"].orEmpty(),
-                remark = remark.ifEmpty { "$address:$port" },
-                protocol = "vless",
-                encryption = params["encryption"].orEmpty().ifEmpty { "none" },
-                headerType = params["headertype"].orEmpty().lowercase().ifEmpty { "none" },
-                spiderX = params["spx"].orEmpty(),
-                mldsa65Verify = params["pqv"].orEmpty(),
-                finalMaskJson = params["fm"].orEmpty(),
-                alpn = params["alpn"].orEmpty(),
-                xhttpMode = if (normalizedNet == "xhttp" || normalizedNet == "splithttp") params["mode"].orEmpty() else "",
-                grpcMode = if (normalizedNet == "grpc") params["mode"].orEmpty().lowercase().ifEmpty { "gun" } else "gun",
-                authority = params["authority"].orEmpty(),
-                allowInsecure = params["allowinsecure"].orEmpty().let { it == "1" || it.equals("true", ignoreCase = true) },
-                pinnedCertSha256 = params["pcs"].orEmpty(),
-                verifyCertName = params["vcn"].orEmpty(),
-                xhttpExtraJson = if (normalizedNet == "xhttp" || normalizedNet == "splithttp") params["extra"].orEmpty().trim() else "",
-                echConfigList = params["ech"].orEmpty().trim()
-            )
+            LinkSettings.read(server(protocol, login, address, port, remark)) { _, name -> params[name.lowercase()].orEmpty() }
         }
     } catch (e: Exception) {
-        CoreLog.d("ProxyUriCodec", "L201: ${e.javaClass.simpleName}")
+        CoreLog.d("ProxyUriCodec", "${protocol.label}: ${e.javaClass.simpleName}")
         null
     }
 
-    private fun parseVmessInternal(trimmed: String): ParsedVlessConfig? = try {
+    private fun parseVmess(trimmed: String): ParsedVlessConfig? = try {
         val payload = trimmed.substringAfter("://").substringBefore("#").trim()
-        val jsonStr = decodeBase64Flexible(payload)
-        val obj = JsonParser.parseString(jsonStr).asJsonObject
+        val obj = JsonParser.parseString(decodeBase64Flexible(payload)).asJsonObject
         fun str(key: String): String =
             obj.get(key)?.takeIf { it.isJsonPrimitive }?.asString?.trim().orEmpty()
         val address = str("add").removePrefix("[").removeSuffix("]")
@@ -287,91 +174,12 @@ object ProxyUriCodec {
         val port = if (rawPort.isEmpty()) 443 else rawPort.toIntOrNull()?.takeIf { it in 1..65535 } ?: return null
         val uuid = str("id")
         if (address.isEmpty() || uuid.isEmpty()) null else {
-            val rawNet = str("net").lowercase().ifEmpty { "tcp" }
-            val normalizedNet = if (rawNet == "tcp") "raw" else rawNet
-            val isGrpc = normalizedNet == "grpc"
-            val sec = str("tls").lowercase().ifEmpty { "none" }
-            val remark = str("ps").ifEmpty { "$address:$port" }
-            ParsedVlessConfig(
-                uuid = uuid,
-                address = address,
-                port = port,
-                network = normalizedNet,
-                security = if (sec == "tls" || sec == "reality") sec else "none",
-                sni = str("sni").ifEmpty { str("host") },
-                fingerprint = str("fp").ifEmpty { "chrome" },
-                publicKey = "",
-                shortId = "",
-                flow = "",
-                path = if (isGrpc) "" else str("path"),
-                hostHeader = str("host"),
-                serviceName = if (isGrpc) str("serviceName").ifEmpty { str("path") } else "",
-                remark = remark,
-                protocol = "vmess",
-                headerType = str("type").lowercase().ifEmpty { "none" },
-                method = str("scy").ifEmpty { "auto" },
-                finalMaskJson = str("fm"),
-                alpn = str("alpn"),
-                xhttpMode = if (normalizedNet == "xhttp" || normalizedNet == "splithttp") str("mode") else "",
-                grpcMode = if (isGrpc) str("mode").lowercase().ifEmpty { "gun" } else "gun",
-                authority = if (isGrpc) str("authority") else "",
-                allowInsecure = obj.get("allowInsecure")?.takeIf { it.isJsonPrimitive }?.asString
-                    ?.let { it == "1" || it.equals("true", ignoreCase = true) } ?: false,
-                pinnedCertSha256 = str("pcs"),
-                verifyCertName = str("vcn"),
-                xhttpExtraJson = if (normalizedNet == "xhttp" || normalizedNet == "splithttp") {
-                    obj.get("extra")?.takeIf { it.isJsonObject }?.toString() ?: str("extra")
-                } else "",
-                echConfigList = str("ech")
-            )
+            LinkSettings.read(server(ProxyProtocol.VMESS, uuid, address, port, remark = str("ps"))) { setting, name ->
+                obj.get(name)?.takeIf { setting.mayBeObject && it.isJsonObject }?.toString() ?: str(name)
+            }
         }
     } catch (e: Exception) {
-        CoreLog.d("ProxyUriCodec", "L240: ${e.javaClass.simpleName}")
-        null
-    }
-
-    private fun parseTrojanInternal(trimmed: String): ParsedVlessConfig? = try {
-        val (uri, parsedRemark) = parseShareUriLenient(trimmed)
-        val password = userInfoOf(uri)
-        val (address, port) = endpointOf(uri) ?: return null
-        if (password.isEmpty() || address.isEmpty()) null else {
-            val params = parseQueryParams(uri.rawQuery)
-            val remark = parsedRemark
-            val rawNet = params["type"].orEmpty().lowercase().ifEmpty { "tcp" }
-            val normalizedNet = if (rawNet == "tcp") "raw" else rawNet
-            ParsedVlessConfig(
-                uuid = password,
-                address = address,
-                port = port,
-                network = normalizedNet,
-                security = params["security"].orEmpty().lowercase().ifEmpty { "tls" },
-                sni = params["sni"].orEmpty().ifEmpty { params["peer"].orEmpty() },
-                fingerprint = params["fp"].orEmpty().ifEmpty { "chrome" },
-                publicKey = params["pbk"].orEmpty(),
-                shortId = params["sid"].orEmpty(),
-                flow = "",
-                path = params["path"].orEmpty(),
-                hostHeader = params["host"].orEmpty(),
-                serviceName = params["servicename"].orEmpty(),
-                remark = remark.ifEmpty { "$address:$port" },
-                protocol = "trojan",
-                headerType = params["headertype"].orEmpty().lowercase().ifEmpty { "none" },
-                spiderX = params["spx"].orEmpty(),
-                mldsa65Verify = params["pqv"].orEmpty(),
-                finalMaskJson = params["fm"].orEmpty(),
-                alpn = params["alpn"].orEmpty(),
-                xhttpMode = if (normalizedNet == "xhttp" || normalizedNet == "splithttp") params["mode"].orEmpty() else "",
-                grpcMode = if (normalizedNet == "grpc") params["mode"].orEmpty().lowercase().ifEmpty { "gun" } else "gun",
-                authority = params["authority"].orEmpty(),
-                allowInsecure = params["allowinsecure"].orEmpty().let { it == "1" || it.equals("true", ignoreCase = true) },
-                pinnedCertSha256 = params["pcs"].orEmpty(),
-                verifyCertName = params["vcn"].orEmpty(),
-                xhttpExtraJson = if (normalizedNet == "xhttp" || normalizedNet == "splithttp") params["extra"].orEmpty().trim() else "",
-                echConfigList = params["ech"].orEmpty().trim()
-            )
-        }
-    } catch (e: Exception) {
-        CoreLog.d("ProxyUriCodec", "L279: ${e.javaClass.simpleName}")
+        CoreLog.d("ProxyUriCodec", "VMess: ${e.javaClass.simpleName}")
         null
     }
 
@@ -400,29 +208,9 @@ object ProxyUriCodec {
             val (address, port) = parseHostPortStrict(if (hasExplicitAt) hostPort.trimEnd('/') else hostPort) ?: return null
             fun query(name: String) = bodyAndFrag.substringBefore('#').substringAfter('?', "").split('&')
                 .firstOrNull { it.startsWith("$name=") }?.let { safeUrlDecode(it.removePrefix("$name=")).trim() }.orEmpty()
-            val plugin = query("plugin")
-            if (method.isEmpty() || password.isEmpty() || address.isEmpty()) null else {
-                ParsedVlessConfig(
-                    uuid = password,
-                    address = address,
-                    port = port,
-                    // Kept so that a server behind WebSocket or TLS is refused with a reason instead of never answering
-                    network = query("type").lowercase().ifEmpty { "raw" },
-                    security = query("security").lowercase().ifEmpty { "none" },
-                    sni = "",
-                    fingerprint = "",
-                    publicKey = "",
-                    shortId = "",
-                    flow = "",
-                    path = "",
-                    hostHeader = "",
-                    serviceName = "",
-                    remark = remark.ifEmpty { "$address:$port" },
-                    protocol = "shadowsocks",
-                    method = method,
-                    plugin = plugin
-                )
-            }
+            if (method.isEmpty() || password.isEmpty() || address.isEmpty()) null
+            // A transport is kept, so that a server behind WebSocket or TLS is refused with a reason instead of never answering
+            else LinkSettings.read(server(ProxyProtocol.SHADOWSOCKS, password, address, port, remark, method)) { _, name -> query(name) }
         } catch (e: Exception) {
             CoreLog.d("ProxyUriCodec", "L325: ${e.javaClass.simpleName}")
             null

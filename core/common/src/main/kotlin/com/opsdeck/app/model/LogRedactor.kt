@@ -1,5 +1,7 @@
 package com.opsdeck.app.model
 
+import com.opsdeck.app.vpn.LinkSettings
+
 /**
  * Scrubs sensitive credentials (PEM private keys, proxy URI UUIDs/passwords, query token/key params,
  * Bearer/Basic auth headers, OCIDs, provider tokens, JWTs, and JSON/KV secret fields)
@@ -19,7 +21,9 @@ object LogRedactor {
         "(?i)\\bss://[A-Za-z0-9+/=_-]{16,}"
     )
     private val URL_QUERY_SECRET_REGEX = Regex(
-        "(?i)([?&](?:token|key|api_?key|access_token|secret|password|passwd|passphrase|pbk|sid|auth)=)([^&#\\s\"']+)"
+        "(?i)([?&](?:token|key|api_?key|access_token|secret|password|passwd|passphrase|auth|${LinkSettings.SECRET_NAMES.joinToString("|")})=)" +
+            // Nothing to hide in "encryption=none". JSON in a link has quotes of its own.
+            "(?!none(?:[&#\\s\"']|$))(\\{[^&#\\s]*|[^&#\\s\"']+)"
     )
     private val TAILSCALE_KEY_REGEX = Regex(
         "(?i)\\btskey-(?:api|client|auth|key)-[A-Za-z0-9_-]{6,}"
