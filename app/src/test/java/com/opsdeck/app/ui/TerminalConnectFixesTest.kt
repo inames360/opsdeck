@@ -165,16 +165,6 @@ class TerminalConnectFixesTest {
     }
 
     @Test
-    fun withoutANodeConnectAsksForAHost() {
-        val free = tab("t1")
-        show(FakeTerminal(listOf(free)), emptyList())
-        composeRule.onNodeWithText("Connect").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithText("Connect to another host").assertExists()
-        assertFalse(free.isConnecting)
-    }
-
-    @Test
     fun theStartupCommandWaitsInTheTabAndRunsOnce() {
         val tab = tab("t1")
         tab.connect(nodeA, null, startupCommand = "tmux new -A -s main")

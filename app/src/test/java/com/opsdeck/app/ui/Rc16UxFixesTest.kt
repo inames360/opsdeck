@@ -55,7 +55,9 @@ import kotlin.math.min
 internal fun fakeVpnSession(snapshot: VpnRuntimeSnapshot) {
     val field = OpsDeckVpnService::class.java.getDeclaredField("_state").apply { isAccessible = true }
     @Suppress("UNCHECKED_CAST")
-    (field.get(null) as MutableStateFlow<VpnRuntimeSnapshot>).value = snapshot
+    (field.get(null) as MutableStateFlow<VpnRuntimeSnapshot>).value =
+        // The service counts its connections from 1
+        if (snapshot.state == VpnConnectionState.CONNECTED && snapshot.sessionId == 0L) snapshot.copy(sessionId = 1L) else snapshot
 }
 
 @RunWith(RobolectricTestRunner::class)

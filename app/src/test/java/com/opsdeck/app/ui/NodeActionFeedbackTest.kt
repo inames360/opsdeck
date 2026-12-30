@@ -212,7 +212,8 @@ class NodeActionFeedbackTest {
                 onError = { failure = it.message },
                 onNodeUpdated = {}
             )
-            ShadowLooper.runUiThreadTasksIncludingDelayedTasks()
+            // Each question to the server is posted by the one before
+            repeat(5) { ShadowLooper.runUiThreadTasksIncludingDelayedTasks() }
             return success to failure
         }
         assertEquals("Xray restarted" to null, restartXray("Up 4 seconds"))
