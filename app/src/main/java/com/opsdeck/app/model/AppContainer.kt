@@ -23,7 +23,8 @@ class AppContainer(
     val dispatchers: DispatcherProvider = DefaultDispatcherProvider,
     val clock: AppClock = SystemAppClock,
     val fleetRepository: FleetRepositoryGateway = DefaultFleetRepositoryGateway,
-    val sshSession: SshSessionGateway = DefaultSshSessionGateway
+    val sshSession: SshSessionGateway = DefaultSshSessionGateway,
+    transferGateway: TransferGateway? = null
 ) {
     val appContext: Context = applicationContext.applicationContext
     val fleetStore: FleetStore by lazy { FleetStore(appContext, fleetInventoryStore, dispatchers.io) }
@@ -34,6 +35,7 @@ class AppContainer(
     val benchmarkRunner: FleetBenchmarkRunner = FleetBenchmarkRunner
     val pendingIpRotations: PendingIpRotations by lazy { PendingIpRotations(appContext) }
     val ipChanges: IpChangeRunner by lazy { IpChangeRunner(appContext, fleetRepository) }
+    val transfers: TransferManager by lazy { TransferManager(transferGateway ?: SshTransferGateway(appContext)) }
     val sshCommandRunner: SshCommandRunner = SshEngineCommandRunner
 
     init {

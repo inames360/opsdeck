@@ -10,7 +10,11 @@ import androidx.lifecycle.viewModelScope
 import com.opsdeck.app.model.AppContainer
 import com.opsdeck.app.model.FleetNode
 import com.opsdeck.app.model.SftpDirectoryEntry
-import java.io.ByteArrayOutputStream
+import com.opsdeck.app.model.Transfer
+import com.opsdeck.app.model.TransferDirection
+import com.opsdeck.app.model.TransferState
+import com.opsdeck.app.model.UNKNOWN_SIZE
+import com.opsdeck.app.model.UploadSource
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
@@ -28,7 +32,6 @@ import kotlinx.coroutines.withContext
  */
 object SftpPathHelper {
     const val MAX_EDITABLE_FILE_BYTES = 1_048_576L
-    const val MAX_UPLOAD_FILE_BYTES = 25L * 1024L * 1024L
     const val PARENT_ENTRY_NAME = ".. (Parent Directory)"
     private val DUPLICATE_SLASHES_REGEX = Regex("/+")
 
@@ -111,17 +114,21 @@ data class SftpUploadConflict(val uri: Uri, val fileName: String, val directory:
 
 /** A file that is in the app's cache now. [isSaving] is true while it is copied to a place the user chose. */
 @Immutable
-data class SftpDownload(val hostname: String, val name: String, val file: File, val bytes: Long, val isSaving: Boolean = false)
+data class SftpDownload(val id: Long, val hostname: String, val name: String, val file: File, val bytes: Long, val isSaving: Boolean = false)
 
 /**
- * Makes room for the next download. The newest file stays, because an app it was shared with may still be reading it.
- * A `.part` file that nothing has written to for an hour is left over from a download that was cut off.
+ * Makes room for the next download. Files [inUse] by the list of transfers stay, and so does the newest one, because an
+ * app it was shared with may still be reading it. A `.part` file that nothing has written to for an hour is left over
+ * from a download that was cut off.
  */
-internal fun removeOldDownloads(directory: File, nowMs: Long = System.currentTimeMillis()) {
-    val (parts, files) = directory.listFiles().orEmpty().filter { it.isFile }.partition { it.name.endsWith(".part") }
+internal fun removeOldDownloads(directory: File, nowMs: Long = System.currentTimeMillis(), inUse: Set<File> = emptySet()) {
+    val (parts, files) = directory.listFiles().orEmpty().filter { it.isFile && it !in inUse }.partition { it.name.endsWith(".part") }
     files.sortedByDescending { it.lastModified() }.drop(1).forEach { it.delete() }
     parts.filter { nowMs - it.lastModified() > 3_600_000L }.forEach { it.delete() }
 }
+
+internal fun Transfer.isDownloadFrom(hostname: String): Boolean =
+    isActive && direction == TransferDirection.DOWNLOAD && node.hostname == hostname
 
 @Immutable
 data class SftpExplorerUiState(
@@ -134,9 +141,8 @@ data class SftpExplorerUiState(
     val originalFileContent: String = "",
     /** Set while the server deletes something, which can take minutes for a large folder. */
     val deletingName: String? = null,
-    val downloadingFile: String? = null,
-    /** The last download, until the user closes it. */
-    val download: SftpDownload? = null,
+    /** Downloads that are being copied to a place the user chose. */
+    val savingDownloads: Set<Long> = emptySet(),
     /** A chosen file whose name is taken in the folder; waits for the user to replace it or not. */
     val uploadConflict: SftpUploadConflict? = null
 ) {
@@ -145,8 +151,8 @@ data class SftpExplorerUiState(
 }
 
 /**
- * ViewModel for [SftpExplorerSheet], owning directory listing, in-app text editing,
- * file download, and file upload inside [viewModelScope] so transfers survive configuration changes.
+ * ViewModel for [SftpExplorerSheet], owning directory listing and in-app text editing. Uploads and downloads only start
+ * here; the [com.opsdeck.app.model.TransferManager] owns them, so they go on without this sheet.
  */
 class SftpExplorerViewModel(
     application: Application,
@@ -163,6 +169,11 @@ class SftpExplorerViewModel(
     private var directoryLoadJob: Job? = null
     private var activeLoadToken: Long = 0L
 
+    val transfers: StateFlow<List<Transfer>> = container.transfers.transfers
+
+    /** Uploads that had ended when the folder was last read. */
+    private var uploadsInList: Set<Long> = emptySet()
+
     /** The view model outlives the sheet, so the list may be old when the sheet opens again. */
     private var isListOld = false
 
@@ -172,7 +183,7 @@ class SftpExplorerViewModel(
         if (_uiState.value.hostKey != node.hostname) {
             directoryLoadJob?.cancel()
             activeLoadToken++
-            _uiState.value = SftpExplorerUiState(hostKey = node.hostname, currentPath = "/", download = _uiState.value.download)
+            _uiState.value = SftpExplorerUiState(hostKey = node.hostname, currentPath = "/", savingDownloads = _uiState.value.savingDownloads)
         }
         loadDirectory(node, _uiState.value.currentPath, keepBanner = false, onError = onError, onClearError = onClearError)
     }
@@ -214,6 +225,7 @@ class SftpExplorerViewModel(
     ) {
         val path = SftpPathHelper.normalizePath(rawPath)
         directoryLoadJob?.cancel()
+        uploadsInList = doneUploads(node).map { it.id }.toSet()
         val token = ++activeLoadToken
         directoryLoadJob = viewModelScope.launch {
             _uiState.update { it.copy(currentPath = path, isLoading = true, fileItems = emptyList()) }
@@ -235,6 +247,18 @@ class SftpExplorerViewModel(
                 }
             }
         }
+    }
+
+    private fun doneUploads(node: FleetNode): List<Transfer> = transfers.value.filter {
+        it.direction == TransferDirection.UPLOAD && it.state == TransferState.DONE && it.node.hostname == node.hostname
+    }
+
+    /** Reads the open folder again when an upload into it has ended. Not while it loads or the editor lies above it: call again then. */
+    fun refreshAfterUploads(node: FleetNode, onError: (Throwable) -> Unit, onClearError: () -> Unit) {
+        val state = _uiState.value
+        if (state.hostKey != node.hostname || state.isLoading || state.activeFileToEdit != null) return
+        val isNewInFolder = doneUploads(node).any { it.id !in uploadsInList && SftpPathHelper.parentPath(it.remotePath) == state.currentPath }
+        if (isNewInFolder) loadDirectory(node, state.currentPath, keepBanner = true, onError = onError, onClearError = onClearError)
     }
 
     private fun itemsOf(path: String, entries: List<SftpDirectoryEntry>): List<SftpFileItem> = buildList {
@@ -335,43 +359,33 @@ class SftpExplorerViewModel(
         }
     }
 
-    fun downloadFile(
-        node: FleetNode,
-        item: SftpFileItem,
-        onError: (Throwable) -> Unit
-    ) {
-        if (_uiState.value.downloadingFile != null) return
-        viewModelScope.launch {
-            _uiState.update { it.copy(downloadingFile = item.path) }
-            try {
-                val outDir = File(appContext.cacheDir, "shared/sftp")
-                withContext(container.dispatchers.io) {
-                    outDir.mkdirs()
-                    removeOldDownloads(outDir)
-                }
-                val safeFileName = SftpPathHelper.sanitizeFileName(item.name, fallback = "download")
-                val destFile = File(outDir, "${node.hostname}_$safeFileName")
-                val bytes = sftpGateway.downloadFile(node, item.path, destFile, appContext)
-                _uiState.update { it.copy(download = SftpDownload(node.hostname, item.name, destFile, bytes)) }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                onError(e)
-            } finally {
-                _uiState.update { it.copy(downloadingFile = null) }
-            }
-        }
+    fun downloadFile(node: FleetNode, item: SftpFileItem) {
+        if (transfers.value.any { it.isDownloadFrom(node.hostname) && it.remotePath == item.path }) return
+        val directory = File(appContext.cacheDir, "shared/sftp")
+        val file = File(directory, "${node.hostname}_${SftpPathHelper.sanitizeFileName(item.name, fallback = "download")}")
+        val inUse = container.transfers.filesInUse()
+        // Files of the same name from two folders
+        val free = if (file in inUse) File(directory, "${System.currentTimeMillis()}_${file.name}") else file
+        container.transfers.download(node, item.path, item.name, free, item.sizeBytes)
+        viewModelScope.launch(container.dispatchers.io) { removeOldDownloads(directory, inUse = container.transfers.filesInUse()) }
     }
 
-    fun closeDownload() {
-        _uiState.update { it.copy(download = null) }
+    fun cancelTransfer(id: Long) = container.transfers.cancel(id)
+
+    fun retryTransfer(transfer: Transfer) {
+        clearNetworkWait(transfer.node)
+        container.transfers.retry(transfer.id)
     }
 
-    /** Copies the last download to [target], a document the user has just created. */
-    fun saveDownload(target: Uri, onSaved: (String) -> Unit, onMessage: (String) -> Unit) {
-        val download = _uiState.value.download?.takeUnless { it.isSaving } ?: return
+    fun clearTransfer(id: Long) = container.transfers.clear(id)
+
+    fun clearFinishedTransfers() = container.transfers.clearFinished()
+
+    /** Copies [download] to [target], a document the user has just created. */
+    fun saveDownload(download: SftpDownload, target: Uri, onSaved: (String) -> Unit, onMessage: (String) -> Unit) {
+        if (download.id in _uiState.value.savingDownloads) return
         viewModelScope.launch {
-            _uiState.update { it.copy(download = download.copy(isSaving = true)) }
+            _uiState.update { it.copy(savingDownloads = it.savingDownloads + download.id) }
             try {
                 withContext(container.dispatchers.io) {
                     val stream = appContext.contentResolver.openOutputStream(target, "wt") ?: throw IOException("the place can't be opened")
@@ -385,7 +399,7 @@ class SftpExplorerViewModel(
                 withContext(container.dispatchers.io) { runCatching { DocumentsContract.deleteDocument(appContext.contentResolver, target) } }
                 onMessage("Couldn't save ${download.name} to the phone: ${e.localizedMessage ?: "unknown reason"}")
             } finally {
-                _uiState.update { if (it.download?.file == download.file) it.copy(download = download) else it }
+                _uiState.update { it.copy(savingDownloads = it.savingDownloads - download.id) }
             }
         }
     }
@@ -399,8 +413,6 @@ class SftpExplorerViewModel(
         node: FleetNode,
         uri: Uri,
         replacing: SftpUploadConflict? = null,
-        onSuccess: (fileName: String, byteCount: Int) -> Unit,
-        onMessage: (String) -> Unit,
         onError: (Throwable) -> Unit,
         onClearError: () -> Unit
     ) {
@@ -410,49 +422,13 @@ class SftpExplorerViewModel(
             _uiState.update { it.copy(isLoading = true, uploadConflict = null) }
             onClearError()
             try {
-                val (fileName, bytes) = withContext(container.dispatchers.io) {
-                    var resolvedName = "upload_${System.currentTimeMillis()}"
-                    appContext.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
-                        if (c.moveToFirst()) {
-                            val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                            if (idx >= 0) {
-                                c.getString(idx)?.trim()?.takeIf { it.isNotEmpty() }?.let { resolvedName = it }
-                            }
-                        }
-                    }
-                    val safeFileName = SftpPathHelper.sanitizeFileName(resolvedName)
-                    val stream = appContext.contentResolver.openInputStream(uri)
-                        ?: throw IllegalStateException("Unable to open selected file")
-                    val raw = stream.use { input ->
-                        val out = ByteArrayOutputStream()
-                        val buf = ByteArray(8192)
-                        var total = 0L
-                        while (true) {
-                            val n = input.read(buf)
-                            if (n < 0) break
-                            if (n == 0) continue
-                            total += n
-                            if (total > SftpPathHelper.MAX_UPLOAD_FILE_BYTES) {
-                                throw IllegalStateException("File exceeds ${SftpPathHelper.MAX_UPLOAD_FILE_BYTES / (1024 * 1024)} MB upload limit")
-                            }
-                            out.write(buf, 0, n)
-                        }
-                        out.toByteArray()
-                    }
-                    safeFileName to raw
-                }
-                if (replacing?.fileName != fileName && sftpGateway.hasEntry(node, currentDir, fileName, appContext)) {
-                    if (isSameHost(node.hostname)) _uiState.update { it.copy(uploadConflict = SftpUploadConflict(uri, fileName, currentDir)) }
+                val source = withContext(container.dispatchers.io) { sourceOf(uri) }
+                val remotePath = SftpPathHelper.joinPath(currentDir, source.name)
+                if (replacing?.fileName != source.name && isTaken(node, currentDir, source.name, remotePath)) {
+                    if (isSameHost(node.hostname)) _uiState.update { it.copy(uploadConflict = SftpUploadConflict(uri, source.name, currentDir)) }
                     return@launch
                 }
-                val remotePath = SftpPathHelper.joinPath(currentDir, fileName)
-                val res = sftpGateway.uploadBytes(node, remotePath, bytes, appContext)
-                if (res.isSuccess) {
-                    onSuccess(fileName, bytes.size)
-                    if (isSameHost(node.hostname)) loadDirectory(node, currentDir, keepBanner = true, onError = onError, onClearError = onClearError)
-                } else {
-                    onMessage(res.errorOrNull ?: "SFTP upload failed for $remotePath")
-                }
+                container.transfers.upload(node, remotePath, source)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -460,6 +436,27 @@ class SftpExplorerViewModel(
             } finally {
                 if (isSameHost(node.hostname)) _uiState.update { it.copy(isLoading = false) }
             }
+        }
+    }
+
+    private suspend fun isTaken(node: FleetNode, directory: String, name: String, remotePath: String): Boolean =
+        transfers.value.any { it.isActive && it.direction == TransferDirection.UPLOAD && it.node.hostname == node.hostname && it.remotePath == remotePath } ||
+            sftpGateway.hasEntry(node, directory, name, appContext)
+
+    /** Name and size of a file the user has chosen. The size is only for the progress, and not every app tells it. */
+    private fun sourceOf(uri: Uri): UploadSource {
+        var name = "upload_${System.currentTimeMillis()}"
+        var size = UNKNOWN_SIZE
+        appContext.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
+            if (c.moveToFirst()) {
+                val nameColumn = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (nameColumn >= 0) c.getString(nameColumn)?.trim()?.takeIf { it.isNotEmpty() }?.let { name = it }
+                val sizeColumn = c.getColumnIndex(OpenableColumns.SIZE)
+                if (sizeColumn >= 0 && !c.isNull(sizeColumn)) size = c.getLong(sizeColumn)
+            }
+        }
+        return UploadSource(SftpPathHelper.sanitizeFileName(name), size) {
+            appContext.contentResolver.openInputStream(uri) ?: throw IOException("the file can't be opened")
         }
     }
 

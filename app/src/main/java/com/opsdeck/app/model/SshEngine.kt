@@ -4,7 +4,6 @@ import android.content.Context
 import com.jcraft.jsch.ChannelSftp
 import com.jcraft.jsch.ChannelShell
 import com.jcraft.jsch.Session
-import java.io.File
 import java.nio.ByteBuffer
 import java.nio.CharBuffer
 import java.nio.charset.CodingErrorAction
@@ -709,13 +708,6 @@ object SshEngine {
         context: Context? = null
     ): Boolean = SftpClient.writeFile(node, path, content, context)
 
-    suspend fun uploadBytes(
-        node: FleetNode,
-        remotePath: String,
-        bytes: ByteArray,
-        context: Context? = null
-    ): Boolean = SftpClient.uploadBytes(node, remotePath, bytes, context)
-
     suspend fun createDirectory(
         node: FleetNode,
         dirPath: String,
@@ -735,11 +727,4 @@ object SshEngine {
         isDirectory: Boolean,
         context: Context? = null
     ): Boolean = SftpClient.deletePath(node, targetPath, isDirectory, context)
-
-    suspend fun downloadFileToLocal(
-        node: FleetNode,
-        remotePath: String,
-        destFile: File,
-        context: Context? = null
-    ): Long = SftpClient.downloadFileToLocal(node, remotePath, destFile, context)
 }

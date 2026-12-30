@@ -15,15 +15,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.ByteArrayOutputStream
-import java.io.File
-import java.io.FileOutputStream
 import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.charset.CharacterCodingException
 import java.nio.charset.CodingErrorAction
 
 /**
- * Single-responsibility SFTP file browser, editor, and downloader extracted from [SshEngine].
+ * Single-responsibility SFTP file browser and editor extracted from [SshEngine]. [SftpTransfers] moves whole files.
  * Shares [SshEngine.withSessionRetryTimeout] and [SshConnectionManager] pooled sessions.
  *
  * Time budgets never include the SSH login (which has its own connect timeouts), and every blocking SFTP call runs
@@ -60,8 +58,6 @@ object SftpClient {
     /** About 0.25 Mbit/s. A connection that is dead ends earlier through the SSH keepalive. */
     private const val TRANSFER_BYTES_PER_EXTRA_SECOND = 32L * 1024L
     private const val TRANSFER_MAX_TIMEOUT_MS = 120L * 60_000L
-    /** Download budget when the remote size cannot be stat'ed up front. */
-    private const val UNKNOWN_SIZE_DOWNLOAD_TIMEOUT_MS = 120_000L
 
     /** Transfer budget sized by payload: 10 s base + 1 s per 32 KB, capped at 2 hours. Excludes login. */
     internal fun transferTimeoutMs(bytes: Long): Long {
@@ -239,26 +235,12 @@ object SftpClient {
         context: Context? = null
     ): SftpResult = writeBytesInternal(node, path, content.toByteArray(Charsets.UTF_8), context, "SFTP write failed for $path")
 
-    suspend fun uploadBytesResult(
-        node: FleetNode,
-        remotePath: String,
-        bytes: ByteArray,
-        context: Context? = null
-    ): SftpResult = writeBytesInternal(node, remotePath, bytes, context, "SFTP upload failed for $remotePath")
-
     suspend fun writeFile(
         node: FleetNode,
         path: String,
         content: String,
         context: Context? = null
     ): Boolean = writeFileResult(node, path, content, context).isSuccess
-
-    suspend fun uploadBytes(
-        node: FleetNode,
-        remotePath: String,
-        bytes: ByteArray,
-        context: Context? = null
-    ): Boolean = uploadBytesResult(node, remotePath, bytes, context).isSuccess
 
     /**
      * Uploads [payload] to a file in /tmp first and copies it to [path] on the server, so a lost connection never
@@ -694,69 +676,4 @@ object SftpClient {
         isDirectory: Boolean,
         context: Context? = null
     ): Boolean = deletePathResult(node, targetPath, isDirectory, context).isSuccess
-
-    suspend fun downloadFileToLocal(
-        node: FleetNode,
-        remotePath: String,
-        destFile: File,
-        context: Context? = null
-    ): Long = withContext(Dispatchers.IO) {
-        val cleanRemotePath = normalizeSafeRemotePath(remotePath)
-        require(cleanRemotePath.isNotEmpty() && cleanRemotePath != "/") { "Invalid SFTP download path" }
-        // Outer cap is only a safety net; the copy below gets a budget sized from the remote file's length
-        val bytesCopied = SshEngine.withSessionRetryTimeout(node, context, TRANSFER_MAX_TIMEOUT_MS) { session ->
-            SshConnectionManager.acquireChannel(node)
-            var channel: ChannelSftp? = null
-            try {
-                val sftpCh = session.openChannel("sftp") as ChannelSftp
-                channel = sftpCh
-                val remoteSize = withTimeoutOrNull(SFTP_OP_TIMEOUT_MS) {
-                    sftpCh.cancellable {
-                        sftpCh.connect(SshEngine.STRICT_TIMEOUT_MS)
-                        // -1 = size unknown (stat refused); the copy then falls back to a fixed budget
-                        runCatching { sftpCh.stat(literalPath(cleanRemotePath)).size }.getOrNull() ?: -1L
-                    }
-                } ?: throw RuntimeException("SFTP download timed out for $remotePath while opening the channel")
-                val copyTimeoutMs = if (remoteSize >= 0) transferTimeoutMs(remoteSize) else UNKNOWN_SIZE_DOWNLOAD_TIMEOUT_MS
-                destFile.parentFile?.mkdirs()
-                val safePrefix = "sftp_${destFile.name.take(24).ifBlank { "dl" }}_"
-                val partFile = File.createTempFile(safePrefix, ".part", destFile.parentFile)
-                try {
-                    val downloadedBytes = withTimeoutOrNull(copyTimeoutMs) {
-                        sftpCh.cancellable {
-                            sftpCh.get(literalPath(cleanRemotePath)).use { input ->
-                                FileOutputStream(partFile).use { output ->
-                                    val buf = ByteArray(8192)
-                                    var total = 0L
-                                    while (true) {
-                                        ensureActive()
-                                        val read = input.read(buf)
-                                        if (read < 0) break
-                                        if (read == 0) continue
-                                        output.write(buf, 0, read)
-                                        total += read
-                                        SshConnectionManager.recordActivity(node)
-                                    }
-                                    // A read ended by the cancel watchdog must not be reported as a complete download
-                                    ensureActive()
-                                    output.flush()
-                                    total
-                                }
-                            }
-                        }
-                    } ?: throw RuntimeException("SFTP download timed out for $remotePath after ${copyTimeoutMs}ms")
-                    if (!partFile.renameTo(destFile)) {
-                        partFile.copyTo(destFile, overwrite = true)
-                    }
-                    downloadedBytes
-                } finally {
-                    if (partFile.exists()) partFile.delete()
-                }
-            } finally {
-                try { channel?.disconnect() } catch (e: Exception) { SafeLog.w("SftpClient", "downloadDisconnect", e) }
-                SshConnectionManager.releaseChannel(node)
-            }
-        }
-        bytesCopied ?: throw RuntimeException("SFTP download timed out for $remotePath")
-    }
 }

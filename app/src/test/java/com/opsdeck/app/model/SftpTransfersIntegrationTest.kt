@@ -12,9 +12,13 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 import kotlin.random.Random
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -48,6 +52,7 @@ class SftpTransfersIntegrationTest {
     private lateinit var remote: File
     private lateinit var phone: File
     private val logins = AtomicInteger()
+    private val scopes = mutableListOf<CoroutineScope>()
 
     @Before
     fun start() {
@@ -77,6 +82,7 @@ class SftpTransfersIntegrationTest {
 
     @After
     fun stop() {
+        scopes.forEach { it.cancel() }
         SshEngine.configureCredentials("", "", "")
         server.stop(true)
     }
@@ -91,6 +97,21 @@ class SftpTransfersIntegrationTest {
         assertEquals(last, seen.last())
         assertTrue("many small steps", seen.size > 20)
     }
+
+    private fun manager(): TransferManager {
+        val gateway = object : TransferGateway {
+            override suspend fun upload(node: FleetNode, remotePath: String, source: UploadSource, uploadId: String, onProgress: TransferProgress) =
+                SftpTransfers.upload(node, remotePath, source, uploadId, onProgress = onProgress)
+
+            override suspend fun download(node: FleetNode, remotePath: String, target: PartialDownload, onProgress: TransferProgress) =
+                SftpTransfers.download(node, remotePath, target, onProgress = onProgress)
+        }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default).also { scopes += it }
+        return TransferManager(gateway, scope, retryDelaysMs = listOf(50L, 100L))
+    }
+
+    private suspend fun TransferManager.ended(id: Long): Transfer =
+        withTimeout(30_000) { transfers.first { list -> list.any { it.id == id && !it.isActive } } }.first { it.id == id }
 
     @Test
     fun `an upload replaces the content and keeps the mode and a link`() = runBlocking {
@@ -170,6 +191,44 @@ class SftpTransfersIntegrationTest {
         file.writeText("new content")
         SftpTransfers.download(node, file.path, part)
         assertEquals("new content", part.file.readText())
+    }
+
+    @Test
+    fun `the manager connects again by itself after a cut`() = runBlocking {
+        val data = bytes(5_000_000)
+        File(remote, "big").writeBytes(data)
+        val transfers = manager()
+        val isCut = AtomicBoolean()
+        val watch = launch(Dispatchers.Default) {
+            transfers.transfers.first { list -> list.any { it.bytes > 0L } }
+            cutTheConnection()
+            isCut.set(true)
+        }
+        val down = transfers.download(node, "${remote.path}/big", "big", File(phone, "big"))
+        val ended = transfers.ended(down)
+        watch.join()
+        assertTrue(isCut.get())
+        assertEquals("${ended.reason}", TransferState.DONE, ended.state)
+        assertArrayEquals(data, File(phone, "big").readBytes())
+        assertEquals("no part is left", setOf("big"), names(phone))
+
+        var opened = 0
+        val source = UploadSource("up", data.size.toLong()) {
+            opened++
+            val isFirst = opened == 1
+            object : java.io.FilterInputStream(data.inputStream()) {
+                var read = 0
+                override fun read(b: ByteArray, off: Int, len: Int): Int = super.read(b, off, len).also {
+                    read += it
+                    if (isFirst && read > 2_000_000) cutTheConnection()
+                }
+            }
+        }
+        val up = transfers.ended(transfers.upload(node, "${remote.path}/up", source))
+        assertEquals("${up.reason}", TransferState.DONE, up.state)
+        assertEquals(2, opened)
+        assertArrayEquals(data, File(remote, "up").readBytes())
+        assertEquals("the cut try left nothing", setOf("big", "up"), names(remote))
     }
 
     @Test

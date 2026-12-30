@@ -14,6 +14,7 @@ import com.opsdeck.app.config.SnippetItem
 import com.opsdeck.app.model.AppContainer
 import com.opsdeck.app.model.DefaultSftpGateway
 import com.opsdeck.app.model.FleetNode
+import com.opsdeck.app.model.PartialDownload
 import com.opsdeck.app.model.SftpClient
 import com.opsdeck.app.model.SftpDirectoryEntry
 import com.opsdeck.app.model.SftpGateway
@@ -21,9 +22,13 @@ import com.opsdeck.app.model.SftpResult
 import com.opsdeck.app.model.SshCommandCatalog
 import com.opsdeck.app.model.SshSnippet
 import com.opsdeck.app.model.SshSnippetStore
+import com.opsdeck.app.model.TransferGateway
+import com.opsdeck.app.model.TransferProgress
+import com.opsdeck.app.model.UploadSource
 import com.opsdeck.app.ui.components.FleetSnippetsCard
 import com.opsdeck.app.ui.components.SftpExplorerViewModel
 import com.opsdeck.app.ui.components.SftpFileItem
+import com.opsdeck.app.ui.components.finishedDownload
 import com.opsdeck.app.ui.components.removeOldDownloads
 import com.opsdeck.app.ui.components.snippetTargets
 import com.opsdeck.app.ui.screens.MaintenanceViewModel
@@ -229,6 +234,10 @@ class CommandsAndFilesTest {
         file("running.part", now - 1_000L)
         removeOldDownloads(dir, now)
         assertEquals(setOf("newest", "running.part"), dir.list().orEmpty().toSet())
+        file("listed", now - 9_000_000L)
+        val waiting = file("waiting.part", now - 7_200_000L)
+        removeOldDownloads(dir, now, inUse = setOf(File(dir, "listed"), waiting))
+        assertEquals(setOf("newest", "running.part", "listed", "waiting.part"), dir.list().orEmpty().toSet())
     }
 
     @Test
@@ -240,12 +249,17 @@ class CommandsAndFilesTest {
                 return listOf(SftpDirectoryEntry("big", true, 0))
             }
             override suspend fun deletePath(node: FleetNode, remotePath: String, isDirectory: Boolean, context: Context): SftpResult = SftpResult.Failure("no")
-            override suspend fun downloadFile(node: FleetNode, remotePath: String, destFile: File, context: Context): Long {
-                destFile.writeText("abc")
+        }
+        val transfers = object : TransferGateway {
+            override suspend fun upload(node: FleetNode, remotePath: String, source: UploadSource, uploadId: String, onProgress: TransferProgress) = 3L
+            override suspend fun download(node: FleetNode, remotePath: String, target: PartialDownload, onProgress: TransferProgress): Long {
+                target.file.parentFile?.mkdirs()
+                target.file.writeText("abc")
                 return 3L
             }
         }
-        val model = SftpExplorerViewModel(app, AppContainer(app, sftpGateway = gateway))
+        val container = AppContainer(app, sftpGateway = gateway, transferGateway = transfers)
+        val model = SftpExplorerViewModel(app, container)
         fun settle() = repeat(40) { ShadowLooper.idleMainLooper(); Thread.sleep(5) }
         fun open() { model.bindHost(node, {}, {}); settle() }
         open()
@@ -261,9 +275,29 @@ class CommandsAndFilesTest {
         assertEquals(listOf("no"), messages)
         assertFalse(model.uiState.value.isLoading)
         assertNull(model.uiState.value.deletingName)
-        model.downloadFile(node, SftpFileItem("f", "/f", "3 B", false, 3), {})
+        model.downloadFile(node, SftpFileItem("f", "/f", "3 B", false, 3))
         settle()
-        assertEquals("f" to 3L, model.uiState.value.download?.let { it.name to it.bytes })
-        assertNull(model.uiState.value.downloadingFile)
+        val download = model.transfers.value.single()
+        assertEquals("f" to 3L, download.finishedDownload(emptySet())?.let { it.name to it.bytes })
+        assertEquals("abc", download.file?.readText())
+        // Another folder can have a file of the same name, and both are still in the list
+        model.downloadFile(node, SftpFileItem("f", "/other/f", "3 B", false, 3))
+        settle()
+        assertEquals(2, model.transfers.value.mapNotNull { it.file }.filter { it.exists() }.toSet().size)
+
+        // The open folder is read again after an upload into it, and only once
+        fun refresh() { model.refreshAfterUploads(node, {}, {}); settle() }
+        refresh()
+        assertEquals(3, reads)
+        val source = UploadSource("up", 3L) { "abc".byteInputStream() }
+        container.transfers.upload(node, "/elsewhere/up", source)
+        settle()
+        refresh()
+        assertEquals(3, reads)
+        container.transfers.upload(node, "/up", source)
+        settle()
+        refresh()
+        refresh()
+        assertEquals(4, reads)
     }
 }

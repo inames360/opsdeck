@@ -4,7 +4,6 @@ import android.content.Context
 import com.opsdeck.app.vpn.XrayCoreBridge
 import com.opsdeck.app.work.FleetWorkScheduler
 import com.opsdeck.app.ui.components.TracerouteHop
-import java.io.File
 import kotlinx.coroutines.flow.StateFlow
 
 /**
@@ -13,7 +12,7 @@ import kotlinx.coroutines.flow.StateFlow
  * live in the `:core:common` module.
  */
 
-/** Interface boundary for SFTP file operations (backed by [SshEngine] / [SftpClient]). */
+/** Interface boundary for SFTP file operations (backed by [SshEngine] / [SftpClient]). Uploads and downloads: [TransferManager]. */
 interface SftpGateway {
     suspend fun listFiles(node: FleetNode, remotePath: String, context: Context): List<SftpDirectoryEntry>
     suspend fun readFile(node: FleetNode, remotePath: String, context: Context): String
@@ -21,8 +20,6 @@ interface SftpGateway {
     suspend fun hasEntry(node: FleetNode, directory: String, name: String, context: Context): Boolean =
         listFiles(node, directory, context).any { it.filename == name }
     suspend fun writeFile(node: FleetNode, remotePath: String, content: String, context: Context): SftpResult
-    suspend fun downloadFile(node: FleetNode, remotePath: String, destFile: File, context: Context): Long
-    suspend fun uploadBytes(node: FleetNode, remotePath: String, bytes: ByteArray, context: Context): SftpResult
     suspend fun createDirectory(node: FleetNode, remotePath: String, context: Context): SftpResult
     suspend fun renamePath(node: FleetNode, oldPath: String, newPath: String, context: Context): SftpResult
     suspend fun deletePath(node: FleetNode, remotePath: String, isDirectory: Boolean, context: Context): SftpResult
@@ -43,12 +40,6 @@ internal object DefaultSftpGateway : SftpGateway {
 
     override suspend fun writeFile(node: FleetNode, remotePath: String, content: String, context: Context): SftpResult =
         SftpClient.writeFileResult(node, remotePath, content, context)
-
-    override suspend fun downloadFile(node: FleetNode, remotePath: String, destFile: File, context: Context): Long =
-        SshEngine.downloadFileToLocal(node, remotePath, destFile, context)
-
-    override suspend fun uploadBytes(node: FleetNode, remotePath: String, bytes: ByteArray, context: Context): SftpResult =
-        SftpClient.uploadBytesResult(node, remotePath, bytes, context)
 
     override suspend fun createDirectory(node: FleetNode, remotePath: String, context: Context): SftpResult =
         SftpClient.createDirectoryResult(node, remotePath, context)

@@ -42,6 +42,7 @@ import com.opsdeck.app.ui.components.ErrorBoundaryBanner
 import com.opsdeck.app.ui.components.FeedbackLevel
 import com.opsdeck.app.ui.components.LocalAppMessenger
 import com.opsdeck.app.ui.components.QuickFixState
+import com.opsdeck.app.ui.components.TransferMessages
 import com.opsdeck.app.ui.components.isOnline
 import com.opsdeck.app.ui.components.rememberAppMessenger
 import com.opsdeck.app.ui.components.rememberErrorBoundary
@@ -154,6 +155,7 @@ fun MainScreen(
             }
         }
     }
+    TransferMessages(messenger, isListOpen = sheets.isOpen<Sheet.Files>())
     val workFlow = remember(context) { FleetWorkScheduler.observeFleetWorkStatus(context) }
     val workUiState by workFlow.collectAsStateWithLifecycle(initialValue = FleetWorkUiState())
 

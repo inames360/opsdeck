@@ -18,7 +18,6 @@ import com.opsdeck.app.ui.components.FeedbackLevel
 import com.opsdeck.app.ui.components.SftpExplorerViewModel
 import com.opsdeck.app.ui.components.SftpFileItem
 import com.opsdeck.app.ui.config.ConfigViewModel
-import java.io.File
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import org.junit.After
@@ -133,8 +132,6 @@ class Pre16Phase3DiAndGatewaysTest {
                 return SftpResult.Success
             }
 
-            override suspend fun downloadFile(node: FleetNode, remotePath: String, destFile: File, context: Context): Long = 128L
-            override suspend fun uploadBytes(node: FleetNode, remotePath: String, bytes: ByteArray, context: Context): SftpResult = SftpResult.Success
             override suspend fun createDirectory(node: FleetNode, remotePath: String, context: Context): SftpResult {
                 createdDirs.add(remotePath)
                 return SftpResult.Success

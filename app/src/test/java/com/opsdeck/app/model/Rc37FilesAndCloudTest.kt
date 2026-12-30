@@ -137,16 +137,21 @@ class Rc37FilesAndCloudTest {
 
     @Test
     fun `an upload asks before it replaces a file`() {
-        val uploads = mutableListOf<String>()
+        val uploads = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val failures = mutableListOf<Throwable>()
         val gateway = object : SftpGateway by DefaultSftpGateway {
             override suspend fun listFiles(node: FleetNode, remotePath: String, context: Context) = listOf(SftpDirectoryEntry("app.log", false, 1))
             override suspend fun hasEntry(node: FleetNode, directory: String, name: String, context: Context) = name == "app.log"
-            override suspend fun uploadBytes(node: FleetNode, remotePath: String, bytes: ByteArray, context: Context): SftpResult {
-                uploads += "$remotePath ${String(bytes)}"
-                return SftpResult.Success
-            }
         }
-        val model = SftpExplorerViewModel(ApplicationProvider.getApplicationContext(), AppContainer(context, sftpGateway = gateway))
+        val transfers = object : TransferGateway {
+            override suspend fun upload(node: FleetNode, remotePath: String, source: UploadSource, uploadId: String, onProgress: TransferProgress): Long {
+                uploads += "$remotePath ${source.open().use { String(it.readBytes()) }}"
+                return 4L
+            }
+            override suspend fun download(node: FleetNode, remotePath: String, target: PartialDownload, onProgress: TransferProgress) = 0L
+        }
+        val container = AppContainer(context, sftpGateway = gateway, transferGateway = transfers)
+        val model = SftpExplorerViewModel(ApplicationProvider.getApplicationContext(), container)
         val uri = Uri.parse("content://test/app.log")
         val names = object : android.content.ContentProvider() {
             override fun onCreate() = true
@@ -161,7 +166,7 @@ class Rc37FilesAndCloudTest {
         fun settle() = repeat(40) { ShadowLooper.idleMainLooper(); Thread.sleep(5) }
         fun upload(replacing: com.opsdeck.app.ui.components.SftpUploadConflict?) {
             shadowOf(context.contentResolver).registerInputStream(uri, "text".byteInputStream())
-            model.uploadUri(node, uri, replacing, { _, _ -> }, {}, {}, {})
+            model.uploadUri(node, uri, replacing, { failures += it }, {})
             settle()
         }
         model.bindHost(node, {}, {})
@@ -169,10 +174,12 @@ class Rc37FilesAndCloudTest {
         upload(null)
         val conflict = model.uiState.value.uploadConflict
         assertNotNull(conflict)
-        assertEquals(emptyList<String>(), uploads)
+        assertTrue("$uploads", uploads.isEmpty())
         assertFalse(model.uiState.value.isLoading)
         upload(conflict)
-        assertEquals(listOf("/app.log text"), uploads)
+        assertEquals(listOf("/app.log text"), uploads.toList())
+        assertEquals(emptyList<Throwable>(), failures)
+        assertEquals(TransferState.DONE, container.transfers.transfers.value.single().state)
         assertNull(model.uiState.value.uploadConflict)
     }
 
