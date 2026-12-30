@@ -23,13 +23,21 @@ internal fun kindsOnServers(rules: List<TrafficRouteRule>): List<TrafficKind> = 
 internal val VpnRuntimeSnapshot.carriesOnly: List<TrafficKind>?
     get() = vpnOnlyFor?.filter { kind -> standIns.none { it.kind == kind && it.via == TrafficRoute.DIRECT } }
 
+/** The title while the VPN waits or ends; null when the state of the connection says it. */
+@StringRes
+internal fun phaseTitleRes(phase: VpnPhase): Int? = when (phase) {
+    VpnPhase.USUAL -> null
+    VpnPhase.WAITING -> R.string.vpn_title_waiting
+    VpnPhase.STOPPING -> R.string.vpn_title_stopping
+}
+
 /** What stands under [onlyTitleRes]. */
 @StringRes
 internal fun onlyHintRes(kinds: List<TrafficKind>): Int = if (kinds.isEmpty()) R.string.vpn_only_none_hint else R.string.vpn_only_rest
 
 /** Title and hint for the widget, the tile and the notification; null when the usual ones are right. */
 internal fun VpnRuntimeSnapshot.onlyTexts(context: Context): Pair<String, String>? {
-    if (state != VpnConnectionState.CONNECTED || health == VpnHealth.DEGRADED || health == VpnHealth.VERIFYING) return null
+    if (state != VpnConnectionState.CONNECTED || phase != VpnPhase.USUAL || health == VpnHealth.DEGRADED || health == VpnHealth.VERIFYING) return null
     return carriesOnly?.let { context.getString(onlyTitleRes(it)) to context.getString(onlyHintRes(it)) }
 }
 

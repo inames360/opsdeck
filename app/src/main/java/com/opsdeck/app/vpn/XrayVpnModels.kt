@@ -68,6 +68,17 @@ enum class VpnConnectionState {
     ERROR
 }
 
+/** What a [VpnConnectionState] alone does not say. */
+enum class VpnPhase {
+    USUAL,
+
+    /** CONNECTING, but nothing happens until the next try. */
+    WAITING,
+
+    /** The user turned the VPN off, and the connection is about to end. */
+    STOPPING
+}
+
 /**
  * End-to-end traffic health of a CONNECTED tunnel, verified through the live Xray core.
  * Written only by [OpsDeckVpnService]; CONNECTED alone does not mean traffic flows.
@@ -268,7 +279,8 @@ data class VpnRuntimeSnapshot(
     /** The only kinds of traffic this tunnel sends through a server, because all other traffic goes direct; null = all of it. */
     val vpnOnlyFor: List<TrafficKind>? = null,
     /** All other traffic goes direct and nothing is set to use the main server, so [health] is about the phone's own connection. */
-    val isMainServerIdle: Boolean = false
+    val isMainServerIdle: Boolean = false,
+    val phase: VpnPhase = VpnPhase.USUAL
 ) {
     /** The same status with all speeds and amounts at 0. */
     fun withoutTraffic(): VpnRuntimeSnapshot = copy(

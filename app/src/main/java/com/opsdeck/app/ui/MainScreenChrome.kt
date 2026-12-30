@@ -145,7 +145,8 @@ private fun VpnTopBar(context: Context, tab: NavTab, alertCount: Int, onOpenAler
                 snapshot.state,
                 snapshot.health,
                 snapshot.activeProfileId == OpsDeckVpnService.PROFILE_ID_ADBLOCK_ONLY,
-                snapshot.carriesOnly
+                snapshot.carriesOnly,
+                snapshot.phase
             )
         }.distinctUntilChanged()
     }

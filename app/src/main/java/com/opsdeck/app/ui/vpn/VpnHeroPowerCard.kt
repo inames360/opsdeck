@@ -145,7 +145,7 @@ fun VpnHeroPowerCard(
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.lg)) {
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
                     Text(
-                        text = stringResource(vpnTitleRes(runtime.state, runtime.health, isAdBlockOnly, runtime.carriesOnly)),
+                        text = stringResource(vpnTitleRes(runtime.state, runtime.health, isAdBlockOnly, runtime.carriesOnly, runtime.phase)),
                         style = MaterialTheme.typography.headlineSmall,
                         color = if (runtime.state == VpnConnectionState.DISCONNECTED) AppColors.textPrimary else accentColor
                     )

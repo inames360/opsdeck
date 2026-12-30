@@ -127,7 +127,7 @@ fun HomeFastVpnCard(onOpenVpn: () -> Unit, modifier: Modifier = Modifier) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     // The same words as on the VPN tab
-                    text = "VPN · " + stringResource(vpnTitleRes(runtime.state, runtime.health, isAdBlockOnlyConnected, runtime.carriesOnly)),
+                    text = "VPN · " + stringResource(vpnTitleRes(runtime.state, runtime.health, isAdBlockOnlyConnected, runtime.carriesOnly, runtime.phase)),
                     style = MaterialTheme.typography.titleSmall,
                     color = if (runtime.state == VpnConnectionState.ERROR) AppColors.danger else AppColors.textPrimary,
                     maxLines = 1,

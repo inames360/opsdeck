@@ -184,9 +184,9 @@ class VpnStatusWidgetProvider : AppWidgetProvider() {
             views.setTextViewText(R.id.vpn_widget_subtitle, translated(context, subtitle))
             views.setTextViewText(
                 R.id.vpn_widget_toggle,
-                when (snapshot.state) {
-                    VpnConnectionState.CONNECTED -> context.getString(R.string.vpn_widget_action_on)
-                    VpnConnectionState.CONNECTING -> "…"
+                when {
+                    snapshot.state == VpnConnectionState.CONNECTING || snapshot.phase != VpnPhase.USUAL -> "…"
+                    snapshot.state == VpnConnectionState.CONNECTED -> context.getString(R.string.vpn_widget_action_on)
                     else -> context.getString(R.string.vpn_widget_action_connect)
                 }
             )
@@ -198,11 +198,11 @@ class VpnStatusWidgetProvider : AppWidgetProvider() {
             views.setInt(
                 R.id.vpn_widget_icon,
                 "setColorFilter",
-                when (snapshot.state) {
-                    VpnConnectionState.CONNECTED -> 0xFF22C55E.toInt()
-                    VpnConnectionState.CONNECTING -> 0xFFF59E0B.toInt()
-                    VpnConnectionState.ERROR -> 0xFFEF4444.toInt()
-                    VpnConnectionState.DISCONNECTED -> 0xFF0A84FF.toInt()
+                when {
+                    snapshot.state == VpnConnectionState.CONNECTING || snapshot.phase != VpnPhase.USUAL -> 0xFFF59E0B.toInt()
+                    snapshot.state == VpnConnectionState.CONNECTED -> 0xFF22C55E.toInt()
+                    snapshot.state == VpnConnectionState.ERROR -> 0xFFEF4444.toInt()
+                    else -> 0xFF0A84FF.toInt()
                 }
             )
 
@@ -256,6 +256,8 @@ class VpnStatusWidgetProvider : AppWidgetProvider() {
             "VPN Off" to R.string.vpn_widget_status_off,
             "VPN problem" to R.string.vpn_widget_error,
             "Connecting…" to R.string.vpn_title_connecting,
+            "Trying again soon…" to R.string.vpn_title_waiting,
+            "Disconnecting…" to R.string.vpn_title_stopping,
             "AdBlock Active" to R.string.vpn_widget_adblock,
             "Ads only" to R.string.adb_only,
             "Direct internet (no VPN)" to R.string.vpn_widget_direct,
@@ -278,6 +280,11 @@ class VpnStatusWidgetProvider : AppWidgetProvider() {
                 .trim()
                 .ifBlank { snapshot.activeProfileName.ifBlank { fallbackProfileName } }
                 .take(26)
+            when (snapshot.phase) {
+                VpnPhase.USUAL -> Unit
+                VpnPhase.WAITING -> return "Trying again soon…" to shortName
+                VpnPhase.STOPPING -> return "Disconnecting…" to shortName
+            }
             return when (snapshot.state) {
                 VpnConnectionState.CONNECTED -> {
                     if (snapshot.activeProfileId == OpsDeckVpnService.PROFILE_ID_ADBLOCK_ONLY) {

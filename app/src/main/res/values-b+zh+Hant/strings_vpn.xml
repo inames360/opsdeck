@@ -190,6 +190,8 @@
     <string name="vpn_title_protected">已受保護</string>
     <string name="vpn_title_connected">已連接</string>
     <string name="vpn_title_connecting">連接中…</string>
+    <string name="vpn_title_waiting">稍後再試…</string>
+    <string name="vpn_title_stopping">中斷連接中…</string>
     <string name="vpn_title_error">出現問題</string>
     <string name="vpn_title_off">未連接</string>
     <string name="adb_stale">%1$s 天前更新</string>

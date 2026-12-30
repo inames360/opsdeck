@@ -190,6 +190,8 @@
     <string name="vpn_title_protected">Protected</string>
     <string name="vpn_title_connected">Connected</string>
     <string name="vpn_title_connecting">Connecting…</string>
+    <string name="vpn_title_waiting">Trying again soon…</string>
+    <string name="vpn_title_stopping">Disconnecting…</string>
     <string name="vpn_title_error">Something went wrong</string>
     <string name="vpn_title_off">Not connected</string>
     <string name="adb_stale">Updated %1$s days ago</string>

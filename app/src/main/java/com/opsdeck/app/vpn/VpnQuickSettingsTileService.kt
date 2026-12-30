@@ -188,12 +188,15 @@ class VpnQuickSettingsTileService : TileService() {
             }.getOrDefault("").also { cachedFallbackProfileName = it }
         }
 
-        tile.state = when (snapshot.state) {
-            VpnConnectionState.CONNECTED, VpnConnectionState.CONNECTING -> Tile.STATE_ACTIVE
-            VpnConnectionState.DISCONNECTED, VpnConnectionState.ERROR -> Tile.STATE_INACTIVE
+        tile.state = when {
+            snapshot.phase == VpnPhase.STOPPING -> Tile.STATE_INACTIVE
+            snapshot.state == VpnConnectionState.CONNECTED || snapshot.state == VpnConnectionState.CONNECTING -> Tile.STATE_ACTIVE
+            else -> Tile.STATE_INACTIVE
         }
-        tile.label = when (snapshot.state) {
-            VpnConnectionState.CONNECTING -> "Connecting…"
+        val phaseTitle = phaseTitleRes(snapshot.phase)
+        tile.label = when {
+            phaseTitle != null -> getString(phaseTitle)
+            snapshot.state == VpnConnectionState.CONNECTING -> "Connecting…"
             else -> "OpsDeck VPN"
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -226,6 +229,8 @@ class VpnQuickSettingsTileService : TileService() {
                 .trim()
                 .ifBlank { snapshot.activeProfileName.ifBlank { fallbackProfileName } }
                 .take(22)
+            // The label says what goes on
+            if (snapshot.phase != VpnPhase.USUAL) return shortName
             return when (snapshot.state) {
                 VpnConnectionState.CONNECTED -> {
                     val healthSuffix = VpnHealthPolicy.connectedHealthSuffix(snapshot.health)

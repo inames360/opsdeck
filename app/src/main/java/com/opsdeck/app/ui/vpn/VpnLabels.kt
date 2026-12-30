@@ -14,11 +14,13 @@ import com.opsdeck.app.vpn.TrafficKind
 import com.opsdeck.app.vpn.VpnAutoCheckInterval
 import com.opsdeck.app.vpn.VpnConnectionState
 import com.opsdeck.app.vpn.VpnHealth
+import com.opsdeck.app.vpn.VpnPhase
 import com.opsdeck.app.vpn.VpnRoutingMode
 import com.opsdeck.app.vpn.VpnServerChooser
 import com.opsdeck.app.vpn.VpnServerSwitchEngine
 import com.opsdeck.app.vpn.VpnTunnelMode
 import com.opsdeck.app.vpn.onlyTitleRes
+import com.opsdeck.app.vpn.phaseTitleRes
 import java.util.Locale
 
 /*
@@ -159,7 +161,13 @@ internal val LanInterfaceKind.labelRes: Int
  * title says that instead of "Protected".
  */
 @StringRes
-internal fun vpnTitleRes(state: VpnConnectionState, health: VpnHealth, isAdBlockOnly: Boolean, carriesOnly: List<TrafficKind>? = null): Int = when (state) {
+internal fun vpnTitleRes(
+    state: VpnConnectionState,
+    health: VpnHealth,
+    isAdBlockOnly: Boolean,
+    carriesOnly: List<TrafficKind>? = null,
+    phase: VpnPhase = VpnPhase.USUAL
+): Int = phaseTitleRes(phase) ?: when (state) {
     VpnConnectionState.CONNECTED -> if (isAdBlockOnly) R.string.vpn_title_adonly else when (health) {
         VpnHealth.DEGRADED -> R.string.vpn_title_no_traffic
         VpnHealth.VERIFYING -> R.string.vpn_title_verifying

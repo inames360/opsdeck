@@ -29,7 +29,7 @@ internal object VpnReport {
             appendLine("Battery limits apply: ${limits.isBatteryLimited}")
             appendLine()
             appendLine("== Now ==")
-            appendLine("State: ${running.state}, traffic: ${running.health}")
+            appendLine("State: ${running.state} ${running.phase}, traffic: ${running.health}")
             appendLine("Server: ${running.activeProfileName}")
             appendLine("Message: ${running.statusMessage}")
             if (running.routesDown.isNotEmpty()) appendLine("Routes without connection: ${running.routesDown}")
