@@ -1,6 +1,9 @@
 package com.opsdeck.app
 
 import androidx.activity.ComponentActivity
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
@@ -12,6 +15,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.opsdeck.app.model.AppContainer
 import com.opsdeck.app.model.FleetNode
 import com.opsdeck.app.ui.components.ChangePinDialog
+import com.opsdeck.app.ui.components.LocalAppMessenger
+import com.opsdeck.app.ui.components.rememberAppMessenger
 import com.opsdeck.app.ui.terminal.FreeSshQuickConnectDialog
 import com.opsdeck.app.ui.theme.OpsDeckTheme
 import org.junit.After
@@ -50,7 +55,10 @@ class DialogChoicesTest {
     fun aNewPinIsSavedOnce() {
         val saved = mutableListOf<String>()
         composeRule.setContent {
-            OpsDeckTheme { ChangePinDialog(prefs, onDismiss = {}, onPinChanged = { saved += it }, requireCurrentPin = false) }
+            // As in the app. Without a messenger the dialog falls back to a toast, which the thread of a test cannot show
+            CompositionLocalProvider(LocalAppMessenger provides rememberAppMessenger(remember { SnackbarHostState() })) {
+                OpsDeckTheme { ChangePinDialog(prefs, onDismiss = {}, onPinChanged = { saved += it }, requireCurrentPin = false) }
+            }
         }
         button("Save PIN").assertIsNotEnabled()
         composeRule.onNodeWithText("New PIN (4–8 digits)").performTextInput("2468")
