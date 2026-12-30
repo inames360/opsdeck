@@ -38,7 +38,11 @@ class Pre84MetricsAndChartsTest {
         }
         db.appendBatchAndPrune(batch, maxPerNode = 10)
         val loaded = db.loadAll(maxPerNode = 10)
-        assertTrue("Expected <= 64 tracked hosts, got ${loaded.size}", loaded.size <= 64)
+        assertEquals("a big fleet keeps the charts of all its nodes", 70, loaded.size)
+
+        val later = MetricSample(1_000_000L + 31L * 24 * 60 * 60_000L, true, 20, 10f, 30f, 40f, 100L, 50L, 45f)
+        db.appendBatchAndPrune(listOf("host-1" to later), maxPerNode = 10)
+        assertEquals("what is older than 30 days goes", mapOf("host-1" to 1), db.loadAll(maxPerNode = 10).mapValues { it.value.size })
     }
 
     @Test
