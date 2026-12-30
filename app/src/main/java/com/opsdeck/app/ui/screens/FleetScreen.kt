@@ -86,7 +86,7 @@ import com.opsdeck.app.ui.components.shouldShowFirstProbeBanner
 import com.opsdeck.app.ui.components.SshState
 import com.opsdeck.app.ui.components.StatusLevel
 import com.opsdeck.app.ui.components.healthLevel
-import com.opsdeck.app.ui.components.isOnline
+import com.opsdeck.app.ui.components.isDown
 import com.opsdeck.app.ui.components.isUnprobed
 import com.opsdeck.app.ui.components.notify
 import com.opsdeck.app.ui.components.sshState
@@ -146,7 +146,7 @@ fun FleetScreen(
             val matchesStatus = when (statusFilter) {
                 NodeStatusFilter.ALL -> true
                 NodeStatusFilter.ISSUES -> node.healthLevel() == StatusLevel.WARNING || node.healthLevel() == StatusLevel.CRITICAL
-                NodeStatusFilter.OFFLINE -> !node.isOnline && !node.isUnprobed
+                NodeStatusFilter.OFFLINE -> node.isDown
             }
             val matchesRegion = when (regionFilter) {
                 "All" -> true
@@ -174,7 +174,7 @@ fun FleetScreen(
         }
     }
     val issues = remember(nodes) { nodes.count { it.healthLevel() == StatusLevel.WARNING || it.healthLevel() == StatusLevel.CRITICAL } }
-    val offline = remember(nodes) { nodes.count { !it.isOnline && !it.isUnprobed } }
+    val offline = remember(nodes) { nodes.count { it.isDown } }
     val showSkeleton = remember(isRefreshing, nodes) { isRefreshing && nodes.isNotEmpty() && nodes.all { it.isUnprobed } }
     val showFirstProbeBanner = remember(nodes) { shouldShowFirstProbeBanner(nodes) }
 

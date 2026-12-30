@@ -32,6 +32,7 @@ object FleetHealthMonitor {
 
         nodes.forEach { node ->
             val isOnline = node.status.equals("online", ignoreCase = true)
+            val isGone = node.status.equals("offline", ignoreCase = true) || node.status == OutagePolicy.OUT_OF_REACH
 
             // 1. Offline or Disconnected Check
             if (node.status.equals("offline", ignoreCase = true)) {
@@ -47,7 +48,8 @@ object FleetHealthMonitor {
                 )
             }
 
-            run {
+            // The numbers of a node that is gone are from before that
+            if (!isGone) {
                 // 2. High CPU Check: measured CPU% when the host reports it, else the legacy raw load-average rule
                 val measuredCpu = node.resources.cpuPercent
                 if (measuredCpu >= 0) {
@@ -158,7 +160,7 @@ object FleetHealthMonitor {
                 )
             }
 
-            run {
+            if (!isGone) {
                 // 6. Systemd Failed Services
                 if (node.resources.failedServicesCount > 0) {
                     alerts.add(

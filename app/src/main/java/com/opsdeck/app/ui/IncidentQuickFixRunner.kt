@@ -7,6 +7,8 @@ import com.opsdeck.app.model.FleetAlert
 import com.opsdeck.app.model.FleetMetricsHistory
 import com.opsdeck.app.model.FleetNode
 import com.opsdeck.app.model.SshCommandCatalog
+import com.opsdeck.app.ui.components.OUT_OF_REACH_TEXT
+import com.opsdeck.app.ui.components.isOutOfReach
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -47,6 +49,8 @@ internal object IncidentQuickFixRunner {
                 onUpdateNode(refreshed)
                 if (refreshed.status.equals("online", ignoreCase = true)) {
                     "Re-probed ${target.hostname}: ONLINE (${refreshed.networkSpeed.pingMs} ms)"
+                } else if (refreshed.isOutOfReach) {
+                    "${target.hostname}: $OUT_OF_REACH_TEXT"
                 } else {
                     "Re-probed ${target.hostname}: Still offline (${refreshed.networkSpeed.vpnStatus})"
                 }

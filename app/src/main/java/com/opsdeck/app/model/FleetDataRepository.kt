@@ -287,6 +287,7 @@ object FleetDataRepository {
                     status = when {
                         isPortReachableFromSsh -> "online"
                         isPausedByApp -> node.status
+                        isOutOfReach(node) -> OutagePolicy.OUT_OF_REACH
                         else -> "offline"
                     },
                     networkSpeed = node.networkSpeed.copy(
@@ -551,14 +552,16 @@ object FleetDataRepository {
     internal fun parseOciMeta(jsonStr: String): OciCloudInfo =
         NodeTelemetryParser.parseOciMeta(jsonStr)
 
-    suspend fun refreshAllNodesLive(nodes: List<FleetNode>): List<FleetNode> = coroutineScope {
-        nodes.map { node ->
-            async(Dispatchers.IO) {
-                foregroundProbeSemaphore.withPermit {
-                    refreshNodeTelemetry(node)
-                }
-            }
-        }.awaitAll()
+    suspend fun refreshAllNodesLive(nodes: List<FleetNode>): List<FleetNode> {
+        suspend fun check(node: FleetNode) = withContext(Dispatchers.IO) { foregroundProbeSemaphore.withPermit { refreshNodeTelemetry(node) } }
+        val checked = coroutineScope { nodes.map { async { check(it) } }.awaitAll() }
+        return OutagePolicy.withSecondTry(nodes, checked) { check(it) }
+    }
+
+    private fun isOutOfReach(node: FleetNode): Boolean {
+        val context = SshRuntimeContext.appContext ?: return false
+        val addresses = SshEngine.candidateHostsForNode(node)
+        return OutagePolicy.isOutOfReach(addresses, node.tailscaleIp, hasTailscale = false) && !OutagePolicy.hasTailscale(context)
     }
 
     /**

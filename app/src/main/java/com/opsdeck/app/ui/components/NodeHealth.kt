@@ -4,6 +4,7 @@ import com.opsdeck.app.model.AlertSeverity
 import com.opsdeck.app.model.FleetHealthMonitor
 import com.opsdeck.app.model.FleetNode
 import com.opsdeck.app.model.MetricSample
+import com.opsdeck.app.model.OutagePolicy
 import com.opsdeck.app.model.RealNetworkProbeEngine
 import com.opsdeck.app.model.SshConnectionManager
 import com.opsdeck.app.model.TriageIncident
@@ -58,6 +59,12 @@ fun FleetNode.liveSshSessionStatus(st: SshConnectionManager.ServerStatus?): Pair
 
 val FleetNode.isOnline: Boolean get() = status.equals("online", ignoreCase = true)
 val FleetNode.isUnprobed: Boolean get() = status.equals("unprobed", ignoreCase = true)
+
+/** Only reachable through Tailscale, and this phone is not in it now. That says nothing about the node. */
+val FleetNode.isOutOfReach: Boolean get() = status == OutagePolicy.OUT_OF_REACH
+
+/** It was checked, and it did not answer. */
+val FleetNode.isDown: Boolean get() = !isOnline && !isUnprobed && !isOutOfReach
 
 /** Returns true only when [nodes] is non-empty and every node has `status == "unprobed"`. */
 fun shouldShowFirstProbeBanner(nodes: List<FleetNode>): Boolean =
@@ -135,7 +142,7 @@ fun FleetNode.problemsWithoutAlert(): List<String> = buildList {
 
 /** What is wrong with this node in plain words; empty when it is healthy or was never checked. */
 fun FleetNode.problemLabels(): List<String> {
-    if (isUnprobed) return emptyList()
+    if (isUnprobed || isOutOfReach) return emptyList()
     // The other numbers are from before it went away
     if (!isOnline) return listOf("Offline")
     val alerts = FleetHealthMonitor.generateAlerts(listOf(this)).filter { it.severity != AlertSeverity.INFO }
@@ -145,7 +152,7 @@ fun FleetNode.problemLabels(): List<String> {
 
 /** Overall node health: offline is critical; otherwise the worst of its signals and alerts, so it agrees with [problemLabels]. */
 fun FleetNode.healthLevel(): StatusLevel {
-    if (isUnprobed) return StatusLevel.UNKNOWN
+    if (isUnprobed || isOutOfReach) return StatusLevel.UNKNOWN
     if (!isOnline) return StatusLevel.CRITICAL
     return StatusLevel.worstOf(
         listOf(
@@ -170,8 +177,10 @@ fun FleetNode.healthLabel(): String = when (healthLevel()) {
     StatusLevel.OK -> "Healthy"
     StatusLevel.WARNING -> "Degraded"
     StatusLevel.CRITICAL -> if (!isOnline) "Offline" else "Critical"
-    StatusLevel.UNKNOWN -> "Not probed"
+    StatusLevel.UNKNOWN -> if (isOutOfReach) OUT_OF_REACH_TEXT else "Not probed"
 }
+
+internal const val OUT_OF_REACH_TEXT = "Needs Tailscale, which is off on this phone"
 
 fun MetricSample.level(): StatusLevel {
     if (!online) return StatusLevel.CRITICAL
@@ -279,7 +288,7 @@ fun summarizeFleet(nodes: List<FleetNode>): FleetSummary {
     return FleetSummary(
         total = nodes.size,
         online = online.size,
-        offline = nodes.count { !it.isOnline && !it.isUnprobed },
+        offline = nodes.count { it.isDown },
         unprobed = nodes.count { it.isUnprobed },
         avgCpuFraction = cpu.takeIf { it.isNotEmpty() }?.average()?.toFloat(),
         avgMemFraction = mem.takeIf { it.isNotEmpty() }?.average()?.toFloat(),

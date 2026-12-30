@@ -75,7 +75,9 @@ import com.opsdeck.app.ui.components.formatRelativeTime
 import com.opsdeck.app.ui.components.hasValidPing
 import com.opsdeck.app.ui.components.healthLevel
 import com.opsdeck.app.ui.components.healthRank
+import com.opsdeck.app.ui.components.isDown
 import com.opsdeck.app.ui.components.isOnline
+import com.opsdeck.app.ui.components.isOutOfReach
 import com.opsdeck.app.ui.components.isUnprobed
 import com.opsdeck.app.ui.components.memLevel
 import com.opsdeck.app.ui.components.plainProblem
@@ -121,7 +123,7 @@ internal fun homeProblems(incidents: List<TriageIncident>?, alerts: List<FleetAl
                 name = node?.hostname ?: parts.first().name,
                 level = StatusLevel.worstOf(parts.map { it.level }),
                 // The other numbers are from before it went away
-                labels = if (node != null && !node.isOnline && !node.isUnprobed && "Offline" in labels) listOf("Offline") else labels
+                labels = if (node != null && node.isDown && "Offline" in labels) listOf("Offline") else labels
             )
         }
         .sortedBy { healthRank(it.level) }
@@ -322,7 +324,7 @@ private fun HomeNodeRow(node: FleetNode, beats: List<StatusLevel>, onOpen: () ->
         Spacer(Modifier.width(Spacing.sm))
         Text(
             text = when {
-                node.isUnprobed -> "--"
+                node.isUnprobed || node.isOutOfReach -> "--"
                 !node.isOnline -> "offline"
                 node.hasValidPing -> "${node.networkSpeed.pingMs} ms"
                 else -> "--"
@@ -330,7 +332,7 @@ private fun HomeNodeRow(node: FleetNode, beats: List<StatusLevel>, onOpen: () ->
             modifier = Modifier.widthIn(min = 48.dp, max = 96.dp),
             textAlign = TextAlign.End,
             style = MaterialTheme.typography.bodySmall,
-            color = if (node.isOnline || node.isUnprobed) AppColors.textSecondary else AppColors.danger,
+            color = if (!node.isDown) AppColors.textSecondary else AppColors.danger,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )

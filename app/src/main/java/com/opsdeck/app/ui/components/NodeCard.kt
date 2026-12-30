@@ -137,6 +137,7 @@ fun NodeCard(
 /** Latency, uptime and containers; only what is known. */
 internal fun nodeFacts(node: FleetNode): List<String> = buildList {
     if (node.isUnprobed) add("Not checked yet")
+    if (node.isOutOfReach) add(OUT_OF_REACH_TEXT)
     if (!node.isOnline) return@buildList
     when {
         node.hasValidPing -> add("${node.networkSpeed.pingMs} ms")

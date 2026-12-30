@@ -118,10 +118,13 @@ object FleetMetricsHistory {
         synchronized(lock) {
             val map = loadLocked(context)
             nodes.forEach { node ->
+                // Nothing was learned about it
+                if (node.status == OutagePolicy.OUT_OF_REACH) return@forEach
                 val hostKey = node.hostname.lowercase()
                 val queue = map.getOrPut(hostKey) { ArrayDeque(MAX_SAMPLES_PER_NODE) }
-                val monotonicTs = nowMs.coerceAtLeast(queue.lastOrNull()?.timestampMs ?: 0L)
-                val sample = node.toSample(monotonicTs)
+                val lastTs = queue.lastOrNull()?.timestampMs ?: 0L
+                val monotonicTs = nowMs.coerceAtLeast(lastTs)
+                val sample = node.toSample(monotonicTs, hasNewValues(node.resources.probedAtMs, lastTs, nowMs))
                 queue.addLast(sample)
                 while (queue.size > MAX_SAMPLES_PER_NODE) queue.removeFirst()
                 pendingSamples.add(hostKey to sample)
@@ -240,8 +243,21 @@ object FleetMetricsHistory {
 
     private fun List<Float>.averageOrUnknown(): Float = if (isEmpty()) -1f else average().toFloat()
 
-    private fun FleetNode.toSample(nowMs: Long): MetricSample {
-        val res = resources
+    /**
+     * When a login is refused or a check takes too long, the node keeps the numbers of the last good check. They must
+     * not be stored as if they were measured now.
+     */
+    internal fun hasNewValues(probedAtMs: Long, lastSampleMs: Long, nowMs: Long): Boolean = when {
+        probedAtMs <= 0L -> true
+        // The clock of the phone went back
+        lastSampleMs > nowMs -> nowMs - probedAtMs in 0L..NEW_VALUES_MS
+        else -> probedAtMs > lastSampleMs
+    }
+
+    private const val NEW_VALUES_MS = 10 * 60_000L
+
+    private fun FleetNode.toSample(nowMs: Long, hasNewValues: Boolean): MetricSample {
+        val res = if (hasNewValues) resources else NodeResources()
         val online = status.equals("online", ignoreCase = true)
         val validatedPing = if (
             online &&

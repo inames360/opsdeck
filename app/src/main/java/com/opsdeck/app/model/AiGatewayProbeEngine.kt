@@ -13,6 +13,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -364,7 +365,20 @@ object AiGatewayProbeEngine {
                 fetchSingleSslCertificate(domain)
             }
         }.awaitAll()
-        markNamesWithoutWebsite(checked, known)
+        markNamesWithoutWebsite(secondTryForLost(checked, known), known)
+    }
+
+    /** One failed connection says little about a website that worked at the last check. */
+    internal suspend fun secondTryForLost(
+        checked: List<SslCertificateInfo>,
+        known: List<SslCertificateInfo>,
+        waitMs: Long = 5_000L,
+        fetch: suspend (String) -> SslCertificateInfo = ::fetchSingleSslCertificate
+    ): List<SslCertificateInfo> {
+        val worked = known.filter { it.isReachable }.map { it.domain.lowercase() }.toSet()
+        if (checked.none { !it.isReachable && it.domain.lowercase() in worked }) return checked
+        delay(waitMs)
+        return checked.map { if (!it.isReachable && it.domain.lowercase() in worked) fetch(it.domain) else it }
     }
 
     /** Sets [SslCertificateInfo.maybeNoWebsite]. The domains in the settings are websites because the user said so. */

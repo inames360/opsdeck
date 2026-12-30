@@ -58,8 +58,8 @@ class IncidentTriageEngineTest {
         // charlie disk grows from 84% to 86% over 2 hours (+1.0%/h) -> remaining 14% / 1.0%/h = ~14h
         val history = mapOf(
             "charlie" to listOf(
-                sample(timestampMs = baseNowMs - 2 * oneHourMs, disk = 84f),
-                sample(timestampMs = baseNowMs - oneHourMs, disk = 85f),
+                sample(timestampMs = baseNowMs - 2 * oneHourMs, disk = 82f),
+                sample(timestampMs = baseNowMs - oneHourMs, disk = 84f),
                 sample(timestampMs = baseNowMs, disk = 86f)
             ),
             "echo" to listOf(
@@ -82,7 +82,7 @@ class IncidentTriageEngineTest {
         assertEquals("CRITICAL", first.severity)
         assertNotNull(first.etaHuman)
         assertTrue("Expected etaHuman to start with '~', got ${first.etaHuman}", first.etaHuman!!.startsWith("~"))
-        assertEquals("~14h", first.etaHuman)
+        assertEquals("~7h", first.etaHuman)
     }
 
     // 2. cert expiring in 6 days -> WARNING, etaHuman contains "day"
@@ -359,14 +359,14 @@ class IncidentTriageEngineTest {
                 severity = AlertSeverity.CRITICAL
             )
         )
-        // alpha: 84% growing at +1%/h -> ETA 16h; hotel: 92% growing at +2%/h -> ETA 4h
+        // alpha: 84% growing at +3%/h -> ETA 5h; hotel: 92% growing at +4%/h -> ETA 2h
         val history = mapOf(
             "alpha" to listOf(
-                sample(baseNowMs - oneHourMs, disk = 83f),
+                sample(baseNowMs - oneHourMs, disk = 81f),
                 sample(baseNowMs, disk = 84f)
             ),
             "hotel" to listOf(
-                sample(baseNowMs - oneHourMs, disk = 90f),
+                sample(baseNowMs - oneHourMs, disk = 88f),
                 sample(baseNowMs, disk = 92f)
             )
         )
@@ -381,9 +381,9 @@ class IncidentTriageEngineTest {
 
         assertEquals(2, ranked.size)
         assertEquals("hotel", ranked[0].node)
-        assertEquals("~4h", ranked[0].etaHuman)
+        assertEquals("~2h", ranked[0].etaHuman)
         assertEquals("alpha", ranked[1].node)
-        assertEquals("~16h", ranked[1].etaHuman)
+        assertEquals("~5h", ranked[1].etaHuman)
     }
 
     // 11. priority clamped to [0,100]

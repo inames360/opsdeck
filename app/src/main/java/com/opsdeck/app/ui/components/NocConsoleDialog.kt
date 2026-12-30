@@ -652,6 +652,7 @@ private fun NocNodeRowCard(
                     StatusChip(
                         text = if (node.networkSpeed.pingMs > 0) "${node.networkSpeed.pingMs}ms" else if (node.isOnline) "OK" else "OFF",
                         level = when {
+                            node.isOutOfReach -> StatusLevel.UNKNOWN
                             !node.isOnline -> StatusLevel.CRITICAL
                             node.networkSpeed.pingMs in 1..160 -> StatusLevel.OK
                             node.networkSpeed.pingMs > 160 -> StatusLevel.WARNING

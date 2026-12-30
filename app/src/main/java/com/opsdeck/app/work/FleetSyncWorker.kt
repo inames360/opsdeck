@@ -18,6 +18,7 @@ import com.opsdeck.app.model.FleetDataRepository
 import com.opsdeck.app.model.FleetHealthMonitor
 import com.opsdeck.app.model.FleetMetricsHistory
 import com.opsdeck.app.model.IncidentTriageEngine
+import com.opsdeck.app.model.OutagePolicy
 import com.opsdeck.app.model.SshEngine
 import java.io.IOException
 import java.net.SocketTimeoutException
@@ -162,7 +163,7 @@ class FleetSyncWorker(
                 val completedCount = AtomicInteger(0)
 
                 com.opsdeck.app.model.SshRuntimeContext.withRoutingMode(workerRoutingMode) {
-                coroutineScope {
+                val checked = coroutineScope {
                     currentNodes.map { node ->
                         async(Dispatchers.IO) {
                             concurrencyGate.withPermit {
@@ -180,6 +181,11 @@ class FleetSyncWorker(
                         }
                     }.awaitAll()
                 }
+                OutagePolicy.withSecondTry(
+                    before = currentNodes,
+                    after = checked,
+                    waitMs = if (isManual) OutagePolicy.SECOND_TRY_AFTER_MS else OutagePolicy.BACKGROUND_SECOND_TRY_AFTER_MS
+                ) { FleetDataRepository.refreshNodeTelemetry(it) }
                 }
             }
 
@@ -201,7 +207,8 @@ class FleetSyncWorker(
             // Merge telemetry onto the latest saved list so edits made during this run (Re-IP, add/edit host) survive
             val persistedNodes = FleetDataRepository.mergeTelemetryIntoLatest(applicationContext, finalNodes)
             FleetDataRepository.saveNodesCache(applicationContext, persistedNodes)
-            FleetMetricsHistory.record(applicationContext, persistedNodes, forcePersist = true)
+            // What the screen checked a moment ago is recorded already
+            if (!recentlyProbedByForeground) FleetMetricsHistory.record(applicationContext, persistedNodes, forcePersist = true)
             val onlineCount = persistedNodes.count { it.status.equals("online", ignoreCase = true) }
             val alerts = FleetHealthMonitor.generateAlerts(persistedNodes)
             val healthScore = FleetHealthMonitor.calculateHealthScore(persistedNodes, alerts)
@@ -225,7 +232,7 @@ class FleetSyncWorker(
                 healthScore = healthScore,
                 onlineCount = onlineCount,
                 totalCount = total,
-                criticalSummary = notice.summary
+                criticalSummary = AlertNotice.allGone(persistedNodes, notice) ?: notice.summary
             )
             // Only remember new alerts once the user actually saw them (e.g. not while notifications are denied)
             val toldAlerts = if (posted) notice.toldNow else notice.toldBefore

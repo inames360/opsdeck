@@ -1,7 +1,6 @@
 package com.opsdeck.app.model
 
 import com.google.gson.JsonParser
-import kotlin.math.max
 import kotlin.math.roundToInt
 
 /**
@@ -13,37 +12,11 @@ object IncidentTriageEngine {
 
     const val SLOPE_THRESHOLD_PCT_PER_HOUR = 0.5
 
-    /** Minimum history span before a trend is extrapolated into an exhaustion ETA (minutes of samples are noise). */
-    const val MIN_TREND_SPAN_MS = 60 * 60 * 1000L
-
     /** Memory is volatile (page cache, short spikes): only project exhaustion once usage is already substantial. */
     const val MEM_TREND_MIN_PERCENT = 50.0
 
-    /** Time covered by the samples the slope uses (the last 10, as in FleetMetricsHistory.slopePerHour). */
-    internal fun trendSpanMs(samples: List<MetricSample>, window: Int = 10): Long {
-        if (samples.size < 2) return 0L
-        val tail = samples.takeLast(window)
-        return (tail.last().timestampMs - tail.first().timestampMs).coerceAtLeast(0L)
-    }
-
-    internal fun trendSpanMsForMetric(samples: List<MetricSample>, metric: Metric, window: Int = 10): Long {
-        // The same samples as the slope: after an outage only the few newest ones have values, however old the ones before are
-        val tail = samples.takeLast(window)
-        val valid = when (metric) {
-            Metric.DISK -> tail.filter { it.diskPercent >= 0f }
-            Metric.MEM -> tail.filter { it.memPercent >= 0f }
-            Metric.CPU -> tail.filter { it.cpuPercent >= 0f }
-            Metric.RX, Metric.TX, Metric.PING -> tail
-        }
-        return trendSpanMs(valid, window)
-    }
-
-    private fun hasTrendSpan(samples: List<MetricSample>, metric: Metric): Boolean =
-        trendSpanMsForMetric(samples, metric) >= MIN_TREND_SPAN_MS
-    private const val EPS = 1e-6
     private const val ONE_HOUR_MS = 3_600_000L
     const val DEFAULT_SNOOZE_DURATION_MS = 4 * ONE_HOUR_MS
-    private val PERCENT_NUMBER_REGEX = Regex("""(\d+)%""")
     private val INTEGER_NUMBER_REGEX = Regex("""(\d+)""")
 
     private val REGION_ORDER: Map<String, Int>
@@ -175,12 +148,7 @@ object IncidentTriageEngine {
             val diskCategory = "Low Disk Space"
             val diskKey = "$hostKey|${diskCategory.lowercase()}"
             if (diskKey !in coveredKeys && latest.diskPercent >= 0f) {
-                val diskSlope = FleetMetricsHistory.slopePerHour(samples, Metric.DISK)
-                val diskEtaHours = if (hasTrendSpan(samples, Metric.DISK)) {
-                    computeExhaustionEtaHours(latest.diskPercent.toDouble(), diskSlope)
-                } else {
-                    null
-                }
+                val (diskSlope, diskEtaHours) = UsageTrend.of(samples, Metric.DISK)
                 if (latest.diskPercent >= FleetHealthMonitor.DISK_WARNING_PERCENT ||
                     (diskEtaHours != null && diskEtaHours < 72.0)
                 ) {
@@ -231,12 +199,9 @@ object IncidentTriageEngine {
             val memCategory = "Low Available Memory"
             val memKey = "$hostKey|${memCategory.lowercase()}"
             if (memKey !in coveredKeys && latest.memPercent >= 0f) {
-                val memSlope = FleetMetricsHistory.slopePerHour(samples, Metric.MEM)
-                val memEtaHours = if (hasTrendSpan(samples, Metric.MEM) && latest.memPercent >= MEM_TREND_MIN_PERCENT) {
-                    computeExhaustionEtaHours(latest.memPercent.toDouble(), memSlope)
-                } else {
-                    null
-                }
+                val memTrend = UsageTrend.of(samples, Metric.MEM)
+                val memSlope = memTrend.perHour
+                val memEtaHours = memTrend.hoursUntilFull.takeIf { latest.memPercent >= MEM_TREND_MIN_PERCENT }
                 if (latest.memPercent >= 85f || (memEtaHours != null && memEtaHours < 72.0)) {
                     val baseId = "$displayHost|$memCategory"
                     coveredKeys.add(memKey)
@@ -481,12 +446,6 @@ object IncidentTriageEngine {
         return raw.coerceIn(0, 100)
     }
 
-    internal fun computeExhaustionEtaHours(currentPercent: Double, growthPctPerHour: Double): Double? {
-        if (growthPctPerHour <= SLOPE_THRESHOLD_PCT_PER_HOUR) return null
-        val remainingPct = (100.0 - currentPercent.coerceIn(0.0, 100.0))
-        return remainingPct / max(growthPctPerHour, EPS)
-    }
-
     internal fun formatEtaHours(etaHours: Double?): String? {
         if (etaHours == null || !etaHours.isFinite() || etaHours < 0.0) return null
         return if (etaHours < 48.0) {
@@ -505,13 +464,7 @@ object IncidentTriageEngine {
         val latest = samples.last()
         return when {
             category.contains("Disk", ignoreCase = true) -> {
-                val slope = FleetMetricsHistory.slopePerHour(samples, Metric.DISK)
-                val currentDisk = if (latest.diskPercent >= 0f) {
-                    latest.diskPercent.toDouble()
-                } else {
-                    PERCENT_NUMBER_REGEX.find(alert.description)?.groupValues?.getOrNull(1)?.toDoubleOrNull() ?: 80.0
-                }
-                val etaHours = if (hasTrendSpan(samples, Metric.DISK)) computeExhaustionEtaHours(currentDisk, slope) else null
+                val (slope, etaHours) = UsageTrend.of(samples, Metric.DISK)
                 val etaHuman = formatEtaHours(etaHours)
                 val detail = if (etaHuman != null) {
                     "Disk growing at +${formatRate(slope)}%/h (full in $etaHuman)"
@@ -523,13 +476,9 @@ object IncidentTriageEngine {
                 Quad(slope, etaHours, etaHuman, detail)
             }
             category.contains("Memory", ignoreCase = true) || category.contains("Swap", ignoreCase = true) -> {
-                val slope = FleetMetricsHistory.slopePerHour(samples, Metric.MEM)
-                val currentMem = if (latest.memPercent >= 0f) latest.memPercent.toDouble() else 85.0
-                val etaHours = if (hasTrendSpan(samples, Metric.MEM) && currentMem >= MEM_TREND_MIN_PERCENT) {
-                    computeExhaustionEtaHours(currentMem, slope)
-                } else {
-                    null
-                }
+                val trend = UsageTrend.of(samples, Metric.MEM)
+                val slope = trend.perHour
+                val etaHours = trend.hoursUntilFull.takeIf { latest.memPercent < 0f || latest.memPercent >= MEM_TREND_MIN_PERCENT }
                 val etaHuman = formatEtaHours(etaHours)
                 val detail = if (etaHuman != null) {
                     "Memory rising at +${formatRate(slope)}%/h (exhaustion in $etaHuman)"

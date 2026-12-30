@@ -40,6 +40,7 @@ internal fun NodeStateLines(node: FleetNode, isRefreshing: Boolean, sshSession: 
         Text(
             text = when {
                 problems.isNotEmpty() -> problems.joinToString(" · ")
+                node.isOutOfReach -> OUT_OF_REACH_TEXT
                 level == StatusLevel.UNKNOWN -> "Not checked yet"
                 else -> "Everything is fine"
             },
@@ -88,7 +89,7 @@ private const val SAVED_REASON_CHARS = 36
 
 /** Why the last check brought no data over SSH, or null when it did or there was none. */
 internal fun FleetNode.checkFailure(ssh: SshConnectionManager.ServerStatus?): String? {
-    if (isUnprobed || sshState() == SshState.CONNECTED) return null
+    if (isUnprobed || isOutOfReach || sshState() == SshState.CONNECTED) return null
     // The connection pool knows the whole reason, but only until the app restarts
     if (ssh?.lastFailureKind == SshConnectionManager.FailureKind.AUTH) return "the SSH login was refused. Check the user, key or password"
     ssh?.lastError?.takeIf { it.isNotBlank() }?.let { return it }

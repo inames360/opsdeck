@@ -73,12 +73,11 @@ class PinAndSecretsAuditTest {
     @Test
     fun `a trend after an outage needs an hour of new values`() {
         fun sample(minute: Int, mem: Float) = MetricSample(minute * 60_000L, mem >= 0f, -1, -1f, mem, -1f, -1L, -1L, -1f)
-        val before = (0..8).map { sample(it * 30, 50f) }
+        val before = (0..8).map { sample(it * 5, 50f) }
         val offline = (0..7).map { sample(300 + it, -1f) }
         val after = listOf(sample(310, 50f), sample(311, 60f))
-        assertEquals(60_000L, IncidentTriageEngine.trendSpanMsForMetric(before + offline + after, Metric.MEM))
         assertTrue(IncidentTriageEngine.rank(emptyList(), mapOf("web" to before + offline + after), emptyList(), emptyMap(), nodes = emptyList()).isEmpty())
-        assertEquals(240 * 60_000L, IncidentTriageEngine.trendSpanMsForMetric(before, Metric.MEM))
+        assertEquals(null, UsageTrend.of(before, Metric.MEM).hoursUntilFull)
     }
 
     @Test
