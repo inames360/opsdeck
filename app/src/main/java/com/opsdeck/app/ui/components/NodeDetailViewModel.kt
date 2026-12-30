@@ -1,5 +1,6 @@
 package com.opsdeck.app.ui.components
 
+import com.opsdeck.app.model.SshCommandCatalog
 import com.opsdeck.app.model.SshCommands
 import android.app.Application
 import android.content.Context

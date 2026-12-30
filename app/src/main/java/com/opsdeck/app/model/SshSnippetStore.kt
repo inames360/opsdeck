@@ -35,6 +35,8 @@ object SshSnippetStore {
     private val gson = JsonCodecs.default
     private val listType = object : TypeToken<List<SshSnippet>>() {}.type
 
+    private const val DOCKER_PS = "docker ps --format 'table {{.Names}}\\t{{.Status}}\\t{{.Ports}}'"
+
     val BUILTIN_SNIPPETS: List<SshSnippet> = listOf(
         SshSnippet(
             id = "builtin_uptime_load",
@@ -47,7 +49,7 @@ object SshSnippetStore {
         SshSnippet(
             id = "builtin_docker_ps",
             name = "Docker Status",
-            command = "docker ps --format 'table {{.Names}}\\t{{.Status}}\\t{{.Ports}}' 2>/dev/null || echo 'Docker not installed'",
+            command = "if command -v docker >/dev/null 2>&1; then sudo -n $DOCKER_PS 2>/dev/null || $DOCKER_PS; else echo 'Docker not installed'; fi",
             description = "Running containers & health status",
             isDestructive = false,
             isBuiltIn = true
@@ -55,7 +57,7 @@ object SshSnippetStore {
         SshSnippet(
             id = "builtin_disk_usage",
             name = "Disk Usage",
-            command = "df -h -x tmpfs -x devtmpfs | head -n 12",
+            command = "OUT=\$(df -h -x tmpfs -x devtmpfs 2>/dev/null); [ -n \"\$OUT\" ] || OUT=\$(df -h); printf '%s\\n' \"\$OUT\" | head -n 12",
             description = "Mounted filesystem capacity",
             isDestructive = false,
             isBuiltIn = true
@@ -63,7 +65,7 @@ object SshSnippetStore {
         SshSnippet(
             id = "builtin_listening_ports",
             name = "Listening Ports",
-            command = "ss -tulnp 2>/dev/null | head -n 25 || netstat -tuln 2>/dev/null | head -n 25",
+            command = "{ ss -tulnp 2>/dev/null || netstat -tuln 2>/dev/null || echo 'Neither ss nor netstat is installed'; } | head -n 25",
             description = "Open TCP/UDP sockets",
             isDestructive = false,
             isBuiltIn = true
@@ -79,7 +81,7 @@ object SshSnippetStore {
         SshSnippet(
             id = "builtin_tailscale_status",
             name = "Tailscale Status",
-            command = "tailscale status 2>/dev/null | head -n 20 || echo 'Tailscale not installed'",
+            command = "if command -v tailscale >/dev/null 2>&1; then tailscale status 2>&1 | head -n 20; else echo 'Tailscale not installed'; fi",
             description = "Peer connectivity & DERP relay state",
             isDestructive = false,
             isBuiltIn = true
@@ -87,20 +89,21 @@ object SshSnippetStore {
         SshSnippet(
             id = "builtin_docker_prune",
             name = "Docker Prune",
-            command = "docker system prune -f",
+            command = "sudo -n docker system prune -f 2>/dev/null || docker system prune -f",
             description = "Remove stopped containers & dangling images",
             isDestructive = true,
             isBuiltIn = true
         )
     )
 
+    /** The command decides whether it asks first, not what an older version or an imported file has stored. */
     fun loadCustom(context: Context): List<SshSnippet> {
         val raw = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .getString(KEY_CUSTOM_SNIPPETS, null)
             .orEmpty()
         if (raw.isBlank()) return emptyList()
         return runCatching {
-            gson.fromJson<List<SshSnippet>>(raw, listType).orEmpty()
+            gson.fromJson<List<SshSnippet>>(raw, listType).orEmpty().map { it.copy(isDestructive = looksDestructive(it.command)) }
         }.getOrDefault(emptyList())
     }
 
@@ -135,11 +138,28 @@ object SshSnippetStore {
         saveCustom(context, loadCustom(context).filterNot { it.id == id })
     }
 
-    /** Flags commands containing destructive primitives so UI asks for confirmation before running. */
+    /** Programs that delete, overwrite or stop something, as a word of their own. */
+    private val DESTRUCTIVE_WORDS = Regex(
+        "(?:^|[^\\w.-])(?:rm|rmdir|unlink|shred|dd|truncate|mv|mkfs(?:\\.\\w+)?|wipefs|mkswap|fdisk|sfdisk|parted|lvremove|vgremove|pvremove|" +
+            "reboot|shutdown|poweroff|halt|kill|killall|pkill|userdel|deluser|groupdel)(?![\\w.-])"
+    )
+
+    /** Harmless programs with a part that deletes, overwrites or stops something, and text that is run unseen. */
+    private val DESTRUCTIVE_PARTS = Regex(
+        "\\binit\\s+[06]\\b|\\bprune\\b|\\s-delete\\b|\\b(?:systemctl|service|rc-service|docker|compose|podman|kubectl)\\b[^;|&]*\\s(?:stop|restart|disable|mask|down|delete|kill|remove)\\b|" +
+            "\\b(?:drop|truncate)\\s+(?:table|database|schema)\\b|\\bdelete\\s+from\\b|\\bflush(?:all|db)\\b|\\bzfs\\s+destroy\\b|\\bzpool\\s+destroy\\b|" +
+            "\\bgit\\b[^;|&]*\\s(?:reset|clean|checkout|restore)\\b|\\b(?:apt|apt-get|dnf|yum|apk|pacman|snap)\\b[^;|&]*\\s(?:remove|purge|autoremove|del|erase|-r\\w*)(?=\\s|$)|" +
+            "\\b(?:ip6?tables|nft)\\b[^;|&]*\\s(?:-f|-x|--flush|flush)(?=\\s|$)|\\bufw\\b[^;|&]*\\s(?:reset|disable|enable|delete)\\b|\\bcrontab\\s+-r\\b|" +
+            "\\bsed\\b[^;|&]*\\s(?:-\\w*i|--in-place)|\\btee\\b(?!\\s+(?:-a|--append)\\b)|\\|\\s*(?:sudo\\s+(?:-\\S+\\s+)*)?(?:ba|z|da|a)?sh\\b|\\beval\\b"
+    )
+
+    /** `> file` empties the file first. `>>`, `2>&1` and `>/dev/null` do not touch one. */
+    private val OVERWRITES_FILE = Regex("(?:^|[^>=-])>\\|?\\s*(?!/dev/(?:null|stdout|stderr|tty)\\b)[^>&\\s=]")
+
+    /** Flags commands that can delete data, stop services or restart, so the UI asks before it runs them. */
     fun looksDestructive(command: String): Boolean {
         val lower = command.lowercase()
-        return listOf("rm -", "reboot", "shutdown", "poweroff", "mkfs", "dd if=", "prune", "kill -9", "systemctl stop")
-            .any { it in lower }
+        return DESTRUCTIVE_WORDS.containsMatchIn(lower) || DESTRUCTIVE_PARTS.containsMatchIn(lower) || OVERWRITES_FILE.containsMatchIn(lower)
     }
 
     /** Package updates and log searches take longer than the few seconds a status query gets. */

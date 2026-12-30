@@ -75,7 +75,6 @@ import com.opsdeck.app.model.FleetNode
 import com.opsdeck.app.ui.theme.AppColors
 import com.opsdeck.app.ui.theme.AppTextStyles
 import com.opsdeck.app.ui.theme.Spacing
-import java.io.File
 import kotlinx.coroutines.launch
 
 @Immutable
@@ -153,34 +152,29 @@ fun SftpExplorerSheet(
         )
     }
 
-    fun downloadFile(item: SftpFileItem) {
-        sftpViewModel.downloadFile(
-            node = node,
-            item = item,
-            onDownloaded = { destFile, bytes ->
-                errorBoundary.reportSuccess("Downloaded ${bytes / 1024} KB to ${destFile.absolutePath}")
-                try {
-                    val uri = androidx.core.content.FileProvider.getUriForFile(
-                        context, "${context.packageName}.fileprovider", destFile
-                    )
-                    val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
-                        type = context.contentResolver.getType(uri) ?: "application/octet-stream"
-                        putExtra(android.content.Intent.EXTRA_STREAM, uri)
-                        clipData = android.content.ClipData.newRawUri(item.name, uri)
-                        addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    }
-                    val chooser = android.content.Intent.createChooser(send, "Save or share ${item.name}").apply {
-                        addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                        if (context !is android.app.Activity) addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                    }
-                    context.startActivity(chooser)
-                } catch (e: Exception) {
-                    com.opsdeck.app.model.SafeLog.d("SftpExplorerSheet", "L180: ${e.javaClass.simpleName}")
-                    errorBoundary.reportSuccess("Downloaded ${bytes / 1024} KB to ${destFile.absolutePath} (no app available to open it)")
-                }
-            },
-            onError = { errorBoundary.reportError(it) }
-        )
+    fun downloadFile(item: SftpFileItem) =
+        sftpViewModel.downloadFile(node = node, item = item, onError = { errorBoundary.reportError(it) })
+
+    fun shareDownload(item: SftpDownload) {
+        try {
+            val uri = androidx.core.content.FileProvider.getUriForFile(
+                context, "${context.packageName}.fileprovider", item.file
+            )
+            val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                type = context.contentResolver.getType(uri) ?: "application/octet-stream"
+                putExtra(android.content.Intent.EXTRA_STREAM, uri)
+                clipData = android.content.ClipData.newRawUri(item.name, uri)
+                addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            val chooser = android.content.Intent.createChooser(send, "Share ${item.name}").apply {
+                addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                if (context !is android.app.Activity) addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(chooser)
+        } catch (e: Exception) {
+            com.opsdeck.app.model.SafeLog.d("SftpExplorerSheet", "shareDownload: ${e.javaClass.simpleName}")
+            errorBoundary.reportMessage("No app is available to share ${item.name}. Use Save to phone.")
+        }
     }
 
     fun saveActiveFile() {
@@ -238,7 +232,7 @@ fun SftpExplorerSheet(
 
     // The view model outlives the sheet, so an editor left open would come back with the discarded text
     fun leaveSheet() = guardedLeaveEditor {
-        sftpViewModel.closeEditor()
+        sftpViewModel.leave()
         onDismiss()
     }
 
@@ -351,10 +345,28 @@ fun SftpExplorerSheet(
                 }
             }
 
+            // Retry reads the folder again, so it only helps when that is what failed. A failed listing leaves the list empty
+            val canRetryListing = activeFileToEdit == null && fileItems.isEmpty() && !isLoading
             ErrorBoundaryBanner(
                 controller = errorBoundary,
-                onRetry = { loadDirectory(currentPath) }
+                onRetry = if (canRetryListing) ({ loadDirectory(currentPath) }) else null
             )
+
+            uiState.download?.let { download ->
+                SftpDownloadCard(
+                    download = download,
+                    onSave = { target ->
+                        sftpViewModel.saveDownload(
+                            target = target,
+                            onSaved = { errorBoundary.reportSuccess(it) },
+                            onMessage = { errorBoundary.reportMessage(it) }
+                        )
+                    },
+                    onShare = { shareDownload(download) },
+                    onNoFilePicker = { errorBoundary.reportMessage("This phone has no app to choose a place for the file. Use Share.") },
+                    onClose = { sftpViewModel.closeDownload() }
+                )
+            }
 
             val editing = activeFileToEdit
             if (editing != null) {
@@ -376,8 +388,8 @@ fun SftpExplorerSheet(
                 // a failed directory listing leaves fileItems empty
                 AppCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(vertical = Spacing.xs)) {
                     when {
-                        // loadDirectory clears the list before listing, so busy with entries still shown means a file is opening
-                        isLoading && fileItems.isNotEmpty() -> OpeningFileIndicator()
+                        // loadDirectory clears the list before listing, so busy with entries still shown means a file is opening or being deleted
+                        isLoading && fileItems.isNotEmpty() -> OpeningFileIndicator(uiState.deletingName?.let { "Deleting $it…" } ?: "Opening file…")
                         isLoading -> FileListSkeleton()
                         fileItems.isEmpty() -> Box(
                             modifier = Modifier
@@ -418,7 +430,8 @@ fun SftpExplorerSheet(
                                             itemToRename = item
                                         },
                                         onDelete = { itemToDelete = item },
-                                        isDownloading = downloadingFile == item.path
+                                        isDownloading = downloadingFile == item.path,
+                                        canDownload = downloadingFile == null
                                     )
                                     if (index < fileItems.lastIndex) {
                                         HorizontalDivider(
@@ -556,7 +569,8 @@ private fun SftpEntryRow(
     onEdit: () -> Unit,
     onRename: () -> Unit,
     onDelete: () -> Unit,
-    isDownloading: Boolean = false
+    isDownloading: Boolean = false,
+    canDownload: Boolean = true
 ) {
     val isParent = item.isParentEntry()
     var showMoreMenu by remember { mutableStateOf(false) }
@@ -620,8 +634,13 @@ private fun SftpEntryRow(
                 if (isDownloading) {
                     CircularProgressIndicator(modifier = Modifier.padding(12.dp).size(24.dp), strokeWidth = 2.dp)
                 } else {
-                    IconButton(onClick = onDownload) {
-                        Icon(imageVector = Icons.Default.Download, contentDescription = "Download ${item.name}", tint = AppColors.textSecondary)
+                    // One download at a time
+                    IconButton(onClick = onDownload, enabled = canDownload) {
+                        Icon(
+                            imageVector = Icons.Default.Download,
+                            contentDescription = "Download ${item.name}",
+                            tint = AppColors.textSecondary.copy(alpha = if (canDownload) 1f else 0.38f)
+                        )
                     }
                 }
                 IconButton(onClick = onEdit) {
@@ -708,6 +727,8 @@ private fun FileEditorCard(
         OutlinedTextField(
             value = content,
             onValueChange = onContentChange,
+            // The editor closes when the save is done, so text typed until then would be lost
+            readOnly = isSaving,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(220.dp),
@@ -771,7 +792,7 @@ private fun FileListSkeleton() {
 }
 
 @Composable
-private fun OpeningFileIndicator() {
+private fun OpeningFileIndicator(text: String) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -783,7 +804,7 @@ private fun OpeningFileIndicator() {
             horizontalArrangement = Arrangement.spacedBy(Spacing.md)
         ) {
             CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-            Text(text = "Opening file…", style = MaterialTheme.typography.bodyMedium, color = AppColors.textSecondary)
+            Text(text = text, style = MaterialTheme.typography.bodyMedium, color = AppColors.textSecondary)
         }
     }
 }

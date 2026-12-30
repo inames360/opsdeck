@@ -408,7 +408,7 @@ internal fun buildMaintenanceCatalog(caps: NodeCapabilities): List<MaintenanceAc
         group = TaskGroup.PROXY,
         hint = "System, clock, Xray and traffic used",
         icon = Icons.Default.Radar,
-        command = "echo '=== OS & BBR ==='; (. /etc/os-release 2>/dev/null && echo \"\$PRETTY_NAME\") || uname -a; sysctl -n net.ipv4.tcp_congestion_control net.core.default_qdisc 2>/dev/null; echo '=== NTP ==='; timedatectl status 2>/dev/null | grep -E 'System clock|NTP service' || true; echo '=== XRAY (SYSTEMD / DOCKER) ==='; sudo -n systemctl is-active xray 2>/dev/null || true; (sudo -n docker ps --filter name=xray --format 'DOCKER: {{.Names}} {{.Status}} ({{.Ports}})' 2>/dev/null || docker ps --filter name=xray --format 'DOCKER: {{.Names}} {{.Status}} ({{.Ports}})' 2>/dev/null || true); echo '=== TRAFFIC / VNSTAT ==='; (vnstat -m 2>/dev/null | tail -n 6 || true)",
+        command = "echo '=== OS & BBR ==='; (. /etc/os-release 2>/dev/null && echo \"\$PRETTY_NAME\") || uname -a; sysctl -n net.ipv4.tcp_congestion_control net.core.default_qdisc 2>/dev/null; echo '=== NTP ==='; timedatectl status 2>/dev/null | grep -E 'System clock|NTP service' || true; echo '=== XRAY (SYSTEMD / DOCKER) ==='; systemctl is-active xray 2>/dev/null || true; (sudo -n docker ps --filter name=xray --format 'DOCKER: {{.Names}} {{.Status}} ({{.Ports}})' 2>/dev/null || docker ps --filter name=xray --format 'DOCKER: {{.Names}} {{.Status}} ({{.Ports}})' 2>/dev/null || true); echo '=== TRAFFIC / VNSTAT ==='; (vnstat -m 2>/dev/null | tail -n 6 || true)",
         supported = caps.hasXrayProxy
     ),
     MaintenanceAction(

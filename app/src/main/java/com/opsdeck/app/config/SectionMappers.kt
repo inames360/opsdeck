@@ -10,6 +10,7 @@ import com.opsdeck.app.model.OciCloudInfo
 import com.opsdeck.app.model.OciRegionAccount
 import com.opsdeck.app.model.SshQuickConnectTarget
 import com.opsdeck.app.model.SshSnippet
+import com.opsdeck.app.model.SshSnippetStore
 import com.opsdeck.app.model.TailscaleApiSettings
 import com.opsdeck.app.vpn.VpnProfile
 import com.opsdeck.app.vpn.VpnRoutingMode
@@ -111,13 +112,14 @@ object SectionMappers {
         description = s.description, isDestructive = s.isDestructive
     )
 
+    /** Whether a command asks before it runs is judged here from the command, never taken from the file. */
     @Suppress("USELESS_ELVIS")
     fun itemToSnippet(i: SnippetItem): SshSnippet = SshSnippet(
         id = (i.id ?: "").ifBlank { i.uuid ?: "" },
         name = i.name ?: "",
         command = i.command ?: "",
         description = i.description ?: "",
-        isDestructive = i.isDestructive,
+        isDestructive = SshSnippetStore.looksDestructive(i.command ?: ""),
         isBuiltIn = false
     )
 
