@@ -30,8 +30,9 @@ internal class VpnRoutePlan(
     } else {
         XrayConfigBuilder.normalizeGeoIpBypassCountries(routing.mode.builtInGeoIpCountries + routing.bypassGeoIpCountries)
     }
+
+    // The only kind with resolvers and a home network of its own, also without a route
     private val chinaRoute = routes.ruleFor(TrafficKind.CHINA)
-    private val hongKongRoute = routes.ruleFor(TrafficKind.HONG_KONG)
 
     /** True when China goes direct, so its names are asked at a Chinese resolver too. */
     private val bypassCn = if (chinaRoute != null) chinaRoute.exit == RouteExit.Direct else "CN" in bypassCountries
@@ -40,7 +41,9 @@ internal class VpnRoutePlan(
     override val sendsLanDirect: Boolean = routing.mode.bypassesLan || restDirect || chinaRoute?.exit == RouteExit.Direct
     private val bypassHk = "HK" in bypassCountries
     private val googleSites = if (hasGeoData) listOf("geosite:google") else emptyList()
-    private val aiSites = (if (hasGeoData) listOf(AI_SITES) else emptyList()) + AiCatalog.SITES.map { "domain:$it" }
+
+    /** Google and AI answer from addresses of Hong Kong and China too, and must not follow the rules for those. */
+    private val sitesBeforeCountries = googleSites + TrafficKind.entries.filter { it.goesFirst }.flatMap { knownSites(it) }
 
     /** The servers' own names, where they are not IP addresses. They have to be resolved outside the tunnel. */
     private val serverNames: List<String> = (serverAddresses + routes.serverAddresses).map { it.trim().lowercase() }.distinct().filter { host ->
@@ -53,7 +56,7 @@ internal class VpnRoutePlan(
     private val ownBlocks: Set<String> = XrayAdBlockConfigSupport.ownBlocksBelowAllowed(adBlock.customBlockedDomains, allowedSet)
 
     // Allowing a domain must only undo the ad block, not pull a bypassed China / HK domain into the proxy.
-    private val cnAllowed: Set<String> = if (hasGeoData) allowedSet.filterTo(LinkedHashSet()) { it in adBlock.cnAllowedDomains } else emptySet()
+    private val cnAllowed: Set<String> = if (hasGeoData) allowedSet intersect adBlock.allowedByKind[TrafficKind.CHINA].orEmpty() else emptySet()
     private val cnDirectAllowed: Set<String> = if (bypassCn) cnAllowed else emptySet()
     private val directAllowed: Set<String> =
         if (bypassHk) cnDirectAllowed + allowedSet.filter { it.endsWith(".hk") } else cnDirectAllowed
@@ -106,13 +109,14 @@ internal class VpnRoutePlan(
     private fun proxiedNamesInChinaList(): List<String> = buildList {
         routes.rules.filter { it.exit != RouteExit.Direct }.forEach { route -> route.sites.forEach { add("domain:$it") } }
         addAll(googleSites)
-        val aiUsesServer = routes.ruleFor(TrafficKind.AI)?.let { it.exit != RouteExit.Direct } ?: !restDirect
-        if (aiUsesServer) addAll(aiSites)
-        if (hongKongRoute?.let { it.exit != RouteExit.Direct } == true) {
-            add("domain:hk")
-            HongKongCatalog.SITES.forEach { add("domain:$it") }
+        TrafficKind.entries.forEach { kind ->
+            val usesServer = routes.ruleFor(kind)?.let { it.exit != RouteExit.Direct } ?: (kind.goesFirst && !restDirect)
+            if (usesServer) addAll(knownSites(kind))
         }
     }
+
+    private fun knownSites(kind: TrafficKind): List<String> =
+        listOfNotNull(kind.geosite?.takeIf { hasGeoData }?.let { "geosite:$it" }) + kind.sites.map { "domain:$it" }
 
     override fun routingRules(hasBlockedDomains: Boolean): JsonArray {
         val rules = orderedRules(hasBlockedDomains)
@@ -247,10 +251,10 @@ internal class VpnRoutePlan(
         }
         // The same order as without the ad rules, see [addTrafficRouteRules]
         byRoute.forEach { (route, domains) -> if (route != null) addSites(route, domains.filter { isOwnSiteOf(route, it) }) }
-        val (aiApps, otherApps) = appRules().partition { (route, _) -> route.kind == TrafficKind.AI }
-        val (aiSites, otherSites) = byRoute.entries.partition { (route, _) -> route?.kind == TrafficKind.AI }
-        addApps(aiApps)
-        aiSites.forEach { (route, domains) -> if (route != null) addSites(route, domains.filterNot { isOwnSiteOf(route, it) }) }
+        val (firstApps, otherApps) = appRules().partition { (route, _) -> route.kind.goesFirst }
+        val (firstSites, otherSites) = byRoute.entries.partition { (route, _) -> route?.kind?.goesFirst == true }
+        addApps(firstApps)
+        firstSites.forEach { (route, domains) -> if (route != null) addSites(route, domains.filterNot { isOwnSiteOf(route, it) }) }
         addApps(otherApps)
         otherSites.forEach { (route, domains) -> if (route != null) addSites(route, domains.filterNot { isOwnSiteOf(route, it) }) }
         return byRoute.filterKeys { it != null }.values.flatten().toSet()
@@ -260,12 +264,9 @@ internal class VpnRoutePlan(
 
     private fun allowedRouteOf(domain: String): TrafficRouteRule? {
         fun List<String>.cover() = any { domain == it || domain.endsWith(".$it") }
-        return routes.rules.find { it.sites.cover() } ?: when {
-            domain in adBlock.aiAllowedDomains || AiCatalog.SITES.cover() -> routes.ruleFor(TrafficKind.AI)
-            domain.endsWith(".hk") || HongKongCatalog.SITES.cover() -> hongKongRoute
-            domain in cnAllowed -> chinaRoute
-            else -> null
-        }
+        return routes.rules.find { it.sites.cover() } ?: TrafficKind.entries
+            .find { kind -> domain in (if (kind == TrafficKind.CHINA) cnAllowed else adBlock.allowedByKind[kind].orEmpty()) || kind.sites.cover() }
+            ?.let { routes.ruleFor(it) }
     }
 
     /** Android names the app of a connection only for traffic that comes through the TUN. */
@@ -273,8 +274,8 @@ internal class VpnRoutePlan(
         if (tunInbound) routes.rules.filter { it.appIds.isNotEmpty() }.map { it to it.appIds } else emptyList()
 
     /**
-     * The user's own sites first, then the chosen apps, then what is known about each kind of site. AI sites also come
-     * before the apps of Hong Kong and China: opened inside WeChat, they would go direct and refuse the user.
+     * The user's own sites first, then the chosen apps, then what is known about each kind of site. The sites of a kind
+     * that goes first also come before the apps of the others: opened inside WeChat, AI would go direct and refuse the user.
      */
     private fun addTrafficRouteRules(rules: JsonArray) {
         if (routes.rules.isEmpty()) return
@@ -282,22 +283,21 @@ internal class VpnRoutePlan(
         routes.rules.filter { it.sites.isNotEmpty() }.forEach { route ->
             add(route, XrayConfigSections.rule("", domains = route.sites.map { "domain:$it" }))
         }
-        val (aiApps, otherApps) = appRules().partition { (route, _) -> route.kind == TrafficKind.AI }
         fun addApps(apps: List<Pair<TrafficRouteRule, List<Int>>>) =
             apps.forEach { (route, appIds) -> add(route, XrayConfigSections.rule("", inboundTag = "tun-in", appIds = appIds)) }
-        addApps(aiApps)
-        routes.ruleFor(TrafficKind.AI)?.let { add(it, XrayConfigSections.rule("", domains = aiSites)) }
+        fun addKnown(kind: TrafficKind) {
+            val route = routes.ruleFor(kind) ?: return
+            val sites = knownSites(kind)
+            if (sites.isNotEmpty()) add(route, XrayConfigSections.rule("", domains = sites))
+            if (hasGeoIpData && kind.geoip != null) add(route, XrayConfigSections.rule("", ips = listOf("geoip:${kind.geoip}")))
+        }
+        val (firstKinds, otherKinds) = TrafficKind.entries.partition { it.goesFirst }
+        val (firstApps, otherApps) = appRules().partition { (route, _) -> route.kind.goesFirst }
+        addApps(firstApps)
+        firstKinds.forEach { addKnown(it) }
         addApps(otherApps)
-        // Google and AI answer from Hong Kong addresses too, and must not follow the Hong Kong sites
-        rules.add(XrayConfigSections.rule(rest, domains = googleSites + aiSites))
-        hongKongRoute?.let { route ->
-            add(route, XrayConfigSections.rule("", domains = (listOf("hk") + HongKongCatalog.SITES).map { "domain:$it" }))
-            if (hasGeoIpData) add(route, XrayConfigSections.rule("", ips = listOf("geoip:hk")))
-        }
-        chinaRoute?.let { route ->
-            if (hasGeoData) add(route, XrayConfigSections.rule("", domains = listOf("geosite:cn")))
-            if (hasGeoIpData) add(route, XrayConfigSections.rule("", ips = listOf("geoip:cn")))
-        }
+        rules.add(XrayConfigSections.rule(rest, domains = sitesBeforeCountries))
+        otherKinds.forEach { addKnown(it) }
     }
 
     /** A firewall that blocks SSH blocks it to Hong Kong too; only servers inside China are better reached directly. */
@@ -308,8 +308,7 @@ internal class VpnRoutePlan(
     }
 
     private fun addCountryRules(rules: JsonArray) {
-        // Keep Google & frontier AI services on proxy before GeoIP direct rules so HK/regional CDN edge IPs never bypass.
-        rules.add(XrayConfigSections.rule("proxy", domains = googleSites + aiSites))
+        rules.add(XrayConfigSections.rule("proxy", domains = sitesBeforeCountries))
         if (hasGeoIpData) {
             rules.add(XrayConfigSections.rule("direct", ips = listOf("geoip:private") + bypassCountries.map { "geoip:${it.lowercase()}" }))
         }
@@ -327,7 +326,7 @@ internal class VpnRoutePlan(
      * a public name leads.
      */
     override val domainStrategy: String =
-        if (bypassCountries.isNotEmpty() || hongKongRoute != null || chinaRoute != null || allowLanProxy || restDirect) "IPIfNonMatch" else "AsIs"
+        if (bypassCountries.isNotEmpty() || routes.rules.any { it.kind.geoip != null } || allowLanProxy || restDirect) "IPIfNonMatch" else "AsIs"
 
     private companion object {
         const val DNS_TAG = "dns-internal"
@@ -342,7 +341,6 @@ internal class VpnRoutePlan(
 
         /** The resolvers for all names still follow, and together they must answer before Android gives up after 5 s. */
         const val PROXIED_NAME_TIMEOUT_MS = 800
-        const val AI_SITES = "geosite:category-ai-!cn"
         const val BOOTSTRAP_FALLBACK_IP = "1.0.0.1"
         val ALIDNS_IPS = listOf("223.5.5.5", "223.6.6.6")
     }

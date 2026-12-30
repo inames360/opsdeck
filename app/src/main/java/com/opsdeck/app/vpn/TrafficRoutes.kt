@@ -40,14 +40,6 @@ data class TrafficRoute(
     }
 }
 
-/** Name for the event list, which is English only. */
-internal val TrafficKind.label: String
-    get() = when (this) {
-        TrafficKind.AI -> "AI"
-        TrafficKind.HONG_KONG -> "Hong Kong sites"
-        TrafficKind.CHINA -> "Chinese sites"
-    }
-
 fun VpnSettings.routeOf(kind: TrafficKind): TrafficRoute = trafficRoutes.orEmpty().find { it.kind == kind } ?: TrafficRoute(kind)
 
 fun VpnSettings.withRoute(route: TrafficRoute): VpnSettings =
@@ -58,30 +50,20 @@ fun VpnSettings.routeCountries(): List<String> =
     VpnServerSwitchEngine.availableCountries(profiles.filter { VpnServerSwitchEngine.isSyncedProfile(it) })
         .filter { it != VpnServerSwitchEngine.COUNTRY_UNKNOWN }.sorted()
 
-/** Turns the routes on or off. The first time, AI, Hong Kong and China get the usual way out if there is a server for it. */
+/** Turns the routes on or off. The first time, each kind gets its usual way out if there is a server for it. */
 fun VpnSettings.withTrafficRoutes(on: Boolean): VpnSettings {
     if (!on || trafficRoutes != null) return copy(trafficRoutesEnabled = on)
     val countries = routeCountries()
     return copy(
         trafficRoutesEnabled = true,
-        trafficRoutes = listOf(
-            TrafficRoute(TrafficKind.AI, AI_COUNTRIES.firstOrNull { it in countries }.orEmpty()),
-            TrafficRoute(TrafficKind.HONG_KONG, if ("HK" in countries) "HK" else ""),
-            TrafficRoute(TrafficKind.CHINA, TrafficRoute.DIRECT)
-        )
+        trafficRoutes = TrafficKind.entries.map { kind ->
+            TrafficRoute(kind, if (kind.countries.isEmpty()) TrafficRoute.DIRECT else kind.countries.firstOrNull { it in countries }.orEmpty())
+        }
     )
 }
 
-/** Countries the AI services accept, nearest to China and Hong Kong first. */
-internal val AI_COUNTRIES = listOf("JP", "SG", "TW", "KR", "US", "GB", "DE")
-
-/** Regions the AI services refuse, in both spellings a server can have, so a server there is never picked for AI. */
-private val NO_AI_COUNTRIES = setOf(
-    "HK", "HKG", "CN", "CHN", "MO", "MAC", "RU", "RUS", "BY", "BLR", "IR", "IRN", "KP", "PRK", "SY", "SYR", "CU", "CUB",
-    VpnServerSwitchEngine.COUNTRY_UNKNOWN
-)
-
-internal fun acceptsAi(country: String): Boolean = country !in NO_AI_COUNTRIES
+/** False for a server that is never picked by itself for this kind, also when nobody knows where it is. */
+internal fun TrafficKind.accepts(country: String): Boolean = country != VpnServerSwitchEngine.COUNTRY_UNKNOWN && country !in refusedCountries
 
 /** Best first: the one in use, then the quickest steady one in [experience], ones that did not answer last time at the end. */
 private fun List<VpnProfile>.bestFirst(main: VpnProfile?, experience: ServerExperience): List<VpnProfile> = sortedWith(
@@ -112,8 +94,8 @@ private const val MAX_CHOSEN_SERVERS = 3
 private const val MAX_ROUTE_SERVERS = 6
 
 /**
- * The ways out for [kind], or null when it has no country. AI moves on to other countries that the AI services accept
- * and is never sent direct. Sites of Hong Kong and China use what all other traffic uses: the VPN server, or no server.
+ * The ways out for [kind], or null when it has no country. A kind that needs a server moves on to other countries that
+ * its services accept and is never sent direct. The others use what all other traffic uses: the VPN server, or no server.
  */
 fun VpnSettings.routeWays(
     kind: TrafficKind,
@@ -128,9 +110,9 @@ fun VpnSettings.routeWays(
     fun rankOf(server: VpnProfile): Int? = when {
         countryOf(server) == country -> 0
         onlyChosenCountries -> null
-        kind != TrafficKind.AI -> 1.takeIf { server.id == main.id && !restDirect }
-        countryOf(server) in AI_COUNTRIES -> 1
-        acceptsAi(countryOf(server)) -> 2
+        !kind.needsServer -> 1.takeIf { server.id == main.id && !restDirect }
+        countryOf(server) in kind.countries -> 1
+        kind.accepts(countryOf(server)) -> 2
         else -> null
     }
     val ranked = usable.mapNotNull { server -> rankOf(server)?.let { RouteOption(server, it, isMain = server.id == main.id) } }
@@ -140,7 +122,7 @@ fun VpnSettings.routeWays(
         kind = kind,
         country = country,
         options = (chosen.take(MAX_CHOSEN_SERVERS) + standIns.sortedBy { it.rank }).take(MAX_ROUTE_SERVERS),
-        mayGoDirect = kind != TrafficKind.AI && restDirect && !onlyChosenCountries
+        mayGoDirect = !kind.needsServer && restDirect && !onlyChosenCountries
     )
 }
 
@@ -171,11 +153,7 @@ internal class RunningRoutes(val settings: VpnSettings, private val loaded: Map<
 fun VpnSettings.appsOf(kind: TrafficKind, installed: Set<String>, selfPackage: String): Set<String> {
     if (installed.isEmpty()) return emptySet()
     val route = routeOf(kind)
-    val found = when (kind) {
-        TrafficKind.AI -> PerAppPresets.resolve(PerAppPresets.AI_APPS, installed, selfPackage).packages - PerAppPresets.NON_EXCLUSIVE_AI_RUNTIME_PACKAGES
-        TrafficKind.HONG_KONG -> PerAppPresets.resolve(PerAppPresets.HONG_KONG_APPS, installed, selfPackage).packages
-        TrafficKind.CHINA -> PerAppPresets.resolve(PerAppPresets.BYPASS_CN_LOCAL, installed, selfPackage).packages
-    }
+    val found = PerAppPresets.resolve(kind.info.apps, installed, selfPackage).packages - kind.info.sharedApps
     val addedElsewhere = trafficRoutes.orEmpty().filter { it.kind != kind }.flatMap { it.addedApps }.toSet()
     return (found - route.removedApps.toSet() - addedElsewhere + route.addedApps).filterTo(LinkedHashSet()) { it in installed && it != selfPackage }
 }

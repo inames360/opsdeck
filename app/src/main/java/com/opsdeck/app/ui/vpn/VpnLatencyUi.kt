@@ -22,6 +22,7 @@ import com.opsdeck.app.vpn.VpnServerSwitchEngine
 import com.opsdeck.app.vpn.VpnSettings
 import com.opsdeck.app.vpn.XrayCoreBridge
 import com.opsdeck.app.vpn.carriesOnly
+import com.opsdeck.app.vpn.info
 import com.opsdeck.app.vpn.routeWays
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -94,7 +95,7 @@ internal suspend fun testServersInUse(context: Context, settings: VpnSettings, t
     }
     val lines = inUse.map { (kind, server) ->
         val ms = measured[server.id] ?: VpnServerSwitchEngine.DELAY_UNREACHABLE
-        "${context.getString(kind.titleRes)} · ${server.name}: ${if (ms > 0L) "$ms ms" else context.getString(R.string.vpn_fix_unreachable)}"
+        "${context.getString(kind.info.titleRes)} · ${server.name}: ${if (ms > 0L) "$ms ms" else context.getString(R.string.vpn_fix_unreachable)}"
     }
     return lines.joinToString("\n") to inUse.all { (measured[it.second.id] ?: 0L) > 0L }
 }

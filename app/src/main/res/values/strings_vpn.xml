@@ -496,6 +496,7 @@
     <string name="vpn_only_ai_cn">Only AI and China use the VPN</string>
     <string name="vpn_only_hk_cn">Only Hong Kong and China use the VPN</string>
     <string name="vpn_only_ai_hk_cn">Only AI, Hong Kong and China use the VPN</string>
+    <string name="vpn_only_some">Only the traffic you chose uses the VPN</string>
     <string name="vpn_only_none">Nothing uses the VPN now</string>
     <string name="vpn_only_rest">Everything else goes without VPN</string>
     <string name="vpn_only_none_hint">Choose what should use it under Different routes</string>

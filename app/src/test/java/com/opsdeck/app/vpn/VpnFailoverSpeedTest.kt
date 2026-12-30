@@ -257,14 +257,14 @@ class VpnFailoverSpeedTest {
         dat.writeBytes(ByteArray(64) { 1 })
         val state = File(File(ctx.filesDir, "adblock_cache"), "geosite_names_cn.state")
         state.delete()
-        assertEquals(emptySet<String>(), GeositeAdsReader.findCnDomains(ctx, domains))
+        assertEquals(emptySet<String>(), GeositeAdsReader.findDomainsOf(TrafficKind.CHINA, ctx, domains))
         assertTrue(state.exists())
         // The answer now comes from the file, not from another scan
         state.writeText(state.readLines().let { listOf(it.first(), "a.example.net", it.last()) }.joinToString("\n"))
-        assertEquals(setOf("a.example.net"), GeositeAdsReader.findCnDomains(ctx, domains))
+        assertEquals(setOf("a.example.net"), GeositeAdsReader.findDomainsOf(TrafficKind.CHINA, ctx, domains))
         // Half a file, and another list of sites, mean a new scan
         state.writeText(state.readLines().dropLast(1).joinToString("\n"))
-        assertEquals(emptySet<String>(), GeositeAdsReader.findCnDomains(ctx, domains))
+        assertEquals(emptySet<String>(), GeositeAdsReader.findDomainsOf(TrafficKind.CHINA, ctx, domains))
         dat.delete()
     }
 

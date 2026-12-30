@@ -278,7 +278,7 @@ internal class VpnRouteChecker(
         /** How a status names this way out of [kind]. */
         internal fun RouteOption?.viaName(kind: TrafficKind): String = when {
             this == null -> TrafficRoute.DIRECT
-            isMain && kind != TrafficKind.AI -> TrafficRoute.MAIN_SERVER
+            isMain && !kind.needsServer -> TrafficRoute.MAIN_SERVER
             else -> VpnServerSwitchEngine.inferCountryCode(server)
         }
 

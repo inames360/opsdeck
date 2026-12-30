@@ -98,8 +98,8 @@ class Rc7AuditFixesTest {
 
     @Test
     fun `a server in a country without AI never stands in, in either spelling`() {
-        listOf("HK", "HKG", "CN", "CHN", "MO", "MAC", "RU", "RUS", "BY", "IR", "KP", "SY", "CU").forEach { assertFalse(it, acceptsAi(it)) }
-        listOf("JP", "JPN", "US", "SG", "TW").forEach { assertTrue(it, acceptsAi(it)) }
+        listOf("HK", "HKG", "CN", "CHN", "MO", "MAC", "RU", "RUS", "BY", "IR", "KP", "SY", "CU").forEach { assertFalse(it, TrafficKind.AI.accepts(it)) }
+        listOf("JP", "JPN", "US", "SG", "TW").forEach { assertTrue(it, TrafficKind.AI.accepts(it)) }
         val russian = VpnSettings(profiles = listOf(server("ru", "RU"), server("de", "DE")), activeProfileId = "ru")
         assertEquals("DE", russian.withPlace(VpnPlace.HONG_KONG).routeOf(TrafficKind.AI).target)
     }

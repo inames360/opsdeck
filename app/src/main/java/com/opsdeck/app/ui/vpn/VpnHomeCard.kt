@@ -36,6 +36,7 @@ import com.opsdeck.app.vpn.VpnServerSwitchEngine
 import com.opsdeck.app.vpn.VpnSettings
 import com.opsdeck.app.vpn.VpnTunnelMode
 import com.opsdeck.app.vpn.XrayConfigBuilder
+import com.opsdeck.app.vpn.info
 import com.opsdeck.app.vpn.knownMainServerUse
 import com.opsdeck.app.vpn.sendsRestDirect
 
@@ -175,7 +176,7 @@ internal fun mainServerUseReason(use: MainServerUse?): String? = when (use) {
 }
 
 @Composable
-private fun kindNames(kinds: List<TrafficKind>): String = kinds.map { stringResource(it.titleRes) }.joinToString(" / ")
+private fun kindNames(kinds: List<TrafficKind>): String = kinds.map { stringResource(it.info.titleRes) }.joinToString(" / ")
 
 @Composable
 private fun trafficValue(settings: VpnSettings, server: VpnProfile?): String {

@@ -495,6 +495,7 @@
     <string name="vpn_only_ai_cn">只有 AI 和中國使用 VPN</string>
     <string name="vpn_only_hk_cn">只有香港和中國使用 VPN</string>
     <string name="vpn_only_ai_hk_cn">只有 AI、香港和中國使用 VPN</string>
+    <string name="vpn_only_some">只有你選擇的流量使用 VPN</string>
     <string name="vpn_only_none">目前沒有流量使用 VPN</string>
     <string name="vpn_only_rest">其他流量不用 VPN</string>
     <string name="vpn_only_none_hint">請在「分流」選擇哪些要使用</string>

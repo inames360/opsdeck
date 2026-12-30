@@ -23,24 +23,6 @@ internal fun kindsOnServers(rules: List<TrafficRouteRule>): List<TrafficKind> = 
 internal val VpnRuntimeSnapshot.carriesOnly: List<TrafficKind>?
     get() = vpnOnlyFor?.filter { kind -> standIns.none { it.kind == kind && it.via == TrafficRoute.DIRECT } }
 
-/** "Only AI uses the VPN" */
-@StringRes
-internal fun onlyTitleRes(kinds: List<TrafficKind>): Int {
-    val ai = TrafficKind.AI in kinds
-    val hongKong = TrafficKind.HONG_KONG in kinds
-    val china = TrafficKind.CHINA in kinds
-    return when {
-        ai && hongKong && china -> R.string.vpn_only_ai_hk_cn
-        ai && hongKong -> R.string.vpn_only_ai_hk
-        ai && china -> R.string.vpn_only_ai_cn
-        hongKong && china -> R.string.vpn_only_hk_cn
-        ai -> R.string.vpn_only_ai
-        hongKong -> R.string.vpn_only_hk
-        china -> R.string.vpn_only_cn
-        else -> R.string.vpn_only_none
-    }
-}
-
 /** What stands under [onlyTitleRes]. */
 @StringRes
 internal fun onlyHintRes(kinds: List<TrafficKind>): Int = if (kinds.isEmpty()) R.string.vpn_only_none_hint else R.string.vpn_only_rest
@@ -66,13 +48,7 @@ internal fun routeLines(context: Context, settings: VpnSettings, standIns: List<
         else -> Locale("", target).getDisplayCountry(context.resources.configuration.locales[0]).ifBlank { target }
     }
     val ways = TrafficKind.entries.map { kind ->
-        val name = context.getString(
-            when (kind) {
-                TrafficKind.AI -> R.string.vpn_route_ai
-                TrafficKind.HONG_KONG -> R.string.vpn_route_hk_traffic
-                TrafficKind.CHINA -> R.string.vpn_route_cn_traffic
-            }
-        )
+        val name = context.getString(kind.info.trafficRes)
         val standIn = standIns.find { it.kind == kind }
         val place = placeName(standIn?.via ?: settings.routeOf(kind).target.ifEmpty { rest })
         name to if (standIn != null) context.getString(R.string.vpn_route_for_now, place) else place

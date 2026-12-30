@@ -106,8 +106,8 @@ class AdBlockListSafetyTest {
         File(ctx.filesDir, "geosite.dat").writeBytes(site("CN", "cn", "example.net") + site("GOOGLE", "google.cn"))
         assertEquals(
             setOf("log.example.cn", "a.example.net"),
-            GeositeAdsReader.findCnDomains(ctx, setOf("log.example.cn", "a.example.net", "www.google.cn", "branch.io"))
+            GeositeAdsReader.findDomainsOf(TrafficKind.CHINA, ctx, setOf("log.example.cn", "a.example.net", "www.google.cn", "branch.io"))
         )
-        assertTrue(GeositeAdsReader.findCnDomains(ctx, emptySet()).isEmpty())
+        assertTrue(GeositeAdsReader.findDomainsOf(TrafficKind.CHINA, ctx, emptySet()).isEmpty())
     }
 }

@@ -100,20 +100,18 @@ object GeositeAdsReader {
     }
 
     /**
-     * The [domains] that Xray routes direct through `geosite:cn`. Google and AI services stay out because the config
-     * pins them to the proxy ahead of the China rule. Streams `geosite.dat` when the answer is not known yet, so call it
-     * off the main thread.
+     * The [domains] that Xray recognizes as [kind] by the site database. Google and the kinds that go first stay out of
+     * the others, because their rules come before. Streams `geosite.dat` when the answer is not known yet, so call it off
+     * the main thread.
      */
-    fun findCnDomains(context: Context, domains: Set<String>): Set<String> {
-        return remembered(context, "cn", domains) { file ->
-            val cn = matching(file, "CN", domains)
-            cn - matching(file, "GOOGLE", cn) - matching(file, AI_CATEGORY, cn)
+    fun findDomainsOf(kind: TrafficKind, context: Context, domains: Set<String>): Set<String> {
+        val category = kind.geosite ?: return emptySet()
+        return remembered(context, kind.tag, domains) { file ->
+            val found = matching(file, category, domains)
+            val before = if (kind.goesFirst) emptyList() else listOf("google") + TrafficKind.entries.filter { it.goesFirst }.mapNotNull { it.geosite }
+            before.fold(found) { left, other -> left - matching(file, other, left) }
         }
     }
-
-    /** The [domains] that belong to AI services. Off the main thread like [findCnDomains]. */
-    fun findAiDomains(context: Context, domains: Set<String>): Set<String> =
-        remembered(context, "ai", domains) { file -> matching(file, AI_CATEGORY, domains) }
 
     /** Each scan reads the whole of `geosite.dat`, and nearly every start asks for the same domains again. */
     @Synchronized
@@ -132,11 +130,9 @@ object GeositeAdsReader {
 
     private const val STATE_END = "# end"
 
-    private const val AI_CATEGORY = "CATEGORY-AI-!CN"
-
-    private fun matching(file: File, code: String, candidates: Set<String>): Set<String> {
+    private fun matching(file: File, category: String, candidates: Set<String>): Set<String> {
         if (candidates.isEmpty()) return emptySet()
-        val set = BufferedInputStream(file.inputStream(), 32 * 1024).use { parseCategoryAdsAll(it, code) }
+        val set = BufferedInputStream(file.inputStream(), 32 * 1024).use { parseCategoryAdsAll(it, category.uppercase()) }
         return candidates.filterTo(LinkedHashSet()) { set.matches(it) }
     }
 

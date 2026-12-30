@@ -1,6 +1,5 @@
 package com.opsdeck.app.ui.vpn
 
-import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -45,6 +44,7 @@ import com.opsdeck.app.vpn.VpnServerSwitchEngine
 import com.opsdeck.app.vpn.VpnSettings
 import com.opsdeck.app.vpn.VpnTunnelMode
 import com.opsdeck.app.vpn.appsOf
+import com.opsdeck.app.vpn.info
 import com.opsdeck.app.vpn.routeCountries
 import com.opsdeck.app.vpn.routeOf
 import com.opsdeck.app.vpn.routeWays
@@ -55,22 +55,6 @@ import com.opsdeck.app.vpn.withRoute
 import com.opsdeck.app.vpn.withRoutedApp
 import com.opsdeck.app.vpn.withRoutedSite
 import com.opsdeck.app.vpn.withTrafficRoutes
-
-@get:StringRes
-internal val TrafficKind.titleRes: Int
-    get() = when (this) {
-        TrafficKind.AI -> R.string.vpn_route_ai
-        TrafficKind.HONG_KONG -> R.string.vpn_route_hk
-        TrafficKind.CHINA -> R.string.vpn_route_cn
-    }
-
-@get:StringRes
-private val TrafficKind.hintRes: Int
-    get() = when (this) {
-        TrafficKind.AI -> R.string.vpn_route_ai_hint
-        TrafficKind.HONG_KONG -> R.string.vpn_route_hk_hint
-        TrafficKind.CHINA -> R.string.vpn_route_cn_hint
-    }
 
 @Composable
 private fun targetName(target: String): String = when (target) {
@@ -90,12 +74,12 @@ private fun targetName(target: String): String = when (target) {
 internal fun routesValue(settings: VpnSettings, standIns: List<RouteStandIn> = emptyList(), separator: String = "\n"): String {
     if (!settings.usesTrafficRoutes) return stringResource(R.string.vpn_off)
     if (standIns.isNotEmpty()) {
-        return standIns.map { "${stringResource(it.kind.titleRes)} → ${stringResource(R.string.vpn_route_for_now, targetName(it.via))}" }.joinToString(separator)
+        return standIns.map { "${stringResource(it.kind.info.titleRes)} → ${stringResource(R.string.vpn_route_for_now, targetName(it.via))}" }.joinToString(separator)
     }
     // "Everything else → No VPN" already says it for a kind that goes direct too
     val own = TrafficKind.entries.map { settings.routeOf(it) }
         .filter { it.target.isNotEmpty() && !(settings.sendsRestDirect && it.target == TrafficRoute.DIRECT) }
-        .map { it.target to stringResource(it.kind.titleRes) }
+        .map { it.target to stringResource(it.kind.info.titleRes) }
     val rest = if (settings.sendsRestDirect) listOf(TrafficRoute.DIRECT to stringResource(R.string.vpn_route_rest)) else emptyList()
     return (own + rest).groupBy({ it.first }, { it.second })
         .map { (target, names) -> "${names.joinToString(" / ")} → ${targetName(target)}" }
@@ -112,13 +96,7 @@ internal fun routeTroubleText(status: VpnRuntimeSnapshot): String? {
     val down = status.routesDown.takeIf { it.isNotEmpty() }?.let { routesDownText(it) }
     val standIns = status.standIns.map {
         val country = targetName(it.country)
-        val kind = stringResource(
-            when (it.kind) {
-                TrafficKind.AI -> R.string.vpn_route_ai
-                TrafficKind.HONG_KONG -> R.string.vpn_route_hk_traffic
-                TrafficKind.CHINA -> R.string.vpn_route_cn_traffic
-            }
-        )
+        val kind = stringResource(it.kind.info.trafficRes)
         when (it.via) {
             TrafficRoute.DIRECT -> stringResource(R.string.vpn_route_stand_in_direct, country, kind)
             TrafficRoute.MAIN_SERVER -> stringResource(R.string.vpn_route_stand_in_main, country, kind)
@@ -245,8 +223,8 @@ private fun RouteCard(settings: VpnSettings, kind: TrafficKind, appCount: Int, o
     val hasStandIn = main != null && settings.routeWays(kind, main)?.let { it.options.isNotEmpty() || it.mayGoDirect } == true
     AppCard(contentPadding = PaddingValues(top = 16.dp, bottom = 4.dp)) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-            Text(stringResource(kind.titleRes), style = MaterialTheme.typography.titleSmall, color = AppColors.textPrimary)
-            Text(stringResource(kind.hintRes), style = MaterialTheme.typography.bodySmall, color = AppColors.textSecondary)
+            Text(stringResource(kind.info.titleRes), style = MaterialTheme.typography.titleSmall, color = AppColors.textPrimary)
+            Text(stringResource(kind.info.hintRes), style = MaterialTheme.typography.bodySmall, color = AppColors.textSecondary)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
                 (listOf("") + mainServer + countries + listOfNotNull(lostCountry) + TrafficRoute.DIRECT).forEach { target ->
                     key(target) {

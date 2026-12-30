@@ -3,9 +3,6 @@ package com.opsdeck.app.vpn
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 
-/** Kinds of traffic that can take another way out than the VPN server in use. */
-enum class TrafficKind { AI, HONG_KONG, CHINA }
-
 /** A server that carries one kind of traffic. [isMain]: the VPN server in use, which already has its outbound. */
 data class RouteServer(
     val vlessUri: String,
@@ -53,11 +50,7 @@ object TrafficRouteTags {
     fun serverTag(id: String): String = "${PREFIX}s-${id.hashCode().toUInt().toString(16).padStart(8, '0')}"
 
     /** The switch between the servers of [kind]. */
-    fun balancerTag(kind: TrafficKind): String = PREFIX + when (kind) {
-        TrafficKind.AI -> "ai"
-        TrafficKind.HONG_KONG -> "hk"
-        TrafficKind.CHINA -> "cn"
-    }
+    fun balancerTag(kind: TrafficKind): String = PREFIX + kind.tag
 
     /** Login of the local HTTP proxy whose traffic takes the outbound [tag]; the app tests each server with it. */
     fun loginFor(tag: String): String = if (tag.startsWith(PREFIX)) tag else PREFIX + tag

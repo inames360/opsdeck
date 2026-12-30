@@ -18,10 +18,11 @@ data class AdBlockInput(
     val useAdBlockDns: Boolean = true,
     val customBlockedDomains: List<String> = emptyList(),
     val customAllowedDomains: List<String> = emptyList(),
-    /** Allowed domains that belong to China: they keep the direct route and AliDNS while China goes direct. */
-    val cnAllowedDomains: Set<String> = emptySet(),
-    /** Allowed domains of AI services, needed only while those have a way out of their own. */
-    val aiAllowedDomains: Set<String> = emptySet(),
+    /**
+     * Allowed domains that the site database has under a kind of traffic. They keep the way out of that kind, and those
+     * of China its resolver.
+     */
+    val allowedByKind: Map<TrafficKind, Set<String>> = emptyMap(),
     val filterListDomains: List<String> = emptyList(),
     val blockedRegexPatterns: List<String> = emptyList(),
     val includeDefaultDomains: Boolean = true,

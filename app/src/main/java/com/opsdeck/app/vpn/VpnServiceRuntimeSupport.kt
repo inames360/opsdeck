@@ -456,10 +456,8 @@ object VpnServiceRuntimeSupport {
         /** The geosite rule DNS blocks with; null = block those ads only when a connection opens. */
         val geositeSinkholeRule: String? = if (includeGeositeAds) XrayConfigBuilder.GEOSITE_ADS_RULE else null,
         val blockedRegexPatterns: List<String> = emptyList(),
-        /** Allowed domains found in `geosite:cn`, resolved only when an allowlist exists. */
-        val cnAllowedDomains: Set<String> = emptySet(),
-        /** Allowed domains of AI services, resolved only while those have a way out of their own. */
-        val aiAllowedDomains: Set<String> = emptySet()
+        /** Allowed domains that the site database has under a kind of traffic that can go its own way now. */
+        val allowedByKind: Map<TrafficKind, Set<String>> = emptyMap()
     )
 
     internal fun resolveAdBlockRuntimeInputs(
@@ -490,8 +488,8 @@ object VpnServiceRuntimeSupport {
             AdBlockListManager.applyAllowlistFilter(merged, allowedSet).size
         }
         val geosite = if (geositeAdsOn) GeositeAdsReader.prepareAdsRuntime(appCtx, allowedSet) else GeositeAdsReader.AdsRuntime(0, null)
-        // Global mode never bypasses China, so skip the geosite scan there.
-        val mayBypassChina = settings.usesTrafficRoutes || settings.defaultRoutingMode != VpnRoutingMode.GLOBAL_NO_ROUTING ||
+        // Without routes only a routing mode sends a kind another way, and that is China. Global mode does not.
+        val mayBypassChina = settings.defaultRoutingMode != VpnRoutingMode.GLOBAL_NO_ROUTING ||
             settings.profiles.any { it.routingModeOverride != null }
         val totalDomainCount = listDomainCount + blockedRegexPatterns.size + geosite.count
         return AdBlockRuntimeInputs(
@@ -501,8 +499,9 @@ object VpnServiceRuntimeSupport {
             totalDomainCount = totalDomainCount,
             geositeSinkholeRule = geosite.sinkholeRule,
             blockedRegexPatterns = blockedRegexPatterns,
-            cnAllowedDomains = if (mayBypassChina) GeositeAdsReader.findCnDomains(appCtx, allowedSet) else emptySet(),
-            aiAllowedDomains = if (settings.usesTrafficRoutes) GeositeAdsReader.findAiDomains(appCtx, allowedSet) else emptySet()
+            allowedByKind = TrafficKind.entries
+                .filter { settings.usesTrafficRoutes || (it == TrafficKind.CHINA && mayBypassChina) }
+                .associateWith { GeositeAdsReader.findDomainsOf(it, appCtx, allowedSet) }
         )
     }
 }

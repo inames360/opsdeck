@@ -17,7 +17,7 @@ enum class VpnPlace {
     ABROAD
 }
 
-/** The routes the user changed for a place they are not in now. */
+/** The routes the user changed for a place they are not in now. A new kind of traffic needs a field here, to be saved. */
 @Immutable
 data class PlaceRoutes(
     @SerializedName("place") val place: VpnPlace,
@@ -32,37 +32,36 @@ data class PlaceRoutes(
         TrafficKind.HONG_KONG -> hongKong
         TrafficKind.CHINA -> china
     }
+
+    companion object {
+        internal fun of(place: VpnPlace, restDirect: Boolean, targetOf: (TrafficKind) -> String): PlaceRoutes = PlaceRoutes(
+            place, ai = targetOf(TrafficKind.AI), hongKong = targetOf(TrafficKind.HONG_KONG), china = targetOf(TrafficKind.CHINA), restDirect = restDirect
+        )
+    }
 }
 
 /** The place whose routes are in use; null when none was chosen or the routes are off. */
 val VpnSettings.activePlace: VpnPlace? get() = place.takeIf { trafficRoutesEnabled }
 
-private fun VpnSettings.usualAiCountry(): String? {
+/** The country of the servers that [kind] uses if the user chooses nothing, or null without such a server. */
+private fun VpnSettings.usualCountry(kind: TrafficKind): String? {
     val countries = routeCountries()
-    return AI_COUNTRIES.firstOrNull { it in countries } ?: countries.firstOrNull(::acceptsAi)
+    return kind.countries.firstOrNull { it in countries } ?: countries.firstOrNull { kind.needsServer && kind.accepts(it) }
 }
 
 /** The usual routes of [place], as far as there are servers for them. */
-internal fun VpnSettings.usualRoutes(place: VpnPlace): PlaceRoutes {
-    val countries = routeCountries()
-    val ai = usualAiCountry()
-    val hongKong = if ("HK" in countries) "HK" else ""
-    return when (place) {
-        VpnPlace.MAINLAND -> PlaceRoutes(place, ai.orEmpty(), hongKong, TrafficRoute.DIRECT)
-        VpnPlace.HONG_KONG -> PlaceRoutes(
-            place = place,
-            ai = ai ?: TrafficRoute.MAIN_SERVER,
-            hongKong = TrafficRoute.DIRECT,
-            china = TrafficRoute.DIRECT,
-            restDirect = true
-        )
-        VpnPlace.ABROAD -> PlaceRoutes(place, ai ?: TrafficRoute.DIRECT, hongKong, TrafficRoute.DIRECT, restDirect = true)
+internal fun VpnSettings.usualRoutes(place: VpnPlace): PlaceRoutes = PlaceRoutes.of(place, restDirect = place != VpnPlace.MAINLAND) { kind ->
+    when {
+        kind.countries.isEmpty() || kind.info.home == place -> TrafficRoute.DIRECT
+        else -> usualCountry(kind) ?: when {
+            !kind.needsServer || place == VpnPlace.MAINLAND -> ""
+            place == VpnPlace.HONG_KONG -> TrafficRoute.MAIN_SERVER
+            else -> TrafficRoute.DIRECT
+        }
     }
 }
 
-private fun VpnSettings.currentRoutes(place: VpnPlace): PlaceRoutes = PlaceRoutes(
-    place, routeOf(TrafficKind.AI).target, routeOf(TrafficKind.HONG_KONG).target, routeOf(TrafficKind.CHINA).target, restDirect
-)
+private fun VpnSettings.currentRoutes(place: VpnPlace): PlaceRoutes = PlaceRoutes.of(place, restDirect) { routeOf(it).target }
 
 /** False when the user changed the routes of [place], which is in use. The AI switch of [VpnPlace.ABROAD] has its own words. */
 fun VpnSettings.hasUsualRoutes(place: VpnPlace): Boolean {
@@ -72,7 +71,7 @@ fun VpnSettings.hasUsualRoutes(place: VpnPlace): Boolean {
 }
 
 /** Where AI goes abroad when it does not go direct, or null without a server that may work for it. */
-fun VpnSettings.aiServerAbroad(): String? = usualAiCountry() ?: TrafficRoute.MAIN_SERVER.takeIf { hasServerWithoutCountry() }
+fun VpnSettings.aiServerAbroad(): String? = usualCountry(TrafficKind.AI) ?: TrafficRoute.MAIN_SERVER.takeIf { hasServerWithoutCountry() }
 
 /** For [VpnPlace.ABROAD]: the user knows whether the country refuses AI. Kept for the next trip like every changed route. */
 fun VpnSettings.withAiThroughServer(on: Boolean): VpnSettings =
@@ -140,9 +139,7 @@ fun VpnSettings.placeToOffer(found: VpnPlace?): VpnPlace? {
 internal fun cleanPlaceRoutes(routes: List<PlaceRoutes?>?): List<PlaceRoutes>? =
     routes?.mapNotNull { saved ->
         if (saved == null || saved.place == null) null
-        else saved.copy(
-            ai = TrafficRoute.cleanTarget(saved.ai), hongKong = TrafficRoute.cleanTarget(saved.hongKong), china = TrafficRoute.cleanTarget(saved.china)
-        )
+        else PlaceRoutes.of(saved.place, saved.restDirect) { TrafficRoute.cleanTarget(saved.targetOf(it)) }
     }?.distinctBy { it.place }
 
 /** Reads the country of the mobile network. That needs no permission and no location; Wi-Fi alone tells nothing. */
