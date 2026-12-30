@@ -41,7 +41,6 @@
     <ID>LongMethod:SftpClient.kt:SftpClient$private suspend fun writeBytesInternal: SftpResult</ID>
     <ID>LongMethod:TailscaleAclSheet.kt:@OptIn(ExperimentalMaterial3Api::class) @Composable fun TailscaleAclSheet</ID>
     <ID>LongMethod:TerminalQuickConnectAndMux.kt:@Composable internal fun FreeSshQuickConnectDialog</ID>
-    <ID>LongMethod:VpnAutoSwitchCoordinator.kt:VpnAutoSwitchCoordinator$fun launchAutoSwitchLoop: Job</ID>
     <ID>LongMethod:VpnHeroPowerCard.kt:@Composable fun VpnHeroPowerCard</ID>
     <ID>LongMethod:VpnRecoverySheet.kt:@Composable fun VpnRecoverySheet</ID>
     <ID>LongMethod:VpnServerSwitchEngine.kt:VpnServerSwitchEngine$fun evaluateSwitchRule: SwitchDecision</ID>
