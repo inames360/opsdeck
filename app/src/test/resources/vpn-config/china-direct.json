@@ -1,0 +1,771 @@
+{
+  "log": {
+    "loglevel": "error",
+    "access": "none"
+  },
+  "stats": {},
+  "policy": {
+    "system": {
+      "statsOutboundUplink": true,
+      "statsOutboundDownlink": true
+    },
+    "levels": {
+      "8": {
+        "connIdle": 1800,
+        "handshake": 10,
+        "uplinkOnly": 2,
+        "downlinkOnly": 5,
+        "bufferSize": 512
+      }
+    }
+  },
+  "dns": {
+    "hosts": {
+      "dns.google": [
+        "8.8.8.8",
+        "8.8.4.4"
+      ],
+      "dns.alidns.com": [
+        "223.5.5.5",
+        "223.6.6.6"
+      ],
+      "cloudflare-dns.com": [
+        "104.16.249.249",
+        "104.16.248.249"
+      ],
+      "full:use-application-dns.net": "0.0.0.0",
+      "geosite:category-ads-all": "0.0.0.0",
+      "domain:ads.example.com": "0.0.0.0",
+      "domain:track.example.com": "0.0.0.0",
+      "regexp:^ad[0-9]+\\.example\\.com$": "0.0.0.0"
+    },
+    "servers": [
+      {
+        "address": "223.5.5.5",
+        "domains": [
+          "full:dns.alidns.com",
+          "full:cloudflare-dns.com"
+        ],
+        "skipFallback": true
+      },
+      {
+        "address": "1.1.1.1",
+        "domains": [
+          "domain:awstrack.me",
+          "domain:pstmrk.it",
+          "domain:klclick.com",
+          "domain:klclick1.com",
+          "domain:klclick2.com",
+          "domain:klclick3.com",
+          "domain:hubspotlinks.com",
+          "domain:mlsend.com",
+          "domain:acemlnb.com",
+          "domain:rs6.net",
+          "domain:e.customeriomail.com",
+          "domain:intercom-clicks.com",
+          "domain:click.icptrack.com",
+          "domain:click.uber.com",
+          "domain:clicks.eventbrite.com",
+          "domain:click.mailing.ticketmaster.com",
+          "domain:click.mail.hotels.com",
+          "domain:click.crm.ba.com",
+          "domain:click.mkt.grab.com",
+          "domain:clicks.deliveroo.co.uk",
+          "domain:click.e.zoom.us",
+          "domain:click.mail.salesforce.com",
+          "domain:click.email.microsoftemail.com",
+          "domain:click.em.blizzard.com",
+          "domain:click.ccg.nintendo.com",
+          "domain:click.nvgaming.nvidia.com",
+          "domain:email.mg1.substack.com",
+          "domain:link.sbstck.com",
+          "domain:links.email.crunchbase.com",
+          "domain:link.axios.com",
+          "domain:link.theatlantic.com",
+          "domain:click.e.bbcmail.co.uk",
+          "domain:click.email.bbc.com",
+          "domain:clicks.monzo.com",
+          "domain:clicks.natwest.com",
+          "domain:clicks.rbs.co.uk",
+          "domain:link.lloydsbank.com",
+          "domain:link.halifax.co.uk",
+          "domain:link.bankofscotland.co.uk",
+          "domain:r.openai.com",
+          "domain:links.emails.international.lloydsbank.com",
+          "domain:email.alerts.deutsche-bank.de",
+          "domain:sdkapi.sms.mob.com",
+          "domain:id6.me",
+          "domain:config.cmpassport.com",
+          "domain:auth.wosms.cn",
+          "domain:enrichgw.10010.com",
+          "domain:opencloud.wostore.cn"
+        ],
+        "skipFallback": true,
+        "timeoutMs": 2000
+      },
+      {
+        "address": "76.76.2.2",
+        "domains": [
+          "geosite:google",
+          "geosite:category-ai-!cn",
+          "domain:abacus.ai",
+          "domain:ampcode.com",
+          "domain:augmentcode.com",
+          "domain:base44.com",
+          "domain:beautiful.ai",
+          "domain:bfl.ai",
+          "domain:bolt.new",
+          "domain:boltai.com",
+          "domain:botify.ai",
+          "domain:captions.ai",
+          "domain:chai-research.com",
+          "domain:character.ai",
+          "domain:chatboxai.app",
+          "domain:chatpdf.com",
+          "domain:civitai.com",
+          "domain:cognition.ai",
+          "domain:consensus.app",
+          "domain:copy.ai",
+          "domain:craiyon.com",
+          "domain:d-id.com",
+          "domain:deepinfra.com",
+          "domain:deepl.com",
+          "domain:descript.com",
+          "domain:dream.ai",
+          "domain:dreamina.capcut.com",
+          "domain:elicit.com",
+          "domain:elsaspeak.com",
+          "domain:emergent.sh",
+          "domain:emochi.com",
+          "domain:exa.ai",
+          "domain:factory.ai",
+          "domain:fal.ai",
+          "domain:fathom.video",
+          "domain:firecrawl.dev",
+          "domain:fireflies.ai",
+          "domain:firefly.adobe.com",
+          "domain:fireworks.ai",
+          "domain:gamma.app",
+          "domain:gauthmath.com",
+          "domain:gencraft.com",
+          "domain:genspark.ai",
+          "domain:getmerlin.in",
+          "domain:grammarly.com",
+          "domain:granola.ai",
+          "domain:hailuoai.video",
+          "domain:hedra.com",
+          "domain:heygen.com",
+          "domain:higgsfield.ai",
+          "domain:hiwaifu.com",
+          "domain:ideogram.ai",
+          "domain:imagine.art",
+          "domain:inflection.ai",
+          "domain:invideo.io",
+          "domain:jenni.ai",
+          "domain:khanmigo.ai",
+          "domain:krea.ai",
+          "domain:lambda.ai",
+          "domain:leonardo.ai",
+          "domain:lexica.art",
+          "domain:lindy.ai",
+          "domain:liner.com",
+          "domain:llamaindex.ai",
+          "domain:lmarena.ai",
+          "domain:loora.ai",
+          "domain:lovable.app",
+          "domain:lovable.dev",
+          "domain:lumalabs.ai",
+          "domain:lumo.proton.me",
+          "domain:modal.com",
+          "domain:monica.im",
+          "domain:murf.ai",
+          "domain:napkin.ai",
+          "domain:nijijourney.com",
+          "domain:ninjatech.ai",
+          "domain:notta.ai",
+          "domain:opus.pro",
+          "domain:otter.ai",
+          "domain:phind.com",
+          "domain:photomath.com",
+          "domain:photoroom.com",
+          "domain:pi.ai",
+          "domain:pika.art",
+          "domain:pinecone.io",
+          "domain:pixai.art",
+          "domain:pixverse.ai",
+          "domain:plaud.ai",
+          "domain:playground.com",
+          "domain:praktika.ai",
+          "domain:questionai.com",
+          "domain:quillbot.com",
+          "domain:read.ai",
+          "domain:recraft.ai",
+          "domain:relevanceai.com",
+          "domain:remini.ai",
+          "domain:replicate.com",
+          "domain:replika.com",
+          "domain:replit.app",
+          "domain:replit.com",
+          "domain:replit.dev",
+          "domain:retellai.com",
+          "domain:roleplai.app",
+          "domain:rork.com",
+          "domain:runpod.io",
+          "domain:runwayml.com",
+          "domain:rytr.me",
+          "domain:scispace.com",
+          "domain:solvely.ai",
+          "domain:sourcegraph.com",
+          "domain:speak.com",
+          "domain:speechify.com",
+          "domain:stability.ai",
+          "domain:stackblitz.com",
+          "domain:studyx.ai",
+          "domain:suno.ai",
+          "domain:suno.com",
+          "domain:synthesia.io",
+          "domain:t3.chat",
+          "domain:talkie-ai.com",
+          "domain:talkpal.ai",
+          "domain:taskade.com",
+          "domain:tavily.com",
+          "domain:together.ai",
+          "domain:turbo.ai",
+          "domain:typingmind.com",
+          "domain:udio.com",
+          "domain:v0.app",
+          "domain:v0.dev",
+          "domain:vapi.ai",
+          "domain:vast.ai",
+          "domain:venice.ai",
+          "domain:vibecodeapp.com",
+          "domain:vidu.com",
+          "domain:viggle.ai",
+          "domain:wandb.ai",
+          "domain:warp.dev",
+          "domain:wisprflow.ai",
+          "domain:wombo.ai",
+          "domain:writesonic.com",
+          "domain:wysa.com",
+          "domain:you.com",
+          "domain:zapia.com",
+          "domain:zed.dev",
+          "domain:runway.com",
+          "domain:cognition.com",
+          "domain:factory.com",
+          "domain:lambda.com",
+          "domain:loora.com",
+          "domain:klingai.com",
+          "domain:kling.ai",
+          "domain:playgroundai.com",
+          "domain:characterai.io",
+          "domain:cue.im",
+          "domain:t3.codes",
+          "domain:pine.im",
+          "domain:mirage.app",
+          "domain:elsanow.io"
+        ],
+        "skipFallback": true,
+        "timeoutMs": 800
+      },
+      {
+        "address": "https://dns.alidns.com/dns-query",
+        "domains": [
+          "geosite:private",
+          "geosite:cn"
+        ],
+        "skipFallback": true
+      },
+      {
+        "address": "76.76.2.2",
+        "timeoutMs": 2000
+      },
+      {
+        "address": "76.76.10.2",
+        "timeoutMs": 2000
+      },
+      "tcp://1.1.1.1"
+    ],
+    "queryStrategy": "UseIPv4",
+    "tag": "dns-internal"
+  },
+  "inbounds": [
+    {
+      "tag": "tun-in",
+      "port": 0,
+      "protocol": "tun",
+      "settings": {
+        "name": "xray0",
+        "mtu": 1400,
+        "userLevel": 8
+      },
+      "sniffing": {
+        "enabled": true,
+        "destOverride": [
+          "http",
+          "tls",
+          "quic"
+        ],
+        "routeOnly": false,
+        "ipsExcluded": [
+          "127.0.0.0/8",
+          "10.0.0.0/8",
+          "172.16.0.0/12",
+          "192.168.0.0/16",
+          "100.64.0.0/10",
+          "169.254.0.0/16",
+          "::1/128",
+          "fc00::/7",
+          "fe80::/10"
+        ]
+      }
+    },
+    {
+      "tag": "http-in",
+      "port": 20809,
+      "listen": "127.0.0.1",
+      "protocol": "http",
+      "settings": {
+        "accounts": [
+          {
+            "user": "app",
+            "pass": "not-a-password"
+          },
+          {
+            "user": "app-ssh",
+            "pass": "not-a-password"
+          }
+        ]
+      },
+      "sniffing": {
+        "enabled": true,
+        "destOverride": [
+          "http",
+          "tls",
+          "quic"
+        ]
+      }
+    }
+  ],
+  "outbounds": [
+    {
+      "tag": "proxy",
+      "protocol": "vless",
+      "settings": {
+        "address": "198.51.100.10",
+        "port": 443,
+        "id": "11111111-2222-3333-4444-555555555555",
+        "encryption": "none",
+        "flow": "xtls-rprx-vision"
+      },
+      "streamSettings": {
+        "network": "raw",
+        "security": "reality",
+        "realitySettings": {
+          "serverName": "www.example.org",
+          "fingerprint": "chrome",
+          "publicKey": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "shortId": "0123abcd",
+          "spiderX": ""
+        },
+        "sockopt": {
+          "tcpKeepAliveIdle": 240,
+          "tcpUserTimeout": 20000
+        }
+      }
+    },
+    {
+      "tag": "direct",
+      "protocol": "freedom",
+      "streamSettings": {
+        "sockopt": {
+          "tcpKeepAliveIdle": -1,
+          "tcpUserTimeout": 20000,
+          "domainStrategy": "UseIPv4"
+        }
+      }
+    },
+    {
+      "tag": "block",
+      "protocol": "freedom",
+      "settings": {
+        "firewall": [
+          {
+            "action": "block",
+            "delay": 0,
+            "logLevel": "none"
+          }
+        ]
+      }
+    },
+    {
+      "tag": "dns-out",
+      "protocol": "dns"
+    },
+    {
+      "tag": "allowed-again",
+      "protocol": "loopback",
+      "settings": {
+        "inboundTag": "allowed-in"
+      }
+    }
+  ],
+  "routing": {
+    "domainStrategy": "IPIfNonMatch",
+    "rules": [
+      {
+        "type": "field",
+        "inboundTag": [
+          "tun-in"
+        ],
+        "port": "53",
+        "outboundTag": "dns-out"
+      },
+      {
+        "type": "field",
+        "inboundTag": [
+          "dns-internal"
+        ],
+        "ip": [
+          "223.5.5.5",
+          "223.6.6.6"
+        ],
+        "outboundTag": "direct"
+      },
+      {
+        "type": "field",
+        "inboundTag": [
+          "dns-internal"
+        ],
+        "domain": [
+          "full:dns.alidns.com"
+        ],
+        "outboundTag": "direct"
+      },
+      {
+        "type": "field",
+        "inboundTag": [
+          "dns-internal"
+        ],
+        "outboundTag": "proxy"
+      },
+      {
+        "type": "field",
+        "domain": [
+          "domain:awstrack.me",
+          "domain:pstmrk.it",
+          "domain:klclick.com",
+          "domain:klclick1.com",
+          "domain:klclick2.com",
+          "domain:klclick3.com",
+          "domain:hubspotlinks.com",
+          "domain:mlsend.com",
+          "domain:acemlnb.com",
+          "domain:rs6.net",
+          "domain:e.customeriomail.com",
+          "domain:intercom-clicks.com",
+          "domain:click.icptrack.com",
+          "domain:click.uber.com",
+          "domain:clicks.eventbrite.com",
+          "domain:click.mailing.ticketmaster.com",
+          "domain:click.mail.hotels.com",
+          "domain:click.crm.ba.com",
+          "domain:click.mkt.grab.com",
+          "domain:clicks.deliveroo.co.uk",
+          "domain:click.e.zoom.us",
+          "domain:click.mail.salesforce.com",
+          "domain:click.email.microsoftemail.com",
+          "domain:click.em.blizzard.com",
+          "domain:click.ccg.nintendo.com",
+          "domain:click.nvgaming.nvidia.com",
+          "domain:email.mg1.substack.com",
+          "domain:link.sbstck.com",
+          "domain:links.email.crunchbase.com",
+          "domain:link.axios.com",
+          "domain:link.theatlantic.com",
+          "domain:click.e.bbcmail.co.uk",
+          "domain:click.email.bbc.com",
+          "domain:clicks.monzo.com",
+          "domain:clicks.natwest.com",
+          "domain:clicks.rbs.co.uk",
+          "domain:link.lloydsbank.com",
+          "domain:link.halifax.co.uk",
+          "domain:link.bankofscotland.co.uk",
+          "domain:r.openai.com",
+          "domain:links.emails.international.lloydsbank.com",
+          "domain:email.alerts.deutsche-bank.de",
+          "domain:sdkapi.sms.mob.com",
+          "domain:id6.me",
+          "domain:config.cmpassport.com",
+          "domain:auth.wosms.cn",
+          "domain:enrichgw.10010.com",
+          "domain:opencloud.wostore.cn"
+        ],
+        "outboundTag": "allowed-again",
+        "inboundTag": [
+          "tun-in",
+          "socks-in",
+          "http-in"
+        ]
+      },
+      {
+        "type": "field",
+        "domain": [
+          "geosite:category-ads-all",
+          "domain:ads.example.com",
+          "domain:track.example.com",
+          "regexp:^ad[0-9]+\\.example\\.com$"
+        ],
+        "outboundTag": "block",
+        "inboundTag": [
+          "tun-in",
+          "socks-in",
+          "http-in",
+          "lan-socks-in",
+          "lan-http-in"
+        ]
+      },
+      {
+        "type": "field",
+        "ip": [
+          "76.76.2.2",
+          "76.76.10.2"
+        ],
+        "port": "853",
+        "outboundTag": "block",
+        "inboundTag": [
+          "tun-in",
+          "socks-in",
+          "http-in",
+          "lan-socks-in",
+          "lan-http-in"
+        ]
+      },
+      {
+        "type": "field",
+        "ip": [
+          "127.0.0.0/8",
+          "10.0.0.0/8",
+          "172.16.0.0/12",
+          "192.168.0.0/16",
+          "100.64.0.0/10",
+          "169.254.0.0/16",
+          "::1/128",
+          "fc00::/7",
+          "fe80::/10"
+        ],
+        "outboundTag": "direct"
+      },
+      {
+        "type": "field",
+        "port": "443",
+        "network": "udp",
+        "outboundTag": "block",
+        "inboundTag": [
+          "tun-in",
+          "socks-in",
+          "http-in",
+          "lan-socks-in",
+          "lan-http-in"
+        ]
+      },
+      {
+        "type": "field",
+        "ip": [
+          "geoip:cn"
+        ],
+        "user": [
+          "app-ssh"
+        ],
+        "outboundTag": "direct"
+      },
+      {
+        "type": "field",
+        "user": [
+          "app-ssh"
+        ],
+        "outboundTag": "proxy"
+      },
+      {
+        "type": "field",
+        "domain": [
+          "geosite:google",
+          "geosite:category-ai-!cn",
+          "domain:abacus.ai",
+          "domain:ampcode.com",
+          "domain:augmentcode.com",
+          "domain:base44.com",
+          "domain:beautiful.ai",
+          "domain:bfl.ai",
+          "domain:bolt.new",
+          "domain:boltai.com",
+          "domain:botify.ai",
+          "domain:captions.ai",
+          "domain:chai-research.com",
+          "domain:character.ai",
+          "domain:chatboxai.app",
+          "domain:chatpdf.com",
+          "domain:civitai.com",
+          "domain:cognition.ai",
+          "domain:consensus.app",
+          "domain:copy.ai",
+          "domain:craiyon.com",
+          "domain:d-id.com",
+          "domain:deepinfra.com",
+          "domain:deepl.com",
+          "domain:descript.com",
+          "domain:dream.ai",
+          "domain:dreamina.capcut.com",
+          "domain:elicit.com",
+          "domain:elsaspeak.com",
+          "domain:emergent.sh",
+          "domain:emochi.com",
+          "domain:exa.ai",
+          "domain:factory.ai",
+          "domain:fal.ai",
+          "domain:fathom.video",
+          "domain:firecrawl.dev",
+          "domain:fireflies.ai",
+          "domain:firefly.adobe.com",
+          "domain:fireworks.ai",
+          "domain:gamma.app",
+          "domain:gauthmath.com",
+          "domain:gencraft.com",
+          "domain:genspark.ai",
+          "domain:getmerlin.in",
+          "domain:grammarly.com",
+          "domain:granola.ai",
+          "domain:hailuoai.video",
+          "domain:hedra.com",
+          "domain:heygen.com",
+          "domain:higgsfield.ai",
+          "domain:hiwaifu.com",
+          "domain:ideogram.ai",
+          "domain:imagine.art",
+          "domain:inflection.ai",
+          "domain:invideo.io",
+          "domain:jenni.ai",
+          "domain:khanmigo.ai",
+          "domain:krea.ai",
+          "domain:lambda.ai",
+          "domain:leonardo.ai",
+          "domain:lexica.art",
+          "domain:lindy.ai",
+          "domain:liner.com",
+          "domain:llamaindex.ai",
+          "domain:lmarena.ai",
+          "domain:loora.ai",
+          "domain:lovable.app",
+          "domain:lovable.dev",
+          "domain:lumalabs.ai",
+          "domain:lumo.proton.me",
+          "domain:modal.com",
+          "domain:monica.im",
+          "domain:murf.ai",
+          "domain:napkin.ai",
+          "domain:nijijourney.com",
+          "domain:ninjatech.ai",
+          "domain:notta.ai",
+          "domain:opus.pro",
+          "domain:otter.ai",
+          "domain:phind.com",
+          "domain:photomath.com",
+          "domain:photoroom.com",
+          "domain:pi.ai",
+          "domain:pika.art",
+          "domain:pinecone.io",
+          "domain:pixai.art",
+          "domain:pixverse.ai",
+          "domain:plaud.ai",
+          "domain:playground.com",
+          "domain:praktika.ai",
+          "domain:questionai.com",
+          "domain:quillbot.com",
+          "domain:read.ai",
+          "domain:recraft.ai",
+          "domain:relevanceai.com",
+          "domain:remini.ai",
+          "domain:replicate.com",
+          "domain:replika.com",
+          "domain:replit.app",
+          "domain:replit.com",
+          "domain:replit.dev",
+          "domain:retellai.com",
+          "domain:roleplai.app",
+          "domain:rork.com",
+          "domain:runpod.io",
+          "domain:runwayml.com",
+          "domain:rytr.me",
+          "domain:scispace.com",
+          "domain:solvely.ai",
+          "domain:sourcegraph.com",
+          "domain:speak.com",
+          "domain:speechify.com",
+          "domain:stability.ai",
+          "domain:stackblitz.com",
+          "domain:studyx.ai",
+          "domain:suno.ai",
+          "domain:suno.com",
+          "domain:synthesia.io",
+          "domain:t3.chat",
+          "domain:talkie-ai.com",
+          "domain:talkpal.ai",
+          "domain:taskade.com",
+          "domain:tavily.com",
+          "domain:together.ai",
+          "domain:turbo.ai",
+          "domain:typingmind.com",
+          "domain:udio.com",
+          "domain:v0.app",
+          "domain:v0.dev",
+          "domain:vapi.ai",
+          "domain:vast.ai",
+          "domain:venice.ai",
+          "domain:vibecodeapp.com",
+          "domain:vidu.com",
+          "domain:viggle.ai",
+          "domain:wandb.ai",
+          "domain:warp.dev",
+          "domain:wisprflow.ai",
+          "domain:wombo.ai",
+          "domain:writesonic.com",
+          "domain:wysa.com",
+          "domain:you.com",
+          "domain:zapia.com",
+          "domain:zed.dev",
+          "domain:runway.com",
+          "domain:cognition.com",
+          "domain:factory.com",
+          "domain:lambda.com",
+          "domain:loora.com",
+          "domain:klingai.com",
+          "domain:kling.ai",
+          "domain:playgroundai.com",
+          "domain:characterai.io",
+          "domain:cue.im",
+          "domain:t3.codes",
+          "domain:pine.im",
+          "domain:mirage.app",
+          "domain:elsanow.io"
+        ],
+        "outboundTag": "proxy"
+      },
+      {
+        "type": "field",
+        "ip": [
+          "geoip:private",
+          "geoip:cn"
+        ],
+        "outboundTag": "direct"
+      },
+      {
+        "type": "field",
+        "domain": [
+          "geosite:private",
+          "geosite:cn"
+        ],
+        "outboundTag": "direct"
+      }
+    ]
+  }
+}

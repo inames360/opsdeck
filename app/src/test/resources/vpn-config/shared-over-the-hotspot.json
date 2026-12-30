@@ -1,0 +1,282 @@
+{
+  "log": {
+    "loglevel": "error",
+    "access": "none"
+  },
+  "stats": {},
+  "policy": {
+    "system": {
+      "statsOutboundUplink": true,
+      "statsOutboundDownlink": true
+    },
+    "levels": {
+      "8": {
+        "connIdle": 1800,
+        "handshake": 10,
+        "uplinkOnly": 2,
+        "downlinkOnly": 5,
+        "bufferSize": 512
+      }
+    }
+  },
+  "dns": {
+    "servers": [
+      "1.1.1.1",
+      "8.8.8.8"
+    ],
+    "queryStrategy": "UseIPv4",
+    "tag": "dns-internal"
+  },
+  "inbounds": [
+    {
+      "tag": "tun-in",
+      "port": 0,
+      "protocol": "tun",
+      "settings": {
+        "name": "xray0",
+        "mtu": 1400,
+        "userLevel": 8
+      },
+      "sniffing": {
+        "enabled": true,
+        "destOverride": [
+          "http",
+          "tls",
+          "quic"
+        ],
+        "routeOnly": false
+      }
+    },
+    {
+      "tag": "http-in",
+      "port": 20809,
+      "listen": "127.0.0.1",
+      "protocol": "http",
+      "settings": {
+        "accounts": [
+          {
+            "user": "app",
+            "pass": "not-a-password"
+          },
+          {
+            "user": "app-ssh",
+            "pass": "not-a-password"
+          }
+        ]
+      },
+      "sniffing": {
+        "enabled": true,
+        "destOverride": [
+          "http",
+          "tls",
+          "quic"
+        ]
+      }
+    },
+    {
+      "tag": "lan-socks-in",
+      "port": 10808,
+      "listen": "0.0.0.0",
+      "protocol": "socks",
+      "settings": {
+        "auth": "noauth",
+        "udp": true
+      },
+      "sniffing": {
+        "enabled": true,
+        "destOverride": [
+          "http",
+          "tls",
+          "quic"
+        ]
+      }
+    },
+    {
+      "tag": "lan-http-in",
+      "port": 10809,
+      "listen": "0.0.0.0",
+      "protocol": "http",
+      "sniffing": {
+        "enabled": true,
+        "destOverride": [
+          "http",
+          "tls",
+          "quic"
+        ]
+      }
+    }
+  ],
+  "outbounds": [
+    {
+      "tag": "proxy",
+      "protocol": "vless",
+      "settings": {
+        "address": "198.51.100.10",
+        "port": 443,
+        "id": "11111111-2222-3333-4444-555555555555",
+        "encryption": "none",
+        "flow": "xtls-rprx-vision"
+      },
+      "streamSettings": {
+        "network": "raw",
+        "security": "reality",
+        "realitySettings": {
+          "serverName": "www.example.org",
+          "fingerprint": "chrome",
+          "publicKey": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "shortId": "0123abcd",
+          "spiderX": ""
+        },
+        "sockopt": {
+          "tcpKeepAliveIdle": 240,
+          "tcpUserTimeout": 20000
+        }
+      }
+    },
+    {
+      "tag": "direct",
+      "protocol": "freedom",
+      "settings": {
+        "firewall": [
+          {
+            "action": "block",
+            "ip": [
+              "127.0.0.0/8",
+              "0.0.0.0/8",
+              "::1/128",
+              "::/128"
+            ],
+            "delay": 0
+          }
+        ]
+      },
+      "streamSettings": {
+        "sockopt": {
+          "tcpKeepAliveIdle": -1,
+          "tcpUserTimeout": 20000,
+          "domainStrategy": "UseIPv4"
+        }
+      }
+    },
+    {
+      "tag": "block",
+      "protocol": "freedom",
+      "settings": {
+        "firewall": [
+          {
+            "action": "block",
+            "delay": 0,
+            "logLevel": "none"
+          }
+        ]
+      }
+    },
+    {
+      "tag": "dns-out",
+      "protocol": "dns"
+    },
+    {
+      "tag": "direct-lan",
+      "protocol": "freedom",
+      "settings": {
+        "firewall": [
+          {
+            "action": "block",
+            "ip": [
+              "127.0.0.0/8",
+              "0.0.0.0/8",
+              "::1/128",
+              "::/128",
+              "10.0.0.0/8",
+              "172.16.0.0/12",
+              "192.168.0.0/16",
+              "100.64.0.0/10",
+              "169.254.0.0/16",
+              "fc00::/7",
+              "fe80::/10"
+            ],
+            "delay": 0
+          }
+        ]
+      },
+      "streamSettings": {
+        "sockopt": {
+          "tcpKeepAliveIdle": -1,
+          "tcpUserTimeout": 20000,
+          "domainStrategy": "UseIPv4"
+        }
+      }
+    }
+  ],
+  "routing": {
+    "domainStrategy": "IPIfNonMatch",
+    "rules": [
+      {
+        "type": "field",
+        "inboundTag": [
+          "tun-in"
+        ],
+        "port": "53",
+        "outboundTag": "dns-out"
+      },
+      {
+        "type": "field",
+        "inboundTag": [
+          "lan-socks-in",
+          "lan-http-in"
+        ],
+        "domain": [
+          "localhost",
+          "domain:localhost",
+          "full:ip6-localhost",
+          "full:ip6-loopback",
+          "regexp:(^|\\.)([0-9]+|0[xX][0-9a-fA-F]*)\\.?$"
+        ],
+        "outboundTag": "block"
+      },
+      {
+        "type": "field",
+        "inboundTag": [
+          "lan-socks-in",
+          "lan-http-in"
+        ],
+        "ip": [
+          "127.0.0.0/8",
+          "0.0.0.0/8",
+          "::1/128",
+          "::/128",
+          "10.0.0.0/8",
+          "172.16.0.0/12",
+          "192.168.0.0/16",
+          "100.64.0.0/10",
+          "169.254.0.0/16",
+          "fc00::/7",
+          "fe80::/10"
+        ],
+        "outboundTag": "block"
+      },
+      {
+        "type": "field",
+        "inboundTag": [
+          "dns-internal"
+        ],
+        "outboundTag": "proxy"
+      },
+      {
+        "type": "field",
+        "ip": [
+          "1.1.1.1",
+          "8.8.8.8"
+        ],
+        "port": "853",
+        "outboundTag": "block"
+      },
+      {
+        "type": "field",
+        "port": "443",
+        "network": "udp",
+        "outboundTag": "block"
+      }
+    ]
+  }
+}

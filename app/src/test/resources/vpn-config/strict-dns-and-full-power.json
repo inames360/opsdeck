@@ -1,0 +1,415 @@
+{
+  "log": {
+    "loglevel": "warning",
+    "access": "none"
+  },
+  "stats": {},
+  "policy": {
+    "system": {
+      "statsOutboundUplink": true,
+      "statsOutboundDownlink": true
+    },
+    "levels": {
+      "8": {
+        "connIdle": 1800,
+        "handshake": 10
+      }
+    }
+  },
+  "dns": {
+    "hosts": {
+      "full:use-application-dns.net": "0.0.0.0",
+      "geosite:category-ads-all": "0.0.0.0",
+      "domain:ads.example.com": "0.0.0.0",
+      "domain:track.example.com": "0.0.0.0",
+      "regexp:^ad[0-9]+\\.example\\.com$": "0.0.0.0"
+    },
+    "servers": [
+      {
+        "address": "1.1.1.1",
+        "domains": [
+          "domain:awstrack.me",
+          "domain:pstmrk.it",
+          "domain:klclick.com",
+          "domain:klclick1.com",
+          "domain:klclick2.com",
+          "domain:klclick3.com",
+          "domain:hubspotlinks.com",
+          "domain:mlsend.com",
+          "domain:acemlnb.com",
+          "domain:rs6.net",
+          "domain:e.customeriomail.com",
+          "domain:intercom-clicks.com",
+          "domain:click.icptrack.com",
+          "domain:click.uber.com",
+          "domain:clicks.eventbrite.com",
+          "domain:click.mailing.ticketmaster.com",
+          "domain:click.mail.hotels.com",
+          "domain:click.crm.ba.com",
+          "domain:click.mkt.grab.com",
+          "domain:clicks.deliveroo.co.uk",
+          "domain:click.e.zoom.us",
+          "domain:click.mail.salesforce.com",
+          "domain:click.email.microsoftemail.com",
+          "domain:click.em.blizzard.com",
+          "domain:click.ccg.nintendo.com",
+          "domain:click.nvgaming.nvidia.com",
+          "domain:email.mg1.substack.com",
+          "domain:link.sbstck.com",
+          "domain:links.email.crunchbase.com",
+          "domain:link.axios.com",
+          "domain:link.theatlantic.com",
+          "domain:click.e.bbcmail.co.uk",
+          "domain:click.email.bbc.com",
+          "domain:clicks.monzo.com",
+          "domain:clicks.natwest.com",
+          "domain:clicks.rbs.co.uk",
+          "domain:link.lloydsbank.com",
+          "domain:link.halifax.co.uk",
+          "domain:link.bankofscotland.co.uk",
+          "domain:r.openai.com",
+          "domain:links.emails.international.lloydsbank.com",
+          "domain:email.alerts.deutsche-bank.de",
+          "domain:sdkapi.sms.mob.com",
+          "domain:id6.me",
+          "domain:config.cmpassport.com",
+          "domain:auth.wosms.cn",
+          "domain:enrichgw.10010.com",
+          "domain:opencloud.wostore.cn"
+        ],
+        "skipFallback": true,
+        "timeoutMs": 2000
+      },
+      {
+        "address": "76.76.2.2",
+        "timeoutMs": 2000
+      },
+      {
+        "address": "76.76.10.2",
+        "timeoutMs": 2000
+      },
+      "tcp://1.1.1.1"
+    ],
+    "queryStrategy": "UseIPv4",
+    "tag": "dns-internal"
+  },
+  "inbounds": [
+    {
+      "tag": "tun-in",
+      "port": 0,
+      "protocol": "tun",
+      "settings": {
+        "name": "xray0",
+        "mtu": 1500,
+        "userLevel": 8
+      },
+      "sniffing": {
+        "enabled": true,
+        "destOverride": [
+          "http",
+          "tls",
+          "quic"
+        ],
+        "routeOnly": false
+      }
+    },
+    {
+      "tag": "socks-in",
+      "port": 20808,
+      "listen": "127.0.0.1",
+      "protocol": "socks",
+      "settings": {
+        "auth": "password",
+        "accounts": [
+          {
+            "user": "app",
+            "pass": "not-a-password"
+          }
+        ],
+        "udp": true
+      },
+      "sniffing": {
+        "enabled": true,
+        "destOverride": [
+          "http",
+          "tls",
+          "quic"
+        ]
+      }
+    },
+    {
+      "tag": "http-in",
+      "port": 20809,
+      "listen": "127.0.0.1",
+      "protocol": "http",
+      "settings": {
+        "accounts": [
+          {
+            "user": "app",
+            "pass": "not-a-password"
+          },
+          {
+            "user": "app-ssh",
+            "pass": "not-a-password"
+          }
+        ]
+      },
+      "sniffing": {
+        "enabled": true,
+        "destOverride": [
+          "http",
+          "tls",
+          "quic"
+        ]
+      }
+    }
+  ],
+  "outbounds": [
+    {
+      "tag": "proxy",
+      "protocol": "vless",
+      "settings": {
+        "address": "198.51.100.10",
+        "port": 443,
+        "id": "11111111-2222-3333-4444-555555555555",
+        "encryption": "none",
+        "flow": "xtls-rprx-vision"
+      },
+      "streamSettings": {
+        "network": "raw",
+        "security": "reality",
+        "realitySettings": {
+          "serverName": "www.example.org",
+          "fingerprint": "chrome",
+          "publicKey": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "shortId": "0123abcd",
+          "spiderX": ""
+        },
+        "sockopt": {
+          "tcpKeepAliveIdle": 240,
+          "tcpUserTimeout": 20000
+        }
+      }
+    },
+    {
+      "tag": "direct",
+      "protocol": "freedom",
+      "streamSettings": {
+        "sockopt": {
+          "tcpKeepAliveIdle": -1,
+          "tcpUserTimeout": 20000,
+          "domainStrategy": "UseIPv4"
+        }
+      }
+    },
+    {
+      "tag": "block",
+      "protocol": "freedom",
+      "settings": {
+        "firewall": [
+          {
+            "action": "block",
+            "delay": 0,
+            "logLevel": "none"
+          }
+        ]
+      }
+    },
+    {
+      "tag": "dns-out",
+      "protocol": "dns"
+    }
+  ],
+  "routing": {
+    "domainStrategy": "AsIs",
+    "rules": [
+      {
+        "type": "field",
+        "inboundTag": [
+          "tun-in"
+        ],
+        "port": "53",
+        "outboundTag": "dns-out"
+      },
+      {
+        "type": "field",
+        "inboundTag": [
+          "dns-internal"
+        ],
+        "outboundTag": "proxy"
+      },
+      {
+        "type": "field",
+        "domain": [
+          "domain:awstrack.me",
+          "domain:pstmrk.it",
+          "domain:klclick.com",
+          "domain:klclick1.com",
+          "domain:klclick2.com",
+          "domain:klclick3.com",
+          "domain:hubspotlinks.com",
+          "domain:mlsend.com",
+          "domain:acemlnb.com",
+          "domain:rs6.net",
+          "domain:e.customeriomail.com",
+          "domain:intercom-clicks.com",
+          "domain:click.icptrack.com",
+          "domain:click.uber.com",
+          "domain:clicks.eventbrite.com",
+          "domain:click.mailing.ticketmaster.com",
+          "domain:click.mail.hotels.com",
+          "domain:click.crm.ba.com",
+          "domain:click.mkt.grab.com",
+          "domain:clicks.deliveroo.co.uk",
+          "domain:click.e.zoom.us",
+          "domain:click.mail.salesforce.com",
+          "domain:click.email.microsoftemail.com",
+          "domain:click.em.blizzard.com",
+          "domain:click.ccg.nintendo.com",
+          "domain:click.nvgaming.nvidia.com",
+          "domain:email.mg1.substack.com",
+          "domain:link.sbstck.com",
+          "domain:links.email.crunchbase.com",
+          "domain:link.axios.com",
+          "domain:link.theatlantic.com",
+          "domain:click.e.bbcmail.co.uk",
+          "domain:click.email.bbc.com",
+          "domain:clicks.monzo.com",
+          "domain:clicks.natwest.com",
+          "domain:clicks.rbs.co.uk",
+          "domain:link.lloydsbank.com",
+          "domain:link.halifax.co.uk",
+          "domain:link.bankofscotland.co.uk",
+          "domain:r.openai.com",
+          "domain:links.emails.international.lloydsbank.com",
+          "domain:email.alerts.deutsche-bank.de",
+          "domain:sdkapi.sms.mob.com",
+          "domain:id6.me",
+          "domain:config.cmpassport.com",
+          "domain:auth.wosms.cn",
+          "domain:enrichgw.10010.com",
+          "domain:opencloud.wostore.cn"
+        ],
+        "outboundTag": "proxy"
+      },
+      {
+        "type": "field",
+        "domain": [
+          "geosite:category-ads-all",
+          "domain:ads.example.com",
+          "domain:track.example.com",
+          "regexp:^ad[0-9]+\\.example\\.com$"
+        ],
+        "outboundTag": "block"
+      },
+      {
+        "type": "field",
+        "ip": [
+          "76.76.2.2",
+          "76.76.10.2"
+        ],
+        "port": "853",
+        "outboundTag": "block"
+      },
+      {
+        "type": "field",
+        "inboundTag": [
+          "tun-in"
+        ],
+        "port": "853",
+        "outboundTag": "block",
+        "ruleTag": "refused-0"
+      },
+      {
+        "type": "field",
+        "inboundTag": [
+          "tun-in"
+        ],
+        "port": "443",
+        "domain": [
+          "domain:dns.google",
+          "domain:cloudflare-dns.com",
+          "domain:mozilla.cloudflare-dns.com",
+          "domain:dns.quad9.net",
+          "domain:doh.opendns.com",
+          "domain:dns.nextdns.io",
+          "domain:doh.pub",
+          "domain:dns.alidns.com",
+          "domain:dns.pub",
+          "domain:sm2.doh.pub",
+          "domain:dot.pub",
+          "domain:doh.360.cn",
+          "domain:dns.cloudflare.com",
+          "domain:one.one.one.one",
+          "domain:dns.adguard-dns.com",
+          "domain:dns.adguard.com",
+          "domain:doh.dns.sb",
+          "domain:dns.twnic.tw"
+        ],
+        "outboundTag": "block",
+        "ruleTag": "refused-1"
+      },
+      {
+        "type": "field",
+        "inboundTag": [
+          "tun-in"
+        ],
+        "port": "443",
+        "ip": [
+          "8.8.8.8",
+          "8.8.4.4",
+          "1.1.1.1",
+          "1.0.0.1",
+          "9.9.9.9",
+          "149.112.112.112",
+          "223.5.5.5",
+          "223.6.6.6",
+          "119.29.29.29"
+        ],
+        "outboundTag": "block",
+        "ruleTag": "refused-2"
+      },
+      {
+        "type": "field",
+        "inboundTag": [
+          "tun-in"
+        ],
+        "port": "80,443",
+        "domain": [
+          "domain:httpdns.volcengineapi.com",
+          "domain:httpdns.bilivideo.com",
+          "domain:kuaishou.httpdns.pro",
+          "domain:httpdns.pro",
+          "domain:httpdns.zhihu.com",
+          "domain:httpdns.baidu.com",
+          "domain:httpsdns.baidu.com",
+          "domain:httpdns.baidubce.com",
+          "domain:httpdns.bcelive.com",
+          "domain:httpdns.meituan.com",
+          "domain:httpdnsvip.meituan.com",
+          "domain:httpdnsmultiapivip.meituan.com",
+          "domain:dns.weibo.cn",
+          "domain:dns.jd.com",
+          "domain:dns.iqiyi.com",
+          "domain:doh.iqiyi.com",
+          "domain:dns.qiyipic.iqiyi.com",
+          "domain:httpdns.music.163.com",
+          "domain:httpdns.n.netease.com",
+          "domain:httpdns-sdk.n.netease.com",
+          "domain:httpdns.ocloud.oppomobile.com",
+          "domain:httpdns.ocloud.heytapmobi.com",
+          "domain:httpdns.platform.dbankcloud.cn",
+          "domain:httpdns.browser.miui.com"
+        ],
+        "outboundTag": "block",
+        "ruleTag": "refused-3"
+      },
+      {
+        "type": "field",
+        "port": "443",
+        "network": "udp",
+        "outboundTag": "block"
+      }
+    ]
+  }
+}
