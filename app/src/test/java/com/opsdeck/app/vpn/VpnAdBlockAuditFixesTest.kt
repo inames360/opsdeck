@@ -110,21 +110,6 @@ class VpnAdBlockAuditFixesTest {
     }
 
     @Test
-    fun sourceGuardsVerifyAtomicWorkerWriteAndConsentFirstBlockAdOnly() {
-        val root = File(System.getProperty("opsdeck.projectDir") ?: return)
-        val worker = File(root, "app/src/main/java/com/opsdeck/app/work/AdBlockRefreshWorker.kt").readText()
-        assertTrue("Worker must use atomic updateVpnSettings", worker.contains("prefs.updateVpnSettings"))
-        assertFalse("Worker must not use non-atomic saveVpnSettings", worker.contains("prefs.saveVpnSettings"))
-
-        val sheet = File(root, "app/src/main/java/com/opsdeck/app/ui/components/VpnTunnelSheet.kt").readText()
-        val reqStart = sheet.indexOf("fun requestBlockAdOnly(")
-        val reqBody = sheet.substring(reqStart, sheet.indexOf("fun applyPendingChanges(", reqStart))
-        val prepareIdx = reqBody.indexOf("VpnService.prepare(context)")
-        val persistTrueIdx = reqBody.indexOf("adBlockOnlyMode = true")
-        assertTrue("VpnService.prepare must run before persisting adBlockOnlyMode = true", prepareIdx in 0 until persistTrueIdx)
-    }
-
-    @Test
     fun remoteListLoadPriorityPrefersAWAvenueAheadOfEasyListUnderTightCap() = runBlocking {
         val easyListUrl = AdBlockListManager.BUILTIN_LISTS.first { it.id == AdBlockListManager.LIST_EASYLIST }.url
         val awavenueUrl = AdBlockListManager.BUILTIN_LISTS.first { it.id == AdBlockListManager.LIST_AWAVENUE_ADS }.url

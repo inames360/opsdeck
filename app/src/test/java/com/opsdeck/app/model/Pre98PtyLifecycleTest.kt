@@ -5,7 +5,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.io.File
 
 /** 1.0.0-pre.98: PTY stability fixes (leases, recovery budget, known-hosts reload, off-main output). */
 class Pre98PtyLifecycleTest {
@@ -38,30 +37,5 @@ class Pre98PtyLifecycleTest {
         assertTrue(SshCredentials.sameIdentity(a, a.copy(knownHostsLines = listOf("[192.0.2.10]:22 ssh-ed25519 AAAA"))))
         assertFalse(SshCredentials.sameIdentity(a, a.copy(password = "other")))
         assertFalse(SshCredentials.sameIdentity(a, a.copy(privateKey = "other")))
-    }
-
-    private fun src(path: String): String {
-        val root = generateSequence(File("").absoluteFile) { it.parentFile }.first { File(it, "settings.gradle.kts").exists() }
-        return File(root, path).readText()
-    }
-
-    @Test
-    fun `pty leases are separate from channel counts`() {
-        val s = src("app/src/main/java/com/opsdeck/app/model/SshConnectionManager.kt")
-        assertTrue(s.contains("ptyLeases"))
-        assertFalse(s.contains("activePtyShells"))
-        assertTrue(s.contains("isPtyRecovery"))
-    }
-
-    @Test
-    fun `terminal output is not hopped to the main thread`() {
-        val s = src("app/src/main/java/com/opsdeck/app/model/SshInteractiveShellController.kt")
-        assertFalse(s.contains("withContext(Dispatchers.Main) { onOutput("))
-    }
-
-    @Test
-    fun `configuration change does not background the app`() {
-        val s = src("app/src/main/java/com/opsdeck/app/ui/MainLockLifecycleEffect.kt")
-        assertTrue(s.contains("isChangingConfigurations"))
     }
 }

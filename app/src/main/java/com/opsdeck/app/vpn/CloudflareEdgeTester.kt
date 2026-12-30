@@ -1,6 +1,7 @@
 package com.opsdeck.app.vpn
 
 import com.opsdeck.app.model.SafeLog
+import com.opsdeck.app.model.SshStreamExecutor
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -8,7 +9,6 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.job
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
@@ -100,14 +100,13 @@ object CloudflareEdgeTester {
         results
     }
 
-    private suspend fun probeSingleEdge(
+    internal suspend fun probeSingleEdge(
         ip: String,
         port: Int,
         sniHost: String,
         timeoutMs: Int
     ): CloudflareEdgeResult {
         var sslSocket: SSLSocket? = null
-        var cancelHandle: kotlinx.coroutines.DisposableHandle? = null
         return try {
             val factory = (SSLSocketFactory.getDefault() as? SSLSocketFactory)
                 ?: return CloudflareEdgeResult(ip = ip, port = port, rttMs = -1L, reachable = false)
@@ -115,17 +114,19 @@ object CloudflareEdgeTester {
             val raw = (factory.createSocket() as? SSLSocket)
                 ?: return CloudflareEdgeResult(ip = ip, port = port, rttMs = -1L, reachable = false)
             sslSocket = raw
-            cancelHandle = currentCoroutineContext().job.invokeOnCompletion { if (it != null) runCatching { raw.close() } }
-            raw.soTimeout = timeoutMs
-            raw.connect(InetSocketAddress(ip, port), timeoutMs)
-            runCatching {
-                val params = raw.sslParameters
-                if (sniHost.isNotBlank() && !isIpLiteral(sniHost)) {
-                    params.serverNames = listOf(SNIHostName(sniHost))
+            // Closing the socket is the only thing that ends a connect or handshake which waits for an answer
+            SshStreamExecutor.runWithCancelCleanup(onCancel = { raw.close() }) {
+                raw.soTimeout = timeoutMs
+                raw.connect(InetSocketAddress(ip, port), timeoutMs)
+                runCatching {
+                    val params = raw.sslParameters
+                    if (sniHost.isNotBlank() && !isIpLiteral(sniHost)) {
+                        params.serverNames = listOf(SNIHostName(sniHost))
+                    }
+                    raw.sslParameters = params
                 }
-                raw.sslParameters = params
+                raw.startHandshake()
             }
-            raw.startHandshake()
             val rttMs = ((System.nanoTime() - startNs) / 1_000_000.0).roundToLong().coerceAtLeast(1L)
             val proto = raw.session?.protocol.orEmpty()
             CloudflareEdgeResult(ip = ip, port = port, rttMs = rttMs, tlsProtocol = proto, reachable = true)
@@ -135,7 +136,6 @@ object CloudflareEdgeTester {
             com.opsdeck.app.model.SafeLog.d("CloudflareEdgeTester", "L131: ${e.javaClass.simpleName}")
             CloudflareEdgeResult(ip = ip, port = port, rttMs = -1L, reachable = false)
         } finally {
-            cancelHandle?.dispose()
             runCatching { sslSocket?.close() }
         }
     }

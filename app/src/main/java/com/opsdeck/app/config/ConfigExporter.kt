@@ -57,7 +57,7 @@ object ConfigExporter {
         val base = ConfigEnvelope(
             schemaVersion = ConfigFormat.SCHEMA_VERSION,
             minReaderVersion = ConfigFormat.MIN_READER_VERSION,
-            appVersion = runCatching { AppVersion.getCurrentVersion(context) }.getOrDefault(AppVersion.CURRENT_VERSION),
+            appVersion = runCatching { AppVersion.getCurrentVersion(context) }.getOrDefault(AppVersion.BUILD_VERSION),
             exportedAt = ConfigEnvelope.utcNowIso(options.nowMs),
             sections = sections,
             extensions = passthrough.objOrNull(PT_EXTENSIONS)?.deepCopy() ?: JsonObject(),

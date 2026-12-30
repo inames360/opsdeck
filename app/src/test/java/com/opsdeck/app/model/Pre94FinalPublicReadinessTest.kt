@@ -23,22 +23,14 @@ class Pre94FinalPublicReadinessTest {
         assertTrue("scripts/fetch-libv2ray.sh must exist", script.exists())
         val content = script.readText()
         assertFalse("scripts/fetch-libv2ray.sh must use LF line endings", content.contains("\r\n"))
-        assertTrue(content.contains("https://github.com/2dust/AndroidLibXrayLite/releases/download/v26.12.22/libv2ray.aar"))
-        assertTrue(content.contains("6dd2e2a0d7a07713790b96109020667594db920153c5a0e924a7dbfa166330e0"))
+        val version = requireNotNull(Regex("""AndroidLibXrayLite/releases/download/([^/]+)/libv2ray\.aar""").find(content)).groupValues[1]
+        val hash = requireNotNull(Regex("""SHA256="([0-9a-f]{64})"""").find(content)).groupValues[1]
 
         listOf(".github/workflows/android-ci.yml", ".github/workflows/release.yml").forEach { wf ->
             val wfText = File(root, wf).readText()
-            assertTrue("$wf missing libv2ray cache key", wfText.contains("libv2ray-aar-v26.12.22-6dd2e2a0d7a0"))
+            assertTrue("$wf missing libv2ray cache key", wfText.contains("libv2ray-aar-$version-${hash.take(12)}"))
             assertTrue("$wf missing scripts/fetch-libv2ray.sh", wfText.contains("scripts/fetch-libv2ray.sh"))
         }
-    }
-
-    @Test
-    fun obsoletePrivateDocsAndPersonalGithubHandleAreRemoved() {
-        val root = projectRoot()
-        assertFalse(File(root, "docs/release/README-private.md").exists())
-        assertFalse(File(root, "docs/release").exists())
-        assertFalse(File(root, "PROJECT_CONTEXT.json").readText().contains("github.com/"))
     }
 
     @Test

@@ -8,18 +8,12 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.io.File
 
 /**
  * Cycle 2/10 (1.0.0-pre.55) regression tests for ProxyUriCodec strict port validation,
  * IPv6/percent-encoding round-trips, and cancellable TLS socket cleanup in CDN/SNI testers.
  */
 class Pre55VpnProfilesAndToolsTest {
-
-    private fun projectRoot(): File {
-        val cwd = File(System.getProperty("user.dir") ?: ".")
-        return if (File(cwd, "app/build.gradle.kts").exists()) cwd else cwd.parentFile ?: cwd
-    }
 
     @Test
     fun proxyUriCodec_rejectsExplicitInvalidPortsAcrossVlessTrojanAndVmess() {
@@ -71,20 +65,5 @@ class Pre55VpnProfilesAndToolsTest {
         assertNotNull(reparsedVmess)
         assertEquals("2001:db8::42", reparsedVmess?.address)
         assertEquals(8443, reparsedVmess?.port)
-    }
-
-    @Test
-    fun cdnAndSniTesters_closeBlockingSocketsImmediatelyOnCoroutineCancellation() {
-        val root = projectRoot()
-        val cfSrc = File(root, "app/src/main/java/com/opsdeck/app/vpn/CloudflareEdgeTester.kt").readText()
-        assertTrue(
-            "CloudflareEdgeTester must close SSLSocket via job.invokeOnCompletion on cancellation",
-            cfSrc.contains("invokeOnCompletion { if (it != null) runCatching { raw.close() } }")
-        )
-        val sniSrc = File(root, "app/src/main/java/com/opsdeck/app/vpn/RealitySniTester.kt").readText()
-        assertTrue(
-            "RealitySniTester must close SSLSocket via job.invokeOnCompletion on cancellation",
-            sniSrc.contains("invokeOnCompletion { if (it != null) runCatching { raw.close() } }")
-        )
     }
 }

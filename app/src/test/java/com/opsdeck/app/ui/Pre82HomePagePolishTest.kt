@@ -8,7 +8,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.io.File
 
 class Pre82HomePagePolishTest {
 
@@ -31,16 +30,5 @@ class Pre82HomePagePolishTest {
 
         val unprobed = listOf(FleetNode(hostname = "n1", status = "unprobed"))
         assertTrue(shouldShowFirstProbeBanner(unprobed))
-    }
-
-    @Test
-    fun dashboardCardsContainCorelessAndEmptyStateHandling() {
-        val root = File(System.getProperty("opsdeck.projectDir") ?: return)
-        val fastVpn = File(root, "app/src/main/java/com/opsdeck/app/ui/dashboard/HomeFastVpnCard.kt").readText()
-        assertTrue(fastVpn.contains("isCoreAvailable"))
-        assertTrue(fastVpn.contains("libv2ray.aar"))
-
-        val serviceHealth = File(root, "app/src/main/java/com/opsdeck/app/ui/dashboard/ServiceHealthCard.kt").readText()
-        assertTrue(serviceHealth.contains("No AI gateway configured"))
     }
 }

@@ -1,10 +1,10 @@
 # OpsDeck (`com.opsdeck.app`)
 
-**Version:** `1.1.0-rc.16` (`versionCode 10100116`, **release candidate**) · **License:** GPL-3.0 ([LICENSE](LICENSE), [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)) · **Platform:** Android (`minSdk 24`, `compileSdk 35`, `targetSdk 35`) · **UI:** Jetpack Compose (Material 3) · **Architecture:** [ARCHITECTURE.md](ARCHITECTURE.md) · **Contributing:** [CONTRIBUTING.md](CONTRIBUTING.md)
+**Version:** see [CHANGELOG.md](CHANGELOG.md) · **License:** GPL-3.0 ([LICENSE](LICENSE), [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)) · **Platform:** Android (`minSdk 24`, `compileSdk 35`, `targetSdk 35`) · **UI:** Jetpack Compose (Material 3) · **Architecture:** [ARCHITECTURE.md](ARCHITECTURE.md) · **Contributing:** [CONTRIBUTING.md](CONTRIBUTING.md)
 
 OpsDeck is an open-source native Android app for people who run their own servers: an SSH/SFTP terminal, fleet monitoring and alerts, cloud re-IP and DNS tools, Tailscale API/ACL tools, AI-gateway health checks, and a built-in Xray-core (`libv2ray.aar`) VPN client. **Nothing about any infrastructure is compiled in and the public build ships no sample data**: nodes, keys, VPN profiles, cloud accounts and rules all come from your own portable `opsdeck-config` JSON file or are added in the app.
 
-> **Release candidate.** `1.1.0-rc.16` is a candidate for 1.1.0. The latest final release is `1.0.0`. Export your configuration before upgrading.
+> Versions with `-rc` are release candidates. The latest final release is `1.0.0`. Export your configuration before upgrading.
 
 ## Quick Start
 
@@ -68,6 +68,6 @@ All configuration lives in the versioned **`opsdeck-config`** JSON format — se
 
 ## Version Governance
 
-Semantic versions from `1.0.0` on (`app/build.gradle.kts` `versionName` is the single source of truth; `AppVersion.BUILD_VERSION` reads it). Every version bump synchronizes `app/build.gradle.kts`, `README.md`, `ARCHITECTURE.md`, `CHANGELOG.md`, `PROJECT_CONTEXT.json`, and `docs/config-format.md`.
+Semantic versions from `1.0.0` on (`app/build.gradle.kts` `versionName` is the single source of truth; `AppVersion.BUILD_VERSION` reads it). A new version changes `app/build.gradle.kts` and gets an entry in `CHANGELOG.md`, nothing else.
 
 See [SECURITY.md](SECURITY.md) for reporting vulnerabilities.

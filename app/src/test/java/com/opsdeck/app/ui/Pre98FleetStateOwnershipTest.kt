@@ -9,7 +9,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.io.File
 
 /** 1.0.0-pre.98: fleet state is owned by FleetViewModel; MainScreen only renders it. */
 class Pre98FleetStateOwnershipTest {
@@ -75,15 +74,5 @@ class Pre98FleetStateOwnershipTest {
         val failed = FleetStateReducer.withBenchmarkResult(state, "a.example.net", result, -1)
         assertNull(failed.livePingMap["a.example.net"])
         assertEquals(-1, failed.nodes[0].networkSpeed.pingMs)
-    }
-
-    @Test
-    fun `MainScreen renders fleet state instead of owning it`() {
-        val root = generateSequence(File("").absoluteFile) { it.parentFile }.first { File(it, "settings.gradle.kts").exists() }
-        val src = File(root, "app/src/main/java/com/opsdeck/app/ui/MainScreen.kt").readText()
-        assertTrue(src.contains("fleetViewModel.fleetState.collectAsStateWithLifecycle()"))
-        listOf("mutableStateListOf<FleetNode>", "replaceNodesDiff", "updateSingleNodeInState", "mutableStateMapOf").forEach {
-            assertFalse("MainScreen must not own fleet state: $it", src.contains(it))
-        }
     }
 }

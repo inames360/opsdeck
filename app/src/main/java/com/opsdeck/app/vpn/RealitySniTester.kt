@@ -1,6 +1,7 @@
 package com.opsdeck.app.vpn
 
 import android.os.Build
+import com.opsdeck.app.model.SshStreamExecutor
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -8,7 +9,6 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.job
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
@@ -60,7 +60,7 @@ object RealitySniTester {
                 async(Dispatchers.IO) {
                     gate.withPermit {
                         currentCoroutineContext().ensureActive()
-                        probeSingle(domain, 443, safeTimeoutMs, currentCoroutineContext().job)
+                        probeSingle(domain, 443, safeTimeoutMs)
                     }
                 }
             }.awaitAll()
@@ -71,14 +71,12 @@ object RealitySniTester {
         )
     }
 
-    fun probeSingle(
+    suspend fun probeSingle(
         domain: String,
         port: Int = 443,
-        timeoutMs: Int = 3_000,
-        parentJob: kotlinx.coroutines.Job? = null
+        timeoutMs: Int = 3_000
     ): RealitySniProbeResult {
         var sslSocket: SSLSocket? = null
-        var cancelHandle: kotlinx.coroutines.DisposableHandle? = null
         return try {
             val factory = (SSLSocketFactory.getDefault() as? SSLSocketFactory)
                 ?: throw IllegalStateException("Default SSLSocketFactory unavailable")
@@ -86,18 +84,20 @@ object RealitySniTester {
             val raw = (factory.createSocket() as? SSLSocket)
                 ?: throw IllegalStateException("SSLSocket creation unavailable")
             sslSocket = raw
-            cancelHandle = parentJob?.invokeOnCompletion { if (it != null) runCatching { raw.close() } }
-            raw.soTimeout = timeoutMs
-            raw.connect(InetSocketAddress(domain, port), timeoutMs)
-            runCatching {
-                val params = raw.sslParameters
-                params.serverNames = listOf(SNIHostName(domain))
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    params.applicationProtocols = arrayOf("h2", "http/1.1")
+            // Closing the socket is the only thing that ends a connect or handshake which waits for an answer
+            SshStreamExecutor.runWithCancelCleanup(onCancel = { raw.close() }) {
+                raw.soTimeout = timeoutMs
+                raw.connect(InetSocketAddress(domain, port), timeoutMs)
+                runCatching {
+                    val params = raw.sslParameters
+                    params.serverNames = listOf(SNIHostName(domain))
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        params.applicationProtocols = arrayOf("h2", "http/1.1")
+                    }
+                    raw.sslParameters = params
                 }
-                raw.sslParameters = params
+                raw.startHandshake()
             }
-            raw.startHandshake()
             val rttMs = ((System.nanoTime() - startNs) / 1_000_000.0).roundToLong().coerceAtLeast(1L)
             val tlsProto = raw.session?.protocol.orEmpty()
             val alpn = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -135,7 +135,6 @@ object RealitySniTester {
                 error = t.message?.take(70) ?: t.javaClass.simpleName
             )
         } finally {
-            cancelHandle?.dispose()
             runCatching { sslSocket?.close() }
         }
     }

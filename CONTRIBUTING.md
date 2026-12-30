@@ -15,7 +15,7 @@ Thank you for helping improve OpsDeck! This repository hosts the standalone open
 - **Zero personal or secret data**: never commit real IPv4 addresses, personal domains, OCIDs, SSH keys, passwords, JWTs, API tokens, keystores, or personal `opsdeck-config*.json` files anywhere in the repository.
 - **Public flavor only**: the public flavor (`com.opsdeck.app`) is the open-source target. It bundles no seed or sample data, so a fresh install starts empty and offers config import. The local `private` flavor (`app/src/private/`) is gitignored and never built by CI.
 - **Placeholder proxy credentials in tests**: use UUIDs like `00000000-0000-4000-8000-000000000001` or `11111111-2222-3333-4444-555555555555`, and REALITY keys/short IDs like `AAAA…` / `0123abcd`. `PublicReleaseScanTest` rejects real-looking proxy UUIDs.
-- **Version governance**: on every version bump keep `app/build.gradle.kts`, `README.md`, `ARCHITECTURE.md`, `CHANGELOG.md`, `PROJECT_CONTEXT.json` and `docs/config-format.md` in sync, plus the version check in `Pre93PublicReleaseCandidateAuditTest`.
+- **Version**: a new version changes `versionName` and `versionCode` in `app/build.gradle.kts` and gets an entry at the top of `CHANGELOG.md`, nothing else.
 
 ## Build & Verification Commands
 

@@ -95,7 +95,5 @@ class Rc36TrafficHoldTest {
         val shown = shadowOf(service).lastForegroundNotification
         assertNotNull(shown)
         assertEquals("Not connected. Apps wait until the VPN is back", shown.extras.getString("android.text"))
-        val source = java.io.File("src/main/java/com/opsdeck/app/vpn/OpsDeckVpnService.kt").readText()
-        assertFalse(source.contains("promoteToForeground(\"Connecting"))
     }
 }

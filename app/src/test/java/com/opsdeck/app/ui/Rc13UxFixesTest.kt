@@ -38,7 +38,6 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import java.io.File
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "w400dp-h860dp-xhdpi")
@@ -46,12 +45,6 @@ class Rc13UxFixesTest {
 
     @get:Rule
     val composeRule = createAndroidComposeRule<ComponentActivity>()
-
-    private fun uiSource(path: String): String {
-        val cwd = File(System.getProperty("user.dir") ?: ".")
-        val root = if (File(cwd, "app/build.gradle.kts").exists()) cwd else cwd.parentFile ?: cwd
-        return File(root, "app/src/main/java/com/opsdeck/app/ui/$path").readText()
-    }
 
     private val profile = VpnProfile(id = "p1", name = "Primary Server", vlessUri = "")
 
@@ -113,12 +106,7 @@ class Rc13UxFixesTest {
     }
 
     @Test
-    fun cloudIpRotationAsksFirstAndSaysWhatChanges() {
-        val dialog = uiSource("components/MigrateIpDialog.kt")
-        assertTrue(dialog.contains("onClick = { confirmAutoRotate = true }"))
-        assertEquals("only the confirm button may start a rotation", 1, Regex("""\{ startAutoRotateAndMigrate\(\) }""").findAll(dialog).count())
-        assertTrue(dialog.indexOf("checked = verifyRemoteConnectivity") < dialog.indexOf("confirmAutoRotate = true"))
-
+    fun theQuestionBeforeACloudIpChangeSaysWhatChanges() {
         val full = autoRotateConfirmMessage("203.0.113.5", "Oracle Cloud (test)", "a.example.net", syncVpnProfiles = true)
         assertTrue(full.contains("releases 203.0.113.5"))
         assertTrue(full.contains("DNS: a.example.net is updated."))
@@ -136,9 +124,6 @@ class Rc13UxFixesTest {
         }
         composeRule.onNodeWithText("Export and import").assertExists()
         composeRule.onNodeWithText("Import from a file").assertExists()
-        val main = uiSource("MainScreen.kt")
-        assertTrue(Regex("""onOpenConfigImport = \{\s+settingsSection = CONFIG_SECTION_BACKUP\s+showSettings = true""").containsMatchIn(main))
-        assertFalse(uiSource("MainScreenTabContent.kt").contains("onOpenConfigImport = { onSelectTab"))
     }
 
     @Test

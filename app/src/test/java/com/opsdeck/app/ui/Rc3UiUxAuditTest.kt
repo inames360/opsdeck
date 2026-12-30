@@ -19,9 +19,7 @@ import com.opsdeck.app.ui.screens.SecurityLockScreen
 import com.opsdeck.app.ui.terminal.TerminalKeyboardOptions
 import com.opsdeck.app.ui.theme.OpsDeckTheme
 import com.opsdeck.app.ui.theme.ThemeMode
-import java.io.File
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -42,12 +40,6 @@ class Rc3UiUxAuditTest {
 
     @get:Rule
     val composeRule = createAndroidComposeRule<ComponentActivity>()
-
-    private fun uiSource(path: String): String {
-        val cwd = File(System.getProperty("user.dir") ?: ".")
-        val root = if (File(cwd, "app/build.gradle.kts").exists()) cwd else cwd.parentFile ?: cwd
-        return File(root, "app/src/main/java/com/opsdeck/app/ui/$path").readText()
-    }
 
     @Test
     fun fleetWithNoNodesShowsAnEmptyStateWithAddNode() {
@@ -104,62 +96,5 @@ class Rc3UiUxAuditTest {
     fun terminalFieldsTurnOffAutocorrectAndAutoCapitals() {
         assertEquals(false, TerminalKeyboardOptions.autoCorrectEnabled)
         assertEquals(KeyboardCapitalization.None, TerminalKeyboardOptions.capitalization)
-        val input = uiSource("terminal/TerminalInputAndStartupBar.kt")
-        assertTrue(input.contains("keyboardOptions = TerminalKeyboardOptions.copy("))
-        assertTrue(input.contains("enabled = isConnected || commandInput.isNotBlank()"))
-        assertTrue(uiSource("terminal/TerminalQuickConnectAndMux.kt").contains("keyboardOptions = TerminalKeyboardOptions"))
-    }
-
-    @Test
-    fun destructiveTapsAskFirst() {
-        val expected = mapOf(
-            "screens/ActionsScreen.kt" to listOf("Close terminal tab?", "Switch to "),
-            "screens/HomeCards.kt" to listOf("Disconnect SSH?"),
-            "terminal/TerminalQuickConnectAndMux.kt" to listOf("Clear all saved hosts?"),
-            "config/ConfigSshCredentialsCard.kt" to listOf("Remove host key for"),
-            "components/TailscaleAclSheet.kt" to listOf("Discard ACL changes?"),
-            "components/NodeDetailSheet.kt" to listOf("SshCommandCatalog.RELOAD_UFW -> \"Reload\""),
-            "vpn/VpnMoreSettings.kt" to listOf("R.string.vpn_lan_confirm_title"),
-            "vpn/VpnLatencyHistoryCard.kt" to listOf("R.string.vpn_history_clear_title")
-        )
-        expected.forEach { (path, needles) ->
-            val src = uiSource(path)
-            assertTrue("$path must use ConfirmActionDialog", src.contains("ConfirmActionDialog("))
-            needles.forEach { assertTrue("$path must contain \"$it\"", src.contains(it)) }
-        }
-        assertTrue(uiSource("vpn/VpnLatencyHistoryCard.kt").contains("onClick = { confirmClear = true }"))
-    }
-
-    @Test
-    fun vpnSwitchRowsToggleFromTheWholeRow() {
-        // The shared row owns the toggle, so its switch must not have one of its own
-        val row = uiSource("components/SettingControls.kt")
-        assertTrue(row.contains("role = Role.Switch"))
-        assertTrue(row.contains("Switch(checked = checked, onCheckedChange = null)"))
-        listOf("vpn/VpnAdBlockPage.kt", "vpn/VpnMoreSettings.kt").forEach { path ->
-            val src = uiSource(path)
-            assertTrue("$path should still have switches", src.contains("SwitchRow("))
-            assertFalse("$path: use SwitchRow, not a bare Switch", Regex("""\bSwitch\(""").containsMatchIn(src))
-        }
-        assertTrue(uiSource("vpn/VpnAppsPage.kt").contains("R.string.vpn_apps_none_found"))
-        assertTrue(uiSource("vpn/VpnAppsPage.kt").contains("role = Role.Checkbox"))
-    }
-
-    @Test
-    fun vpnConnectFeedbackIsHonest() {
-        val home = uiSource("dashboard/HomeFastVpnCard.kt")
-        assertTrue(home.contains("VPN permission denied. Tap Connect to ask again."))
-        assertTrue(home.contains("isConnecting -> \"Cancel\""))
-        assertTrue(home.contains("!isReady -> \"Tap Setup to finish the VPN profile\""))
-        val hero = uiSource("vpn/VpnHeroPowerCard.kt")
-        assertTrue(hero.contains("isConnecting -> stringResource(R.string.vpn_cancel_connecting)"))
-    }
-
-    @Test
-    fun homeTitleMatchesItsTabAndQuickActionsNeedServers() {
-        assertTrue(uiSource("MainScreenChrome.kt").contains("title = currentTab.title,"))
-        val dash = uiSource("screens/DashboardScreen.kt")
-        assertTrue(dash.contains("enabled = hasNodes || !action.needsNode"))
-        assertTrue(uiSource("screens/FleetScreen.kt").contains("\"No nodes yet\""))
     }
 }

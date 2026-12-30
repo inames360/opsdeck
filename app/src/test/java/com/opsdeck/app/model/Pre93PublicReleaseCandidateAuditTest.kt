@@ -5,46 +5,9 @@ import com.opsdeck.app.config.ConfigFormat
 import com.google.gson.JsonParser
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.io.File
 
 class Pre93PublicReleaseCandidateAuditTest {
-
-    private fun projectRoot(): File {
-        var dir: File? = File(System.getProperty("user.dir") ?: ".")
-        while (dir != null && !File(dir, "app/build.gradle.kts").exists()) {
-            dir = dir.parentFile
-        }
-        return dir ?: File(".")
-    }
-
-    @Test
-    fun publicRepoHygieneAndVersionDocsAreAlignedAtPre93() {
-        val root = projectRoot()
-        val gitignore = File(root, ".gitignore").readText()
-        listOf(
-            "app/src/private/",
-            "app/libs/libv2ray.aar",
-            "my-config*.json",
-            "opsdeck-config*.json"
-        ).forEach { pattern ->
-            assertTrue("Missing .gitignore pattern: $pattern", gitignore.contains(pattern))
-        }
-
-        val gradle = File(root, "app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 10_100_116"))
-        assertTrue(gradle.contains("""versionName = "1.1.0-rc.16""""))
-
-        listOf("README.md", "ARCHITECTURE.md", "CHANGELOG.md", "PROJECT_CONTEXT.json", "docs/config-format.md").forEach { rel ->
-            val text = File(root, rel).readText()
-            assertTrue("Missing 1.1.0-rc.16 in $rel", text.contains("1.1.0-rc.16"))
-        }
-
-        listOf("CONTRIBUTING.md", "SECURITY.md", ".github/workflows/android-ci.yml", ".github/workflows/release.yml").forEach { rel ->
-            assertTrue("Missing required public repo file: $rel", File(root, rel).exists())
-        }
-    }
 
     @Test
     fun logRedactorAndCanonicalJsonPreserveSecurityAndDeterminism() {

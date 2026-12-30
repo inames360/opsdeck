@@ -6,10 +6,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Pure-JVM architecture & security fitness tests (Phase 4).
- *
- * Enforces structural and security invariants established across 1.0.0-pre.10 through 1.0.0-pre.18
- * so future changes cannot silently reintroduce regressions.
+ * Rules for the whole code, which the compiler cannot check. A rule here must hold for every file: what one screen or
+ * class does is checked by running it, because a check of its text blocks each change and still passes when it breaks.
+ * Size and `!!` are checked by `verifyQualityGate`, screens and engines by `Rc5UiEngineBoundaryTest`.
  */
 class ArchitectureFitnessTest {
 
@@ -85,7 +84,7 @@ class ArchitectureFitnessTest {
     }
 
     @Test
-    fun uiScreens_useLifecycleAwareFlowCollectionAndRespectViewModelBoundaries() {
+    fun uiScreens_useLifecycleAwareFlowCollection() {
         val uiDir = File(appMainDir, "com/opsdeck/app/ui")
         val rawCollectOffenders = uiDir.walkTopDown()
             .filter { it.isFile && it.extension == "kt" }
@@ -98,54 +97,70 @@ class ArchitectureFitnessTest {
             .map { it.name }
             .toList()
         assertEquals("Use collectAsStateWithLifecycle() instead of raw collectAsState()", emptyList<String>(), rawCollectOffenders)
-
-        val sftpSheet = File(uiDir, "components/SftpExplorerSheet.kt").readText()
-        assertTrue("SftpExplorerSheet must delegate SFTP calls to SftpExplorerViewModel", !sftpSheet.contains("SftpClient.") && !sftpSheet.contains("SshEngine."))
-
-        val configScreen = File(uiDir, "screens/ConfigScreen.kt").readText()
-        assertTrue("ConfigScreen must delegate repo/network probe calls to ConfigViewModel", !configScreen.contains("FleetDataRepository.") && !configScreen.contains("RealNetworkProbeEngine."))
-
-        val maintenanceScreen = File(uiDir, "screens/QuickMaintenanceScreen.kt").readText()
-        assertTrue("QuickMaintenanceScreen must delegate SSH/repo calls to MaintenanceViewModel", !maintenanceScreen.contains("FleetDataRepository.") && !maintenanceScreen.contains("SshEngine."))
-
-        val nodeDetailSheet = File(uiDir, "components/NodeDetailSheet.kt").readText()
-        assertTrue("NodeDetailSheet must delegate telemetry/SSH execution to NodeDetailViewModel", !nodeDetailSheet.contains("FleetDataRepository.") && !nodeDetailSheet.contains("SshEngine.executeCommand"))
-
-        val actionsScreen = File(uiDir, "screens/ActionsScreen.kt").readText()
-        assertTrue(
-            "ActionsScreen must delegate terminal/SSH/repo calls to ActionsViewModel",
-            !actionsScreen.contains("SshEngine.") && !actionsScreen.contains("SshConnectionManager.") && !actionsScreen.contains("FleetDataRepository.")
-        )
-
-        val metricsScreen = File(uiDir, "screens/MetricsScreen.kt").readText()
-        assertTrue(
-            "MetricsScreen must delegate network probes/repo calls to MetricsViewModel",
-            !metricsScreen.contains("FleetDataRepository.") && !metricsScreen.contains("RealNetworkProbeEngine.")
-        )
-
-        val tailscaleAclSheet = File(uiDir, "components/TailscaleAclSheet.kt").readText()
-        assertTrue(
-            "TailscaleAclSheet must delegate Tailscale ACL API calls to TailscaleAclViewModel",
-            !tailscaleAclSheet.contains("TailscaleAclClient.")
-        )
-
-        val mainScreen = File(uiDir, "MainScreen.kt").readText()
-        assertTrue(
-            "MainScreen must delegate SSH connection manager actions to FleetViewModel",
-            !mainScreen.contains("SshConnectionManager.")
-        )
     }
 
     @Test
-    fun coreCommonModule_hasZeroAndroidImports() {
-        val androidImports = coreCommonMainDir.walkTopDown()
-            .filter { it.isFile && it.extension == "kt" }
-            .filter { file ->
-                file.readLines().any { it.trim().startsWith("import android.") || it.trim().startsWith("import androidx.") }
-            }
-            .map { it.name }
-            .toList()
-        assertEquals(":core:common must remain pure Kotlin with zero android/androidx imports", emptyList<String>(), androidImports)
+    fun coreModules_arePlainKotlinWithoutAppTypes() {
+        val forbidden = Regex("""^import androidx?\.|\b(SafeLog|AppCatalog|FleetNode|SshEngine|Context)\b""")
+        val offenders = listOf("common", "ssh", "vpn").flatMap { module ->
+            File(projectDir, "core/$module/src/main/kotlin").walkTopDown().filter { it.isFile && it.extension == "kt" }
+                .filter { file ->
+                    file.readLines().map { it.trim() }.filterNot { it.startsWith("*") || it.startsWith("//") || it.startsWith("/*") }
+                        .any(forbidden::containsMatchIn)
+                }.map { "$module/${it.name}" }.toList()
+        }
+        assertEquals("The core modules hold pure rules", emptyList<String>(), offenders)
+    }
+
+    @Test
+    fun modelLayer_drawsNothing() {
+        // The terminal keeps its text with colors
+        val allowed = setOf("TerminalEmulator.kt", "PersistentTerminalSession.kt")
+        val offenders = File(appMainDir, "com/opsdeck/app/model").walkTopDown()
+            .filter { it.isFile && it.extension == "kt" && it.name !in allowed }
+            .filter { file -> file.readLines().any { it.startsWith("import androidx.compose.ui.") } }.map { it.name }.toList()
+        assertEquals(emptyList<String>(), offenders)
+    }
+
+    @Test
+    fun androidViewModels_canBeMadeByCompose() {
+        val models = File(appMainDir, "com/opsdeck/app").walkTopDown()
+            .filter { it.isFile && it.extension == "kt" && ": AndroidViewModel(" in it.readText() }.toList()
+        assertTrue(models.size >= 9)
+        val plain = Regex("""class\s+\w+\s*\(\s*application:\s*Application\s*\)\s*:\s*AndroidViewModel""")
+        val offenders = models.filterNot { file -> file.readText().let { "constructor(application: Application)" in it || plain.containsMatchIn(it) } }
+        assertEquals("viewModel() needs a public (application: Application) constructor", emptyList<String>(), offenders.map { it.name })
+    }
+
+    @Test
+    fun androidVersionChecks_areNotOlderThanTheMinimum() {
+        val offenders = allMainKotlinFiles().filter { Regex("""VERSION_CODES\.M\b""").containsMatchIn(it.readText()) }.map { it.name }
+        assertEquals("minSdk is 24", emptyList<String>(), offenders)
+    }
+
+    @Test
+    fun manifest_keepsDataOnThePhoneAndTheNetworkRules() {
+        val manifest = File(projectDir, "app/src/main/AndroidManifest.xml").readText()
+        listOf("android:dataExtractionRules=", "android:networkSecurityConfig=", "PROPERTY_SPECIAL_USE_FGS_SUBTYPE")
+            .forEach { assertTrue(it, it in manifest) }
+        val rules = File(projectDir, "app/src/main/res/xml/data_extraction_rules.xml").readText()
+        listOf("<cloud-backup>", "<device-transfer>", "domain=\"sharedpref\"").forEach { assertTrue(it, it in rules) }
+    }
+
+    @Test
+    fun gitignore_keepsPrivateFilesOutOfThePublicRepository() {
+        val ignored = File(projectDir, ".gitignore").readText()
+        listOf("app/src/private/", "app/libs/libv2ray.aar", "my-config*.json", "opsdeck-config*.json")
+            .forEach { assertTrue(it, it in ignored) }
+    }
+
+    @Test
+    fun changelog_startsWithTheVersionOfTheBuild() {
+        val build = File(projectDir, "app/build.gradle.kts").readText()
+        val name = Regex("""versionName\s*=\s*"([^"]+)"""").find(build)?.groupValues?.get(1).orEmpty()
+        val code = Regex("""versionCode\s*=\s*([\d_]+)""").find(build)?.groupValues?.get(1).orEmpty().replace("_", "")
+        val newest = File(projectDir, "CHANGELOG.md").readLines().first { it.startsWith("## ") }
+        assertTrue("The release notes come from there: $newest", newest.startsWith("## $name (versionCode $code)"))
     }
 
     @Test

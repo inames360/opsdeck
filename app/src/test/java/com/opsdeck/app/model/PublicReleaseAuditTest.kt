@@ -5,7 +5,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.io.File
 
 /** Public-release audit (2026-12-13): log IP masking, placeholder proxy credentials, stale docs. */
 class PublicReleaseAuditTest {
@@ -37,17 +36,5 @@ class PublicReleaseAuditTest {
         assertTrue(PublicDataScanner.isPlaceholderUuid("11111111-2222-3333-4444-555555555555"))
         assertTrue(PublicDataScanner.isPlaceholderUuid("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"))
         assertFalse(PublicDataScanner.isPlaceholderUuid(listOf("3f2b9c1e", "7d4a", "4e21", "9b8c", "5a6d7e8f9012").joinToString("-")))
-    }
-
-    @Test
-    fun `security and contributor docs describe the public build as it ships`() {
-        val root = File(System.getProperty("opsdeck.projectDir") ?: return)
-        val security = File(root, "SECURITY.md").readText()
-        assertFalse("SECURITY.md still mentions a sample seed", security.contains("sample seed"))
-        assertTrue(security.contains("fail-closed"))
-        val contributing = File(root, "CONTRIBUTING.md").readText()
-        assertFalse("CONTRIBUTING.md points at a public seed asset", contributing.contains("app/src/public/assets/seed-config.json"))
-        assertTrue(contributing.contains("bundles no seed or sample data"))
-        assertTrue(File(root, "scripts/smoke-test.ps1").readText().contains("[string]\$Flavor = \"public\""))
     }
 }

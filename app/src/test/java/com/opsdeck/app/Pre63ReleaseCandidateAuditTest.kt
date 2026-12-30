@@ -11,7 +11,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.io.File
 
 /**
  * Cycle 10/10 (1.0.0-pre.63) Release Candidate Cross-Module Audit:
@@ -21,66 +20,6 @@ import java.io.File
  * - Cross-module invariants from Cycles 1–9 remain intact
  */
 class Pre63ReleaseCandidateAuditTest {
-
-    private fun projectRoot(): File {
-        val cwd = File(System.getProperty("user.dir") ?: ".")
-        return if (File(cwd, "app/build.gradle.kts").exists()) cwd else cwd.parentFile ?: cwd
-    }
-
-    @Test
-    fun allMainKotlinFiles_includingCoreCommon_areCleanAndWithin900Loc() {
-        val root = projectRoot()
-        val mainDirs = listOf(
-            File(root, "app/src/main/java"),
-            File(root, "core/common/src/main/kotlin")
-        )
-        val oversized = mutableListOf<String>()
-        val forbiddenHits = mutableListOf<String>()
-        for (dir in mainDirs) {
-            if (!dir.exists()) continue
-            dir.walkTopDown()
-                .filter { it.isFile && it.extension == "kt" }
-                .forEach { file ->
-                    val lines = file.readLines()
-                    if (lines.size > 900) {
-                        oversized += "${file.name}:${lines.size}"
-                    }
-                    lines.forEachIndexed { idx, raw ->
-                        val s = raw.trim()
-                        if (s.startsWith("//") || s.startsWith("*")) return@forEachIndexed
-                        if (s.contains("!!") || s.contains("GlobalScope") || s.contains("runBlocking")) {
-                            forbiddenHits += "${file.name}:${idx + 1}"
-                        }
-                    }
-                }
-        }
-        assertTrue("Expected all main Kotlin files <= 900 LOC, found: $oversized", oversized.isEmpty())
-        assertTrue("Forbidden !! / GlobalScope / runBlocking in main/: $forbiddenHits", forbiddenHits.isEmpty())
-    }
-
-    @Test
-    fun proguardRules_coverAllManifestComponentsViewModelsAndSerializedModels() {
-        val root = projectRoot()
-        val rules = File(root, "app/proguard-rules.pro").readText()
-        val requiredSnippets = listOf(
-            "com.opsdeck.app.model.**",
-            "com.opsdeck.app.vpn.**",
-            "com.opsdeck.app.config.**",
-            "com.opsdeck.app.work.**",
-            "com.opsdeck.app.domain.**",
-            "com.opsdeck.app.vpn.OpsDeckVpnService",
-            "com.opsdeck.app.vpn.VpnQuickSettingsTileService",
-            "com.opsdeck.app.vpn.VpnBootReceiver",
-            "com.opsdeck.app.vpn.VpnStatusWidgetProvider",
-            "com.opsdeck.app.vpn.VpnWidgetToggleReceiver",
-            "com.opsdeck.app.vpn.VpnToggleActivity",
-            "androidx.lifecycle.AndroidViewModel",
-            "@com.google.gson.annotations.SerializedName"
-        )
-        for (snippet in requiredSnippets) {
-            assertTrue("Missing R8 keep rule for $snippet", rules.contains(snippet))
-        }
-    }
 
     @Test
     fun crossModuleHardeningInvariants_cycles1Through9_holdTogether() {

@@ -157,7 +157,7 @@ object SafeLog {
     }
 
     fun formatAllForExport(
-        appVersion: String = AppVersion.CURRENT_VERSION,
+        appVersion: String = AppVersion.BUILD_VERSION,
         filter: ((AppLogEntry) -> Boolean)? = null
     ): String {
         val snapshot = synchronized(lock) {

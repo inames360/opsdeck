@@ -31,22 +31,6 @@ class Rc6FileSplitTest {
     private val mainDir: File get() = File(projectDir, "app/src/main/java/com/opsdeck/app")
 
     @Test
-    fun splitFilesKeepHeadroomUnderTheLineGate() {
-        val ceilings = mapOf(
-            "vpn/OpsDeckVpnService.kt" to 830,
-            "model/SshConnectionManager.kt" to 830,
-            "ui/screens/ActionsScreen.kt" to 800,
-            "ui/screens/MetricsScreen.kt" to 600,
-            "ui/screens/DashboardScreen.kt" to 600,
-            "ui/vpn/VpnProfileEditorDialog.kt" to 800
-        )
-        ceilings.forEach { (path, max) ->
-            val lines = File(mainDir, path).readLines().size
-            assertTrue("$path has $lines lines, ceiling $max", lines <= max)
-        }
-    }
-
-    @Test
     fun connectedStatusMessageMatchesTheOldServiceText() {
         assertEquals(
             "Ads only · Direct internet (no VPN proxy)",

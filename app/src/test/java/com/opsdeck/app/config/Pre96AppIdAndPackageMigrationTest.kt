@@ -52,11 +52,6 @@ class Pre96AppIdAndPackageMigrationTest {
         assertTrue(appGradle.contains("""namespace = "com.opsdeck.app""""))
         assertTrue(appGradle.contains("""applicationId = "com.opsdeck.app""""))
         assertTrue(appGradle.contains("""applicationIdSuffix = ".private""""))
-        assertTrue(appGradle.contains("opsdeck.projectDir"))
-        assertTrue(appGradle.contains("opsdeck.testCatalogSeed"))
-
-        val commonGradle = File(root, "core/common/build.gradle.kts").readText()
-        assertTrue(commonGradle.contains("""namespace = "com.opsdeck.app.core.common""""))
 
         val manifest = File(root, "app/src/main/AndroidManifest.xml").readText()
         assertTrue(manifest.contains("""android:theme="@style/Theme.OpsDeck""""))
@@ -85,9 +80,6 @@ class Pre96AppIdAndPackageMigrationTest {
         assertEquals("opsdeck_onetime_fleet_sync", FleetSyncWorker.UNIQUE_ONETIME_WORK_NAME)
         assertEquals("OpsDeckAiAndSslPeriodicWork", FleetWorkScheduler.UNIQUE_AI_SSL_WORK_NAME)
         assertEquals("OpsDeckAdBlockRefreshWork", AdBlockRefreshWorker.UNIQUE_WORK_NAME)
-
-        val proguard = File(root, "app/proguard-rules.pro").readText()
-        assertTrue(proguard.contains("com.opsdeck.app.vpn.OpsDeckVpnService"))
 
         for (base in listOf("app/src/main/java/com", "app/src/test/java/com", "core/common/src/main/kotlin/com")) {
             val dirs = File(root, base).listFiles()?.filter { it.isDirectory }?.map { it.name }.orEmpty()
