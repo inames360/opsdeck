@@ -55,6 +55,15 @@ class SshQuickConnectParserTest {
     }
 
     @Test
+    fun optionsOfTheRemoteCommandAreNotForSsh() {
+        val target = SshQuickConnectTarget("root", "203.0.113.4", 22)
+        assertEquals(target, SshQuickConnectParser.parse("ssh root@203.0.113.4 ls -la"))
+        assertEquals(target, SshQuickConnectParser.parse("ssh root@203.0.113.4 mkdir -p /srv/data"))
+        assertEquals(target.copy(port = 2222), SshQuickConnectParser.parse("ssh root@203.0.113.4 -p 2222 docker ps -l"))
+        assertEquals(target.copy(user = "ops"), SshQuickConnectParser.parse("ssh 203.0.113.4 -l ops uptime"))
+    }
+
+    @Test
     fun rejectsInvalidPortsAndMalformedInputs() {
         assertNull(SshQuickConnectParser.parse(""))
         assertNull(SshQuickConnectParser.parse("ssh"))

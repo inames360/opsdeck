@@ -134,6 +134,11 @@ fun SftpExplorerSheet(
         )
     }
 
+    fun retryDirectory() {
+        sftpViewModel.clearNetworkWait(node)
+        loadDirectory(currentPath)
+    }
+
     fun openFileForEdit(item: SftpFileItem) {
         sftpViewModel.openFileForEdit(
             node = node,
@@ -263,7 +268,7 @@ fun SftpExplorerSheet(
                     }
                 }
                 // The listing sits behind the editor, so refreshing only makes sense while browsing
-                IconButton(onClick = { loadDirectory(currentPath) }, enabled = !isLoading && activeFileToEdit == null) {
+                IconButton(onClick = { retryDirectory() }, enabled = !isLoading && activeFileToEdit == null) {
                     Icon(imageVector = Icons.Default.Refresh, contentDescription = "Refresh folder")
                 }
             }
@@ -353,7 +358,7 @@ fun SftpExplorerSheet(
 
             ErrorBoundaryBanner(
                 controller = errorBoundary,
-                onRetry = { loadDirectory(currentPath) }
+                onRetry = { retryDirectory() }
             )
 
             val editing = activeFileToEdit

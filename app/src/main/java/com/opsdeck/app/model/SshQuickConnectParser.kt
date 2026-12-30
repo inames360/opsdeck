@@ -101,12 +101,12 @@ object SshQuickConnectParser {
                     // Ignore boolean flags like -v, -t, -A, -4, -6, -N
                     index += 1
                 }
-                else -> {
-                    if (targetToken == null) {
-                        targetToken = token
-                    }
+                targetToken == null -> {
+                    targetToken = token
                     index += 1
                 }
+                // The next word after the host starts the remote command; its options are not for ssh
+                else -> index = tokens.size
             }
         }
 

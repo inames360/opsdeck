@@ -214,7 +214,7 @@ internal fun TerminalStartupCommandDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = "Runs each time you connect to this host. Leave it empty to run nothing.",
+                    text = "Runs each time you tap Connect for this host. It does not run again when a lost connection comes back by itself. Leave it empty to run nothing.",
                     style = MaterialTheme.typography.bodySmall,
                     color = AppColors.textSecondary
                 )

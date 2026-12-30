@@ -240,6 +240,11 @@ class NonSecretSettingsStore(
         get() = readInt("terminal_font_size_sp", 12).coerceIn(9, 18)
         set(value) = store.putInt("terminal_font_size_sp", value.coerceIn(9, 18))
 
+    /** Label of the terminal screen size chosen last, one of [TERMINAL_GRID_SIZES]. New tabs start with it. */
+    var terminalGridSize: String
+        get() = readString("terminal_grid_size", TERMINAL_GRID_SIZES.first().first)
+        set(value) = store.putString("terminal_grid_size", value)
+
     var savedAppVersion: String
         get() = readString("app_version_current", AppVersion.BUILD_VERSION)
         set(value) = store.putString("app_version_current", value)

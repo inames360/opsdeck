@@ -58,6 +58,45 @@ class TerminalEmulatorTest {
         assertEquals("second row", lines[1].trimEnd())
     }
 
+    @Test
+    fun `a smaller screen keeps the newest lines and the line being typed`() {
+        val term = TerminalEmulator(80, 36)
+        term.append((1..35).joinToString("") { "line $it\r\n" } + "\u001B7$ ")
+        term.resize(80, 24)
+        assertEquals((13..35).map { "line $it" } + "$", term.lines())
+        assertEquals(23, term.cursorRow)
+        term.append("ls\u001B8>")
+        assertEquals("the saved cursor moves with its line", "> ls", term.lines()[23])
+    }
+
+    @Test
+    fun `empty lines below the cursor go before the lines above it`() {
+        val term = TerminalEmulator(80, 36)
+        term.append((1..5).joinToString("") { "line $it\r\n" } + "$ ")
+        term.resize(80, 24)
+        assertEquals((1..5).map { "line $it" } + "$", term.lines().take(6))
+        assertEquals(5, term.cursorRow)
+        term.resize(80, 3)
+        assertEquals(listOf("line 4", "line 5", "$"), term.lines())
+    }
+
+    @Test
+    fun `a full-screen program is known by the alternate screen`() {
+        val term = TerminalEmulator(20, 4)
+        assertEquals(false, term.isAlternateScreen)
+        term.append("\u001B[1049h\u001B[?25l")
+        assertEquals(false, term.isAlternateScreen)
+        term.append("\u001B[?1049h")
+        assertEquals(true, term.isAlternateScreen)
+        term.clear()
+        assertEquals("clearing the picture does not end the program", true, term.isAlternateScreen)
+        term.append("\u001B[?1049l")
+        assertEquals(false, term.isAlternateScreen)
+        term.append("\u001B[?47h")
+        term.resetInputModes()
+        assertEquals(false, term.isAlternateScreen)
+    }
+
     private fun TerminalEmulator.lines() = render().text.lines().map { it.trimEnd() }
 
     @Test
