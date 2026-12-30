@@ -89,11 +89,16 @@ internal fun VpnTunnelOverlayDialogs(
                         currentEditing.routingModeOverride != saved.routingModeOverride ||
                         currentEditing.adBlockOverride != saved.adBlockOverride
                     )
-                val shouldAutoReconnect = activeRunning && isEditingActive && endpointChanged
+                val problem = VpnServerSwitchEngine.unsupportedReason(saved)
+                // A server that cannot connect is refused, and the running connection stays as it is
+                val shouldAutoReconnect = activeRunning && isEditingActive && endpointChanged && VpnServerSwitchEngine.isSyncedProfile(saved)
+                // "Different routes" may use this server next to the main one; the country decides which route does
+                val changesRoute = currentEditing != null && vpnViewModel.isRunningServerIn(setOf(saved.id)) &&
+                    (endpointChanged || VpnServerSwitchEngine.inferCountryCode(currentEditing) != VpnServerSwitchEngine.inferCountryCode(saved))
                 vpnViewModel.saveProfile(
                     saved = saved,
                     isNew = currentEditing == null,
-                    markDirtyIfConnected = isEditingActive && !shouldAutoReconnect
+                    markDirtyIfConnected = (isEditingActive || changesRoute) && !shouldAutoReconnect
                 )
                 if (shouldAutoReconnect) {
                     onReconnect(saved.id)
@@ -105,8 +110,9 @@ internal fun VpnTunnelOverlayDialogs(
                     }
                     messenger.notify(context, msg, FeedbackLevel.SUCCESS)
                 } else {
-                    val text = if (currentEditing == null) R.string.vpn_added else R.string.vpn_updated
-                    messenger.notify(context, resources.getString(text, saved.name), FeedbackLevel.SUCCESS)
+                    val text = resources.getString(if (currentEditing == null) R.string.vpn_added else R.string.vpn_updated, saved.name)
+                    if (problem == null) messenger.notify(context, text, FeedbackLevel.SUCCESS)
+                    else messenger.notify(context, resources.getString(R.string.vpn_saved_unusable, text, problem), FeedbackLevel.WARNING)
                 }
                 onDismissEditor()
             }

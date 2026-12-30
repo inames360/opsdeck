@@ -735,7 +735,7 @@ class OpsDeckVpnService : VpnService() {
         /** Set by a failed post-connect probe or failed manual Ping: the loop runs the evaluate/switch path now. */
         private val forceCheckRequested = AtomicBoolean(false)
         /** Source of [VpnRuntimeSnapshot.sessionId]; incremented per successful tunnel start. */
-        private val sessionCounter = AtomicLong(0L)
+        internal val sessionCounter = AtomicLong(0L)
         private val activeProbeCount = java.util.concurrent.atomic.AtomicInteger(0)
         /** True from a start request until its first published state, so a quick Disconnect is never dropped. */
         private val pendingStart = AtomicBoolean(false)

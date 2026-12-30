@@ -47,7 +47,7 @@ object VpnSubscriptionImporter {
                 name = displayName,
                 vlessUri = uri
             )
-            result.add(draft.copy(countryCode = VpnServerSwitchEngine.inferCountryCode(draft)))
+            result.add(draft.copy(countryCode = VpnServerSwitchEngine.countryCodeToSave(draft)))
         }
         return result
     }

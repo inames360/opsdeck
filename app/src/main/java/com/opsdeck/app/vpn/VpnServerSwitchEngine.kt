@@ -63,6 +63,9 @@ object VpnServerSwitchEngine {
     /** Country code of a server whose country is not known. */
     const val COUNTRY_UNKNOWN = "OTHER"
 
+    /** The country to save with a new server; blank when it is not known, because [COUNTRY_UNKNOWN] is no country. */
+    fun countryCodeToSave(profile: VpnProfile): String = inferCountryCode(profile).takeUnless { it == COUNTRY_UNKNOWN }.orEmpty()
+
     private const val REGIONAL_INDICATOR_A = 0x1F1E6
 
     /** Decodes the first flag emoji (two regional-indicator symbols) in [text] into its ISO 3166 code. */

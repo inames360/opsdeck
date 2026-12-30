@@ -82,7 +82,9 @@ class AdBlockListSafetyTest {
         assertEquals(AdBlockListSafety.KEPT_DOMAINS, off.effectiveAllowedDomains)
         assertEquals(AdBlockDomainVerdict.BLOCKED_CUSTOM, AdBlockDomainInspector.inspect(ctx, "s.jpush.cn", off).verdict)
 
-        val on = off.copy(keepPushServices = true, customAllowedDomains = listOf("branch.io"))
+        assertEquals("a site the user blocks stays blocked", AdBlockDomainVerdict.BLOCKED_CUSTOM, AdBlockDomainInspector.inspect(ctx, "s.jpush.cn", off.copy(keepPushServices = true)).verdict)
+
+        val on = off.copy(keepPushServices = true, customAllowedDomains = listOf("branch.io"), customBlockedDomains = emptyList())
         assertTrue(on.effectiveAllowedDomains.containsAll(listOf("branch.io", "jpush.cn", "getui.cn")))
         assertEquals(listOf("branch.io"), on.customAllowedDomains)
         assertEquals(AdBlockDomainVerdict.ALLOWED_BY_USER, AdBlockDomainInspector.inspect(ctx, "s.jpush.cn", on).verdict)

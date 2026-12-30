@@ -7,6 +7,9 @@ import com.opsdeck.app.model.SshCommandCatalog
 import com.opsdeck.app.model.SshCommandRunner
 import com.opsdeck.app.model.SshEngineCommandRunner
 
+/** The node answered, but no VPN server runs on it. */
+class NoVpnServerOnNodeException(message: String) : IllegalStateException(message)
+
 /**
  * Shared SSH extractor that reads live VLESS-REALITY / VLESS-XHTTP configs from both Docker-hosted Xray
  * (`/opt/vpn-stack`, `docker exec xray-proxy`) and systemd host Xray (`/etc/xray`, `/usr/local/etc/xray`).
@@ -29,9 +32,7 @@ object VlessSshFetcher {
                 ?: Result.success(vlessLine)
             output.startsWith("ERROR:") -> Result.failure(IllegalStateException(output))
             !res.isSuccess -> Result.failure(IllegalStateException(output.ifBlank { "SSH fetch failed on ${node.hostname}" }))
-            else -> Result.failure(
-                IllegalStateException("No active Xray config found on ${node.hostname}")
-            )
+            else -> Result.failure(NoVpnServerOnNodeException("No active Xray config found on ${node.hostname}"))
         }
     }
 

@@ -49,14 +49,14 @@ import com.opsdeck.app.vpn.VpnTunnelMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** Hotspot sharing, battery, live notification and start on boot. */
+/** Hotspot sharing, battery, live notification and start on boot. The ports are 0 while the running tunnel shares nothing. */
 @Composable
 internal fun VpnEverydaySettingsCard(
     settings: VpnSettings,
     onPersistSettings: (VpnSettings, Boolean) -> Unit,
     modifier: Modifier = Modifier,
-    lanHttpPort: Int = 10809,
-    lanSocksPort: Int = 10808,
+    lanHttpPort: Int = 0,
+    lanSocksPort: Int = 0,
     onCopyProxyAddress: (String) -> Unit = {}
 ) {
     var lanAddresses by remember { mutableStateOf<List<LanShareAddress>>(emptyList()) }
@@ -81,7 +81,8 @@ internal fun VpnEverydaySettingsCard(
     AppCard(modifier = modifier) {
         SwitchRow(
             title = stringResource(R.string.vpn_lan_title),
-            subtitle = stringResource(R.string.vpn_lan_subtitle),
+            // The running tunnel keeps its ports until it starts again
+            subtitle = stringResource(if (!settings.allowLanProxy && lanHttpPort > 0) R.string.vpn_lan_still_open else R.string.vpn_lan_subtitle),
             checked = settings.allowLanProxy,
             onCheckedChange = { if (it) confirmLanShare = true else onPersistSettings(settings.copy(allowLanProxy = false), true) },
             icon = Icons.Default.Wifi
@@ -104,7 +105,13 @@ internal fun VpnEverydaySettingsCard(
                             Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.vpn_lan_refresh), tint = AppColors.primary, modifier = Modifier.size(18.dp))
                         }
                     }
-                    if (lanAddresses.isEmpty()) {
+                    if (lanHttpPort <= 0) {
+                        Text(
+                            text = stringResource(R.string.vpn_lan_waits),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = AppColors.warning
+                        )
+                    } else if (lanAddresses.isEmpty()) {
                         Text(
                             text = stringResource(R.string.vpn_lan_none),
                             style = MaterialTheme.typography.bodySmall,

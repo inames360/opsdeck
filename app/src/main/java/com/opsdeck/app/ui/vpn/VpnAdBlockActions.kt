@@ -32,7 +32,8 @@ internal class VpnAdBlockActions(
     private val isTunnelActive: Boolean,
     private val onApplyNow: () -> Unit
 ) {
-    fun change(updated: VpnSettings) = vpnViewModel.persistSettings(updated)
+    /** [needsReconnect]: false for a setting that the running tunnel does not use. */
+    fun change(updated: VpnSettings, needsReconnect: Boolean = true) = vpnViewModel.persistSettings(updated, markDirtyIfConnected = needsReconnect)
 
     fun toggleList(listId: String, on: Boolean) =
         change(settings.copy(enabledAdBlockListIds = if (on) (settings.enabledAdBlockListIds + listId).distinct() else settings.enabledAdBlockListIds - listId))

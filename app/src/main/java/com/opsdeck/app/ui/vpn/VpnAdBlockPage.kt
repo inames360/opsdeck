@@ -27,6 +27,7 @@ import com.opsdeck.app.ui.components.SwitchRow
 import com.opsdeck.app.ui.theme.AppColors
 import com.opsdeck.app.vpn.AdBlockListManager
 import com.opsdeck.app.vpn.PerAppProxyMode
+import com.opsdeck.app.vpn.VpnProfile
 import com.opsdeck.app.vpn.VpnSettings
 
 /** The main switch is in the title bar, or on top when the page is a tab of its own. Filter lists and the check of a broken site have their own pages. */
@@ -34,6 +35,8 @@ internal fun LazyListScope.vpnAdBlockPageItems(
     settings: VpnSettings,
     showsMainSwitch: Boolean,
     isBlocking: Boolean,
+    /** The server in use, if its own ad setting wins over the switch. */
+    adServer: VpnProfile?,
     geositeRuleCount: Int,
     isAdsOnlyRunning: Boolean,
     /** Null while the tunnel runs or Block ads is off. */
@@ -49,7 +52,19 @@ internal fun LazyListScope.vpnAdBlockPageItems(
             }
         }
     }
-    item(key = "ads_today") { VpnBlockedSitesCard(settings, isBlocking, start, onAllow = actions::allow) }
+    item(key = "ads_today") { VpnBlockedSitesCard(settings, isBlocking, adServer, start, onAllow = actions::allow) }
+    // Without a way to start, the card above says it when this server blocks nothing
+    if (adServer != null && (isBlocking || start != null || settings.effectiveAdBlock(adServer))) {
+        item(key = "ads_by_server") {
+            AppCard {
+                Text(
+                    text = stringResource(if (settings.effectiveAdBlock(adServer)) R.string.adb_server_on else R.string.adb_server_off, adServer.name),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = AppColors.warning
+                )
+            }
+        }
+    }
     if (settings.usesAdBlockLists()) {
         item(key = "ads_broken_site") {
             AppCard(contentPadding = PaddingValues(0.dp)) {
@@ -122,7 +137,7 @@ internal fun LazyListScope.vpnAdBlockPageItems(
                 }
             }
             AdSwitch(R.string.adb_only_all_title, R.string.adb_only_all_hint, settings.effectiveAdBlockOnlyAllApps) {
-                actions.change(settings.copy(adBlockOnlyAllApps = it))
+                actions.change(settings.copy(adBlockOnlyAllApps = it), needsReconnect = isAdsOnlyRunning)
             }
         }
     }

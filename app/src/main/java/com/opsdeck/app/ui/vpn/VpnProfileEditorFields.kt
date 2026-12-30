@@ -4,6 +4,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.opsdeck.app.ui.components.FeedbackLevel
 import com.opsdeck.app.vpn.ParsedVlessConfig
 import com.opsdeck.app.vpn.XrayConfigBuilder
 
@@ -62,6 +63,19 @@ internal class VpnProfileEditorFields(initialParsed: ParsedVlessConfig?) {
     private var verifyCertName = initialParsed?.verifyCertName.orEmpty()
     private var xhttpExtraJson = initialParsed?.xhttpExtraJson.orEmpty()
     private var echConfigList = initialParsed?.echConfigList.orEmpty()
+    private var plugin = initialParsed?.plugin.orEmpty()
+    /** The editor hides the transport of Shadowsocks, so only a link that came with one keeps it. */
+    private var isShadowsocksLink = initialParsed?.protocol == "shadowsocks"
+
+    private fun typedValues(): List<Any> = listOf(
+        protocol, address, portText, uuid, encryption, flow, network, headerType, httpHost, path, finalMaskJson,
+        security, sni, fingerprint, publicKey, shortId, spiderX, mldsa65Verify, alpn, xhttpMode, grpcMode, authority, allowInsecure,
+        pinnedCertSha256, verifyCertName, xhttpExtraJson, echConfigList, plugin
+    )
+    private val openedWith = typedValues()
+
+    /** True when a field differs from the link that was opened, also while the fields make no full link yet. */
+    val hasChanges: Boolean get() = typedValues() != openedWith
 
     /** Copies a parsed share link into the fields; the profile name is the caller's. */
     fun applyParsed(p: ParsedVlessConfig) {
@@ -96,6 +110,8 @@ internal class VpnProfileEditorFields(initialParsed: ParsedVlessConfig?) {
         verifyCertName = p.verifyCertName
         xhttpExtraJson = p.xhttpExtraJson
         echConfigList = p.echConfigList
+        plugin = p.plugin
+        isShadowsocksLink = p.protocol == "shadowsocks"
     }
 
     /** Share link built from the fields, or "" while address or UUID is empty. [name] becomes the remark. */
@@ -106,12 +122,13 @@ internal class VpnProfileEditorFields(initialParsed: ParsedVlessConfig?) {
         val portNum = portText.trim().toIntOrNull()?.coerceIn(1, 65535) ?: 443
         val isGrpc = network == "grpc"
         val isXhttp = network == "xhttp" || network == "splithttp"
+        val hasTransport = protocol != "shadowsocks" || isShadowsocksLink
         val cfg = ParsedVlessConfig(
             uuid = id,
             address = addr,
             port = portNum,
-            network = if (network == "tcp") "raw" else network,
-            security = security.ifBlank { "none" },
+            network = if (network == "tcp" || !hasTransport) "raw" else network,
+            security = if (hasTransport) security.ifBlank { "none" } else "none",
             sni = sni.trim(),
             fingerprint = fingerprint.ifBlank { "chrome" },
             publicKey = publicKey.trim(),
@@ -136,8 +153,25 @@ internal class VpnProfileEditorFields(initialParsed: ParsedVlessConfig?) {
             pinnedCertSha256 = pinnedCertSha256,
             verifyCertName = verifyCertName,
             xhttpExtraJson = if (isXhttp) xhttpExtraJson else "",
-            echConfigList = echConfigList
+            echConfigList = echConfigList,
+            plugin = plugin
         )
         return XrayConfigBuilder.buildProxyUri(cfg)
+    }
+}
+
+/** The line below the fields: what is still missing, or why the app cannot connect to this server. Saving stays possible. */
+internal fun editorStatus(parsed: ParsedVlessConfig?, isLinkBlank: Boolean, hasNode: Boolean, hasName: Boolean): Pair<String, FeedbackLevel> {
+    val problem = parsed?.let { XrayConfigBuilder.validateProfileConfig(it) }
+    return when {
+        problem != null -> "Cannot connect yet: $problem" to FeedbackLevel.ERROR
+        parsed == null && !isLinkBlank -> "Invalid proxy configuration" to FeedbackLevel.ERROR
+        parsed == null && !hasNode -> "Fill Address & User ID (or paste a Raw URI / link a fleet hostname)." to FeedbackLevel.INFO
+        !hasName -> "Give it a name to save it." to FeedbackLevel.WARNING
+        parsed == null -> "URI can be left blank and fetched via Sync SSH." to FeedbackLevel.INFO
+        else -> {
+            val kind = if (parsed.protocol == "shadowsocks") parsed.method.uppercase() else "${parsed.security.uppercase()} / ${parsed.network.uppercase()}"
+            "Valid ${parsed.protocol.uppercase()}: ${parsed.address}:${parsed.port} ($kind)" to FeedbackLevel.SUCCESS
+        }
     }
 }

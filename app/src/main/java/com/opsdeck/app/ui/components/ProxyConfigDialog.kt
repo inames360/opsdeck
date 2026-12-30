@@ -112,7 +112,7 @@ fun ProxyConfigDialog(
                     vlessUri = link.trim(),
                     nodeHostname = node.hostname
                 )
-                draft.copy(countryCode = com.opsdeck.app.vpn.VpnServerSwitchEngine.inferCountryCode(draft))
+                draft.copy(countryCode = com.opsdeck.app.vpn.VpnServerSwitchEngine.countryCodeToSave(draft))
             }
             targetId = profile.id
             val updatedProfiles = if (existing != null) {

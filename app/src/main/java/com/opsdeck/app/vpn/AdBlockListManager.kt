@@ -838,7 +838,10 @@ object AdBlockListManager {
     internal fun isValidRemoteListUrl(rawUrl: String): Boolean {
         val clean = rawUrl.trim()
         if (clean.isEmpty() || clean.any { it <= ' ' }) return false
-        return clean.startsWith("https://", ignoreCase = true) || clean.startsWith("http://", ignoreCase = true)
+        if (!clean.startsWith("https://", ignoreCase = true) && !clean.startsWith("http://", ignoreCase = true)) return false
+        val host = clean.substringAfter("://").takeWhile { it !in "/?#" }.substringAfterLast('@')
+        // An IPv6 address, or a name with a dot in it
+        return host.startsWith("[") || host.substringBefore(':').split('.').let { parts -> parts.size > 1 && parts.none { it.isEmpty() } }
     }
 
     /** Test-only hook replacing the HTTP download of a filter list. */
@@ -867,7 +870,7 @@ object AdBlockListManager {
         currentCoroutineContext().ensureActive()
         downloadOverride?.let { return it(urlString.trim()) }
         val cleanUrl = urlString.trim()
-        require(isValidRemoteListUrl(cleanUrl)) { "Filter list URL must start with http:// or https://" }
+        require(isValidRemoteListUrl(cleanUrl)) { "This is not a complete web address" }
         val resp = HttpTransport.executeSuspend(
             method = "GET",
             // Android blocks unencrypted downloads of this app, and most servers offer the same list encrypted
