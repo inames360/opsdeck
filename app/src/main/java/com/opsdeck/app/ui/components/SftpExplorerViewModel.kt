@@ -189,6 +189,9 @@ class SftpExplorerViewModel(
         isListOld = true
     }
 
+    /** For a tap on Retry or Refresh: do not make the user wait after earlier network failures. Refused logins keep their wait. */
+    fun clearNetworkWait(node: FleetNode) = container.nodeTelemetryGateway.clearNetworkBackoff(node)
+
     fun navigateTo(
         node: FleetNode,
         rawPath: String,

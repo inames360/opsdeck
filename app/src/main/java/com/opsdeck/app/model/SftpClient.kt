@@ -385,7 +385,7 @@ object SftpClient {
     private const val STAGED_COPY_TIMEOUT_MS = 8_000L
     private const val COPY_DONE = "od_copy_done"
     private const val COPY_FAILED = "od_copy_failed"
-    private const val DISK_FULL = "Not enough free space on the server. The file was not changed."
+    private const val DISK_FULL = "Not enough free space on the server. Nothing was saved."
 
     /**
      * `cat` writes into the existing file; `cp` with sudo is for files that only root may change. The source is opened

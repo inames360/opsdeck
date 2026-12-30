@@ -86,4 +86,9 @@ internal class SshPoolSlot {
             state = SshConnectionManager.State.IDLE
         }
     }
+
+    /** No session, because the server refused the login. [key] is the name of this slot, `user@host:port`. */
+    fun isRefusedLoginOf(key: String, hostname: String): Boolean =
+        session == null && lastFailureKind == SshConnectionManager.FailureKind.AUTH &&
+            key.substringAfter('@').substringBeforeLast(':').equals(hostname.trim(), ignoreCase = true)
 }

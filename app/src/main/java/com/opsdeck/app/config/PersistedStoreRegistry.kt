@@ -58,6 +58,7 @@ object PersistedStoreRegistry {
         x(SECURE, "last_work_sync_ts", RUNTIME), x(SECURE, "last_work_sync_summary", RUNTIME),
         s("theme_mode", ConfigSection.UI), s("live_refresh_seconds", ConfigSection.UI), s("terminal_font_size_sp", ConfigSection.UI),
         s("show_server_tools", ConfigSection.UI), s("keep_server_checks", ConfigSection.UI), s("lock_scope", ConfigSection.SECURITY),
+        x(SECURE, "terminal_grid_size", "screen size of the terminal, chosen for this phone or tablet"),
         x(SECURE, "vpn_setup_done", "whether the first steps of the VPN page are over on this phone"),
         x(SECURE, "app_version_current", "written by the running app version"),
         // catalog (formerly hardcoded)

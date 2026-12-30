@@ -48,7 +48,7 @@ class TerminalEmulator(columns: Int = 80, rows: Int = 24) {
 
     /**
      * Dynamically resizes the VT100 terminal grid (e.g., 80x24 phone, 100x30 foldable, 120x36 tablet)
-     * while preserving visible lines and clamping the cursor position.
+     * while preserving visible lines. When the lines no longer fit, those below the cursor go first, then the oldest at the top.
      */
     @Synchronized
     fun resize(newColumns: Int, newRows: Int) {
@@ -60,12 +60,13 @@ class TerminalEmulator(columns: Int = 80, rows: Int = 24) {
         val newFg = Array(targetRows) { IntArray(targetCols) { DEFAULT_FG } }
         val newBg = Array(targetRows) { IntArray(targetCols) }
 
-        val copyRows = minOf(rows, targetRows)
+        val droppedTop = maxOf(0, cursorY - (targetRows - 1))
+        val copyRows = minOf(rows - droppedTop, targetRows)
         val copyCols = minOf(columns, targetCols)
         for (r in 0 until copyRows) {
-            System.arraycopy(grid[r], 0, newGrid[r], 0, copyCols)
-            System.arraycopy(fgGrid[r], 0, newFg[r], 0, copyCols)
-            System.arraycopy(bgGrid[r], 0, newBg[r], 0, copyCols)
+            System.arraycopy(grid[r + droppedTop], 0, newGrid[r], 0, copyCols)
+            System.arraycopy(fgGrid[r + droppedTop], 0, newFg[r], 0, copyCols)
+            System.arraycopy(bgGrid[r + droppedTop], 0, newBg[r], 0, copyCols)
         }
 
         columns = targetCols
@@ -76,7 +77,8 @@ class TerminalEmulator(columns: Int = 80, rows: Int = 24) {
         rowDirty = BooleanArray(targetRows) { true }
         cachedRowStrings = arrayOfNulls(targetRows)
         cursorX = cursorX.coerceIn(0, targetCols - 1)
-        cursorY = cursorY.coerceIn(0, targetRows - 1)
+        cursorY = (cursorY - droppedTop).coerceIn(0, targetRows - 1)
+        savedCursor[1] = maxOf(0, savedCursor[1] - droppedTop)
         wrapPending = false
         resetMargins()
     }
@@ -104,10 +106,16 @@ class TerminalEmulator(columns: Int = 80, rows: Int = 24) {
     var applicationCursorKeys = false
         private set
 
+    /** The alternate screen (`ESC [ ? 1049 h`): vim, less, htop and tmux turn this on while they fill the whole screen. */
+    @Volatile
+    var isAlternateScreen = false
+        private set
+
     /** A new shell always starts with normal cursor keys and scrolls the whole screen. */
     @Synchronized
     fun resetInputModes() {
         applicationCursorKeys = false
+        isAlternateScreen = false
         wrapPending = false
         resetMargins()
     }
@@ -198,6 +206,9 @@ class TerminalEmulator(columns: Int = 80, rows: Int = 24) {
                             }
                             if (isDecPrivate && (c == 'h' || c == 'l') && 1 in params) {
                                 applicationCursorKeys = c == 'h'
+                            }
+                            if (isDecPrivate && (c == 'h' || c == 'l') && params.any { it == 1049 || it == 1047 || it == 47 }) {
+                                isAlternateScreen = c == 'h'
                             }
                             handleCSI(c, params)
                             state = State.NORMAL
@@ -302,7 +313,10 @@ class TerminalEmulator(columns: Int = 80, rows: Int = 24) {
             'M' -> reverseLineFeed()
             '7' -> saveCursor()
             '8' -> restoreCursor()
-            'c' -> clear()
+            'c' -> {
+                isAlternateScreen = false
+                clear()
+            }
         }
     }
 

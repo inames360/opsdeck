@@ -16,6 +16,15 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicInteger
 
+/** The screen sizes of the terminal menu: label to columns and rows. The first one is the default. */
+internal val TERMINAL_GRID_SIZES = listOf("80×24" to (80 to 24), "100×30" to (100 to 30), "120×36" to (120 to 36))
+
+/** Same user, host and port. Two users on one host are two targets. */
+internal fun FleetNode.isSameSshTarget(other: FleetNode): Boolean =
+    hostname.equals(other.hostname, ignoreCase = true) &&
+        sshUser.equals(other.sshUser, ignoreCase = true) &&
+        sshPort == other.sshPort
+
 /**
  * Interactive PTY terminal session controller extracted from [SshEngine].
  *
@@ -52,6 +61,8 @@ class PersistentTerminalSession(
     /** Active target node (including ad-hoc SSH servers not in the saved fleet list). */
     var activeTargetNode by mutableStateOf<FleetNode?>(null)
         internal set
+    /** True while this tab has a connection, or is getting one or getting it back. */
+    val isLive: Boolean get() = isConnected || isConnecting || isReconnecting
     var selectedGridPreset by mutableStateOf("80×24")
     val commandHistory = mutableStateListOf<String>()
     val recentAdHocNodes = mutableStateListOf<FleetNode>()
@@ -62,6 +73,9 @@ class PersistentTerminalSession(
     @Volatile
     private var lastFramePublishNs: Long = 0L
     private var trailingFrameJob: Job? = null
+    /** Sent once when the connection asked for by [connect] is up. Kept here, so it also runs when the terminal page was left. */
+    @Volatile
+    private var waitingStartupCommand: String? = null
 
     /** Marks the tab disconnected on the main thread (Compose state must not be written from IO threads). */
     internal fun markDisconnectedOnUi() {
@@ -128,14 +142,13 @@ class PersistentTerminalSession(
     }
 
     fun removeAdHocTarget(node: FleetNode) {
-        val isActiveTarget =
-            activeTargetNode?.let {
-                it.hostname.equals(node.hostname, ignoreCase = true) &&
-                    it.sshUser.equals(node.sshUser, ignoreCase = true) &&
-                    it.sshPort == node.sshPort
-            } == true || connectedHostname.equals(node.hostname, ignoreCase = true)
+        val isActiveTarget = activeTargetNode?.isSameSshTarget(node) == true
 
-        SshEngine.clearAdHocPassword(node.hostname)
+        // The password is kept per host name, so another user's session on this host may still need it to reconnect
+        val isHostUsedByOther = SshEngine.terminalTabs.any { tab ->
+            tab.isLive && tab.activeTargetNode?.let { it.hostname.equals(node.hostname, ignoreCase = true) && !it.isSameSshTarget(node) } == true
+        }
+        if (!isHostUsedByOther) SshEngine.clearAdHocPassword(node.hostname)
         if (isActiveTarget) {
             disconnect("ad_hoc_host_removed")
         }
@@ -206,7 +219,21 @@ class PersistentTerminalSession(
         }
     }
 
-    fun connect(target: FleetNode, context: Context?, clearBuffer: Boolean = false) {
+    /** A tab that was never used starts with the screen size chosen last. */
+    fun useSavedGridSize(label: String) {
+        if (activeTargetNode != null || label == selectedGridPreset) return
+        TERMINAL_GRID_SIZES.firstOrNull { it.first == label }?.let { (name, size) -> resizeGrid(name, size.first, size.second) }
+    }
+
+    /** A command typed while connecting runs instead of the startup command. */
+    fun dropStartupCommand() {
+        waitingStartupCommand = null
+    }
+
+    /** Returns the startup command once, so an automatic reconnect does not run it again. */
+    internal fun takeStartupCommand(): String? = waitingStartupCommand?.takeIf { it.isNotBlank() }.also { waitingStartupCommand = null }
+
+    fun connect(target: FleetNode, context: Context?, clearBuffer: Boolean = false, startupCommand: String? = null) {
         val appCtx = context?.applicationContext ?: context
         val previous = activeJob
         val previousHost = connectedHostname
@@ -219,6 +246,7 @@ class PersistentTerminalSession(
         previous?.cancel()
         SshEngine.closeShellInternal(clearQueue = isSwitchingHost, sessionId = sessionId)
         val gen = sessionGen.incrementAndGet()
+        waitingStartupCommand = startupCommand
         runOnUi {
             connectedHostname = target.hostname
             activeTargetNode = target
@@ -268,6 +296,7 @@ class PersistentTerminalSession(
                                 if (connected) {
                                     isReconnecting = false
                                     statusText = "SSH Connected"
+                                    takeStartupCommand()?.let { SshEngine.writeToShell(it, appendCarriageReturn = true, sessionId = sessionId) }
                                 } else if (!isReconnecting) {
                                     statusText = "SSH Disconnected"
                                 }
@@ -289,6 +318,7 @@ class PersistentTerminalSession(
         // The in-memory ad-hoc password is kept so Connect / reconnect works again; it is dropped when the tab closes
         // (and no other tab uses that host) or when the host is removed from the recent list.
         sessionGen.incrementAndGet()
+        waitingStartupCommand = null
         SshEngine.restoredTabHosts.remove(sessionId)
         SshEngine.slotFor(sessionId).manualShellDisconnect.set(true)
         synchronized(emulatorLock) {
