@@ -528,5 +528,6 @@
     <string name="vpn_notif_connected">已連接</string>
     <string name="vpn_notif_disconnect">中斷連接</string>
     <string name="vpn_tap_to_connect_only">點一下連接</string>
-    <string name="vpn_notif_ads">已封鎖廣告</string>
+    <string name="vpn_notif_direct">直連</string>
+    <string name="vpn_notif_partly_down">部分 VPN 中斷</string>
 </resources>

@@ -95,7 +95,7 @@ internal class TunnelStart(private val tools: TunnelTools, private val turn: Lon
     }
 
     /**
-     * The running connection stays, with its own name in the notification, and its message says why nothing changed.
+     * The running connection stays, also in the notification, and its message says why nothing changed.
      * Returns false when there is none.
      */
     private fun keepRunningConnection(refused: VpnProfile, reason: String): Boolean {
@@ -307,7 +307,7 @@ internal class TunnelStart(private val tools: TunnelTools, private val turn: Lon
         ).copy(vpnOnlyFor = vpnOnlyFor, isMainServerIdle = localProxy.restDirect && !settings.usesMainServer)
         showConnected(choice, shown, detail = choice.reason.ifBlank { plan.routing.routingMode.label })
         connection.startChecks(
-            ConnectionInfo(sessionId, choice.server, settings, plan.adBlockOn, hasTun = !isProxyOnly, isAdBlockOnly = choice.isAdBlockOnly, shown = shown)
+            ConnectionInfo(sessionId, choice.server, settings, hasTun = !isProxyOnly, isAdBlockOnly = choice.isAdBlockOnly, shown = shown)
         )
         // The service ended while they started, and has nobody else who would end them
         if (controller.isClosed) endLateCore()

@@ -102,30 +102,46 @@ class VpnUseTest {
     }
 
     @Test
-    fun `the widget, the tile and the notification say the same`() {
+    fun `the widget and the tile say the same`() {
         assertEquals("Only AI and Hong Kong use the VPN" to "Everything else goes without VPN", running.onlyTexts(context))
         assertNull(running.copy(vpnOnlyFor = null).onlyTexts(context))
         assertNull("the usual text says that there is no internet", running.copy(health = VpnHealth.DEGRADED).onlyTexts(context))
         assertNull(running.copy(state = VpnConnectionState.DISCONNECTED).onlyTexts(context))
-        val shown = VpnNotificationFactory.buildForegroundNotification(
-            context, "JP", adBlockOn = true, carriesOnly = listOf(TrafficKind.AI), routeLines = listOf("AI → United States", "Everything else → No VPN")
-        )
-        assertEquals("Only AI uses the VPN", shown.extras.getString("android.title"))
-        assertEquals("Everything else goes without VPN", shown.extras.getString("android.text"))
-        assertEquals(listOf("AI → United States", "Everything else → No VPN"), shown.extras.getCharSequenceArray("android.textLines")?.map { it.toString() })
+    }
+
+    private val speed = VpnServiceRuntimeSupport.buildTrafficNotificationPayload(
+        VpnTrafficTracker.TrafficSample(2_097_152L, 51_200L, 307_200L, 0L, 1_073_741_824L, 0L, 52_428_800L, 0L)
+    )
+
+    /** Title and text; nothing else is on the card, closed or opened. */
+    private fun card(tunnel: VpnRuntimeSnapshot, speed: VpnServiceRuntimeSupport.TrafficNotificationPayload? = null, language: Context = context) =
+        VpnNotificationFactory.buildForegroundNotification(language, tunnel, speed).extras.let { shown ->
+            assertNull(shown.getCharSequence("android.subText"))
+            assertNull(shown.getCharSequenceArray("android.textLines"))
+            shown.getCharSequence("android.title").toString() to shown.getCharSequence("android.text").toString()
+        }
+
+    @Test
+    fun `the notification has the VPN and Direct and names no server and no route`() {
+        val named = running.copy(activeProfileName = "ai-server", adBlockEnabled = true)
+        assertEquals("VPN ↓2.0MB/s ↑50KB/s · 1.0GB" to "Direct ↓300KB/s ↑0B/s · 50.0MB", card(named, speed))
+        assertEquals("everything uses the VPN", card(named, speed), card(named.copy(vpnOnlyFor = null), speed))
+        assertEquals("without the speed", "VPN" to "Connected", card(named))
+        assertEquals("VPN" to "Nothing uses the VPN now", card(named.copy(vpnOnlyFor = emptyList())))
+        val adsOnly = VpnRuntimeSnapshot(state = VpnConnectionState.CONNECTED, activeProfileId = OpsDeckVpnService.PROFILE_ID_ADBLOCK_ONLY, activeProfileName = "Ads only")
+        assertEquals("Ads only · No VPN" to "Direct ↓300KB/s ↑0B/s · 50.0MB", card(adsOnly, speed))
+
+        val chinese = context.createConfigurationContext(Configuration(context.resources.configuration).apply { setLocale(Locale.forLanguageTag("zh-Hant-HK")) })
+        assertEquals("VPN ↓2.0MB/s ↑50KB/s · 1.0GB" to "直連 ↓300KB/s ↑0B/s · 50.0MB", card(named, speed, chinese))
     }
 
     @Test
-    fun `the notification has a line for every way the traffic goes now`() {
-        val abroad = settings(TrafficRoute(TrafficKind.AI, "US"), TrafficRoute(TrafficKind.HONG_KONG, "HK"))
-        assertEquals(listOf("AI → United States", "Hong Kong sites and apps → Hong Kong", "Chinese sites and apps / Everything else → No VPN"), routeLines(context, abroad, emptyList()))
-        val standIns = listOf(RouteStandIn(TrafficKind.AI, "US", "JP"), RouteStandIn(TrafficKind.HONG_KONG, "HK", TrafficRoute.DIRECT))
-        assertEquals(
-            listOf("AI → Japan (for now)", "Hong Kong sites and apps → No VPN (for now)", "Chinese sites and apps / Everything else → No VPN"), routeLines(context, abroad, standIns)
-        )
-        val mainland = settings(TrafficRoute(TrafficKind.AI, "US"), TrafficRoute(TrafficKind.CHINA, TrafficRoute.DIRECT), restDirect = false)
-        assertEquals(listOf("AI → United States", "Hong Kong sites and apps / Everything else → Main server", "Chinese sites and apps → No VPN"), routeLines(context, mainland, emptyList()))
-        assertEquals("no routes, no lines", emptyList<String>(), routeLines(context, mainland.copy(trafficRoutesEnabled = false), emptyList()))
+    fun `the notification says when servers are down and no other one helps`() {
+        val elsewhere = running.copy(routesDown = listOf("US"), standIns = listOf(RouteStandIn(TrafficKind.AI, "US", "JP")))
+        assertEquals("another server is still the VPN", "VPN", card(elsewhere).first)
+        val direct = running.copy(standIns = elsewhere.standIns + RouteStandIn(TrafficKind.HONG_KONG, "HK", TrafficRoute.DIRECT))
+        assertEquals("VPN partly down ↓2.0MB/s ↑50KB/s · 1.0GB", card(direct, speed).first)
+        assertEquals("AI may use no other country", "VPN partly down" to "Connected", card(running.copy(routesDown = listOf("US"))))
     }
 
     @Test

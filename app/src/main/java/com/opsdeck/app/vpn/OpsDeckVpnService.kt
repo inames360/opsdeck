@@ -255,7 +255,7 @@ class OpsDeckVpnService : VpnService() {
     }
 
     private fun promoteToForeground(tunnel: VpnRuntimeSnapshot) {
-        VpnServiceRuntimeSupport.promoteToForeground(this, tunnel.activeProfileName, tunnel.adBlockEnabled, tunnel.carriesOnly, tunnel.runningRouteLines(this))
+        VpnServiceRuntimeSupport.promoteToForeground(this, tunnel)
         startRequests.onPromotedToForeground()
     }
 

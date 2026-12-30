@@ -10,7 +10,6 @@ internal class ConnectionInfo(
     val sessionId: Long,
     val server: VpnProfile,
     val settings: VpnSettings,
-    val adBlockOn: Boolean,
     val hasTun: Boolean,
     val isAdBlockOnly: Boolean,
     /** What is shown about it at the start. */
@@ -18,7 +17,7 @@ internal class ConnectionInfo(
 ) {
     /** The same core with another main server. */
     fun movedTo(next: VpnProfile, now: VpnSettings, snapshot: VpnRuntimeSnapshot) =
-        ConnectionInfo(snapshot.sessionId, next, now, adBlockOn, hasTun, isAdBlockOnly, snapshot)
+        ConnectionInfo(snapshot.sessionId, next, now, hasTun, isAdBlockOnly, snapshot)
 }
 
 /** The interface and the core of the connection, and everything that runs beside them. */
@@ -79,7 +78,6 @@ internal class TunnelConnection(
             sessionId = running.sessionId,
             profileId = running.server.id,
             profileName = running.server.name,
-            adBlockOn = running.adBlockOn,
             lowPower = running.settings.lowPowerBatteryMode,
             updateNotification = running.settings.showLiveMetricsNotification,
             hasTunInterface = running.hasTun

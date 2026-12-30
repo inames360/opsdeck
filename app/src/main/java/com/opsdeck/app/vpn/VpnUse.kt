@@ -3,7 +3,6 @@ package com.opsdeck.app.vpn
 import android.content.Context
 import androidx.annotation.StringRes
 import com.opsdeck.app.R
-import java.util.Locale
 
 /*
  * What the VPN is used for. Where everything else goes without VPN, "Protected" and the name of the main server would
@@ -41,33 +40,9 @@ internal fun VpnRuntimeSnapshot.onlyTexts(context: Context): Pair<String, String
     return carriesOnly?.let { context.getString(onlyTitleRes(it)) to context.getString(onlyHintRes(it)) }
 }
 
-/**
- * How the traffic goes right now, for the notification: "AI → United States", then "Everything else → No VPN". What goes
- * the same way shares a line. Empty without routes.
- */
-internal fun routeLines(context: Context, settings: VpnSettings, standIns: List<RouteStandIn>): List<String> {
-    if (!settings.usesTrafficRoutes) return emptyList()
-    val rest = if (settings.sendsRestDirect) TrafficRoute.DIRECT else TrafficRoute.MAIN_SERVER
-    fun placeName(target: String): String = when (target) {
-        TrafficRoute.DIRECT -> context.getString(R.string.vpn_route_direct)
-        TrafficRoute.MAIN_SERVER -> context.getString(R.string.vpn_route_main_server)
-        "HK" -> context.getString(R.string.vpn_route_hk)
-        VpnServerSwitchEngine.COUNTRY_UNKNOWN -> context.getString(R.string.vpn_country_unknown)
-        else -> Locale("", target).getDisplayCountry(context.resources.configuration.locales[0]).ifBlank { target }
-    }
-    val ways = TrafficKind.entries.map { kind ->
-        val name = context.getString(kind.info.trafficRes)
-        val standIn = standIns.find { it.kind == kind }
-        val place = placeName(standIn?.via ?: settings.routeOf(kind).target.ifEmpty { rest })
-        name to if (standIn != null) context.getString(R.string.vpn_route_for_now, place) else place
-    } + (context.getString(R.string.vpn_route_rest) to placeName(rest))
-    return ways.groupBy({ it.second }, { it.first }).map { (place, names) -> "${names.joinToString(" / ")} → $place" }
-}
-
-/** [routeLines] of the running tunnel; Ads only uses none. */
-internal fun VpnRuntimeSnapshot.runningRouteLines(context: Context): List<String> =
-    if (activeProfileId == OpsDeckVpnService.PROFILE_ID_ADBLOCK_ONLY) emptyList()
-    else OpsDeckVpnService.runningRoutes?.let { routeLines(context, it.settings, standIns) }.orEmpty()
+/** The servers of a chosen country do not answer and no other server helps: that traffic goes direct for now, or nowhere. */
+internal val VpnRuntimeSnapshot.isPartlyDown: Boolean
+    get() = standIns.any { it.via == TrafficRoute.DIRECT } || routesDown.any { country -> standIns.none { it.country == country } }
 
 /** Why nothing gets through: the main server, or the phone's own connection where the main server is not used. */
 @StringRes
