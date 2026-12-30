@@ -101,14 +101,13 @@ fun ProxyConfigDialog(
         val defaultProfileId = "node_${node.hostname.lowercase()}"
         var targetId = defaultProfileId
         val updatedSettings = prefs.updateVpnSettings { current ->
-            val existing = current.profiles.find {
-                it.id == defaultProfileId || it.nodeHostname.equals(node.hostname, ignoreCase = true)
-            }
+            val linked = current.profiles.filter { it.id == defaultProfileId || it.nodeHostname.equals(node.hostname, ignoreCase = true) }
+            val existing = com.opsdeck.app.vpn.VlessSshFetcher.profileForLink(linked, link.trim())
             val profile = if (existing != null) {
                 existing.copy(vlessUri = link.trim(), nodeHostname = node.hostname)
             } else {
                 val draft = VpnProfile(
-                    id = defaultProfileId,
+                    id = if (linked.none { it.id == defaultProfileId }) defaultProfileId else "${defaultProfileId}_${java.util.UUID.randomUUID().toString().take(8)}",
                     name = "${node.hostname} ($labelSuffix)",
                     vlessUri = link.trim(),
                     nodeHostname = node.hostname

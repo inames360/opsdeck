@@ -72,6 +72,14 @@ class SshTransportHardeningTest {
         assertTrue(pinned.isEmpty())
         assertEquals(HostKeyRepository.OK, repo.check("[10.0.0.1]:2222", ed25519))
 
+        // Port 22 of the same address can be another server, so its key does not speak for this port, and the other way round
+        val other = TofuHostKeyRepository(JSch(), listOf(knownHostsLine("10.0.0.1", ed25519)), strictChecking = false)
+        assertEquals(HostKeyRepository.OK, other.check("[10.0.0.1]:2222", rsa))
+        assertEquals(HostKeyRepository.CHANGED, other.check("[10.0.0.1]:2222", keyBlob(KeyPair.RSA)))
+        assertEquals(HostKeyRepository.CHANGED, other.check("10.0.0.1", rsa))
+        val strict = TofuHostKeyRepository(JSch(), listOf(knownHostsLine("10.0.0.1", ed25519)), strictChecking = true)
+        assertEquals(HostKeyRepository.NOT_INCLUDED, strict.check("[10.0.0.1]:2222", rsa))
+
         // A genuinely unseen host is still trusted on first use
         assertEquals(HostKeyRepository.OK, repo.check("[10.0.0.9]:2222", rsa))
         assertEquals(1, pinned.size)
@@ -80,10 +88,10 @@ class SshTransportHardeningTest {
     @Test
     fun `SFTP transfer budget scales with payload size and is capped`() {
         assertEquals(10_000L, SftpClient.transferTimeoutMs(0))
-        assertEquals(10_000L, SftpClient.transferTimeoutMs(100_000))
-        assertEquals(14_000L, SftpClient.transferTimeoutMs(1_048_576))
-        assertEquals(10_000L + 400_000L, SftpClient.transferTimeoutMs(100L * 1_048_576))
-        assertEquals(600_000L, SftpClient.transferTimeoutMs(10L * 1_073_741_824))
+        assertEquals(13_000L, SftpClient.transferTimeoutMs(100_000))
+        assertEquals(42_000L, SftpClient.transferTimeoutMs(1_048_576))
+        assertEquals(10_000L + 3_200_000L, SftpClient.transferTimeoutMs(100L * 1_048_576))
+        assertEquals(7_200_000L, SftpClient.transferTimeoutMs(10L * 1_073_741_824))
     }
 
     @Test

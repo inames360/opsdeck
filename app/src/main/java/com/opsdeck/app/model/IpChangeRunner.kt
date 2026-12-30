@@ -59,7 +59,11 @@ class IpChangeRunner internal constructor(
 
     fun migrate(node: FleetNode, newIp: String, targetType: IpTargetType, options: IpChangeOptions): Boolean {
         val fromIp = if (targetType == IpTargetType.PUBLIC_IP) node.publicIp else node.tailscaleIp
-        return start(node, IpChange(node.hostname, fromIp)) { migrateNode(node, newIp, targetType, options) }
+        return start(node, IpChange(node.hostname, fromIp)) {
+            // The VPN that runs through this node died with the old IP, and a DNS change is not sent a second time without it
+            if (targetType == IpTargetType.PUBLIC_IP && runsVpnThrough(node)) HttpTransport.withoutVpnProxy { migrateNode(node, newIp, targetType, options) }
+            else migrateNode(node, newIp, targetType, options)
+        }
     }
 
     /** Gets a new public IP from the cloud provider, then does everything [migrate] does. */

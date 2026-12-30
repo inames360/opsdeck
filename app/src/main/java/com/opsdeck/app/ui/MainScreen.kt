@@ -350,7 +350,7 @@ fun MainScreen(
                 showHealthAlertsSheet = false
                 showSslSheet = true
             },
-            onUpdateNode = { fleetViewModel.updateNode(it) },
+            onUpdateNode = { fleetViewModel.updateNodeTelemetry(it) },
             onReplaceNodes = { fleetViewModel.replaceNodes(it) },
             onDismissAlert = { id ->
                 snoozeIncidentForFourHours(id)
@@ -695,7 +695,7 @@ fun MainScreen(
                                 onAddHost = { handleAddHost(it) },
                                 onRemoveCustomHost = { handleRemoveCustomHost(it) },
                                 onRenameCustomHost = { prior, updated -> handleRenameCustomHost(prior, updated) },
-                                onNodeUpdated = { updated -> fleetViewModel.updateNode(updated) },
+                                onNodeUpdated = { updated -> fleetViewModel.updateNodeTelemetry(updated) },
                                 onOpenVpnProxyFetch = { target -> vpnProxyFetchHost = target.hostname },
                                 onToolsSegmentChange = {
                                     if (it != ToolsSegment.TERMINAL) isTerminalFullScreen = false
@@ -747,7 +747,7 @@ fun MainScreen(
                 showChangePinDialog = showChangePinDialog,
                 onDismissSelectedNode = { selectedNodeHost = null },
                 onOpenSelectedNode = { selectedNodeHost = it.hostname },
-                onUpdateNode = { updated -> fleetViewModel.updateNode(updated) },
+                onUpdateNode = { updated -> fleetViewModel.updateNodeTelemetry(updated) },
                 onLaunchTerminal = { target -> launchTerminalForNode(target) },
                 onRemoveCustomHost = { target -> handleRemoveCustomHost(target) },
                 onCopyText = { value, label -> copyToClipboard(value, label) },

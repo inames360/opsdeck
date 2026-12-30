@@ -141,6 +141,12 @@ class FleetViewModel(
         persistNodesCacheAsync(_fleetState.value.nodes)
     }
 
+    /** The result of a check or an action on one node, see [FleetStateReducer.withNodeTelemetry]. */
+    fun updateNodeTelemetry(refreshed: FleetNode) {
+        _fleetState.update { FleetStateReducer.withNodeTelemetry(it, refreshed) }
+        persistNodesCacheAsync(_fleetState.value.nodes)
+    }
+
     /** The latest node list, for work that must read it at call time rather than at composition. */
     fun currentNodes(): List<FleetNode> = _fleetState.value.nodes
 
@@ -508,7 +514,9 @@ class FleetViewModel(
                 services = existing.services,
                 architecture = existing.architecture,
                 kernel = existing.kernel,
-                cloudflareDns = existing.cloudflareDns
+                // The status belongs to the record, so a changed record starts without one
+                cloudflareDns = if (existing.cloudflareDns.record.equals(incoming.cloudflareDns.record, ignoreCase = true)) existing.cloudflareDns
+                else incoming.cloudflareDns
             )
         } else {
             incoming

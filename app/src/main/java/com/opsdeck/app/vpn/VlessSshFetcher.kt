@@ -24,7 +24,9 @@ object VlessSshFetcher {
         val output = if (res.isSuccess) res.stdout else (res.error ?: res.stderr.ifBlank { res.stdout })
         val vlessLine = output.lines().firstOrNull { it.trim().startsWith("vless://") }?.trim()
         return when {
-            vlessLine != null -> Result.success(vlessLine)
+            vlessLine != null -> refusalReason(vlessLine)
+                ?.let { Result.failure(IllegalStateException("The link found on ${node.hostname} cannot connect: $it")) }
+                ?: Result.success(vlessLine)
             output.startsWith("ERROR:") -> Result.failure(IllegalStateException(output))
             !res.isSuccess -> Result.failure(IllegalStateException(output.ifBlank { "SSH fetch failed on ${node.hostname}" }))
             else -> Result.failure(
@@ -32,4 +34,29 @@ object VlessSshFetcher {
             )
         }
     }
+
+    /** A node that does not tell its public key or address still prints a link. Saved, it would replace one that works. */
+    private fun refusalReason(uri: String): String? {
+        val parsed = XrayConfigBuilder.parseProxyUri(uri) ?: return "it is incomplete"
+        return XrayConfigBuilder.validateProfileConfig(parsed)
+    }
+
+    /**
+     * Which of the servers saved for one node ([linked]) the link of that node belongs to. A node gives one link only, but
+     * can have several servers, such as a direct one and one behind a CDN. The others must keep theirs.
+     */
+    fun profileForLink(linked: List<VpnProfile>, uri: String): VpnProfile? {
+        if (linked.size <= 1) return linked.firstOrNull()
+        val found = XrayConfigBuilder.parseProxyUri(uri) ?: return null
+        val sameKind = linked.filter { profile -> XrayConfigBuilder.parseProxyUri(profile.vlessUri)?.let { kindOf(it) == kindOf(found) } == true }
+        return sameKind.firstOrNull { profile ->
+            XrayConfigBuilder.parseProxyUri(profile.vlessUri)?.let { it.port == found.port && it.address.equals(found.address, ignoreCase = true) } == true
+        } ?: sameKind.firstOrNull() ?: linked.firstOrNull { it.vlessUri.isBlank() }
+    }
+
+    private fun kindOf(link: ParsedVlessConfig): List<String> = listOf(
+        link.protocol.lowercase(),
+        link.network.lowercase().let { if (it.isEmpty() || it == "raw") "tcp" else if (it == "splithttp") "xhttp" else it },
+        link.security.lowercase().ifEmpty { "none" }
+    )
 }

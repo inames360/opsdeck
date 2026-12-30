@@ -305,6 +305,8 @@ class ConfigDeviceBridge internal constructor(context: Context) {
                         val editor = prefs.rawPrefs().edit()
                         prefs.importPinMaterial(editor, s.pinHash, s.pinSalt, s.pinLength)
                         editor.apply()
+                        // Without this the default PIN would open the app when the hash cannot be read at the next start
+                        prefs.nonSecretStore.customPinSet = true
                         msgs += "App PIN restored"
                     } else if (!s.pinHash.isNullOrBlank() || !s.pinSalt.isNullOrBlank()) {
                         msgs += "Skipped malformed PIN material in secrets"

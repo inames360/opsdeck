@@ -49,6 +49,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -95,6 +97,7 @@ private val SkeletonNameWidths = listOf(0.45f, 0.6f, 0.35f, 0.55f, 0.4f, 0.5f)
 
 private fun SftpFileItem.isParentEntry(): Boolean = isDirectory && name == SftpPathHelper.PARENT_ENTRY_NAME
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SftpExplorerSheet(
     node: FleetNode,
@@ -116,6 +119,7 @@ fun SftpExplorerSheet(
     val hasUnsavedEdits = uiState.hasUnsavedEdits
 
     var pendingDiscardAction by remember(node.hostname) { mutableStateOf<(() -> Unit)?>(null) }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var showSaveConfirm by remember(node.hostname) { mutableStateOf(false) }
 
     fun normalizePath(rawPath: String): String = SftpPathHelper.normalizePath(rawPath)
@@ -238,7 +242,7 @@ fun SftpExplorerSheet(
         onDismiss()
     }
 
-    AppBottomSheet(onDismiss = { leaveSheet() }) {
+    AppBottomSheet(onDismiss = { leaveSheet() }, sheetState = sheetState) {
         SheetHeader(
             title = "Files · ${node.hostname}",
             onClose = { leaveSheet() },
@@ -396,7 +400,8 @@ fun SftpExplorerSheet(
                                     .fillMaxWidth()
                                     .height(FileListHeight)
                             ) {
-                                itemsIndexed(fileItems, key = { _, item -> item.path }) { index, item ->
+                                // Names that are not UTF-8 can decode to the same text, so the path alone is not unique
+                                itemsIndexed(fileItems, key = { index, item -> "$index:${item.path}" }) { index, item ->
                                     SftpEntryRow(
                                         item = item,
                                         onOpen = {
@@ -450,7 +455,13 @@ fun SftpExplorerSheet(
                 pendingDiscardAction = null
                 discardAction()
             },
-            onDismiss = { pendingDiscardAction = null }
+            onDismiss = {
+                // Cancel keeps the edits; a swipe or the back key has already hidden the sheet by now
+                if (pendingDiscardAction != null) {
+                    pendingDiscardAction = null
+                    if (!sheetState.isVisible) scope.launch { sheetState.show() }
+                }
+            }
         )
     }
 

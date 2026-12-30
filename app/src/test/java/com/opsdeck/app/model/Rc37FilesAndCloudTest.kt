@@ -76,6 +76,21 @@ class Rc37FilesAndCloudTest {
     }
 
     @Test
+    fun `a save that does not fit on the disk leaves the target alone`() {
+        val target = folder.newFile("full").apply { writeText("old") }
+        val temp = folder.newFile("stage3").apply { writeText("x".repeat(5_000)) }
+        // A disk with 2 KB left
+        val command = "df() { printf 'Filesystem\\n/dev/x 100 98 2 98%% /\\n'; }; " + SftpClient.stagedCopyCommand(temp.path, target.path)
+        val result = shell(command)
+        assertEquals(SftpClient.StagedCopy.FAILED, SftpClient.stagedCopyOutcome(result))
+        assertTrue(result.stderr, "Not enough free space" in result.stderr)
+        assertEquals("old", target.readText())
+        temp.writeText("fits")
+        assertEquals(SftpClient.StagedCopy.DONE, SftpClient.stagedCopyOutcome(shell(command)))
+        assertEquals("fits", target.readText())
+    }
+
+    @Test
     fun `an account for file transfer only is recognised`() {
         fun outcome(exit: Int, out: String, error: String? = null) = SftpClient.stagedCopyOutcome(SshCommandResult(exit, out, "", error))
         assertEquals(SftpClient.StagedCopy.NO_SHELL, outcome(0, ""))

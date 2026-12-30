@@ -671,6 +671,19 @@ object SshConnectionManager {
         }
     }
 
+    /** A new password for [hostname] was entered. Open sessions stay as they are. */
+    fun forgetAuthLockout(hostname: String) {
+        val clean = hostname.trim()
+        val reset = synchronized(this) {
+            slots.entries.filter { (key, slot) ->
+                slot.session == null && slot.lastFailureKind == FailureKind.AUTH &&
+                    key.substringAfter('@').substringBeforeLast(':').equals(clean, ignoreCase = true)
+            }.onEach { it.value.resetLockout() }.map { it.key }
+        }
+        reset.forEach { log("SSH_LOCKOUT_RESET", "$it reason=new_password") }
+        if (reset.isNotEmpty()) bumpRevision()
+    }
+
     /** Clears transient [FailureKind.NETWORK] backoffs across all nodes on manual fleet refresh. */
     fun clearAllNetworkBackoffs() {
         var clearedAny = false

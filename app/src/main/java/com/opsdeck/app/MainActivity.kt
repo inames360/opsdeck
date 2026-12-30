@@ -92,6 +92,12 @@ class MainActivity : FragmentActivity() {
         SshEngine.onAppForegrounded()
     }
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        // The clipboard can be read only with the focus
+        if (hasFocus) com.opsdeck.app.ui.components.ShareUtils.clearExpiredClip(this)
+    }
+
     companion object {
         private const val EXTRA_OPEN_PAGE = "open_page"
 

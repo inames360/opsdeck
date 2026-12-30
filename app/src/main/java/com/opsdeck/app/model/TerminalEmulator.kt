@@ -20,6 +20,15 @@ class TerminalEmulator(columns: Int = 80, rows: Int = 24) {
     @Volatile
     private var cursorY = 0
 
+    /** The last column was written; the next character goes to the next line, but nothing moves until it comes. */
+    private var wrapPending = false
+    /** Lines that scroll (`ESC [ top ; bottom r`), both included. nano, vim and tmux keep their status line outside. */
+    private var scrollTop = 0
+    private var scrollBottom = this.rows - 1
+    /** Column, row, foreground, background of `ESC 7`. */
+    private var savedCursor = intArrayOf(0, 0, DEFAULT_FG, DEFAULT_BG)
+    private var lastPrinted = ' '
+
     /** Row the cursor is on, so the UI can keep the active line in view instead of the bottom of the grid. */
     val cursorRow: Int get() = cursorY
 
@@ -68,6 +77,13 @@ class TerminalEmulator(columns: Int = 80, rows: Int = 24) {
         cachedRowStrings = arrayOfNulls(targetRows)
         cursorX = cursorX.coerceIn(0, targetCols - 1)
         cursorY = cursorY.coerceIn(0, targetRows - 1)
+        wrapPending = false
+        resetMargins()
+    }
+
+    private fun resetMargins() {
+        scrollTop = 0
+        scrollBottom = rows - 1
     }
 
     private var currentFg = DEFAULT_FG
@@ -80,15 +96,20 @@ class TerminalEmulator(columns: Int = 80, rows: Int = 24) {
     private var oscLength = 0
     private var csiLength = 0
     private var isDecPrivate = false
+    /** `ESC [ > ...` and the like mean something else than the same letter without the extra byte. */
+    private var hasCsiPrefix = false
 
     /** DECCKM (`ESC [ ? 1 h`): full-screen programs turn this on and then expect `ESC O A` arrow keys. */
     @Volatile
     var applicationCursorKeys = false
         private set
 
-    /** A new shell always starts with normal cursor keys. */
+    /** A new shell always starts with normal cursor keys and scrolls the whole screen. */
+    @Synchronized
     fun resetInputModes() {
         applicationCursorKeys = false
+        wrapPending = false
+        resetMargins()
     }
 
     enum class State { NORMAL, ESCAPE, CSI, OSC, CHARSET }
@@ -100,36 +121,11 @@ class TerminalEmulator(columns: Int = 80, rows: Int = 24) {
                 State.NORMAL -> {
                     when (c) {
                         '\u001B' -> state = State.ESCAPE
-                        '\r' -> cursorX = 0
-                        '\n' -> {
-                            cursorY++
-                            checkScroll()
-                        }
-                        '\b' -> cursorX = maxOf(0, cursorX - 1)
-                        '\t' -> {
-                            cursorX = (cursorX + 8) / 8 * 8
-                            if (cursorX >= columns) {
-                                cursorX = 0
-                                cursorY++
-                                checkScroll()
-                            }
-                        }
-                        else -> {
-                            if (c.code >= 32) {
-                                if (cursorY in 0 until rows && cursorX in 0 until columns) {
-                                    grid[cursorY][cursorX] = c
-                                    fgGrid[cursorY][cursorX] = currentFg
-                                    bgGrid[cursorY][cursorX] = currentBg
-                                    markRowDirty(cursorY)
-                                }
-                                cursorX++
-                                if (cursorX >= columns) {
-                                    cursorX = 0
-                                    cursorY++
-                                    checkScroll()
-                                }
-                            }
-                        }
+                        '\r' -> moveTo(cursorY, 0)
+                        '\n' -> lineFeed()
+                        '\b' -> moveTo(cursorY, cursorX - 1)
+                        '\t' -> moveTo(cursorY, (cursorX + 8) / 8 * 8)
+                        else -> if (c.code >= 32) printChar(c)
                     }
                 }
                 State.ESCAPE -> {
@@ -141,17 +137,19 @@ class TerminalEmulator(columns: Int = 80, rows: Int = 24) {
                             hasDigitInParam = false
                             csiLength = 0
                             isDecPrivate = false
+                            hasCsiPrefix = false
                         }
                         ']' -> {
                             state = State.OSC
                             oscLength = 0
                         }
                         // ESC ( B / ESC ) 0 etc. designate a character set; the next byte must not be printed
-                        '(', ')', '*', '+' -> {
+                        '(', ')', '*', '+', '%', '#', ' ' -> {
                             state = State.CHARSET
                         }
                         else -> {
                             state = State.NORMAL
+                            handleEscape(c)
                         }
                     }
                 }
@@ -189,9 +187,10 @@ class TerminalEmulator(columns: Int = 80, rows: Int = 24) {
                             currentParam = 0
                             hasDigitInParam = false
                         }
-                        c in '?'..'?' || c == '>' || c == '!' || c in ' '..'/' -> {
+                        c in '<'..'?' || c in ' '..'/' -> {
                             // Intermediate bytes are skipped; '?' marks a DEC private mode (e.g. \x1b[?2004h)
                             if (c == '?') isDecPrivate = true
+                            hasCsiPrefix = true
                         }
                         else -> {
                             if (hasDigitInParam && params.size < MAX_CSI_PARAMS) {
@@ -209,47 +208,164 @@ class TerminalEmulator(columns: Int = 80, rows: Int = 24) {
         }
     }
 
+    /** Moves the cursor inside the screen. Any move ends a pending line wrap. */
+    private fun moveTo(row: Int, column: Int) {
+        cursorY = row.coerceIn(0, rows - 1)
+        cursorX = column.coerceIn(0, columns - 1)
+        wrapPending = false
+    }
+
+    private fun printChar(c: Char) {
+        if (wrapPending) {
+            cursorX = 0
+            lineFeed()
+        }
+        grid[cursorY][cursorX] = c
+        fgGrid[cursorY][cursorX] = currentFg
+        bgGrid[cursorY][cursorX] = currentBg
+        markRowDirty(cursorY)
+        lastPrinted = c
+        if (cursorX == columns - 1) wrapPending = true else cursorX++
+    }
+
+    private fun lineFeed() {
+        wrapPending = false
+        if (cursorY == scrollBottom) scrollUp(scrollTop, scrollBottom, 1) else cursorY = minOf(rows - 1, cursorY + 1)
+    }
+
+    private fun reverseLineFeed() {
+        wrapPending = false
+        if (cursorY == scrollTop) scrollDown(scrollTop, scrollBottom, 1) else cursorY = maxOf(0, cursorY - 1)
+    }
+
     /**
      * Rotates row references instead of copying 23 * 80 * 3 array elements on every newline,
      * reducing scroll memory traffic by 23x under high-volume output.
      */
-    private fun checkScroll() {
-        if (cursorY >= rows) {
-            val recycledChars = grid[0]
-            val recycledFg = fgGrid[0]
-            val recycledBg = bgGrid[0]
-            for (r in 1 until rows) {
-                grid[r - 1] = grid[r]
-                fgGrid[r - 1] = fgGrid[r]
-                bgGrid[r - 1] = bgGrid[r]
-                rowDirty[r - 1] = rowDirty[r]
-                cachedRowStrings[r - 1] = cachedRowStrings[r]
+    private fun scrollUp(top: Int, bottom: Int, count: Int) = repeat(minOf(count, bottom - top + 1)) {
+        moveRow(from = top, to = bottom)
+    }
+
+    private fun scrollDown(top: Int, bottom: Int, count: Int) = repeat(minOf(count, bottom - top + 1)) {
+        moveRow(from = bottom, to = top)
+    }
+
+    /** Takes the row at [from] out, moves the rows up to [to] by one and puts the row back at [to], blank. */
+    private fun moveRow(from: Int, to: Int) {
+        val chars = grid[from]
+        val fg = fgGrid[from]
+        val bg = bgGrid[from]
+        val step = if (to >= from) 1 else -1
+        var r = from
+        while (r != to) {
+            grid[r] = grid[r + step]
+            fgGrid[r] = fgGrid[r + step]
+            bgGrid[r] = bgGrid[r + step]
+            rowDirty[r] = rowDirty[r + step]
+            cachedRowStrings[r] = cachedRowStrings[r + step]
+            r += step
+        }
+        grid[to] = chars
+        fgGrid[to] = fg
+        bgGrid[to] = bg
+        cachedRowStrings[to] = null
+        blankCells(to, 0, columns)
+    }
+
+    private fun blankCells(row: Int, from: Int, until: Int) {
+        if (from >= until) return
+        grid[row].fill(' ', from, until)
+        fgGrid[row].fill(DEFAULT_FG, from, until)
+        bgGrid[row].fill(DEFAULT_BG, from, until)
+        markRowDirty(row)
+    }
+
+    /** Shifts the rest of the cursor line by [count] cells: to the right for inserted cells, to the left for deleted ones. */
+    private fun shiftLine(count: Int, isInsert: Boolean) {
+        val n = minOf(count, columns - cursorX)
+        val source = if (isInsert) cursorX else cursorX + n
+        val target = if (isInsert) cursorX + n else cursorX
+        val length = columns - cursorX - n
+        for (row in arrayOf<Any>(grid[cursorY], fgGrid[cursorY], bgGrid[cursorY])) System.arraycopy(row, source, row, target, length)
+        if (isInsert) blankCells(cursorY, cursorX, cursorX + n) else blankCells(cursorY, columns - n, columns)
+        markRowDirty(cursorY)
+        wrapPending = false
+    }
+
+    private fun handleEscape(c: Char) {
+        when (c) {
+            'D' -> lineFeed()
+            'E' -> {
+                cursorX = 0
+                lineFeed()
             }
-            recycledChars.fill(' ')
-            recycledFg.fill(DEFAULT_FG)
-            recycledBg.fill(DEFAULT_BG)
-            grid[rows - 1] = recycledChars
-            fgGrid[rows - 1] = recycledFg
-            bgGrid[rows - 1] = recycledBg
-            rowDirty[rows - 1] = true
-            cachedRowStrings[rows - 1] = null
-            cursorY = rows - 1
+            'M' -> reverseLineFeed()
+            '7' -> saveCursor()
+            '8' -> restoreCursor()
+            'c' -> clear()
+        }
+    }
+
+    private fun saveCursor() {
+        savedCursor = intArrayOf(cursorX, cursorY, currentFg, currentBg)
+    }
+
+    private fun restoreCursor() {
+        moveTo(savedCursor[1], savedCursor[0])
+        currentFg = savedCursor[2]
+        currentBg = savedCursor[3]
+    }
+
+    /** The commands beyond colours and erasing that a terminal called `xterm-256color` has to know. */
+    private fun handleEditingCSI(command: Char, params: List<Int>) {
+        val p1 = params.getOrElse(0) { 0 }
+        val count = maxOf(1, p1)
+        when (command) {
+            'G', '`' -> moveTo(cursorY, count - 1)
+            'd' -> moveTo(count - 1, cursorX)
+            'E' -> moveTo(cursorY + count, 0)
+            'F' -> moveTo(cursorY - count, 0)
+            'Z' -> moveTo(cursorY, ((cursorX + 7) / 8 - count) * 8)
+            '@' -> shiftLine(count, isInsert = true)
+            'P' -> shiftLine(count, isInsert = false)
+            'X' -> blankCells(cursorY, cursorX, minOf(columns, cursorX + count))
+            'L' -> if (cursorY in scrollTop..scrollBottom) {
+                scrollDown(cursorY, scrollBottom, count)
+                moveTo(cursorY, 0)
+            }
+            'M' -> if (cursorY in scrollTop..scrollBottom) {
+                scrollUp(cursorY, scrollBottom, count)
+                moveTo(cursorY, 0)
+            }
+            'S' -> scrollUp(scrollTop, scrollBottom, count)
+            'T' -> scrollDown(scrollTop, scrollBottom, count)
+            'b' -> repeat(minOf(count, columns * rows)) { printChar(lastPrinted) }
+            's' -> saveCursor()
+            'u' -> restoreCursor()
+            'r' -> {
+                val bottom = params.getOrElse(1) { 0 }.let { if (it == 0) rows else minOf(it, rows) }
+                if (count < bottom) {
+                    scrollTop = count - 1
+                    scrollBottom = bottom - 1
+                    moveTo(0, 0)
+                }
+            }
         }
     }
 
     private fun handleCSI(command: Char, params: List<Int>) {
         val p1 = params.getOrElse(0) { 0 }
         val p2 = params.getOrElse(1) { 0 }
+        if (!hasCsiPrefix) handleEditingCSI(command, params)
         when (command) {
-            'A' -> cursorY = maxOf(0, cursorY - maxOf(1, p1))
-            'B' -> cursorY = minOf(rows - 1, cursorY + maxOf(1, p1))
-            'C' -> cursorX = minOf(columns - 1, cursorX + maxOf(1, p1))
-            'D' -> cursorX = maxOf(0, cursorX - maxOf(1, p1))
-            'H', 'f' -> {
-                cursorY = minOf(rows - 1, maxOf(0, (if (p1 == 0) 1 else p1) - 1))
-                cursorX = minOf(columns - 1, maxOf(0, (if (p2 == 0) 1 else p2) - 1))
-            }
+            // Up and down stop at the edge of the scrolling lines when they start inside
+            'A' -> moveTo(maxOf(if (cursorY >= scrollTop) scrollTop else 0, cursorY - maxOf(1, p1)), cursorX)
+            'B' -> moveTo(minOf(if (cursorY <= scrollBottom) scrollBottom else rows - 1, cursorY + maxOf(1, p1)), cursorX)
+            'C' -> moveTo(cursorY, cursorX + maxOf(1, p1))
+            'D' -> moveTo(cursorY, cursorX - maxOf(1, p1))
+            'H', 'f' -> moveTo(maxOf(1, p1) - 1, maxOf(1, p2) - 1)
             'J' -> {
+                wrapPending = false
                 when (p1) {
                     0 -> {
                         for (c in cursorX until columns) {
@@ -292,6 +408,7 @@ class TerminalEmulator(columns: Int = 80, rows: Int = 24) {
                 }
             }
             'K' -> {
+                wrapPending = false
                 when (p1) {
                     0 -> {
                         for (c in cursorX until columns) {
@@ -421,10 +538,11 @@ class TerminalEmulator(columns: Int = 80, rows: Int = 24) {
         }
         markAllRowsDirty()
         cachedRowStrings.fill(null)
-        cursorX = 0
-        cursorY = 0
+        moveTo(0, 0)
+        resetMargins()
         currentFg = DEFAULT_FG
         currentBg = DEFAULT_BG
+        savedCursor = intArrayOf(0, 0, DEFAULT_FG, DEFAULT_BG)
         state = State.NORMAL
         params.clear()
         currentParam = 0

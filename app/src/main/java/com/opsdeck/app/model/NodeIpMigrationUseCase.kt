@@ -1,6 +1,7 @@
 package com.opsdeck.app.model
 
 import android.content.Context
+import com.opsdeck.app.vpn.usesTrafficRoutes
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -325,7 +326,10 @@ object NodeIpMigrationUseCase {
             val activeId = vpnSnap.activeProfileId
             val isRunning = vpnSnap.state == com.opsdeck.app.vpn.VpnConnectionState.CONNECTED ||
                 vpnSnap.state == com.opsdeck.app.vpn.VpnConnectionState.CONNECTING
-            if (isRunning && activeId != null && activeId in updatedProfileIds) {
+            // With different routes the running core also holds the old address of servers that only a route uses
+            val isInUse = activeId in updatedProfileIds ||
+                (prefs.loadVpnSettings().usesTrafficRoutes && activeId != com.opsdeck.app.vpn.OpsDeckVpnService.PROFILE_ID_ADBLOCK_ONLY)
+            if (isRunning && activeId != null && isInUse) {
                 try {
                     com.opsdeck.app.vpn.OpsDeckVpnService.startVpn(
                         context = context,

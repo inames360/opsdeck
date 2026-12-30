@@ -114,12 +114,18 @@ class SecurityPreferences(context: Context) {
         prefs.getInt(KEY_PIN_LEN_V2, 0)
         val salt = ByteArray(16).apply { SecureRandom().nextBytes(this) }
         val hash = Base64Compat.encodeToString(PinHash.compute(pin, salt))
-        val isWritten = prefs.edit()
-            .putString(KEY_PIN_HASH_V2, hash)
-            .putString(KEY_PIN_SALT_V2, Base64Compat.encodeToString(salt))
-            .putInt(KEY_PIN_LEN_V2, pin.length.coerceIn(4, 8))
-            .remove("user_pin")
-            .commit()
+        val isWritten = try {
+            prefs.edit()
+                .putString(KEY_PIN_HASH_V2, hash)
+                .putString(KEY_PIN_SALT_V2, Base64Compat.encodeToString(salt))
+                .putInt(KEY_PIN_LEN_V2, pin.length.coerceIn(4, 8))
+                .remove("user_pin")
+                .commit()
+        } catch (e: Exception) {
+            // Encrypting throws when the Keystore does not answer
+            SafeLog.w("SecurityPreferences", "Could not save the PIN", e)
+            false
+        }
         if (!isWritten || prefs.getString(KEY_PIN_HASH_V2, null) != hash) return false
         nonSecretStore.customPinSet = true
         return true
@@ -599,25 +605,11 @@ class SecurityPreferences(context: Context) {
         get() = nonSecretStore.lastCriticalAlertFingerprint
         set(value) { nonSecretStore.lastCriticalAlertFingerprint = value }
 
-    var pinFailedAttempts: Int
-        get() = prefs.getInt("pin_failed_attempts", 0)
-        set(value) = prefs.edit().putInt("pin_failed_attempts", value.coerceAtLeast(0)).apply()
+    private val pinLockout = PinLockoutStore(appContext) { prefs }
+    var pinFailedAttempts: Int by pinLockout::failedAttempts
+    var pinLockoutUntilMs: Long by pinLockout::untilMs
 
-    var pinLockoutUntilMs: Long
-        get() {
-            val raw = prefs.getLong("pin_lockout_until_ms", 0L)
-            if (raw <= 0L) return 0L
-            val maxAllowedUntil = System.currentTimeMillis() + MAX_PIN_LOCKOUT_MS
-            return raw.coerceAtMost(maxAllowedUntil)
-        }
-        set(value) {
-            val clamped = if (value <= 0L) 0L else value.coerceAtMost(System.currentTimeMillis() + MAX_PIN_LOCKOUT_MS)
-            prefs.edit().putLong("pin_lockout_until_ms", clamped).apply()
-        }
-
-    fun resetPinLockout() {
-        prefs.edit().putInt("pin_failed_attempts", 0).putLong("pin_lockout_until_ms", 0L).apply()
-    }
+    fun resetPinLockout() = pinLockout.reset()
 
     internal fun resetPinToDefault() {
         prefs.edit()

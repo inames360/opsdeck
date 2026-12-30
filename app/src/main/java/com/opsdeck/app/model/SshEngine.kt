@@ -83,8 +83,12 @@ object SshEngine {
     /** Dedicated lock for fast in-memory credential swaps (never held across network/disk I/O). */
     private val credentialLock = Any()
 
-    fun setAdHocPassword(hostname: String, password: String?) =
+    fun setAdHocPassword(hostname: String, password: String?) {
+        val isNew = !password.isNullOrEmpty() && password != credentialResolver.getAdHocPassword(hostname)
         credentialResolver.setAdHocPassword(hostname, password)
+        // The wait after a refused login was for the password before
+        if (isNew) SshConnectionManager.forgetAuthLockout(hostname)
+    }
 
     fun clearAdHocPassword(hostname: String?) =
         credentialResolver.clearAdHocPassword(hostname)

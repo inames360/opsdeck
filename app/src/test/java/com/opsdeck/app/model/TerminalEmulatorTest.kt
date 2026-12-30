@@ -57,4 +57,67 @@ class TerminalEmulatorTest {
         assertEquals("hello world", lines[0].trimEnd())
         assertEquals("second row", lines[1].trimEnd())
     }
+
+    private fun TerminalEmulator.lines() = render().text.lines().map { it.trimEnd() }
+
+    @Test
+    fun `the line shows the command that enter runs after going through the history`() {
+        val term = TerminalEmulator(40, 4)
+        // What bash sends to an xterm for: echo rm -rf /tmp/old-build, then back to echo rm /tmp/old
+        term.append("$ echo rm -rf /tmp/old-build")
+        term.append("\r\u001B[10C\u001B[4P")
+        assertEquals("$ echo rm /tmp/old-build", term.lines()[0])
+        term.append("\r\u001B[18C\u001B[K")
+        assertEquals("$ echo rm /tmp/old", term.lines()[0])
+        // Typing in the middle of a line
+        term.append("\r\u001B[7C\u001B[3@ls ")
+        assertEquals("$ echo ls rm /tmp/old", term.lines()[0])
+    }
+
+    @Test
+    fun `an editor scrolls only its own lines`() {
+        val term = TerminalEmulator(20, 5)
+        term.append("title\r\none\r\ntwo\r\nthree\r\nstatus")
+        term.append("\u001B[2;4r\u001B[4;1H\nfour")
+        assertEquals(listOf("title", "two", "three", "four", "status"), term.lines())
+        term.append("\u001B[2;1H\u001BMtop")
+        assertEquals(listOf("title", "top", "two", "three", "status"), term.lines())
+        term.append("\u001B[3;1H\u001B[M")
+        assertEquals(listOf("title", "top", "three", "", "status"), term.lines())
+        term.append("\u001B[L\u001B[5;1Hdone\u001B[K\u001B[2d\u001B[4GX")
+        assertEquals(listOf("title", "topX", "", "three", "done"), term.lines())
+        term.append("\u001B[r\u001B[5;1H\r\nend")
+        assertEquals(listOf("topX", "", "three", "done", "end"), term.lines())
+    }
+
+    @Test
+    fun `a full line does not leave an empty one behind`() {
+        val term = TerminalEmulator(20, 3)
+        term.append("x".repeat(20) + "\r\nnext")
+        assertEquals(listOf("x".repeat(20), "next", ""), term.lines())
+        term.append("\u001B[3;1H" + "y".repeat(20))
+        assertEquals("the last cell must not scroll the screen", "x".repeat(20), term.lines()[0])
+        term.append("z")
+        assertEquals(listOf("next", "y".repeat(20), "z"), term.lines())
+    }
+
+    @Test
+    fun `odd sequences never leave the grid`() {
+        val term = TerminalEmulator(20, 3)
+        val finals = "ABCDEFGHJKLMPSTXZ@`bdfhlmrsu"
+        val random = java.util.Random(7)
+        repeat(20_000) {
+            term.append(
+                when (random.nextInt(6)) {
+                    0 -> "ab\t"
+                    1 -> "\r\n"
+                    2 -> "\u001B" + "DEMc78"[random.nextInt(6)]
+                    3 -> "\u001B[>4;1m\u001B[<u"
+                    else -> "\u001B[${random.nextInt(12_000)};${random.nextInt(30)}" + finals[random.nextInt(finals.length)]
+                }
+            )
+            if (it % 500 == 0) term.resize(20 + random.nextInt(60), 2 + random.nextInt(30))
+        }
+        assertEquals(term.rows, term.lines().size)
+    }
 }

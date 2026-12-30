@@ -6,6 +6,7 @@ import com.opsdeck.app.model.FleetNode
 import com.opsdeck.app.model.SafeLog
 import com.opsdeck.app.model.SshCommandCatalog
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 /**
@@ -61,7 +62,10 @@ object RealitySniServerUpdater {
             context = context,
             idempotent = false
         )
-        if (!res.isSuccess || !res.stdout.contains("OK:")) {
+        // Restarting Xray also cuts an SSH connection that runs through this server's VPN, so the answer can be lost on the way
+        val isDone = res.isSuccess && res.stdout.contains("OK:") ||
+            (!res.stdout.contains("ERROR:") && serverHasSni(context, node, cleanSni, sshRunner))
+        if (!isDone) {
             val reason = res.error ?: res.stderr.ifBlank { res.stdout.ifBlank { "SSH update failed" } }
             SafeLog.w("RealitySniSync", "Failed updating SNI on ${node.hostname}: $reason")
             return Result.failure(IllegalStateException("Server SNI update failed on ${node.hostname}: ${reason.take(120)}"))
@@ -74,8 +78,7 @@ object RealitySniServerUpdater {
             settings.copy(
                 profiles = settings.profiles.map { p ->
                     val matches = (profileId != null && p.id == profileId) ||
-                        (p.nodeHostname.equals(node.hostname, ignoreCase = true) &&
-                            p.vlessUri.contains("security=reality", ignoreCase = true))
+                        (p.vlessUri.contains("security=reality", ignoreCase = true) && runsOn(node, p))
                     if (matches) {
                         updatedProfileIds.add(p.id)
                         val nextUri = replaceSniInUri(p.vlessUri, cleanSni) ?: p.vlessUri
@@ -100,7 +103,31 @@ object RealitySniServerUpdater {
                 OpsDeckVpnService.startVpn(context, activeProfileId, honorSwitchRule = false)
             }
         }
+        if (updatedProfileIds.isEmpty()) {
+            return Result.success("Updated ${node.hostname} to $cleanSni. No saved VPN server belongs to it, so change the SNI of yours by hand")
+        }
         SafeLog.i("RealitySniSync", "Updated REALITY SNI on ${node.hostname} + app profile to $cleanSni")
         return Result.success("Updated ${node.hostname} server + app SNI to $cleanSni")
     }
+
+    /** An imported server has no node name, but its address is that of the node. */
+    private fun runsOn(node: FleetNode, profile: VpnProfile): Boolean {
+        if (profile.nodeHostname.isNotBlank()) return profile.nodeHostname.equals(node.hostname, ignoreCase = true)
+        val address = XrayConfigBuilder.parseProxyUri(profile.vlessUri)?.address?.trim().orEmpty()
+        return address.isNotEmpty() && (address.equals(node.publicIp.trim(), ignoreCase = true) || address.equals(node.tailscaleIp.trim(), ignoreCase = true))
+    }
+
+    /** Asks the server over a new connection which name it uses now. */
+    private suspend fun serverHasSni(context: Context, node: FleetNode, sni: String, sshRunner: com.opsdeck.app.model.SshCommandRunner): Boolean {
+        val command = SshCommandCatalog.extractXrayVlessUri(node.hostname, node.publicIp, "")
+        repeat(2) {
+            delay(RESTART_WAIT_MS)
+            val res = sshRunner.run(node = node, command = command, timeoutMs = 10_000L, context = context, idempotent = true)
+            LINK_SNI_REGEX.find(res.stdout)?.let { return it.groupValues[1].equals(sni, ignoreCase = true) }
+        }
+        return false
+    }
+
+    private const val RESTART_WAIT_MS = 3_000L
+    private val LINK_SNI_REGEX = Regex("vless://\\S*[?&]sni=([^&#\\s]+)")
 }

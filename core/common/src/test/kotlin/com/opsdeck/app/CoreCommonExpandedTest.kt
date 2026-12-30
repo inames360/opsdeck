@@ -80,6 +80,22 @@ class CoreCommonExpandedTest {
     }
 
     @Test
+    fun configJsonMerge_keepsTwoRulesOfOneFileThatShareALabel() {
+        fun rules(vararg hosts: String) = JsonParser.parseString(
+            hosts.joinToString(",", "{\"rules\":[", "]}") { """{"label":"Web UI","remotePort":80,"hostnames":["$it"]}""" }
+        )
+        fun hostsOf(merged: com.google.gson.JsonElement) =
+            merged.asJsonObject.getAsJsonArray("rules").map { it.asJsonObject.getAsJsonArray("hostnames")[0].asString }
+        assertEquals(listOf("a", "b"), hostsOf(ConfigJsonMerge.merge(JsonParser.parseString("{\"rules\":[]}"), rules("a", "b"))))
+        assertEquals("the same file again", listOf("a", "b"), hostsOf(ConfigJsonMerge.merge(rules("a", "b"), rules("a", "b"))))
+        assertEquals("in another order", setOf("a", "b"), hostsOf(ConfigJsonMerge.merge(rules("a", "b"), rules("b", "a"))).toSet())
+        assertEquals("one changed rule still replaces the old one", listOf("c"), hostsOf(ConfigJsonMerge.merge(rules("a"), rules("c"))))
+        val nodes = JsonParser.parseString("""{"nodes":[{"hostname":"a","port":1},{"hostname":"A","port":2}]}""")
+        val merged = ConfigJsonMerge.merge(JsonParser.parseString("{\"nodes\":[]}"), nodes).asJsonObject.getAsJsonArray("nodes")
+        assertEquals("a name is still unique", 1, merged.size())
+    }
+
+    @Test
     fun configEnvelopeAndMigrations_roundTripAndPreserveSchemaVersion() {
         assertEquals(2, ConfigFormat.SCHEMA_VERSION)
         val nodeUuid = StableIds.forNode("edge-tyo-1")

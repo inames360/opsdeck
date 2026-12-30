@@ -424,6 +424,11 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 res.onSuccess { uri ->
                     val latest = withContext(Dispatchers.IO) { prefs.loadVpnSettings() }
+                    val linked = latest.profiles.filter { it.id == profile.id || it.nodeHostname.equals(node.hostname, ignoreCase = true) }
+                    if (VlessSshFetcher.profileForLink(linked, uri)?.id != profile.id) {
+                        onComplete(false, "${node.hostname} gives the link of another server of yours, so ${profile.name} was not changed")
+                        return@onSuccess
+                    }
                     val updatedProfiles = latest.profiles.map {
                         if (it.id == profile.id && it.vlessUri != uri) {
                             it.copy(
@@ -471,10 +476,14 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             _uiState.update { it.copy(isSyncingAll = true, syncingProfileIds = it.syncingProfileIds + targetIds) }
             try {
+                val profilesByNode = targets.groupBy({ it.second }, { it.first })
                 val (fetchedById, foundByHost) = withContext(Dispatchers.IO) {
                     coroutineScope {
-                        val linked = targets.map { (profile, node) ->
-                            async { VlessSshFetcher.fetchLiveVlessUri(node, appContext).getOrNull()?.let { profile.id to it } }
+                        val linked = profilesByNode.map { (node, profiles) ->
+                            async {
+                                VlessSshFetcher.fetchLiveVlessUri(node, appContext).getOrNull()
+                                    ?.let { uri -> VlessSshFetcher.profileForLink(profiles, uri)?.let { it.id to uri } }
+                            }
                         }
                         val others = otherNodes.map { node ->
                             async { VlessSshFetcher.fetchLiveVlessUri(node, appContext).getOrNull()?.let { node.hostname to it } }
@@ -503,7 +512,7 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
                     addedCount = saved.profiles.size - latest.profiles.size
                     if (saved != latest) persistSettings(saved, markDirtyIfConnected = isRunningServerIn((saved.profiles - latest.profiles.toSet()).map { it.id }.toSet()))
                 }
-                onComplete(fetchedById.size, targets.size, addedCount)
+                onComplete(fetchedById.size, profilesByNode.size, addedCount)
             } catch (e: CancellationException) {
                 throw e
             } finally {
@@ -542,6 +551,16 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** The phone's own connection, without the VPN on top of it. */
+    private fun hasInternet(): Boolean = runCatching {
+        val cm = appContext.getSystemService(android.net.ConnectivityManager::class.java)
+        @Suppress("DEPRECATION")
+        cm.allNetworks.mapNotNull { cm.getNetworkCapabilities(it) }.any {
+            it.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_VPN) &&
+                it.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        }
+    }.getOrDefault(true)
+
     fun probeAllServersRealDelay(
         applyRuleIfConnected: Boolean = true,
         onComplete: (reachableCount: Int, totalSynced: Int, decision: VpnServerSwitchEngine.SwitchDecision?) -> Unit
@@ -568,7 +587,9 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
                 val now = System.currentTimeMillis()
-                VpnLatencyHistoryStore.recordBatch(appContext, measured, now)
+                // Without internet no server answers, which says nothing about the servers
+                val results = if (measured.values.none { it > 0L } && !hasInternet()) emptyMap() else measured
+                if (results.isNotEmpty()) VpnLatencyHistoryStore.recordBatch(appContext, results, now)
                 val isConnected = OpsDeckVpnService.state.value.state == VpnConnectionState.CONNECTED
                 // Block Ad Only is not a proxy server: measuring delays must never replace it with a proxy tunnel
                 val runningAdBlockOnly = isConnected &&
@@ -582,7 +603,7 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
                     val stored = prefs.updateVpnSettings { cur ->
                         val withDelays = cur.copy(
                             profiles = cur.profiles.map { p ->
-                                measured[p.id]?.let { d -> p.copy(lastRealDelayMs = d, lastDelayCheckedAtMs = now) } ?: p
+                                results[p.id]?.let { d -> p.copy(lastRealDelayMs = d, lastDelayCheckedAtMs = now) } ?: p
                             }
                         )
                         val d = VpnServerSwitchEngine.evaluateSwitchRule(

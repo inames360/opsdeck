@@ -54,6 +54,16 @@ internal object FleetStateReducer {
         return state.copy(nodes = nodes, lastFleetRefreshMs = refreshMs, isLiveRefreshedThisSession = fresh)
     }
 
+    /**
+     * What a check of one node found, put onto the node as it is now. The check can take minutes, and meanwhile the node
+     * may have got a new IP or newer values.
+     */
+    fun withNodeTelemetry(state: FleetUiState, refreshed: FleetNode): FleetUiState {
+        val current = state.nodeByHost(refreshed.hostname) ?: return state
+        val merged = com.opsdeck.app.model.FleetTelemetryMerger.mergeTelemetry(listOf(current), listOf(refreshed)).first()
+        return if (merged === current) state else withUpdatedNode(state, merged)
+    }
+
     /** Adds [node] at the top, or replaces the node with the same hostname in place. */
     fun withUpsertedNode(nodes: List<FleetNode>, node: FleetNode): List<FleetNode> {
         val idx = nodes.indexOfFirst { it.hostname.equals(node.hostname, ignoreCase = true) }

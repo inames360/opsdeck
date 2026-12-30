@@ -55,12 +55,13 @@ object SftpClient {
     /** Budget for SFTP operations without a known payload size (listing, mkdir, rename, delete). Excludes login. */
     private const val SFTP_OP_TIMEOUT_MS = 9_000L
     private const val TRANSFER_BASE_TIMEOUT_MS = 10_000L
-    private const val TRANSFER_BYTES_PER_EXTRA_SECOND = 256L * 1024L
-    private const val TRANSFER_MAX_TIMEOUT_MS = 10L * 60_000L
+    /** About 0.25 Mbit/s. A connection that is dead ends earlier through the SSH keepalive. */
+    private const val TRANSFER_BYTES_PER_EXTRA_SECOND = 32L * 1024L
+    private const val TRANSFER_MAX_TIMEOUT_MS = 120L * 60_000L
     /** Download budget when the remote size cannot be stat'ed up front. */
     private const val UNKNOWN_SIZE_DOWNLOAD_TIMEOUT_MS = 120_000L
 
-    /** Transfer budget sized by payload: 10 s base + 1 s per 256 KB, capped at 10 minutes. Excludes login. */
+    /** Transfer budget sized by payload: 10 s base + 1 s per 32 KB, capped at 2 hours. Excludes login. */
     internal fun transferTimeoutMs(bytes: Long): Long {
         val extraSeconds = bytes.coerceAtLeast(0L) / TRANSFER_BYTES_PER_EXTRA_SECOND
         return (TRANSFER_BASE_TIMEOUT_MS + extraSeconds * 1_000L).coerceAtMost(TRANSFER_MAX_TIMEOUT_MS)
@@ -382,16 +383,25 @@ object SftpClient {
     private const val STAGED_COPY_TIMEOUT_MS = 8_000L
     private const val COPY_DONE = "od_copy_done"
     private const val COPY_FAILED = "od_copy_failed"
+    private const val DISK_FULL = "Not enough free space on the server. The file was not changed."
 
     /**
      * `cat` writes into the existing file; `cp` with sudo is for files that only root may change. The source is opened
      * first: when it is already gone after a stalled connection, the shell must not have emptied the target yet.
-     * A folder is refused, because `cp` would put the file into it.
+     * A folder is refused, because `cp` would put the file into it. So is a file that does not fit on the disk: both
+     * ways empty the old one first. File systems without a size, such as /sys, are not asked. A new file made with sudo
+     * gets the usual mode, because the staged one can be read only by its owner.
      */
     internal fun stagedCopyCommand(tempPath: String, path: String): String {
         val source = shellQuote(tempPath)
         val target = shellQuote(path)
-        return "if [ ! -d $target ] && { { cat < $source > $target; } 2>/dev/null || sudo -n cp -- $source $target; }; then echo $COPY_DONE; else echo $COPY_FAILED; fi"
+        val fits = "{ f=$target; [ -e $target ] || f=\$(dirname $target); " +
+            "free=\$(df -Pk \"\$f\" 2>/dev/null | awk 'NR==2 && \$2>0 {print \$4}' 2>/dev/null); " +
+            "new=\$(wc -c < $source); old=\$({ wc -c < $target; } 2>/dev/null || echo 0); " +
+            "case \"\$free\" in ''|*[!0-9]*) true;; *) [ \$(((new - old) / 1024)) -lt \"\$free\" ] || { echo '$DISK_FULL' >&2; false; };; esac; }"
+        val withSudo = "if sudo -n test -e $target 2>/dev/null; then sudo -n cp -- $source $target; " +
+            "else sudo -n cp -- $source $target && { sudo -n chmod 644 $target 2>/dev/null || true; }; fi"
+        return "if [ ! -d $target ] && [ -r $source ] && $fits && { { cat < $source > $target; } 2>/dev/null || $withSudo; }; then echo $COPY_DONE; else echo $COPY_FAILED; fi"
     }
 
     /** An account for file transfer only answers with neither word, sometimes even with exit code 0. */

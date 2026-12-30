@@ -285,7 +285,7 @@ fun FleetScreen(
                             }
                         )
                     }
-                    else -> items(visibleNodes, key = { it.hostname }, contentType = { "node" }) { node ->
+                    else -> items(visibleNodes, key = { "node_${it.hostname}" }, contentType = { "node" }) { node ->
                         NodeCard(
                             node = node,
                             onClick = { onNodeSelect(node) },
@@ -320,6 +320,7 @@ fun FleetScreen(
     if (showAddHostDialog || editingNode != null) {
         AddHostDialog(
             initialNode = editingNode,
+            existingHostnames = nodes.map { it.hostname },
             onDismiss = {
                 showAddHostDialog = false
                 editingNode = null
@@ -379,11 +380,17 @@ private fun SortMenu(sort: NodeSort, onSelect: (NodeSort) -> Unit) {
 }
 
 @OptIn(ExperimentalLayoutApi::class)
+/** [ownName] is the name of the node that is being edited; it may keep it. */
+internal fun isNodeNameTaken(name: String, ownName: String?, existingNames: List<String>): Boolean =
+    !name.equals(ownName, ignoreCase = true) &&
+        (FleetNodeSupport.isBuiltInNode(name) || existingNames.any { it.equals(name, ignoreCase = true) })
+
 @Composable
 fun AddHostDialog(
     onDismiss: () -> Unit,
     onAddHost: (FleetNode) -> Unit,
     initialNode: FleetNode? = null,
+    existingHostnames: List<String> = emptyList(),
     onRemoveCustomHost: (() -> Unit)? = null
 ) {
     var confirmRemoveHost by remember { mutableStateOf(false) }
@@ -479,8 +486,9 @@ fun AddHostDialog(
                 cleanPrimary
             }
         }
-        if (initialNode == null && FleetNodeSupport.isBuiltInNode(inferredKeyHost)) {
-            messenger.notify(context, "$inferredKeyHost already exists", FeedbackLevel.WARNING)
+        // Nodes and their SSH logins are saved by name, so a name in use would replace the other node
+        if (isNodeNameTaken(inferredKeyHost, initialNode?.hostname, existingHostnames)) {
+            messenger.notify(context, "$inferredKeyHost already exists. Choose another name", FeedbackLevel.WARNING)
             return
         }
         val overrideToSave = if (authMode == HostSshAuthMode.GLOBAL_DEFAULT) {

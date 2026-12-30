@@ -147,10 +147,11 @@ fun ServicesScreen(
     val expiring = remember(sslCerts) { sslCerts.count { it.isReachable && it.remainingDays < 14 } }
     val expiringMonth = remember(sslCerts) { sslCerts.count { it.isReachable && it.remainingDays in 14..30 } }
     val reachableCertsCount = remember(sslCerts) { sslCerts.count { it.isReachable } }
-    val certLevel = remember(sslCerts, expiring) {
+    val untrusted = remember(sslCerts) { sslCerts.count { it.isReachable && !it.isTrustedChain } }
+    val certLevel = remember(sslCerts, expiring, untrusted) {
         when {
             sslCerts.isEmpty() -> StatusLevel.UNKNOWN
-            expiring > 0 -> StatusLevel.CRITICAL
+            expiring > 0 || untrusted > 0 -> StatusLevel.CRITICAL
             sslCerts.any { !it.isReachable || it.remainingDays <= 30 } -> StatusLevel.WARNING
             else -> StatusLevel.OK
         }
@@ -198,6 +199,7 @@ fun ServicesScreen(
                         title = "Certificates",
                         hint = when {
                             sslCerts.isEmpty() -> "Not checked yet"
+                            untrusted > 0 -> "$untrusted of ${sslCerts.size} not trusted"
                             expiring > 0 -> "$expiring expire${if (expiring == 1) "s" else ""} within 14 days"
                             reachableCertsCount < sslCerts.size -> "${sslCerts.size - reachableCertsCount} of ${sslCerts.size} could not be checked"
                             expiringMonth > 0 -> "$expiringMonth expire${if (expiringMonth == 1) "s" else ""} within 30 days"
@@ -283,7 +285,7 @@ fun ServicesScreen(
                 }
             }
 
-            items(visible, key = { it.node.hostname }) { (node, containers, services) ->
+            items(visible, key = { "node_${it.node.hostname}" }) { (node, containers, services) ->
                 if (node.isGone) {
                     OfflineServicesCard(node)
                     return@items

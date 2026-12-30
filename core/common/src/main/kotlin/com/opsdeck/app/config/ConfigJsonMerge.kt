@@ -59,14 +59,24 @@ object ConfigJsonMerge {
         val withIdentity = (cur + inc).all { it.isJsonObject && identities(it.asJsonObject).isNotEmpty() }
         if (!withIdentity) return inc.deepCopy()
         val result = cur.map { it.deepCopy().asJsonObject }.toMutableList()
+        val fromFile = HashSet<Int>()
         inc.forEach { el ->
             val o = el.asJsonObject
             val ids = identities(o)
-            val idx = result.indexOfFirst { existing -> identities(existing).any { it in ids } }
-            if (idx >= 0) result[idx] = o.deepCopy() else result += o.deepCopy()
+            val matches = result.indices.filter { i ->
+                val shared = identities(result[i]).filter { it in ids }
+                // Two rules of one file can have the same label or region and are still two rules
+                if (i in fromFile) shared.any { !isLooseIdentity(it) } || result[i] == o else shared.isNotEmpty()
+            }
+            // Among several with this label, the one that is most like it
+            val idx = if (ids.any { !isLooseIdentity(it) }) matches.firstOrNull() else matches.maxByOrNull { i -> o.entrySet().count { (k, v) -> result[i].get(k) == v } }
+            if (idx != null) result[idx] = o.deepCopy() else result += o.deepCopy()
+            fromFile += idx ?: result.lastIndex
         }
         return JsonArray().apply { result.forEach { add(it) } }
     }
+
+    private fun isLooseIdentity(token: String): Boolean = token.startsWith("label:") || token.startsWith("region:")
 
     /** All identity tokens of an item; two items match when they share any token. */
     fun identities(o: JsonObject): Set<String> {

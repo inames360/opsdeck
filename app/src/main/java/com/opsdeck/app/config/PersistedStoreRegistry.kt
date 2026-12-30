@@ -32,6 +32,7 @@ object PersistedStoreRegistry {
         s("lock_enabled", ConfigSection.SECURITY), s("auto_lock_timeout", ConfigSection.SECURITY),
         x(SECURE, "custom_pin_set", "app lock bookkeeping, re-derived from the imported PIN hash"),
         x(SECURE, "pin_failed_attempts", "lockout counter"), x(SECURE, "pin_lockout_until_ms", "lockout counter"),
+        x(SECURE, "pin_lockout_elapsed_until", "lockout counter"), x(SECURE, "pin_lockout_boot", "lockout counter"),
         // ssh
         s("routing_mode", ConfigSection.SSH_SETTINGS), s("ssh_idle_timeout_min", ConfigSection.SSH_SETTINGS),
         s("ssh_private_key", ConfigSection.SSH_SETTINGS), s("ssh_password", ConfigSection.SSH_SETTINGS), s("ssh_key_passphrase", ConfigSection.SSH_SETTINGS),

@@ -27,11 +27,13 @@ object IncidentTriageEngine {
     }
 
     internal fun trendSpanMsForMetric(samples: List<MetricSample>, metric: Metric, window: Int = 10): Long {
+        // The same samples as the slope: after an outage only the few newest ones have values, however old the ones before are
+        val tail = samples.takeLast(window)
         val valid = when (metric) {
-            Metric.DISK -> samples.filter { it.diskPercent >= 0f }
-            Metric.MEM -> samples.filter { it.memPercent >= 0f }
-            Metric.CPU -> samples.filter { it.cpuPercent >= 0f }
-            Metric.RX, Metric.TX, Metric.PING -> samples
+            Metric.DISK -> tail.filter { it.diskPercent >= 0f }
+            Metric.MEM -> tail.filter { it.memPercent >= 0f }
+            Metric.CPU -> tail.filter { it.cpuPercent >= 0f }
+            Metric.RX, Metric.TX, Metric.PING -> tail
         }
         return trendSpanMs(valid, window)
     }

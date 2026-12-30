@@ -47,8 +47,17 @@ internal class TofuHostKeyRepository(
         repo
     }
 
-    private fun hasAnyKey(host: String): Boolean =
-        runCatching { (delegate.getHostKey(host, null) ?: emptyArray()).isNotEmpty() }.getOrDefault(false)
+    /**
+     * JSch also answers for `[ip]:2222` with the keys of plain `ip`, which is the server on port 22. Behind one address
+     * these can be two servers, so such a key says nothing about this one. Entries that cannot be compared by name count.
+     */
+    private fun hasAnyKey(host: String): Boolean = runCatching {
+        val keys = delegate.getHostKey(host, null) ?: emptyArray()
+        if (!host.startsWith("[")) return@runCatching keys.isNotEmpty()
+        keys.any { key ->
+            key.host.split(',').any { it.equals(host, ignoreCase = true) || it.startsWith("|") || it.contains('*') || it.contains('?') }
+        }
+    }.getOrDefault(true)
 
     private fun pin(host: String, key: ByteArray, event: String): Boolean = runCatching {
         val pinned = HostKey(host, key)
@@ -76,10 +85,8 @@ internal class TofuHostKeyRepository(
             return HostKeyRepository.CHANGED
         }
 
-        if (status == HostKeyRepository.NOT_INCLUDED && !strictChecking) {
-            return if (pin(host, key, "HOST_KEY_TOFU_PINNED")) HostKeyRepository.OK else HostKeyRepository.NOT_INCLUDED
-        }
-        return status
+        if (!strictChecking && pin(host, key, "HOST_KEY_TOFU_PINNED")) return HostKeyRepository.OK
+        return HostKeyRepository.NOT_INCLUDED
     }
 
     @Synchronized
