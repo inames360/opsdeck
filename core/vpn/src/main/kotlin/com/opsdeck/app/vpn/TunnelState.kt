@@ -34,7 +34,8 @@ data class StartOrder(
         StartOrder(previousServerId, requestId, honorsSwitchRule = false, attempt = VpnStartAttempt(unattended = false, note = note))
 }
 
-data class StopOrder(val reason: String, val requestId: Int)
+/** [requestId] null: the latest request to the service. */
+data class StopOrder(val reason: String, val requestId: Int? = null)
 
 /**
  * What the VPN does now. Only [TunnelMachine] says how one state follows another.

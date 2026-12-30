@@ -1,5 +1,6 @@
 package com.opsdeck.app.vpn
 
+import com.opsdeck.app.model.SafeLog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -7,35 +8,32 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /**
- * Orders the jobs of [OpsDeckVpnService] that start, restart or stop the tunnel, so that one of them always finishes.
- * A request of the user replaces whatever runs. An automatic restart never replaces a start.
+ * Runs the starts and stops of the tunnel one after the other. New work cancels what runs and begins once that has
+ * really ended, so two of them never touch the interface or the core at the same time.
  */
 internal class VpnTunnelJobs(
     private val scope: CoroutineScope,
     private val lock: Any,
     private val isDestroyed: () -> Boolean,
-    private val isLiveSession: (Long) -> Boolean,
+    /** Whether the work of this turn is still wanted, see [TunnelController.isCurrent]. */
+    private val isCurrent: (turn: Long) -> Boolean,
     /** An error that a start or stop did not handle itself. Without this the app would end, or connect forever. */
     private val onError: suspend (Exception) -> Unit = { throw it }
 ) {
-    private var userJob: Job? = null
-    private var automaticJob: Job? = null
+    private var unfinished: List<Job> = emptyList()
 
-    /**
-     * A start or stop the user (or Android) asked for: cancels what is running, then runs [block].
-     * [isStillWanted] is asked under the lock, so that a retry cannot replace a request that came in just before it.
-     */
+    fun launch(turn: Long, block: suspend CoroutineScope.() -> Unit) = launch({ isCurrent(turn) }, block)
+
+    /** [isStillWanted] is asked under the lock, so that a retry cannot replace a request that came in just before it. */
     fun launch(isStillWanted: () -> Boolean = { true }, block: suspend CoroutineScope.() -> Unit) {
         synchronized(lock) {
             if (isDestroyed() || !isStillWanted()) return
-            val previous = listOfNotNull(userJob, automaticJob)
-            automaticJob = null
-            // Here and not in the new job: a third request could cancel that one before it ran a single line
+            // All of them: one that is cancelled before it ran a single line waits for nobody
+            val previous = unfinished.filterNot { it.isCompleted }
             previous.forEach { it.cancel() }
-            userJob = scope.launch {
+            unfinished = previous + scope.launch {
                 previous.forEach { it.join() }
-                if (!isActive || isDestroyed()) return@launch
-                guarded(block)
+                if (isActive && !isDestroyed()) guarded(block)
             }
         }
     }
@@ -46,30 +44,17 @@ internal class VpnTunnelJobs(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            onError(e)
-        }
-    }
-
-    /**
-     * Restarts session [sessionId] for the watchdog or the automatic switch. It lets a start that is already running
-     * finish first and gives up when that start replaced the session: cancelling it would leave nothing connected.
-     */
-    fun launchAutomaticRestart(sessionId: Long, block: suspend CoroutineScope.() -> Unit) {
-        synchronized(lock) {
-            if (isDestroyed() || automaticJob?.isActive == true) return
-            val runningStart = userJob
-            automaticJob = scope.launch {
-                runningStart?.join()
-                if (isLiveSession(sessionId)) guarded(block)
-            }
+            if (isActive) onError(e) else SafeLog.w(TAG, "Work that nobody waits for ended with an error", e)
         }
     }
 
     /** Call while holding the lock, when the service ends. */
     fun cancel() {
-        userJob?.cancel()
-        automaticJob?.cancel()
-        userJob = null
-        automaticJob = null
+        unfinished.forEach { it.cancel() }
+        unfinished = emptyList()
+    }
+
+    private companion object {
+        const val TAG = "VpnTunnelJobs"
     }
 }
