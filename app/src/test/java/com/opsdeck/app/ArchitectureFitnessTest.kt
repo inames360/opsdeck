@@ -174,6 +174,8 @@ class ArchitectureFitnessTest {
                 Regex("uses:\\s+([^\\s#]+)")
                     .findAll(wf.readText())
                     .map { it.groupValues[1] }
+                    // Our own workflows come with the same commit
+                    .filterNot { it.startsWith("./.github/") }
                     .filterNot { Regex("@[0-9a-f]{40}$").containsMatchIn(it) }
                     .map { "${wf.name}: $it" }
                     .toList()

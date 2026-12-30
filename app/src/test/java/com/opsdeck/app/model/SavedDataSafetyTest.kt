@@ -81,7 +81,7 @@ class SavedDataSafetyTest {
     fun anAutomaticSaveLeavesLostVpnSettingsAlone() {
         val text = """{"profiles":[{"id":"a","vlessUri":"vless://a""""
         store("xray_vpn_settings_json", text)
-        assertTrue(prefs.loadVpnSettings().profiles.isEmpty())
+        assertTrue(prefs.loadVpnSettings().profiles.none { it.id == "a" })
         prefs.updateVpnSettings { it.copy(adBlockLastUpdatedMs = 5L) }
         assertEquals(text, stored("xray_vpn_settings_json"))
         assertEquals(text, stored("xray_vpn_settings_json_broken"))
@@ -95,6 +95,7 @@ class SavedDataSafetyTest {
 
     @Test
     fun aHealthyValueLeavesNoCopy() {
+        prefs.rawPrefs().edit().putBoolean("vpn_builtin_9_seeded", true).commit()
         prefs.saveVpnSettings(VpnSettings(profiles = listOf(VpnProfile(id = "a", name = "Alpha", vlessUri = "vless://a"))))
         prefs.invalidateCaches()
         assertEquals("a", prefs.loadVpnSettings().profiles.single().id)

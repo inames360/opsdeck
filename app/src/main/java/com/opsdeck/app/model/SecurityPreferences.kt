@@ -520,7 +520,7 @@ class SecurityPreferences(context: Context) {
         val current = loadVpnSettings()
         val updated = transform(current).withRoutesForNewServers(current)
         // Nothing of the saved text could be read. Without a new server there is nothing worth replacing it with
-        if (areVpnSettingsLost && updated.profiles.isEmpty()) return updated
+        if (areVpnSettingsLost && updated.profiles == current.profiles) return updated
         saveVpnSettings(updated)
         return updated
     }
