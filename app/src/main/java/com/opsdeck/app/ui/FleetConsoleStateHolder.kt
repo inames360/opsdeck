@@ -12,6 +12,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.delay
 import com.opsdeck.app.model.FleetAlert
+import com.opsdeck.app.ops.AlertKind
 import com.opsdeck.app.model.IncidentTriageEngine
 import com.opsdeck.app.model.SecurityPreferences
 
@@ -159,10 +160,8 @@ internal fun renamedAlertEntry(entry: String, oldName: String, newName: String):
     return id + entry.substring(at)
 }
 
-/** What stands before the node name in the ids of FleetHealthMonitor; the empty one is for the ids of incidents. */
-private val ALERT_ID_KINDS = listOf(
-    "", "offline_", "cpu_", "disk_", "temp_", "mem_", "dns_", "reboot_", "failed_svc_", "swap_", "ssh_brute_", "baseline_"
-)
+/** What stands before the node name in the ids of alerts; the empty one is for the ids of incidents. */
+private val ALERT_ID_KINDS = listOf("") + AlertKind.entries.map { it.idPrefix }.distinct()
 
 @Composable
 fun rememberFleetConsoleStateHolder(securityPrefs: SecurityPreferences): FleetConsoleStateHolder {

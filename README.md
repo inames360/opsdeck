@@ -24,7 +24,7 @@ Without `libv2ray.aar`, everything except the VPN keeps working and the VPN/AdBl
 ./gradlew :app:testPublicDebugUnitTest :app:verifyQualityGate :app:assemblePublicDebug --no-daemon
 
 # Full verification (core:common + app unit tests, androidTest compile, lint, quality gate)
-./gradlew :app:verifyQualityGate :core:common:testDebugUnitTest :core:ssh:testDebugUnitTest :core:vpn:testDebugUnitTest :app:compilePublicDebugAndroidTestKotlin :app:testPublicDebugUnitTest :app:lintPublicDebug --no-daemon
+./gradlew :app:verifyQualityGate :core:common:testDebugUnitTest :core:ssh:testDebugUnitTest :core:ops:testDebugUnitTest :core:vpn:testDebugUnitTest :app:compilePublicDebugAndroidTestKotlin :app:testPublicDebugUnitTest :app:lintPublicDebug --no-daemon
 
 # R8 release APK
 ./gradlew :app:assemblePublicRelease --no-daemon

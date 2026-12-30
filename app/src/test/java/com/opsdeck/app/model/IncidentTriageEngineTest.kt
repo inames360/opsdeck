@@ -6,6 +6,8 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.opsdeck.app.ops.AlertKind
+import com.opsdeck.app.ops.AlertSeverity
 
 /**
  * Pure JUnit4 test suite for PROMO-AI-01 Predictive Incident Triage Engine
@@ -41,16 +43,14 @@ class IncidentTriageEngineTest {
     fun `1 disk growing fast ranks CRITICAL first and etaHuman startsWith tilde`() {
         val alerts = listOf(
             FleetAlert(
-                id = "cpu_echo",
+                kind = AlertKind.CPU_USAGE,
                 hostname = "echo",
-                title = "High CPU Usage",
                 description = "CPU is at 78% on echo.",
                 severity = AlertSeverity.WARNING
             ),
             FleetAlert(
-                id = "disk_charlie",
+                kind = AlertKind.DISK,
                 hostname = "charlie",
-                title = "Low Disk Space",
                 description = "Root filesystem is 86% full on charlie.",
                 severity = AlertSeverity.WARNING
             )
@@ -79,7 +79,7 @@ class IncidentTriageEngineTest {
         assertTrue(ranked.isNotEmpty())
         val first = ranked.first()
         assertEquals("charlie", first.node)
-        assertEquals("CRITICAL", first.severity)
+        assertEquals(AlertSeverity.CRITICAL, first.severity)
         assertNotNull(first.etaHuman)
         assertTrue("Expected etaHuman to start with '~', got ${first.etaHuman}", first.etaHuman!!.startsWith("~"))
         assertEquals("~7h", first.etaHuman)
@@ -108,7 +108,7 @@ class IncidentTriageEngineTest {
         assertEquals(1, ranked.size)
         val incident = ranked.single()
         assertEquals("golf", incident.node)
-        assertEquals("WARNING", incident.severity)
+        assertEquals(AlertSeverity.WARNING, incident.severity)
         assertNotNull(incident.etaHuman)
         assertTrue(incident.etaHuman!!.contains("day"))
         assertEquals("6 days", incident.etaHuman)
@@ -120,9 +120,8 @@ class IncidentTriageEngineTest {
         val olderSampleTs = baseNowMs - 3 * oneHourMs
         val prevSampleTs = baseNowMs - 2 * oneHourMs
         val alert = FleetAlert(
-            id = "cpu_alpha",
+            kind = AlertKind.CPU_USAGE,
             hostname = "alpha",
-            title = "High CPU Usage",
             description = "CPU is at 80% on alpha.",
             severity = AlertSeverity.WARNING,
             timestamp = prevSampleTs.toString()
@@ -159,7 +158,7 @@ class IncidentTriageEngineTest {
         )
         assertEquals(1, rankedFromEmptyMap.size)
         val infoIncident = rankedFromEmptyMap.single()
-        assertEquals("INFO", infoIncident.severity)
+        assertEquals(AlertSeverity.INFO, infoIncident.severity)
         assertEquals(10, infoIncident.priority)
         assertEquals("Not checked yet. Check this node once to see its state.", infoIncident.why)
         assertNull(infoIncident.etaHuman)
@@ -169,9 +168,8 @@ class IncidentTriageEngineTest {
     @Test
     fun `5 snoozed incident is excluded while snooze window is active`() {
         val alert = FleetAlert(
-            id = "disk_charlie",
+            kind = AlertKind.DISK,
             hostname = "charlie",
-            title = "Low Disk Space",
             description = "Root filesystem is 85% full on charlie.",
             severity = AlertSeverity.WARNING
         )
@@ -198,9 +196,8 @@ class IncidentTriageEngineTest {
     @Test
     fun `6 expired snooze allows incident to reappear`() {
         val alert = FleetAlert(
-            id = "disk_charlie",
+            kind = AlertKind.DISK,
             hostname = "charlie",
-            title = "Low Disk Space",
             description = "Root filesystem is 85% full on charlie.",
             severity = AlertSeverity.WARNING
         )
@@ -230,9 +227,8 @@ class IncidentTriageEngineTest {
         val hosts = listOf("golf", "delta", "charlie", "alpha")
         val alerts = hosts.map { host ->
             FleetAlert(
-                id = "failed_svc_$host",
+                kind = AlertKind.FAILED_SERVICES,
                 hostname = host,
-                title = "Failed Systemd Services",
                 description = "$host has 1 failed systemd service.",
                 severity = AlertSeverity.WARNING,
                 timestamp = (baseNowMs - 2 * oneHourMs).toString()
@@ -261,9 +257,8 @@ class IncidentTriageEngineTest {
     @Test
     fun `8 negative disk slope produces null etaHuman and no false full ETA`() {
         val alert = FleetAlert(
-            id = "disk_alpha",
+            kind = AlertKind.DISK,
             hostname = "alpha",
-            title = "Low Disk Space",
             description = "Root filesystem is 82% full on alpha.",
             severity = AlertSeverity.WARNING
         )
@@ -291,9 +286,8 @@ class IncidentTriageEngineTest {
     @Test
     fun `9 memory slope below threshold leaves etaHuman null`() {
         val alert = FleetAlert(
-            id = "mem_echo",
+            kind = AlertKind.MEMORY,
             hostname = "echo",
-            title = "Low Available Memory",
             description = "echo has only 320 MB free RAM remaining.",
             severity = AlertSeverity.WARNING
         )
@@ -337,7 +331,7 @@ class IncidentTriageEngineTest {
             nowMs = baseNowMs
         )
 
-        assertTrue(ranked.none { it.category == "Low Available Memory" })
+        assertTrue(ranked.none { it.kind == AlertKind.MEMORY })
     }
 
     // 10. two nodes same category -> both present, ranked by ETA
@@ -345,16 +339,14 @@ class IncidentTriageEngineTest {
     fun `10 two nodes in the same category are both present and ranked by sooner ETA`() {
         val alerts = listOf(
             FleetAlert(
-                id = "disk_alpha",
+                kind = AlertKind.DISK,
                 hostname = "alpha",
-                title = "Low Disk Space",
                 description = "Root filesystem is 84% full on alpha.",
                 severity = AlertSeverity.WARNING
             ),
             FleetAlert(
-                id = "disk_hotel",
+                kind = AlertKind.DISK,
                 hostname = "hotel",
-                title = "Low Disk Space",
                 description = "Root filesystem is 92% full on hotel.",
                 severity = AlertSeverity.CRITICAL
             )
@@ -391,25 +383,16 @@ class IncidentTriageEngineTest {
     fun `11 priority is strictly clamped to 0 through 100`() {
         // Maximum possible raw score: CRITICAL (50) + trend (20) + ETA <6h (25) + recency <1h (10) = 105 -> clamped to 100
         val maxClamped = IncidentTriageEngine.computePriority(
-            severity = "CRITICAL",
+            severity = AlertSeverity.CRITICAL,
             slope = 5.0,
             etaHours = 2.0,
             firstSeenMs = baseNowMs - 60_000L,
-            nowMs = baseNowMs,
-            isSnoozed = false
+            nowMs = baseNowMs
         )
         assertEquals(100, maxClamped)
 
-        // Minimum possible raw score: INFO (10) + snoozed (-100) = -90 -> clamped to 0
-        val minClamped = IncidentTriageEngine.computePriority(
-            severity = "INFO",
-            slope = 0.0,
-            etaHours = null,
-            firstSeenMs = baseNowMs - 5 * oneHourMs,
-            nowMs = baseNowMs,
-            isSnoozed = true
-        )
-        assertEquals(0, minClamped)
+        val lowest = IncidentTriageEngine.computePriority(AlertSeverity.INFO, 0.0, null, baseNowMs - 5 * oneHourMs, baseNowMs)
+        assertEquals(10, lowest)
     }
 
     // 12. why is non-empty for every incident
@@ -417,9 +400,8 @@ class IncidentTriageEngineTest {
     fun `12 why sentence is non-empty for every emitted incident across alerts certs and empty baselines`() {
         val alerts = listOf(
             FleetAlert(
-                id = "blank_desc_charlie",
+                kind = AlertKind.CPU_USAGE,
                 hostname = "charlie",
-                title = "High CPU Usage",
                 description = "",
                 severity = AlertSeverity.WARNING
             )

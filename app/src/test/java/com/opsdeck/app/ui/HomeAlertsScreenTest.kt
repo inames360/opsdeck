@@ -10,7 +10,8 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import com.opsdeck.app.model.AlertSeverity
+import com.opsdeck.app.ops.AlertKind
+import com.opsdeck.app.ops.AlertSeverity
 import com.opsdeck.app.model.AppContainer
 import com.opsdeck.app.model.CloudflareDnsInfo
 import com.opsdeck.app.model.DefaultFleetRepositoryGateway
@@ -18,6 +19,7 @@ import com.opsdeck.app.model.FleetAlert
 import com.opsdeck.app.model.FleetMetricsHistory
 import com.opsdeck.app.model.FleetNode
 import com.opsdeck.app.model.FleetRepositoryGateway
+import com.opsdeck.app.ops.QuickFix
 import com.opsdeck.app.ui.components.HealthAlertsSheet
 import com.opsdeck.app.ui.components.QuickFixState
 import com.opsdeck.app.ui.components.SslCertificateSheet
@@ -47,7 +49,7 @@ class HomeAlertsScreenTest {
 
     private val app: Application get() = composeRule.activity.application
 
-    private val dnsAlert = FleetAlert("dns_edge-1", "edge-1", "Cloudflare DNS Misconfiguration", "Wrong", AlertSeverity.WARNING, quickFixAction = "Sync DNS")
+    private val dnsAlert = FleetAlert(AlertKind.DNS, "edge-1", "Wrong", AlertSeverity.WARNING)
 
     @Before
     fun setUp() = AppContainer.resetForTests()
@@ -64,12 +66,12 @@ class HomeAlertsScreenTest {
 
     @Test
     fun correctingTheDnsRecordAsksFirst() {
-        val ran = mutableListOf<String>()
+        val ran = mutableListOf<QuickFix>()
         composeRule.setContent {
             OpsDeckTheme {
                 HealthAlertsSheet(
                     healthScore = 90, alerts = listOf(dnsAlert), onDismiss = {}, onDismissAlert = {}, onClearAllAlerts = {},
-                    onExecuteQuickFix = { ran += it.quickFixAction; "done" }
+                    onExecuteQuickFix = { _, fix -> ran += fix; "done" }
                 )
             }
         }
@@ -78,7 +80,7 @@ class HomeAlertsScreenTest {
         assertTrue(ran.isEmpty())
         composeRule.onNodeWithText("Correct").performClick()
         composeRule.waitForIdle()
-        assertEquals(listOf("Sync DNS"), ran)
+        assertEquals(listOf(QuickFix.CORRECT_DNS), ran)
     }
 
     @Test
@@ -92,9 +94,9 @@ class HomeAlertsScreenTest {
             OpsDeckTheme {
                 if (isOpen) HealthAlertsSheet(
                     healthScore = 90,
-                    alerts = listOf(FleetAlert("a1", "edge-1", "Low Available Memory", "Full", AlertSeverity.WARNING, quickFixAction = "Clear Cache")),
+                    alerts = listOf(FleetAlert(AlertKind.MEMORY, "edge-1", "Full", AlertSeverity.WARNING)),
                     onDismiss = {}, onDismissAlert = {}, onClearAllAlerts = {},
-                    onExecuteQuickFix = { end.await() },
+                    onExecuteQuickFix = { _, _ -> end.await() },
                     actionScope = scope,
                     quickFixState = state,
                     onResultWhenClosed = { told += it }
@@ -129,8 +131,8 @@ class HomeAlertsScreenTest {
         container.fleetStore.update { nodes }
         runBlocking {
             IncidentQuickFixRunner.execute(
-                alert = dnsAlert, target = nodes[0], context = app, currentNodes = { nodes },
-                onOpenNode = {}, onOpenSsl = {}, onUpdateNode = {}, onDismissAlert = {}, onOpenTerminal = {}
+                alert = dnsAlert, fix = QuickFix.CORRECT_DNS, target = nodes[0], context = app, currentNodes = { nodes },
+                onOpenNode = {}, onUpdateNode = {}, onDismissAlert = {}
             )
         }
         assertEquals(listOf("edge-1"), sent)

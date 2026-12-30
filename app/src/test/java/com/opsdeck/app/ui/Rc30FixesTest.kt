@@ -16,6 +16,7 @@ import com.opsdeck.app.model.NodeService
 import com.opsdeck.app.model.SshCommandCatalog
 import com.opsdeck.app.model.SshCommandResult
 import com.opsdeck.app.model.SshTransportGateway
+import com.opsdeck.app.ops.ServerTask
 import com.opsdeck.app.ui.components.summarizeFleet
 import com.opsdeck.app.ui.screens.MaintenanceViewModel
 import com.opsdeck.app.ui.screens.ServicesScreen
@@ -143,17 +144,17 @@ class Rc30FixesTest {
             }
         )
         val vm = MaintenanceViewModel(app, container)
-        fun start(name: String) {
-            vm.runMaintenanceCommand(nodes.first(), name, "true", {}, {})
+        fun start(task: ServerTask) {
+            vm.runTask(nodes.first(), task, {}, {})
             ShadowLooper.idleMainLooper()
         }
-        start("first")
+        start(ServerTask.LOAD)
         vm.cancelActiveAction(nodes.first().hostname)
-        start("second")
+        start(ServerTask.CONTAINERS)
         slowToStop.complete(Unit)
         ShadowLooper.idleMainLooper()
         assertTrue(vm.uiState.value.isExecuting)
-        assertEquals("second", vm.uiState.value.activeActionName)
+        assertEquals("Containers", vm.uiState.value.activeActionName)
         answers[1].complete(SshCommandResult(exitCode = 0, stdout = "done", stderr = ""))
         ShadowLooper.idleMainLooper()
         assertFalse(vm.uiState.value.isExecuting)

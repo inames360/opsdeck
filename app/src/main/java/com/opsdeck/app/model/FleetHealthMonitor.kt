@@ -1,218 +1,109 @@
 package com.opsdeck.app.model
 
-enum class AlertSeverity {
-    CRITICAL,
-    WARNING,
-    INFO
-}
+import com.opsdeck.app.ops.AlertKind
+import com.opsdeck.app.ops.AlertSeverity
+import com.opsdeck.app.ops.HealthLimits
 
 data class FleetAlert(
-    val id: String,
+    val kind: AlertKind,
     val hostname: String,
-    val title: String,
-    val description: String,
-    val severity: AlertSeverity,
+    val description: String = "",
+    val severity: AlertSeverity = AlertSeverity.WARNING,
     val timestamp: String = "Just now",
-    val quickFixAction: String = "Check Node"
-)
+    val id: String = kind.alertId(hostname)
+) {
+    val incidentId: String get() = kind.incidentId(hostname)
+}
 
+/** Finds what is wrong with a node in the numbers of its last check. */
 object FleetHealthMonitor {
 
-    const val CPU_WARNING_PERCENT = 75.0
-    const val CPU_CRITICAL_PERCENT = 90.0
-    const val DISK_WARNING_PERCENT = 80
-    const val DISK_CRITICAL_PERCENT = 90
-    const val TEMP_WARNING_C = 75.0
-    const val TEMP_CRITICAL_C = 85.0
-    const val LOW_MEMORY_AVAILABLE_MB = 100
-
-
-    fun generateAlerts(nodes: List<FleetNode>): List<FleetAlert> {
-        val alerts = mutableListOf<FleetAlert>()
-
-        nodes.forEach { node ->
-            val isOnline = node.status.equals("online", ignoreCase = true)
-            val isGone = node.status.equals("offline", ignoreCase = true) || node.status == OutagePolicy.OUT_OF_REACH
-
-            // 1. Offline or Disconnected Check
-            if (node.status.equals("offline", ignoreCase = true)) {
-                alerts.add(
-                    FleetAlert(
-                        id = "offline_${node.hostname}",
-                        hostname = node.hostname,
-                        title = "Node Disconnected",
-                        description = "VPS ${node.hostname} (${node.tailscaleIp}) is offline or unreachable via Tailscale.",
-                        severity = AlertSeverity.CRITICAL,
-                        quickFixAction = "Ping Node"
-                    )
-                )
+    fun generateAlerts(nodes: List<FleetNode>): List<FleetAlert> = nodes.flatMap { node ->
+        val isOnline = node.status.equals("online", ignoreCase = true)
+        val isDown = node.status.equals("offline", ignoreCase = true)
+        val isGone = isDown || node.status == OutagePolicy.OUT_OF_REACH
+        buildList {
+            if (isDown) {
+                add(FleetAlert(AlertKind.OFFLINE, node.hostname, "VPS ${node.hostname} (${node.tailscaleIp}) is offline or unreachable via Tailscale.", AlertSeverity.CRITICAL))
             }
-
             // The numbers of a node that is gone are from before that
-            if (!isGone) {
-                // 2. High CPU Check: measured CPU% when the host reports it, else the legacy raw load-average rule
-                val measuredCpu = node.resources.cpuPercent
-                if (measuredCpu >= 0) {
-                    if (measuredCpu >= CPU_WARNING_PERCENT) {
-                        alerts.add(
-                            FleetAlert(
-                                id = "cpu_${node.hostname}",
-                                hostname = node.hostname,
-                                title = "High CPU Usage",
-                                description = "CPU is at ${measuredCpu.toInt()}% on ${node.hostname} (${node.regionDisplayName}).",
-                                severity = if (measuredCpu >= CPU_CRITICAL_PERCENT) AlertSeverity.CRITICAL else AlertSeverity.WARNING,
-                                quickFixAction = "View Processes"
-                            )
-                        )
-                    }
-                } else if (node.resources.load > 0.0) {
-                    val cores = node.resources.cpuCores.coerceAtLeast(1)
-                    val warnThreshold = cores * 0.85
-                    val critThreshold = cores * 1.50
-                    if (node.resources.load > warnThreshold) {
-                        alerts.add(
-                            FleetAlert(
-                                id = "cpu_${node.hostname}",
-                                hostname = node.hostname,
-                                title = "High CPU Load",
-                                description = "CPU load is ${node.resources.load} (${cores}c) on ${node.hostname} (${node.regionDisplayName}).",
-                                severity = if (node.resources.load > critThreshold) AlertSeverity.CRITICAL else AlertSeverity.WARNING,
-                                quickFixAction = "View Processes"
-                            )
-                        )
-                    }
-                }
-
-                // 2b. Disk Space Check
-                val diskPct = node.resources.diskUsedPercent
-                if (diskPct >= DISK_WARNING_PERCENT) {
-                    alerts.add(
-                        FleetAlert(
-                            id = "disk_${node.hostname}",
-                            hostname = node.hostname,
-                            title = "Low Disk Space",
-                            description = "Root filesystem is $diskPct% full on ${node.hostname} (${node.resources.diskFree} free).",
-                            severity = if (diskPct >= DISK_CRITICAL_PERCENT) AlertSeverity.CRITICAL else AlertSeverity.WARNING,
-                            quickFixAction = "Disk Usage"
-                        )
-                    )
-                }
-
-                // 2c. Temperature Check (only hosts that expose thermal sensors)
-                val tempC = node.resources.temperatureC
-                if (tempC >= TEMP_WARNING_C) {
-                    alerts.add(
-                        FleetAlert(
-                            id = "temp_${node.hostname}",
-                            hostname = node.hostname,
-                            title = "High Temperature",
-                            description = "${node.hostname} is running at ${tempC.toInt()}°C.",
-                            severity = if (tempC >= TEMP_CRITICAL_C) AlertSeverity.CRITICAL else AlertSeverity.WARNING,
-                            quickFixAction = "View Processes"
-                        )
-                    )
-                }
-
-                // 3. Low Memory Check: one generic threshold for every node (small VPS idle at a few hundred MB free)
-                if (node.resources.memoryAvailableMb in 0 until LOW_MEMORY_AVAILABLE_MB) {
-                    alerts.add(
-                        FleetAlert(
-                            id = "mem_${node.hostname}",
-                            hostname = node.hostname,
-                            title = "Low Available Memory",
-                            description = "${node.hostname} has only ${node.resources.memoryAvailableMb} MB free RAM remaining.",
-                            severity = AlertSeverity.WARNING,
-                            quickFixAction = "Clear Cache"
-                        )
-                    )
-                }
-            }
-
-            // 4. DNS Record Check
-            if (node.cloudflareDns.isWrong) {
-                alerts.add(
-                    FleetAlert(
-                        id = "dns_${node.hostname}",
-                        hostname = node.hostname,
-                        title = "Cloudflare DNS Misconfiguration",
-                        description = if (node.cloudflareDns.isMismatch) {
-                            "Zone record ${node.cloudflareDns.record} points to ${node.cloudflareDns.dnsIp.ifBlank { "another IP" }}, expected ${node.publicIp}."
-                        } else {
-                            "Zone record ${node.cloudflareDns.record} is missing or API Token invalid."
-                        },
-                        severity = AlertSeverity.WARNING,
-                        quickFixAction = "Sync DNS"
-                    )
-                )
-            }
-
-            // 5. Pending Kernel Reboot (only alert while online — never nag to reboot an offline/rebooting node)
+            if (!isGone) addAll(listOfNotNull(cpu(node), disk(node), temperature(node), memory(node)))
+            dns(node)?.let(::add)
+            // Never nag to reboot a node that is offline or rebooting already
             if (isOnline && node.resources.rebootRequired) {
-                alerts.add(
-                    FleetAlert(
-                        id = "reboot_${node.hostname}",
-                        hostname = node.hostname,
-                        title = "Kernel Reboot Required",
-                        description = "System updates on ${node.hostname} require a kernel reboot.",
-                        severity = AlertSeverity.INFO,
-                        quickFixAction = "Reboot Node"
-                    )
-                )
+                add(FleetAlert(AlertKind.REBOOT, node.hostname, "System updates on ${node.hostname} require a kernel reboot.", AlertSeverity.INFO))
             }
-
-            if (!isGone) {
-                // 6. Systemd Failed Services
-                if (node.resources.failedServicesCount > 0) {
-                    alerts.add(
-                        FleetAlert(
-                            id = "failed_svc_${node.hostname}",
-                            hostname = node.hostname,
-                            title = "Failed Systemd Services",
-                            description = "${node.hostname} has ${node.resources.failedServicesCount} failed systemd service(s).",
-                            severity = AlertSeverity.WARNING,
-                            quickFixAction = "View Processes"
-                        )
-                    )
-                }
-
-                // 7. High Swap Usage
-                if (node.resources.swapTotalMb > 0 && (node.resources.swapUsedMb.toDouble() / node.resources.swapTotalMb) > 0.80) {
-                    alerts.add(
-                        FleetAlert(
-                            id = "swap_${node.hostname}",
-                            hostname = node.hostname,
-                            title = "High Swap Memory Usage",
-                            description = "Swap memory is ${node.resources.swapUsedMb} / ${node.resources.swapTotalMb} MB on ${node.hostname}.",
-                            severity = AlertSeverity.WARNING,
-                            quickFixAction = "Clear Cache"
-                        )
-                    )
-                }
-
-                // 8. SSH Brute Force Attacks
-                if (node.resources.failedSshLogins > 20) {
-                    alerts.add(
-                        FleetAlert(
-                            id = "ssh_brute_${node.hostname}",
-                            hostname = node.hostname,
-                            title = "SSH Brute Force Attempts",
-                            description = "${node.resources.failedSshLogins} failed SSH login attempts detected on ${node.hostname}.",
-                            severity = AlertSeverity.WARNING,
-                            quickFixAction = "Sync UFW"
-                        )
-                    )
-                }
-            }
+            if (!isGone) addAll(listOfNotNull(failedServices(node), swap(node), failedLogins(node)))
         }
+    }
 
-        return alerts
+    /** The measured CPU when the host reports it, else how many programs wait for a core. */
+    private fun cpu(node: FleetNode): FleetAlert? {
+        val measured = node.resources.cpuPercent
+        if (measured >= 0) {
+            val severity = HealthLimits.CPU_PERCENT.severityOf(measured) ?: return null
+            return FleetAlert(AlertKind.CPU_USAGE, node.hostname, "CPU is at ${measured.toInt()}% on ${node.hostname} (${node.regionDisplayName}).", severity)
+        }
+        val load = node.resources.load
+        val cores = node.resources.cpuCores.coerceAtLeast(1)
+        if (load <= cores * HealthLimits.LOAD_PER_CORE.warning) return null
+        return FleetAlert(
+            AlertKind.CPU_LOAD, node.hostname, "CPU load is $load (${cores}c) on ${node.hostname} (${node.regionDisplayName}).",
+            if (load > cores * HealthLimits.LOAD_PER_CORE.critical) AlertSeverity.CRITICAL else AlertSeverity.WARNING
+        )
+    }
+
+    private fun disk(node: FleetNode): FleetAlert? {
+        val percent = node.resources.diskUsedPercent
+        val severity = HealthLimits.DISK_PERCENT.severityOf(percent.toDouble()) ?: return null
+        return FleetAlert(AlertKind.DISK, node.hostname, "Root filesystem is $percent% full on ${node.hostname} (${node.resources.diskFree} free).", severity)
+    }
+
+    /** Only hosts that have a sensor report one. */
+    private fun temperature(node: FleetNode): FleetAlert? {
+        val degrees = node.resources.temperatureC
+        val severity = HealthLimits.TEMPERATURE_C.severityOf(degrees) ?: return null
+        return FleetAlert(AlertKind.TEMPERATURE, node.hostname, "${node.hostname} is running at ${degrees.toInt()}°C.", severity)
+    }
+
+    private fun memory(node: FleetNode): FleetAlert? {
+        val freeMb = node.resources.memoryAvailableMb
+        if (freeMb !in 0 until HealthLimits.LOW_MEMORY_MB) return null
+        return FleetAlert(AlertKind.MEMORY, node.hostname, "${node.hostname} has only $freeMb MB free RAM remaining.")
+    }
+
+    private fun dns(node: FleetNode): FleetAlert? {
+        val dns = node.cloudflareDns
+        if (!dns.isWrong) return null
+        return FleetAlert(
+            AlertKind.DNS, node.hostname,
+            if (dns.isMismatch) "Zone record ${dns.record} points to ${dns.dnsIp.ifBlank { "another IP" }}, expected ${node.publicIp}."
+            else "Zone record ${dns.record} is missing or API Token invalid."
+        )
+    }
+
+    private fun failedServices(node: FleetNode): FleetAlert? {
+        val count = node.resources.failedServicesCount
+        return if (count > 0) FleetAlert(AlertKind.FAILED_SERVICES, node.hostname, "${node.hostname} has $count failed systemd service(s).") else null
+    }
+
+    private fun swap(node: FleetNode): FleetAlert? {
+        val used = node.resources.swapUsedMb
+        val total = node.resources.swapTotalMb
+        if (total <= 0 || used.toDouble() / total <= HealthLimits.HIGH_SWAP_SHARE) return null
+        return FleetAlert(AlertKind.SWAP, node.hostname, "Swap memory is $used / $total MB on ${node.hostname}.")
+    }
+
+    private fun failedLogins(node: FleetNode): FleetAlert? {
+        val count = node.resources.failedSshLogins
+        if (count <= HealthLimits.MANY_FAILED_LOGINS) return null
+        return FleetAlert(AlertKind.FAILED_LOGINS, node.hostname, "$count failed SSH login attempts detected on ${node.hostname}.")
     }
 
     fun calculateHealthScore(nodes: List<FleetNode>, alerts: List<FleetAlert>): Int {
         if (nodes.isEmpty()) return 100
         val criticalCount = alerts.count { it.severity == AlertSeverity.CRITICAL }
         val warningCount = alerts.count { it.severity == AlertSeverity.WARNING }
-        val score = 100 - (criticalCount * 25) - (warningCount * 8)
-        return score.coerceIn(0, 100)
+        return (100 - criticalCount * 25 - warningCount * 8).coerceIn(0, 100)
     }
 }

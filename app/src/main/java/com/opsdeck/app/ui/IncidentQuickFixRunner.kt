@@ -1,129 +1,93 @@
 package com.opsdeck.app.ui
 
-import com.opsdeck.app.model.SshCommands
 import android.content.Context
 import com.opsdeck.app.model.AppContainer
 import com.opsdeck.app.model.FleetAlert
 import com.opsdeck.app.model.FleetMetricsHistory
 import com.opsdeck.app.model.FleetNode
-import com.opsdeck.app.model.SshCommandCatalog
+import com.opsdeck.app.ops.QuickFix
+import com.opsdeck.app.ops.ServerTask
 import com.opsdeck.app.ui.components.OUT_OF_REACH_TEXT
 import com.opsdeck.app.ui.components.isOutOfReach
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/**
- * Executes Incident Triage Quick-Fix actions extracted out of [MainScreen] to keep Compose UI lean.
- */
+/** Does what the button of an alert says, and tells in a few words what came out. */
 internal object IncidentQuickFixRunner {
 
     suspend fun execute(
         alert: FleetAlert,
+        fix: QuickFix,
         target: FleetNode,
         context: Context,
         currentNodes: () -> List<FleetNode>,
         onOpenNode: (FleetNode) -> Unit,
-        onOpenSsl: () -> Unit,
         onUpdateNode: (FleetNode) -> Unit,
-        onDismissAlert: (String) -> Unit,
-        onOpenTerminal: (FleetNode) -> Unit
+        onDismissAlert: (String) -> Unit
     ): String {
         val gateways = AppContainer.get(context)
-        return when (alert.quickFixAction) {
-            "Open Terminal", "Check Node" -> {
-                onOpenTerminal(target)
-                "Opened SSH terminal for ${target.hostname}."
-            }
-            "Open Node" -> {
+        suspend fun run(task: ServerTask): String =
+            gateways.sshTransportGateway.execute(target, task.command, task.timeoutMs, context).toLegacyString()
+        suspend fun checkAgain(): FleetNode = gateways.fleetRepository.refreshNodeTelemetry(target).also(onUpdateNode)
+        val name = target.hostname
+        return when (fix) {
+            QuickFix.OPEN_NODE -> {
                 onOpenNode(target)
-                "Opened node details for ${target.hostname}."
+                "Opened node details for $name."
             }
-            "Preview Renew" -> {
-                onOpenSsl()
-                "Opened TLS certificate inspector for ${target.hostname}."
-            }
-            "Ping Node" -> {
+            // The page opens the list of certificates itself, because a website often has no node of its name
+            QuickFix.SHOW_CERTIFICATE -> "Opened TLS certificate inspector for $name."
+            QuickFix.CHECK_AGAIN -> {
                 gateways.sshSession.clearNetworkBackoff(target)
-                val refreshed = gateways.fleetRepository.refreshNodeTelemetry(target)
-                onUpdateNode(refreshed)
-                if (refreshed.status.equals("online", ignoreCase = true)) {
-                    "Re-probed ${target.hostname}: ONLINE (${refreshed.networkSpeed.pingMs} ms)"
-                } else if (refreshed.isOutOfReach) {
-                    "${target.hostname}: $OUT_OF_REACH_TEXT"
-                } else {
-                    "Re-probed ${target.hostname}: Still offline (${refreshed.networkSpeed.vpnStatus})"
-                }
+                val refreshed = checkAgain()
+                if (refreshed.status.equals("online", ignoreCase = true)) "Re-probed $name: ONLINE (${refreshed.networkSpeed.pingMs} ms)"
+                else if (refreshed.isOutOfReach) "$name: $OUT_OF_REACH_TEXT"
+                else "Re-probed $name: Still offline (${refreshed.networkSpeed.vpnStatus})"
             }
-            "Clear Cache" -> {
-                val res = gateways.sshTransportGateway.execute(
-                    target,
-                    SshCommandCatalog.CLEAR_KERNEL_CACHE,
-                    6000L,
-                    context
-                ).toLegacyString()
-                val refreshed = gateways.fleetRepository.refreshNodeTelemetry(target)
-                onUpdateNode(refreshed)
+            QuickFix.CLEAR_CACHE -> {
+                val answer = run(ServerTask.CLEAR_CACHE)
+                val refreshed = checkAgain()
                 // An alert can also come from the history, which would still end with the full memory
                 if (refreshed.resources.probedAtMs > target.resources.probedAtMs) {
                     withContext(Dispatchers.IO) { FleetMetricsHistory.record(context, listOf(refreshed)) }
                 }
-                if (!res.startsWith("ERROR:")) {
-                    "Cleared kernel pagecache on ${target.hostname}. Free RAM: ${refreshed.resources.memoryAvailableMb} MB"
+                if (answer.isError()) "${fix.label} on $name: $answer"
+                else "${ServerTask.CLEAR_CACHE.doneText(name)}. Free RAM: ${refreshed.resources.memoryAvailableMb} MB"
+            }
+            QuickFix.SHOW_PROCESSES -> "Top CPU Processes on $name:\n${run(ServerTask.BUSY_PROCESSES)}"
+            QuickFix.SHOW_FAILED_SERVICES -> "Failed Systemd Units on $name:\n${run(ServerTask.FAILED_SERVICES)}"
+            QuickFix.SHOW_DISK_USAGE -> "Disk usage on $name:\n${run(ServerTask.DISK_USAGE)}"
+            QuickFix.REBOOT -> {
+                val answer = run(ServerTask.REBOOT)
+                if (answer.isError()) {
+                    "Reboot failed on $name: $answer"
                 } else {
-                    "Clear Cache on ${target.hostname}: $res"
-                }
-            }
-            "View Processes" -> {
-                val cmd = SshCommandCatalog.processesOrFailedUnits(alert.id.startsWith("failed_svc_"))
-                val psOut = gateways.sshTransportGateway.execute(target, cmd, 5000L, context).toLegacyString()
-                if (alert.id.startsWith("failed_svc_")) {
-                    "Failed Systemd Units on ${target.hostname}:\n$psOut"
-                } else {
-                    "Top CPU Processes on ${target.hostname}:\n$psOut"
-                }
-            }
-            "Disk Usage" -> {
-                val duOut = gateways.sshTransportGateway.execute(target, SshCommandCatalog.DISK_USAGE, 45_000L, context).toLegacyString()
-                "Disk usage on ${target.hostname}:\n$duOut"
-            }
-            "Reboot Node" -> {
-                val res = gateways.sshTransportGateway.execute(target, SshCommands.SAFE_REBOOT_COMMAND, 6000L, context).toLegacyString()
-                if (!res.startsWith("ERROR:")) {
                     gateways.sshSession.disconnectNode(target, "quickfix_reboot")
-                    gateways.fleetStore.updateNode(target.hostname) {
-                        it.copy(status = "offline", resources = it.resources.copy(rebootRequired = false))
-                    }
-                    "Triggered kernel reboot on ${target.hostname}."
-                } else {
-                    "Reboot failed on ${target.hostname}: $res"
+                    gateways.fleetStore.updateNode(name) { it.copy(status = "offline", resources = it.resources.copy(rebootRequired = false)) }
+                    "${ServerTask.REBOOT.doneText(name)}."
                 }
             }
-            "Sync UFW" -> {
-                val res = gateways.sshTransportGateway.execute(target, SshCommandCatalog.RELOAD_UFW, 6000L, context).toLegacyString()
-                val refreshed = gateways.fleetRepository.refreshNodeTelemetry(target)
-                onUpdateNode(refreshed)
-                if (!res.startsWith("ERROR:")) {
+            QuickFix.RELOAD_FIREWALL -> {
+                val answer = run(ServerTask.RELOAD_FIREWALL)
+                checkAgain()
+                if (answer.isError()) {
+                    "${fix.label} on $name: $answer"
+                } else {
                     // The count of failed logins stays, so only the snooze says that this was looked at
                     onDismissAlert(alert.id)
-                    "Reloaded firewall rules on ${target.hostname}."
-                } else {
-                    "Sync UFW on ${target.hostname}: $res"
+                    "${ServerTask.RELOAD_FIREWALL.doneText(name)}."
                 }
             }
-            "Sync DNS" -> {
+            QuickFix.CORRECT_DNS -> {
                 // Only the node of this alert: a check with a token also writes the record
                 var problem: String? = null
                 val checked = gateways.fleetRepository.verifyAndSyncDns(listOf(target), allNodes = currentNodes()) { problem = it }
                 gateways.fleetStore.update { FleetStateReducer.withDnsResults(it, checked) }
-                val updatedTarget = checked.firstOrNull()
-                problem
-                    ?: "Resolved ${target.cloudflareDns.record} ➔ ${updatedTarget?.cloudflareDns?.dnsIp ?: "Unresolved"} (${updatedTarget?.cloudflareDns?.status ?: "missing"})"
-            }
-            else -> {
-                val refreshed = gateways.fleetRepository.refreshNodeTelemetry(target)
-                onUpdateNode(refreshed)
-                "Refreshed ${target.hostname} (${refreshed.status})"
+                val dns = checked.firstOrNull()?.cloudflareDns
+                problem ?: "Resolved ${target.cloudflareDns.record} ➔ ${dns?.dnsIp ?: "Unresolved"} (${dns?.status ?: "missing"})"
             }
         }
     }
+
+    private fun String.isError(): Boolean = startsWith("ERROR:")
 }

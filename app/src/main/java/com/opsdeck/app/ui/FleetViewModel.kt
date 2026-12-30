@@ -8,8 +8,8 @@ import com.opsdeck.app.model.AppContainer
 import com.opsdeck.app.model.AiGatewayStatus
 import com.opsdeck.app.model.FleetNode
 import com.opsdeck.app.model.FleetTelemetryMerger
-import com.opsdeck.app.model.SshCommands
 import com.opsdeck.app.model.SslCertificateInfo
+import com.opsdeck.app.ops.ServerTask
 import com.opsdeck.app.ui.components.FeedbackLevel
 import com.opsdeck.app.model.FleetBenchmarkRunner
 import com.opsdeck.app.model.FleetMetricsHistory
@@ -260,7 +260,7 @@ class FleetViewModel(
     fun rebootNode(node: FleetNode) {
         viewModelScope.launch {
             feedback("Rebooting ${node.hostname}…", FeedbackLevel.INFO)
-            val res = container.sshTransportGateway.execute(node, SshCommands.SAFE_REBOOT_COMMAND, 8_000L, appContext).toLegacyString()
+            val res = container.sshTransportGateway.execute(node, ServerTask.REBOOT.command, ServerTask.REBOOT.timeoutMs, appContext).toLegacyString()
             if (res.startsWith("ERROR:")) {
                 feedback(
                     "Reboot failed on ${node.hostname}: ${res.removePrefix("ERROR:").trim()}",

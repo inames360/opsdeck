@@ -1,7 +1,6 @@
 package com.opsdeck.app.ui.components
 
 import com.opsdeck.app.model.AppContainer
-import com.opsdeck.app.model.SshCommands
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -59,14 +58,12 @@ import androidx.compose.material.icons.filled.VpnKey
 import com.opsdeck.app.model.IpTargetType
 import com.opsdeck.app.model.MetricSample
 import com.opsdeck.app.model.NodeCapabilities
-import com.opsdeck.app.model.SshCommandCatalog
+import com.opsdeck.app.ops.ServerTask
 import com.opsdeck.app.ui.vpn.RealitySniTesterDialog
 import com.opsdeck.app.vpn.RealitySniServerUpdater
 import com.opsdeck.app.ui.theme.AppColors
 import com.opsdeck.app.ui.theme.AppTextStyles
 import com.opsdeck.app.ui.theme.Spacing
-
-private data class PendingMaintenance(val label: String, val command: String, val successMessage: String, val warning: String)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -97,7 +94,7 @@ fun NodeDetailSheet(
         mutableStateOf(AppContainer.get(context).ipChanges.state.value?.hostname.equals(node.hostname, ignoreCase = true))
     }
     var initialIpTargetType by rememberSaveable(node.hostname) { mutableStateOf(IpTargetType.PUBLIC_IP) }
-    var pendingConfirm by remember(node.hostname) { mutableStateOf<PendingMaintenance?>(null) }
+    var pendingConfirm by remember(node.hostname) { mutableStateOf<ServerTask?>(null) }
     var showRemoveHostConfirm by remember(node.hostname) { mutableStateOf(false) }
     val detailState by nodeDetailViewModel.uiState.collectAsStateWithLifecycle()
     val isCustomHost = remember(node.hostname) { nodeDetailViewModel.isCustomHost(node.hostname) }
@@ -125,12 +122,10 @@ fun NodeDetailSheet(
         nodeDetailViewModel.refreshNode(node = node, onNodeUpdated = onNodeUpdated)
     }
 
-    fun executeMaintenanceAction(label: String, command: String, successMessage: String) {
-        nodeDetailViewModel.executeMaintenanceAction(
+    fun runTask(task: ServerTask) {
+        nodeDetailViewModel.runTask(
             node = node,
-            label = label,
-            command = command,
-            successMessage = successMessage,
+            task = task,
             onClearBanner = { banner.clear() },
             onSuccess = {
                 banner.reportSuccess(it)
@@ -146,6 +141,10 @@ fun NodeDetailSheet(
             },
             onNodeUpdated = onNodeUpdated
         )
+    }
+
+    fun start(task: ServerTask) {
+        if (task.question == null) runTask(task) else pendingConfirm = task
     }
 
     val level = node.healthLevel()
@@ -284,13 +283,7 @@ fun NodeDetailSheet(
                         title = "Free up memory",
                         subtitle = "Clears the page cache",
                         enabled = activeMaintenanceTask == null,
-                        onClick = {
-                            executeMaintenanceAction(
-                                label = "Clear cache",
-                                command = SshCommandCatalog.CLEAR_KERNEL_CACHE,
-                                successMessage = "Page cache cleared on ${node.hostname}"
-                            )
-                        }
+                        onClick = { start(ServerTask.CLEAR_CACHE) }
                     )
                 }
                 if (caps.hasXrayProxy) {
@@ -299,14 +292,7 @@ fun NodeDetailSheet(
                         title = "Restart Xray",
                         subtitle = "Proxy users reconnect after a few seconds",
                         enabled = activeMaintenanceTask == null,
-                        onClick = {
-                            pendingConfirm = PendingMaintenance(
-                                label = "Restart Xray",
-                                command = SshCommandCatalog.RESTART_XRAY,
-                                successMessage = "Xray restarted on ${node.hostname}",
-                                warning = "Active proxy connections through ${node.hostname} will drop while Xray restarts."
-                            )
-                        }
+                        onClick = { start(ServerTask.RESTART_XRAY) }
                     )
                 }
                 if (caps.hasOllama) {
@@ -315,14 +301,7 @@ fun NodeDetailSheet(
                         title = "Restart Ollama",
                         subtitle = "Running AI requests stop",
                         enabled = activeMaintenanceTask == null,
-                        onClick = {
-                            pendingConfirm = PendingMaintenance(
-                                label = "Restart Ollama",
-                                command = SshCommandCatalog.RESTART_OLLAMA,
-                                successMessage = "Ollama restarted on ${node.hostname}",
-                                warning = "In-flight AI inference requests on ${node.hostname} will be interrupted."
-                            )
-                        }
+                        onClick = { start(ServerTask.RESTART_OLLAMA) }
                     )
                 }
                 if (caps.hasLiteLlm) {
@@ -331,14 +310,7 @@ fun NodeDetailSheet(
                         title = "Restart LiteLLM",
                         subtitle = "AI apps reconnect after a few seconds",
                         enabled = activeMaintenanceTask == null,
-                        onClick = {
-                            pendingConfirm = PendingMaintenance(
-                                label = "Restart LiteLLM",
-                                command = SshCommandCatalog.RESTART_LITELLM,
-                                successMessage = "LiteLLM restarted on ${node.hostname}",
-                                warning = "API clients routing through LiteLLM on ${node.hostname} will briefly disconnect."
-                            )
-                        }
+                        onClick = { start(ServerTask.RESTART_LITELLM) }
                     )
                 }
                 if (caps.hasCertbot) {
@@ -347,13 +319,7 @@ fun NodeDetailSheet(
                         title = "Renew certificates",
                         subtitle = "Renews those that expire soon (certbot)",
                         enabled = activeMaintenanceTask == null,
-                        onClick = {
-                            executeMaintenanceAction(
-                                label = "Renew certs",
-                                command = SshCommandCatalog.RENEW_CERTS,
-                                successMessage = "Certificate renewal ran on ${node.hostname}"
-                            )
-                        }
+                        onClick = { start(ServerTask.RENEW_CERTIFICATES) }
                     )
                 }
                 if (caps.hasUfwFirewall) {
@@ -362,15 +328,7 @@ fun NodeDetailSheet(
                         title = "Reload firewall",
                         subtitle = "Loads the saved ufw rules again",
                         enabled = activeMaintenanceTask == null,
-                        onClick = {
-                            // A bad ufw rule can cut SSH off, so this goes through the same confirm as restarts
-                            pendingConfirm = PendingMaintenance(
-                                label = "Reload firewall",
-                                command = SshCommandCatalog.RELOAD_UFW,
-                                successMessage = "Firewall rules reloaded on ${node.hostname}",
-                                warning = "If a saved ufw rule blocks SSH, you can lose access to ${node.hostname}."
-                            )
-                        }
+                        onClick = { start(ServerTask.RELOAD_FIREWALL) }
                     )
                 }
                 if (caps.supportsSsh) {
@@ -380,14 +338,7 @@ fun NodeDetailSheet(
                         subtitle = "Needs root or passwordless sudo",
                         tint = AppColors.danger,
                         enabled = activeMaintenanceTask == null,
-                        onClick = {
-                            pendingConfirm = PendingMaintenance(
-                                label = "Rebooting",
-                                command = SshCommands.SAFE_REBOOT_COMMAND,
-                                successMessage = "Reboot scheduled on ${node.hostname}",
-                                warning = "All SSH and active services on ${node.hostname} disconnect until it comes back online."
-                            )
-                        }
+                        onClick = { start(ServerTask.REBOOT) }
                     )
                 }
                 if (isCustomHost && onRemoveCustomNode != null) {
@@ -637,18 +588,8 @@ fun NodeDetailSheet(
         )
     }
 
-    pendingConfirm?.let { pending ->
-        ConfirmActionDialog(
-            title = "${pending.label.replace("Rebooting", "Reboot")} on ${node.hostname}?",
-            message = pending.warning,
-            confirmLabel = when (pending.command) {
-                SshCommands.SAFE_REBOOT_COMMAND -> "Reboot"
-                SshCommandCatalog.RELOAD_UFW -> "Reload"
-                else -> "Restart"
-            },
-            onConfirm = { executeMaintenanceAction(pending.label, pending.command, pending.successMessage) },
-            onDismiss = { pendingConfirm = null }
-        )
+    pendingConfirm?.let { task ->
+        ServerTaskQuestion(task, node.hostname, onConfirm = { runTask(task) }, onDismiss = { pendingConfirm = null })
     }
 }
 

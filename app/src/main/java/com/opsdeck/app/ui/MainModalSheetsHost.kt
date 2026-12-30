@@ -1,7 +1,5 @@
 package com.opsdeck.app.ui
 
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import com.opsdeck.app.model.AiGatewayStatus
@@ -11,9 +9,10 @@ import com.opsdeck.app.model.MetricSample
 import com.opsdeck.app.model.SecurityPreferences
 import com.opsdeck.app.model.SslCertificateInfo
 import com.opsdeck.app.model.TriageIncident
+import com.opsdeck.app.ops.QuickFix
+import com.opsdeck.app.ops.ServerTask
 import com.opsdeck.app.ui.components.AppBottomSheet
 import com.opsdeck.app.ui.components.ChangePinDialog
-import com.opsdeck.app.ui.components.ConfirmActionDialog
 import com.opsdeck.app.ui.components.HealthAlertsSheet
 import com.opsdeck.app.ui.components.NetworkDiagnosticsSheet
 import com.opsdeck.app.ui.components.NocConsoleDialog
@@ -21,6 +20,7 @@ import com.opsdeck.app.ui.components.NodeDetailSheet
 import com.opsdeck.app.ui.components.NodePickerSheet
 import com.opsdeck.app.ui.components.ProxyConfigDialog
 import com.opsdeck.app.ui.components.QuickFixState
+import com.opsdeck.app.ui.components.ServerTaskQuestion
 import com.opsdeck.app.ui.components.SftpExplorerSheet
 import com.opsdeck.app.ui.components.SslCertificateSheet
 import com.opsdeck.app.ui.components.StatusLevel
@@ -76,7 +76,7 @@ internal fun MainModalSheetsHost(
     mutedIncidentCount: Int = 0,
     snoozedIncidentCount: Int = 0,
     onUnmuteAllIncidents: () -> Unit = {},
-    onExecuteAlertQuickFix: suspend (FleetAlert) -> String,
+    onExecuteAlertQuickFix: suspend (FleetAlert, QuickFix) -> String,
     quickFixState: QuickFixState,
     onQuickFixResultWhenClosed: (String) -> Unit,
     onDismissDiagnostics: () -> Unit,
@@ -124,15 +124,15 @@ internal fun MainModalSheetsHost(
             onDismiss = onDismissHealthAlerts,
             onDismissAlert = { incidentOrAlertId ->
                 onSnoozeIncident(incidentOrAlertId)
-                // Incident ids are "host|category" (IncidentTriageEngine); activeAlerts filter on alert.id
+                // The list goes by the id of the incident, the active alerts by their own
                 activeAlerts
-                    .filter { "${it.hostname}|${it.title.ifBlank { "Node Alert" }}" == incidentOrAlertId && it.id != incidentOrAlertId }
+                    .filter { it.incidentId == incidentOrAlertId && it.id != incidentOrAlertId }
                     .forEach { onSnoozeIncident(it.id) }
             },
             onMuteAlert = { incidentOrAlertId ->
                 onMuteIncident(incidentOrAlertId)
                 activeAlerts
-                    .filter { "${it.hostname}|${it.title.ifBlank { "Node Alert" }}" == incidentOrAlertId && it.id != incidentOrAlertId }
+                    .filter { it.incidentId == incidentOrAlertId && it.id != incidentOrAlertId }
                     .forEach { onMuteIncident(it.id) }
             },
             mutedCount = mutedIncidentCount,
@@ -247,14 +247,7 @@ internal fun MainModalSheetsHost(
         }
 
         rebootCandidate?.let { node ->
-            ConfirmActionDialog(
-                title = "Reboot ${node.hostname}?",
-                message = "Active SSH and proxy sessions on ${node.hostname} will drop until it comes back online.",
-                confirmLabel = "Reboot",
-                icon = Icons.Default.RestartAlt,
-                onConfirm = { onConfirmReboot(node) },
-                onDismiss = onDismissReboot
-            )
+            ServerTaskQuestion(ServerTask.REBOOT, node.hostname, onConfirm = { onConfirmReboot(node) }, onDismiss = onDismissReboot)
         }
 
         if (showChangePinDialog) {

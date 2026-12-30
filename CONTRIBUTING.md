@@ -20,14 +20,14 @@ Thank you for helping improve OpsDeck! This repository hosts the standalone open
 ## Build & Verification Commands
 
 ```bash
-./gradlew :app:verifyQualityGate :core:common:testDebugUnitTest :core:ssh:testDebugUnitTest :core:vpn:testDebugUnitTest :app:compilePublicDebugAndroidTestKotlin :app:testPublicDebugUnitTest :app:lintPublicDebug --no-daemon
+./gradlew :app:verifyQualityGate :core:common:testDebugUnitTest :core:ssh:testDebugUnitTest :core:ops:testDebugUnitTest :core:vpn:testDebugUnitTest :app:compilePublicDebugAndroidTestKotlin :app:testPublicDebugUnitTest :app:lintPublicDebug --no-daemon
 ./gradlew :app:assemblePublicDebug --no-daemon
 ./gradlew :app:ciEmulatorPublicDebugAndroidTest --no-daemon   # optional, needs KVM: app and Xray tunnel on an emulator
 ```
 
 ## Code Quality Gate (`:app:verifyQualityGate`)
 
-Every pull request must pass `:app:verifyQualityGate` with **0 violations** across `app/src/main/` and the `core/common`, `core/ssh` and `core/vpn` main sources:
+Every pull request must pass `:app:verifyQualityGate` with **0 violations** across `app/src/main/` and the `core/common`, `core/ssh`, `core/ops` and `core/vpn` main sources:
 
 - **Zero `!!` operators**: Use safe calls (`?.`), `?:`, `requireNotNull`, or explicit error handling.
 - **Zero `GlobalScope` or `runBlocking` in `main/`**: Use structured concurrency (`viewModelScope`, `lifecycleScope`, `SupervisorJob`, or `suspend` functions).
@@ -44,7 +44,7 @@ CI enforces `PublicReleaseScanTest` and `gitleaks` on every push and pull reques
 ## Pull Request Checklist
 
 - [ ] `:app:verifyQualityGate` passes (0 violations, every main `.kt` file <= 900 LOC)
-- [ ] `:core:common:testDebugUnitTest`, `:core:ssh:testDebugUnitTest` and `:core:vpn:testDebugUnitTest` pass
+- [ ] `:core:common:testDebugUnitTest`, `:core:ssh:testDebugUnitTest`, `:core:ops:testDebugUnitTest` and `:core:vpn:testDebugUnitTest` pass
 - [ ] `:app:compilePublicDebugAndroidTestKotlin` and `:app:testPublicDebugUnitTest` pass (including `PublicReleaseScanTest`)
 - [ ] `:app:lintPublicDebug` passes with 0 errors
 - [ ] Documentation and tests are updated for any behavior or schema changes

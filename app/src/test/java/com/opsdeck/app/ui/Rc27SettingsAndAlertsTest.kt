@@ -12,10 +12,12 @@ import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.testing.WorkManagerTestInitHelper
 import com.opsdeck.app.config.AppCatalog
-import com.opsdeck.app.model.AlertSeverity
+import com.opsdeck.app.ops.AlertKind
+import com.opsdeck.app.ops.AlertSeverity
 import com.opsdeck.app.model.AppContainer
 import com.opsdeck.app.model.FleetAlert
 import com.opsdeck.app.model.IncidentTriageEngine
+import com.opsdeck.app.ops.QuickFix
 import com.opsdeck.app.ui.components.HealthAlertsSheet
 import com.opsdeck.app.ui.components.alertSummary
 import com.opsdeck.app.ui.config.ConfigViewModel
@@ -124,18 +126,18 @@ class Rc27SettingsAndAlertsTest {
 
     @Test
     fun anAlertIsInPlainWordsWithOneMainAction() {
-        val opened = mutableListOf<String>()
+        val opened = mutableListOf<QuickFix>()
         val snoozed = mutableListOf<String>()
         composeRule.setContent {
             OpsDeckTheme {
                 HealthAlertsSheet(
                     healthScore = 60,
-                    alerts = listOf(FleetAlert("a1", "alpha", "Low Disk Space", "Disk is 95% full.", AlertSeverity.CRITICAL, quickFixAction = "Clear Cache")),
+                    alerts = listOf(FleetAlert(AlertKind.DISK, "alpha", "Disk is 95% full.", AlertSeverity.CRITICAL)),
                     onDismiss = {},
                     onDismissAlert = { snoozed += it },
                     onMuteAlert = {},
                     onClearAllAlerts = {},
-                    onExecuteQuickFix = { opened += it.quickFixAction; "done" }
+                    onExecuteQuickFix = { _, fix -> opened += fix; "done" }
                 )
             }
         }
@@ -148,7 +150,7 @@ class Rc27SettingsAndAlertsTest {
         composeRule.onNodeWithText("Mute for good").assertExists()
         composeRule.onNodeWithText("Open node").performClick()
         composeRule.waitForIdle()
-        assertEquals(listOf("Open Node"), opened)
+        assertEquals(listOf(QuickFix.OPEN_NODE), opened)
         row("Snooze 4 h").performClick()
         assertEquals(1, snoozed.size)
     }
@@ -158,7 +160,7 @@ class Rc27SettingsAndAlertsTest {
         assertEquals("All nodes are fine", alertSummary(0, 0, 0))
         assertEquals("2 critical · 1 warning", alertSummary(2, 1, 0))
         val ranked = IncidentTriageEngine.rank(
-            alerts = listOf(FleetAlert("a1", "alpha", "High CPU Usage", "CPU is at 91%.", AlertSeverity.WARNING, quickFixAction = "")),
+            alerts = listOf(FleetAlert(AlertKind.CPU_USAGE, "alpha", "CPU is at 91%.", AlertSeverity.WARNING)),
             history = emptyMap(), certs = emptyList(), snoozedUntil = emptyMap(), nowMs = 1_000_000L
         )
         assertEquals("CPU is at 91%.", ranked.first().why)

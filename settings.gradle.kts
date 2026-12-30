@@ -17,4 +17,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "OpsDeck"
-include(":app", ":core:common", ":core:ssh", ":core:vpn")
+include(":app", ":core:common", ":core:ssh", ":core:ops", ":core:vpn")

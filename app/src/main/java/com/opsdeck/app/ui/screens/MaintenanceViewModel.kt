@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import com.opsdeck.app.ops.ServerTask
 
 @Immutable
 data class MaintenanceUiState(
@@ -76,9 +77,6 @@ class MaintenanceViewModel(
         }
     }
 
-    internal fun timeoutMs(command: String): Long =
-        if (command == SshCommandCatalog.RENEW_CERTS) 180_000L else 45_000L
-
     fun runSnippet(
         displayHost: String,
         targets: List<FleetNode>,
@@ -130,10 +128,9 @@ class MaintenanceViewModel(
         }
     }
 
-    fun runMaintenanceCommand(
+    fun runTask(
         node: FleetNode,
-        actionName: String,
-        command: String,
+        task: ServerTask,
         onClearError: () -> Unit,
         onError: (Throwable) -> Unit
     ) {
@@ -142,21 +139,21 @@ class MaintenanceViewModel(
         val run = ++latestRun
         activeActionJob = viewModelScope.launch {
             onClearError()
-            val header = "[Executing Maintenance Action: $actionName on ${node.hostname}...]\n$ $command\n".takeLast(MAX_OUTPUT_CHARS)
+            val header = "[${task.label} on ${node.hostname}...]\n$ ${task.command}\n".takeLast(MAX_OUTPUT_CHARS)
             _uiState.update {
                 it.copy(
                     isExecuting = true,
                     startedTasks = it.startedTasks + 1,
-                    activeActionName = actionName,
+                    activeActionName = task.label,
                     outputByHost = it.outputByHost + (hostKey to header),
                     lastResultByHost = it.lastResultByHost - hostKey
                 )
             }
             try {
-                val res = container.sshTransportGateway.execute(node, command, timeoutMs(command), appContext)
+                val res = container.sshTransportGateway.execute(node, task.command, task.timeoutMs, appContext)
                 val out = res.toLegacyString()
                 // SSH may run through this Xray, and then the restart also cuts off its own answer
-                val isConfirmed = command == SshCommandCatalog.RESTART_XRAY && RestartCheck.isAnswerLost(res) &&
+                val isConfirmed = task == ServerTask.RESTART_XRAY && RestartCheck.isAnswerLost(res) &&
                     RestartCheck.confirm(container.sshSession, node, RestartCheck.XRAY_STATUS, appContext, RestartCheck::hasJustStarted)
                 val isOk = isConfirmed || res.isSuccess && !out.startsWith("ERROR:")
                 val finalOutput = if (isConfirmed) {
@@ -168,8 +165,8 @@ class MaintenanceViewModel(
                 }
                 val combined = ((_uiState.value.outputFor(node.hostname)) + "\n$finalOutput").takeLast(MAX_OUTPUT_CHARS)
                 val result = QuickMaintenanceResult(
-                    actionName = actionName,
-                    commandExecuted = command,
+                    actionName = task.label,
+                    commandExecuted = task.command,
                     output = finalOutput,
                     isSuccess = isOk
                 )

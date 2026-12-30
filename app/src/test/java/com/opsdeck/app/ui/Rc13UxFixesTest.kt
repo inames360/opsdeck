@@ -16,8 +16,10 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
-import com.opsdeck.app.model.AlertSeverity
+import com.opsdeck.app.ops.AlertKind
+import com.opsdeck.app.ops.AlertSeverity
 import com.opsdeck.app.model.FleetAlert
+import com.opsdeck.app.ops.QuickFix
 import com.opsdeck.app.ui.components.HealthAlertsSheet
 import com.opsdeck.app.ui.components.autoRotateConfirmMessage
 import com.opsdeck.app.ui.screens.CONFIG_SECTION_BACKUP
@@ -82,18 +84,18 @@ class Rc13UxFixesTest {
 
     @Test
     fun syncUfwFromAlertsAsksBeforeReloadingTheFirewall() {
-        val ran = mutableListOf<String>()
+        val ran = mutableListOf<QuickFix>()
         composeRule.setContent {
             OpsDeckTheme(themeMode = ThemeMode.DARK) {
                 HealthAlertsSheet(
                     healthScore = 60,
                     alerts = listOf(
-                        FleetAlert("a1", "alpha", "SSH Brute Force", "Many failed logins", AlertSeverity.WARNING, quickFixAction = "Sync UFW")
+                        FleetAlert(AlertKind.FAILED_LOGINS, "alpha", "Many failed logins", AlertSeverity.WARNING)
                     ),
                     onDismiss = {},
                     onDismissAlert = {},
                     onClearAllAlerts = {},
-                    onExecuteQuickFix = { ran.add(it.quickFixAction); "done" }
+                    onExecuteQuickFix = { _, fix -> ran.add(fix); "done" }
                 )
             }
         }
@@ -102,7 +104,7 @@ class Rc13UxFixesTest {
         assertTrue("nothing may run before the user confirms", ran.isEmpty())
         composeRule.onNodeWithText("Reload").performClick()
         composeRule.waitForIdle()
-        assertEquals(listOf("Sync UFW"), ran)
+        assertEquals(listOf(QuickFix.RELOAD_FIREWALL), ran)
     }
 
     @Test

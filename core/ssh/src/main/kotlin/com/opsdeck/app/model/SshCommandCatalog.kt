@@ -305,6 +305,15 @@ object SshCommandCatalog {
         ROOT_WITHOUT_SUDO +
             "OUT=\$(export LC_ALL=C; sudo -n ufw reload 2>&1); RC=\$?; echo \"\$OUT\"; case \"\$OUT\" in *'not enabled'*) RC=1;; esac; [ \"\$RC\" -eq 0 ]"
 
+    /**
+     * Reboot detached from the SSH channel: the session dies mid-reboot, so a foreground `reboot` reports
+     * failure (and could be re-run by the dead-session retry). Pre-checks root / passwordless sudo instead.
+     */
+    const val SAFE_REBOOT: String =
+        "if [ \"\$(id -u)\" = \"0\" ]; then nohup sh -c 'sleep 1; reboot || shutdown -r now' >/dev/null 2>&1 & echo REBOOT_SCHEDULED; " +
+            "elif sudo -n true 2>/dev/null; then nohup sh -c 'sleep 1; sudo -n reboot || sudo -n shutdown -r now' >/dev/null 2>&1 & echo REBOOT_SCHEDULED; " +
+            "else echo 'Reboot requires root or passwordless sudo (sudo -n)' >&2; exit 1; fi"
+
     /** The `ps` of small systems (busybox) cannot sort, their `top` does. */
     private const val BUSY_PROCESSES =
         "if OUT=\$(ps -eo pid,pcpu,pmem,comm --sort=-pcpu 2>/dev/null); then printf '%s\\n' \"\$OUT\" | head -n 6; else top -b -n 1 | head -n 12; fi"

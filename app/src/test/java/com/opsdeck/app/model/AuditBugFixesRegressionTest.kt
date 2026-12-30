@@ -1,8 +1,11 @@
 package com.opsdeck.app.model
 
+import com.opsdeck.app.ops.AlertKind
+import com.opsdeck.app.ops.AlertSeverity
 import com.opsdeck.app.ui.components.ShareUtils
 import com.opsdeck.app.vpn.AdBlockListManager
 import com.opsdeck.app.vpn.ParsedVlessConfig
+import com.opsdeck.app.vpn.ProxyUriCodec
 import com.opsdeck.app.vpn.XrayConfigBuilder
 import com.google.gson.JsonParser
 import java.security.KeyPairGenerator
@@ -221,17 +224,15 @@ class AuditBugFixesRegressionTest {
     fun `IncidentTriageEngine emits unique IDs when alerts and mixed-case SSL certs collide`() {
         val now = 1_762_000_000_000L
         val collidingAlerts = listOf(
-            ActiveAlert(
-                id = "a1",
+            FleetAlert(
+                kind = AlertKind.CERTIFICATE_EXPIRY,
                 hostname = "charlie",
-                title = "TLS Certificate Expiry",
                 description = "Alert 1",
                 severity = AlertSeverity.WARNING
             ),
-            ActiveAlert(
-                id = "a2",
+            FleetAlert(
+                kind = AlertKind.CERTIFICATE_EXPIRY,
                 hostname = "charlie",
-                title = "TLS Certificate Expiry",
                 description = "Alert 2",
                 severity = AlertSeverity.WARNING
             )

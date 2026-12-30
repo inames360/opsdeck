@@ -52,11 +52,14 @@ import com.opsdeck.app.model.FleetAlert
 import com.opsdeck.app.model.FleetNode
 import com.opsdeck.app.model.FleetPoint
 import com.opsdeck.app.model.TriageIncident
+import com.opsdeck.app.ops.AlertSeverity
+import com.opsdeck.app.ops.HealthLimits
 import com.opsdeck.app.ui.components.AppCard
 import com.opsdeck.app.ui.components.ChartSeries
 import com.opsdeck.app.ui.components.ConfirmActionDialog
 import com.opsdeck.app.ui.components.FleetSummary
-import com.opsdeck.app.ui.components.HealthThresholds
+import com.opsdeck.app.ui.components.level
+import com.opsdeck.app.ui.components.levelOf
 import com.opsdeck.app.ui.components.HeartbeatBar
 import com.opsdeck.app.ui.components.NavRow
 import com.opsdeck.app.ui.components.SectionHeader
@@ -79,7 +82,6 @@ import com.opsdeck.app.ui.components.isOutOfReach
 import com.opsdeck.app.ui.components.isUnprobed
 import com.opsdeck.app.ui.components.memLevel
 import com.opsdeck.app.ui.components.plainProblem
-import com.opsdeck.app.ui.components.problemLabel
 import com.opsdeck.app.ui.components.problemsWithoutAlert
 import com.opsdeck.app.ui.components.softTint
 import com.opsdeck.app.ui.theme.AppColors
@@ -98,15 +100,10 @@ internal data class HomeProblem(val name: String, val level: StatusLevel, val la
  */
 internal fun homeProblems(incidents: List<TriageIncident>?, alerts: List<FleetAlert>, nodes: List<FleetNode>): List<HomeProblem> {
     val nodeByName = nodes.associateBy { it.hostname.lowercase() }
-    val raised = incidents?.map { Triple(it.node, it.severity.uppercase(), it.plainProblem()) }
-        ?: alerts.map { Triple(it.hostname, it.severity.name, problemLabel(it.title)) }
-    val found = raised.mapNotNull { (name, severity, label) ->
-        val level = when (severity) {
-            "CRITICAL" -> StatusLevel.CRITICAL
-            "WARNING" -> StatusLevel.WARNING
-            else -> return@mapNotNull null
-        }
-        HomeProblem(name, level, listOf(label))
+    val raised = incidents?.map { Triple(it.node, it.severity, it.plainProblem()) }
+        ?: alerts.map { Triple(it.hostname, it.severity, it.kind.label) }
+    val found = raised.filter { it.second != AlertSeverity.INFO }.map { (name, severity, label) ->
+        HomeProblem(name, severity.level(), listOf(label))
     } + nodes.mapNotNull { node ->
         node.problemsWithoutAlert().takeIf { it.isNotEmpty() }?.let { labels ->
             HomeProblem(node.hostname, if (node.memLevel() == StatusLevel.CRITICAL) StatusLevel.CRITICAL else StatusLevel.WARNING, labels)
@@ -378,7 +375,7 @@ internal fun HomeLoadCard(nodes: List<FleetNode>, summary: FleetSummary, loading
     }
 }
 
-private fun tempLevel(tempC: Double) = StatusLevel.forValue(tempC, HealthThresholds.TEMP_WARN, HealthThresholds.TEMP_CRIT)
+private fun tempLevel(tempC: Double) = HealthLimits.TEMPERATURE_C.levelOf(tempC)
 
 @Composable
 private fun LoadRow(label: String, average: Float?, peakWord: String, peakNode: FleetNode?, peak: Float?, peakLevel: StatusLevel?, loading: Boolean) {

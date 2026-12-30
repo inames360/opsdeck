@@ -10,8 +10,8 @@ import com.opsdeck.app.model.NodeCapabilities
 import com.opsdeck.app.model.NodeResources
 import com.opsdeck.app.model.NodeTelemetryGateway
 import com.opsdeck.app.model.SshCommandResult
-import com.opsdeck.app.model.SshEngine
 import com.opsdeck.app.model.SshTransportGateway
+import com.opsdeck.app.ops.ServerTask
 import com.opsdeck.app.ui.components.NodeDetailViewModel
 import com.opsdeck.app.ui.screens.MaintenanceViewModel
 import kotlinx.coroutines.CoroutineDispatcher
@@ -91,7 +91,7 @@ class Pre24ViewModelsTest {
         val vm = MaintenanceViewModel(app, container)
         assertEquals("node-tokyo-1", vm.initialFallbackNode(emptyList())?.hostname)
 
-        vm.runMaintenanceCommand(sampleNode, "Disk Check", "df -h", onClearError = {}, onError = {})
+        vm.runTask(sampleNode, ServerTask.DISK_USAGE, onClearError = {}, onError = {})
         ShadowLooper.runUiThreadTasksIncludingDelayedTasks()
 
         val diskResult = vm.uiState.value.lastResultFor("node-tokyo-1")
@@ -152,11 +152,9 @@ class Pre24ViewModelsTest {
 
         // Reboot path disconnects node and marks offline
         var successMsg = ""
-        vm.executeMaintenanceAction(
+        vm.runTask(
             node = sampleNode,
-            label = "Reboot",
-            command = SshEngine.SAFE_REBOOT_COMMAND,
-            successMessage = "Reboot sent",
+            task = ServerTask.REBOOT,
             onClearBanner = {},
             onSuccess = { successMsg = it },
             onMessage = {},
@@ -165,7 +163,7 @@ class Pre24ViewModelsTest {
         )
         ShadowLooper.runUiThreadTasksIncludingDelayedTasks()
 
-        assertEquals("Reboot sent", successMsg)
+        assertEquals("Reboot scheduled on node-tokyo-1", successMsg)
         assertEquals("offline", latestNode?.status)
         assertEquals(listOf("node-tokyo-1" to "reboot"), disconnected)
     }

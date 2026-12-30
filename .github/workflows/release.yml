@@ -117,6 +117,7 @@ jobs:
             --exclude='app/build/' \
             --exclude='core/common/build/' \
             --exclude='core/ssh/build/' \
+            --exclude='core/ops/build/' \
             --exclude='core/vpn/build/' \
             --exclude='.gradle/' \
             --exclude='dist/' \
@@ -170,6 +171,7 @@ jobs:
             app/build/reports/tests/
             core/common/build/reports/tests/
             core/ssh/build/reports/tests/
+            core/ops/build/reports/tests/
             core/vpn/build/reports/tests/
             app/build/reports/lint-results-*.html
           retention-days: 1

@@ -13,7 +13,6 @@ import kotlinx.coroutines.flow.StateFlow
 
 /** Pure SSH command helpers: no session, no state. */
 object SshCommands {
-    const val SAFE_REBOOT_COMMAND: String = SshEngine.SAFE_REBOOT_COMMAND
     const val MAX_TERMINAL_TABS: Int = SshEngine.MAX_TERMINAL_TABS
     fun shellQuote(raw: String): String = SshRoutingPolicy.shellQuote(raw)
 }

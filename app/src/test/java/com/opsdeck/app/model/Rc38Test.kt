@@ -4,7 +4,6 @@ import android.app.NotificationManager
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.google.gson.JsonParser
-import com.opsdeck.app.ui.components.NodeDetailViewModel
 import com.opsdeck.app.vpn.RouteExit
 import com.opsdeck.app.vpn.RouteServer
 import com.opsdeck.app.vpn.TrafficKind
@@ -95,14 +94,6 @@ class Rc38Test {
         assertEquals(2, shown.size())
         VpnNotificationFactory.cancelConnectNotifications(context)
         assertEquals(0, shown.size())
-    }
-
-    @Test
-    fun `long tasks get the time they need`() {
-        val model = NodeDetailViewModel(ApplicationProvider.getApplicationContext())
-        assertEquals(180_000L, model.maintenanceTimeoutMs(SshCommandCatalog.RENEW_CERTS))
-        assertEquals(8_000L, model.maintenanceTimeoutMs(SshCommandCatalog.RELOAD_UFW))
-        assertEquals(30_000L, model.maintenanceTimeoutMs(SshCommandCatalog.RESTART_XRAY))
     }
 
     @Test

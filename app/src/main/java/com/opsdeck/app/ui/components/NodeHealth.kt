@@ -1,6 +1,6 @@
 package com.opsdeck.app.ui.components
 
-import com.opsdeck.app.model.AlertSeverity
+import com.opsdeck.app.ops.AlertSeverity
 import com.opsdeck.app.model.FleetHealthMonitor
 import com.opsdeck.app.model.FleetNode
 import com.opsdeck.app.model.MetricSample
@@ -8,21 +8,10 @@ import com.opsdeck.app.model.OutagePolicy
 import com.opsdeck.app.model.RealNetworkProbeEngine
 import com.opsdeck.app.model.SshConnectionManager
 import com.opsdeck.app.model.TriageIncident
+import com.opsdeck.app.ops.AlertKind
+import com.opsdeck.app.ops.HealthLimits
+import com.opsdeck.app.ops.Limit
 import java.util.Locale
-
-/** Health thresholds shared by tiles, cards and beats (alerts use the same values in FleetHealthMonitor). */
-object HealthThresholds {
-    const val CPU_WARN = FleetHealthMonitor.CPU_WARNING_PERCENT
-    const val CPU_CRIT = FleetHealthMonitor.CPU_CRITICAL_PERCENT
-    const val MEM_WARN = 85.0
-    const val MEM_CRIT = 95.0
-    const val DISK_WARN = FleetHealthMonitor.DISK_WARNING_PERCENT.toDouble()
-    const val DISK_CRIT = FleetHealthMonitor.DISK_CRITICAL_PERCENT.toDouble()
-    const val TEMP_WARN = FleetHealthMonitor.TEMP_WARNING_C
-    const val TEMP_CRIT = FleetHealthMonitor.TEMP_CRITICAL_C
-    const val PING_WARN = 150.0
-    const val PING_CRIT = 400.0
-}
 
 private val UPTIME_UNITS = mapOf(
     "year" to "y",
@@ -79,17 +68,15 @@ fun FleetNode.sshState(): SshState = when {
 
 private fun Float?.percentOrUnknown(): Double = this?.let { it * 100.0 } ?: -1.0
 
-fun FleetNode.cpuLevel(): StatusLevel =
-    StatusLevel.forValue(resources.cpuFraction.percentOrUnknown(), HealthThresholds.CPU_WARN, HealthThresholds.CPU_CRIT)
+fun Limit.levelOf(value: Double): StatusLevel = StatusLevel.forValue(value, warning, critical)
 
-fun FleetNode.memLevel(): StatusLevel =
-    StatusLevel.forValue(resources.memoryUsedFraction.percentOrUnknown(), HealthThresholds.MEM_WARN, HealthThresholds.MEM_CRIT)
+fun FleetNode.cpuLevel(): StatusLevel = HealthLimits.CPU_PERCENT.levelOf(resources.cpuFraction.percentOrUnknown())
 
-fun FleetNode.diskLevel(): StatusLevel =
-    StatusLevel.forValue(resources.diskUsedFraction.percentOrUnknown(), HealthThresholds.DISK_WARN, HealthThresholds.DISK_CRIT)
+fun FleetNode.memLevel(): StatusLevel = HealthLimits.MEMORY_PERCENT.levelOf(resources.memoryUsedFraction.percentOrUnknown())
 
-fun FleetNode.tempLevel(): StatusLevel =
-    StatusLevel.forValue(resources.temperatureC, HealthThresholds.TEMP_WARN, HealthThresholds.TEMP_CRIT)
+fun FleetNode.diskLevel(): StatusLevel = HealthLimits.DISK_PERCENT.levelOf(resources.diskUsedFraction.percentOrUnknown())
+
+fun FleetNode.tempLevel(): StatusLevel = HealthLimits.TEMPERATURE_C.levelOf(resources.temperatureC)
 
 /** True when the last latency is a plausible measurement and can be shown. */
 val FleetNode.hasValidPing: Boolean
@@ -104,33 +91,22 @@ fun healthRank(level: StatusLevel): Int = when (level) {
     StatusLevel.UNKNOWN -> 3
 }
 
-/** A few plain words for an alert category of [FleetHealthMonitor]. */
-fun problemLabel(category: String): String = when (category) {
-    "Node Disconnected" -> "Offline"
-    "High CPU Usage", "High CPU Load" -> "CPU is busy"
-    "Low Disk Space" -> "Disk almost full"
-    "High Temperature" -> "Too hot"
-    "Low Available Memory" -> "Low on memory"
-    "Cloudflare DNS Misconfiguration" -> "DNS record is wrong"
-    "Kernel Reboot Required" -> "Reboot needed"
-    "Failed Systemd Services" -> "Failed services"
-    "High Swap Memory Usage" -> "Swap almost full"
-    "SSH Brute Force Attempts" -> "Many failed SSH logins"
-    "Baseline Probe" -> "Not checked yet"
-    else -> category
-}
-
-/** Like [problemLabel], but says when something is only expected, and what is wrong with a certificate. */
+/** [AlertKind.label], but it says when something is only expected, and what is wrong with a certificate. */
 fun TriageIncident.plainProblem(): String = when {
-    isForecast && category == "Low Disk Space" -> "Disk full in $etaHuman"
-    isForecast && category == "Low Available Memory" -> "Memory full in $etaHuman"
-    category == "TLS Certificate Trust" -> "Certificate is not trusted"
-    category == "TLS Certificate Expiry" -> when (etaHuman) {
+    isForecast && kind == AlertKind.DISK -> "Disk full in $etaHuman"
+    isForecast && kind == AlertKind.MEMORY -> "Memory full in $etaHuman"
+    kind == AlertKind.CERTIFICATE_EXPIRY -> when (etaHuman) {
         null -> "Certificate could not be checked"
         "0 days" -> "Certificate expires today"
         else -> "Certificate expires in $etaHuman"
     }
-    else -> problemLabel(category)
+    else -> kind.label
+}
+
+fun AlertSeverity.level(): StatusLevel = when (this) {
+    AlertSeverity.CRITICAL -> StatusLevel.CRITICAL
+    AlertSeverity.WARNING -> StatusLevel.WARNING
+    AlertSeverity.INFO -> StatusLevel.OK
 }
 
 /** Problems that colour the node but that [FleetHealthMonitor] raises no alert for. */
@@ -146,7 +122,7 @@ fun FleetNode.problemLabels(): List<String> {
     // The other numbers are from before it went away
     if (!isOnline) return listOf("Offline")
     val alerts = FleetHealthMonitor.generateAlerts(listOf(this)).filter { it.severity != AlertSeverity.INFO }
-    val labels = (alerts.map { problemLabel(it.title) } + problemsWithoutAlert()).distinct()
+    val labels = (alerts.map { it.kind.label } + problemsWithoutAlert()).distinct()
     return if (labels.isEmpty() && healthLevel() != StatusLevel.OK) listOf(healthLabel()) else labels
 }
 
@@ -163,13 +139,7 @@ fun FleetNode.healthLevel(): StatusLevel {
             tempLevel(),
             if (sshState() == SshState.TCP_ONLY) StatusLevel.WARNING else StatusLevel.OK,
             if (resources.failedServicesCount > 0) StatusLevel.WARNING else StatusLevel.OK
-        ) + FleetHealthMonitor.generateAlerts(listOf(this)).map { alert ->
-            when (alert.severity) {
-                AlertSeverity.CRITICAL -> StatusLevel.CRITICAL
-                AlertSeverity.WARNING -> StatusLevel.WARNING
-                AlertSeverity.INFO -> StatusLevel.OK
-            }
-        }
+        ) + FleetHealthMonitor.generateAlerts(listOf(this)).map { it.severity.level() }
     )
 }
 
@@ -187,9 +157,9 @@ fun MetricSample.level(): StatusLevel {
     return StatusLevel.worstOf(
         listOf(
             StatusLevel.OK,
-            StatusLevel.forValue(cpuPercent.toDouble(), HealthThresholds.CPU_WARN, HealthThresholds.CPU_CRIT),
-            StatusLevel.forValue(memPercent.toDouble(), HealthThresholds.MEM_WARN, HealthThresholds.MEM_CRIT),
-            StatusLevel.forValue(diskPercent.toDouble(), HealthThresholds.DISK_WARN, HealthThresholds.DISK_CRIT)
+            HealthLimits.CPU_PERCENT.levelOf(cpuPercent.toDouble()),
+            HealthLimits.MEMORY_PERCENT.levelOf(memPercent.toDouble()),
+            HealthLimits.DISK_PERCENT.levelOf(diskPercent.toDouble())
         )
     )
 }

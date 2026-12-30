@@ -54,9 +54,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.opsdeck.app.model.FleetNode
 import com.opsdeck.app.model.NodeCapabilities
-import com.opsdeck.app.model.SshCommandCatalog
+import com.opsdeck.app.ops.ServerTask
 import com.opsdeck.app.ui.components.AppCard
-import com.opsdeck.app.ui.components.ConfirmActionDialog
 import com.opsdeck.app.ui.components.EmptyState
 import com.opsdeck.app.ui.components.ErrorBoundaryBanner
 import com.opsdeck.app.ui.components.FeedbackLevel
@@ -64,6 +63,7 @@ import com.opsdeck.app.ui.components.FleetSnippetsCard
 import com.opsdeck.app.ui.components.LocalAppMessenger
 import com.opsdeck.app.ui.components.NavRow
 import com.opsdeck.app.ui.components.NodePickerSheet
+import com.opsdeck.app.ui.components.ServerTaskQuestion
 import com.opsdeck.app.ui.components.SettingsGroup
 import com.opsdeck.app.ui.components.ShareUtils
 import com.opsdeck.app.ui.components.StatusDot
@@ -86,7 +86,7 @@ fun QuickMaintenanceScreen(
     val errorBoundary = rememberErrorBoundary()
     val messenger = LocalAppMessenger.current
     val uiState by maintenanceViewModel.uiState.collectAsStateWithLifecycle()
-    var pendingRestart by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var pendingQuestion by remember { mutableStateOf<ServerTask?>(null) }
 
     val fallbackNode = remember(nodes) { maintenanceViewModel.initialFallbackNode(nodes) }
     if (fallbackNode == null) {
@@ -115,11 +115,10 @@ fun QuickMaintenanceScreen(
     val maintenanceOutput = uiState.outputFor(selectedNode.hostname)
     val lastResult = uiState.lastResultFor(selectedNode.hostname)
 
-    fun runMaintenanceCommand(actionName: String, command: String) {
-        maintenanceViewModel.runMaintenanceCommand(
+    fun runTask(task: ServerTask) {
+        maintenanceViewModel.runTask(
             node = selectedNode,
-            actionName = actionName,
-            command = command,
+            task = task,
             onClearError = { errorBoundary.clear() },
             onError = { errorBoundary.reportError(it) }
         )
@@ -151,11 +150,11 @@ fun QuickMaintenanceScreen(
     }
 
     fun run(action: MaintenanceAction) {
-        val command = action.command
+        val task = action.task
         when {
-            command == null -> checkAiServicesStatus()
-            action.disruptive -> pendingRestart = action.label to command
-            else -> runMaintenanceCommand(action.label, command)
+            task == null -> checkAiServicesStatus()
+            task.question != null -> pendingQuestion = task
+            else -> runTask(task)
         }
     }
 
@@ -206,7 +205,7 @@ fun QuickMaintenanceScreen(
                                 title = action.label,
                                 hint = action.hint,
                                 icon = action.icon,
-                                iconTint = if (action.disruptive) AppColors.warning else AppColors.primary,
+                                iconTint = if (action.task?.question != null) AppColors.warning else AppColors.primary,
                                 showChevron = false,
                                 enabled = !isExecuting,
                                 onClick = { run(action) }
@@ -266,15 +265,8 @@ fun QuickMaintenanceScreen(
         )
     }
 
-    pendingRestart?.let { (label, command) ->
-        ConfirmActionDialog(
-            title = "$label on ${selectedNode.hostname}?",
-            message = "Requests going through this service will fail while it restarts (usually a few seconds).",
-            confirmLabel = "Restart",
-            destructive = false,
-            onConfirm = { runMaintenanceCommand(label, command) },
-            onDismiss = { pendingRestart = null }
-        )
+    pendingQuestion?.let { task ->
+        ServerTaskQuestion(task, selectedNode.hostname, onConfirm = { runTask(task) }, onDismiss = { pendingQuestion = null })
     }
 }
 
@@ -330,176 +322,38 @@ internal fun TaskResultCard(
     }
 }
 
-internal data class MaintenanceAction(
-    val label: String,
+/** A [task] as this page shows it. Without one it is the check of the AI services, which asks more than one thing. */
+internal class MaintenanceAction(
+    val task: ServerTask?,
     val icon: ImageVector,
-    val command: String?,
     val group: TaskGroup,
-    val hint: String = "",
-    val supported: Boolean = true,
-    val disruptive: Boolean = false
+    val hint: String,
+    val supported: Boolean,
+    val label: String = task?.label.orEmpty()
 )
 
 internal fun buildMaintenanceCatalog(caps: NodeCapabilities): List<MaintenanceAction> = listOf(
-    // Universal system diagnostics
-    MaintenanceAction(
-        label = "Open ports",
-        group = TaskGroup.CHECK,
-        hint = "What listens on the network",
-        icon = Icons.Default.Router,
-        command = "sudo -n ss -tulpn 2>/dev/null || ss -tulpn 2>/dev/null || sudo -n netstat -tulpn 2>/dev/null || netstat -tulpn 2>/dev/null",
-        supported = caps.supportsSsh
-    ),
-    MaintenanceAction(
-        label = "Load",
-        group = TaskGroup.CHECK,
-        hint = "CPU, memory and disk right now",
-        icon = Icons.Default.Speed,
-        command = "(top -b -n 1 2>/dev/null | head -n 12 || uptime); echo ''; (free -m 2>/dev/null || true); echo ''; df -h /",
-        supported = caps.supportsSsh
-    ),
-    MaintenanceAction(
-        label = "Disk usage",
-        group = TaskGroup.CHECK,
-        hint = "What takes up the space",
-        icon = Icons.Default.Storage,
-        command = SshCommandCatalog.DISK_USAGE,
-        supported = caps.supportsSsh
-    ),
-    MaintenanceAction(
-        label = "Failed services",
-        group = TaskGroup.CHECK,
-        hint = "System services that crashed",
-        icon = Icons.Default.Warning,
-        command = SshCommandCatalog.processesOrFailedUnits(true),
-        supported = caps.hasSystemd
-    ),
-    MaintenanceAction(
-        label = "Tailscale",
-        group = TaskGroup.CHECK,
-        hint = "Which devices this node can reach",
-        icon = Icons.Default.Hub,
-        command = SshCommandCatalog.TAILSCALE_STATUS,
-        supported = caps.hasTailscale
-    ),
-    MaintenanceAction(
-        label = "Firewall",
-        group = TaskGroup.CHECK,
-        hint = "Status and rules of UFW",
-        icon = Icons.Default.Shield,
-        command = SshCommandCatalog.UFW_STATUS,
-        supported = caps.hasUfwFirewall
-    ),
-    MaintenanceAction(
-        label = "Clear memory cache",
-        group = TaskGroup.REPAIR,
-        hint = "Frees cached memory; programs keep running",
-        icon = Icons.Default.CleaningServices,
-        command = SshCommandCatalog.CLEAR_KERNEL_CACHE,
-        supported = caps.supportsSsh
-    ),
-    // Docker
-    MaintenanceAction(
-        label = "Containers",
-        group = TaskGroup.CHECK,
-        hint = "All Docker containers and their state",
-        icon = Icons.Default.ViewInAr,
-        command = "sudo -n docker ps -a 2>/dev/null || docker ps -a 2>/dev/null || sudo -n /usr/local/bin/docker ps -a 2>/dev/null || /usr/local/bin/docker ps -a",
-        supported = caps.hasDocker
-    ),
-    // Xray / VLESS Proxy
-    MaintenanceAction(
-        label = "Server state",
-        group = TaskGroup.PROXY,
-        hint = "System, clock, Xray and traffic used",
-        icon = Icons.Default.Radar,
-        command = "echo '=== OS & BBR ==='; (. /etc/os-release 2>/dev/null && echo \"\$PRETTY_NAME\") || uname -a; sysctl -n net.ipv4.tcp_congestion_control net.core.default_qdisc 2>/dev/null; echo '=== NTP ==='; timedatectl status 2>/dev/null | grep -E 'System clock|NTP service' || true; echo '=== XRAY (SYSTEMD / DOCKER) ==='; systemctl is-active xray 2>/dev/null || true; (sudo -n docker ps --filter name=xray --format 'DOCKER: {{.Names}} {{.Status}} ({{.Ports}})' 2>/dev/null || docker ps --filter name=xray --format 'DOCKER: {{.Names}} {{.Status}} ({{.Ports}})' 2>/dev/null || true); echo '=== TRAFFIC / VNSTAT ==='; (vnstat -m 2>/dev/null | tail -n 6 || true)",
-        supported = caps.hasXrayProxy
-    ),
-    MaintenanceAction(
-        label = "Xray log",
-        group = TaskGroup.PROXY,
-        hint = "The latest lines",
-        icon = Icons.Default.Description,
-        command = SshCommandCatalog.XRAY_LOGS,
-        supported = caps.hasXrayProxy
-    ),
-    MaintenanceAction(
-        label = "Restart Xray",
-        group = TaskGroup.PROXY,
-        hint = "Connected VPN clients drop for a moment",
-        icon = Icons.Default.RestartAlt,
-        command = SshCommandCatalog.RESTART_XRAY,
-        supported = caps.hasXrayProxy,
-        disruptive = true
-    ),
-    // AI Services (Ollama / LiteLLM hosts)
-    MaintenanceAction(
-        label = "AI services",
-        group = TaskGroup.AI,
-        hint = "Is LiteLLM or Ollama running?",
-        icon = Icons.Default.AutoAwesome,
-        command = null,
-        supported = caps.hasAiServices
-    ),
-    MaintenanceAction(
-        label = "Ollama models",
-        group = TaskGroup.AI,
-        hint = "Models installed on this node",
-        icon = Icons.Default.AutoAwesome,
-        command = SshCommandCatalog.OLLAMA_MODELS,
-        supported = caps.hasOllama
-    ),
-    MaintenanceAction(
-        label = "Restart Ollama",
-        group = TaskGroup.AI,
-        hint = "Running requests are cut off",
-        icon = Icons.Default.RestartAlt,
-        command = SshCommandCatalog.RESTART_OLLAMA,
-        supported = caps.hasOllama,
-        disruptive = true
-    ),
-    MaintenanceAction(
-        label = "LiteLLM log",
-        group = TaskGroup.AI,
-        hint = "The latest lines",
-        icon = Icons.Default.Description,
-        command = SshCommandCatalog.LITELLM_LOGS,
-        supported = caps.hasLiteLlm
-    ),
-    MaintenanceAction(
-        label = "Restart LiteLLM",
-        group = TaskGroup.AI,
-        hint = "Running requests are cut off",
-        icon = Icons.Default.RestartAlt,
-        command = SshCommandCatalog.RESTART_LITELLM,
-        supported = caps.hasLiteLlm,
-        disruptive = true
-    ),
-    // TLS certificates (certbot)
-    MaintenanceAction(
-        label = "Certificates",
-        group = TaskGroup.CERTS,
-        hint = "What is installed and when it expires",
-        icon = Icons.Default.Security,
-        command = SshCommandCatalog.CERT_STATUS,
-        supported = caps.hasCertbot
-    ),
-    MaintenanceAction(
-        label = "Renew certificates",
-        group = TaskGroup.CERTS,
-        hint = "Renews those that expire soon",
-        icon = Icons.Default.Sync,
-        command = SshCommandCatalog.RENEW_CERTS,
-        supported = caps.hasCertbot
-    ),
-    // Tailscale Relay / DERP / Exit Node
-    MaintenanceAction(
-        label = "Tailscale relay",
-        group = TaskGroup.CHECK,
-        hint = "Relay and exit node state",
-        icon = Icons.Default.Hub,
-        command = SshCommandCatalog.TAILSCALE_RELAY_STATUS,
-        supported = caps.hasTailscaleRelayOrDerp
-    )
+    // Every server
+    MaintenanceAction(ServerTask.OPEN_PORTS, Icons.Default.Router, TaskGroup.CHECK, "What listens on the network", caps.supportsSsh),
+    MaintenanceAction(ServerTask.LOAD, Icons.Default.Speed, TaskGroup.CHECK, "CPU, memory and disk right now", caps.supportsSsh),
+    MaintenanceAction(ServerTask.DISK_USAGE, Icons.Default.Storage, TaskGroup.CHECK, "What takes up the space", caps.supportsSsh),
+    MaintenanceAction(ServerTask.FAILED_SERVICES, Icons.Default.Warning, TaskGroup.CHECK, "System services that crashed", caps.hasSystemd),
+    MaintenanceAction(ServerTask.TAILSCALE_STATUS, Icons.Default.Hub, TaskGroup.CHECK, "Which devices this node can reach", caps.hasTailscale),
+    MaintenanceAction(ServerTask.FIREWALL_STATUS, Icons.Default.Shield, TaskGroup.CHECK, "Status and rules of UFW", caps.hasUfwFirewall),
+    MaintenanceAction(ServerTask.CLEAR_CACHE, Icons.Default.CleaningServices, TaskGroup.REPAIR, "Frees cached memory; programs keep running", caps.supportsSsh),
+    MaintenanceAction(ServerTask.CONTAINERS, Icons.Default.ViewInAr, TaskGroup.CHECK, "All Docker containers and their state", caps.hasDocker),
+    // VPN servers
+    MaintenanceAction(ServerTask.VPN_SERVER_STATE, Icons.Default.Radar, TaskGroup.PROXY, "System, clock, Xray and traffic used", caps.hasXrayProxy),
+    MaintenanceAction(ServerTask.XRAY_LOG, Icons.Default.Description, TaskGroup.PROXY, "The latest lines", caps.hasXrayProxy),
+    MaintenanceAction(ServerTask.RESTART_XRAY, Icons.Default.RestartAlt, TaskGroup.PROXY, "Connected VPN clients drop for a moment", caps.hasXrayProxy),
+    // AI
+    MaintenanceAction(null, Icons.Default.AutoAwesome, TaskGroup.AI, "Is LiteLLM or Ollama running?", caps.hasAiServices, label = "AI services"),
+    MaintenanceAction(ServerTask.OLLAMA_MODELS, Icons.Default.AutoAwesome, TaskGroup.AI, "Models installed on this node", caps.hasOllama),
+    MaintenanceAction(ServerTask.RESTART_OLLAMA, Icons.Default.RestartAlt, TaskGroup.AI, "Running requests are cut off", caps.hasOllama),
+    MaintenanceAction(ServerTask.LITELLM_LOG, Icons.Default.Description, TaskGroup.AI, "The latest lines", caps.hasLiteLlm),
+    MaintenanceAction(ServerTask.RESTART_LITELLM, Icons.Default.RestartAlt, TaskGroup.AI, "Running requests are cut off", caps.hasLiteLlm),
+    // Certificates (certbot)
+    MaintenanceAction(ServerTask.CERTIFICATES, Icons.Default.Security, TaskGroup.CERTS, "What is installed and when it expires", caps.hasCertbot),
+    MaintenanceAction(ServerTask.RENEW_CERTIFICATES, Icons.Default.Sync, TaskGroup.CERTS, "Renews those that expire soon", caps.hasCertbot),
+    MaintenanceAction(ServerTask.TAILSCALE_RELAY, Icons.Default.Hub, TaskGroup.CHECK, "Relay and exit node state", caps.hasTailscaleRelayOrDerp)
 )

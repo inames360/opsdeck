@@ -17,7 +17,8 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ApplicationProvider
 import com.opsdeck.app.model.AiGatewayStatus
-import com.opsdeck.app.model.AlertSeverity
+import com.opsdeck.app.ops.AlertKind
+import com.opsdeck.app.ops.AlertSeverity
 import com.opsdeck.app.model.AppContainer
 import com.opsdeck.app.model.DefaultNodeTelemetryGateway
 import com.opsdeck.app.model.FleetAlert
@@ -119,7 +120,7 @@ class NodeWindowsTest {
         composeRule.setContent {
             OpsDeckTheme {
                 NocConsoleDialog(
-                    nodes = nodes, alerts = listOf(FleetAlert(id = "a", hostname = "bravo", title = "Offline", description = "", severity = AlertSeverity.CRITICAL)),
+                    nodes = nodes, alerts = listOf(FleetAlert(kind = AlertKind.OFFLINE, hostname = "bravo", description = "", severity = AlertSeverity.CRITICAL)),
                     healthScore = 80, aiStatus = AiGatewayStatus(), sslCerts = emptyList(), nodeBeats = emptyMap(), isRefreshing = false,
                     onRefresh = { done += "refresh" }, onOpenNode = { done += "node ${it.hostname}" }, onOpenTerminal = { done += "ssh ${it.hostname}" },
                     onOpenAlerts = { done += "alerts" }, onOpenSsl = { done += "ssl" }, onOpenDns = { done += "dns" }, onOpenVpn = { done += "vpn" },

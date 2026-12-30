@@ -39,9 +39,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import androidx.work.WorkManager
+import com.opsdeck.app.ops.QuickFix
 import com.opsdeck.app.ui.screens.ServerToolsSettings
 import com.opsdeck.app.model.LockScope
-import com.opsdeck.app.model.AlertSeverity
+import com.opsdeck.app.ops.AlertSeverity
 import com.opsdeck.app.model.FleetAlert
 import com.opsdeck.app.model.FleetHealthMonitor
 import com.opsdeck.app.model.FleetMetricsHistory
@@ -293,8 +294,8 @@ fun MainScreen(
         )
     }
     // One source for severity counts everywhere (bell, dashboard chips, NOC): the triage queue, which includes TLS
-    val incidentCritical = remember(incidents) { incidents.count { it.severity.equals("CRITICAL", ignoreCase = true) } }
-    val incidentWarning = remember(incidents) { incidents.count { it.severity.equals("WARNING", ignoreCase = true) } }
+    val incidentCritical = remember(incidents) { incidents.count { it.severity == AlertSeverity.CRITICAL } }
+    val incidentWarning = remember(incidents) { incidents.count { it.severity == AlertSeverity.WARNING } }
     LaunchedEffect(allAlerts, savedNodesLoaded) {
         if (savedNodesLoaded) {
             consoleState.pruneResolvedOrExpired(allAlerts)
@@ -372,9 +373,9 @@ fun MainScreen(
         currentTabName = NavTab.TOOLS.name
     }
 
-    suspend fun handleAlertQuickFix(alert: FleetAlert): String {
+    suspend fun handleAlertQuickFix(alert: FleetAlert, fix: QuickFix): String {
         // Certificate incidents are keyed by domain host, which may not match a fleet node
-        if (alert.quickFixAction == "Preview Renew") {
+        if (fix == QuickFix.SHOW_CERTIFICATE) {
             showHealthAlertsSheet = false
             showSslSheet = true
             return "Opened TLS certificate inspector."
@@ -383,6 +384,7 @@ fun MainScreen(
             ?: return "Node ${alert.hostname} not found."
         return IncidentQuickFixRunner.execute(
             alert = alert,
+            fix = fix,
             target = target,
             context = context,
             currentNodes = { fleetViewModel.currentNodes() },
@@ -390,19 +392,11 @@ fun MainScreen(
                 showHealthAlertsSheet = false
                 selectedNodeHost = it.hostname
             },
-            onOpenSsl = {
-                showHealthAlertsSheet = false
-                showSslSheet = true
-            },
             onUpdateNode = { fleetViewModel.updateNodeTelemetry(it) },
             onDismissAlert = { id ->
                 snoozeIncidentForFourHours(id)
                 // Under the id of the incident too, or the alerts do not say that one is snoozed
-                snoozeIncidentForFourHours("${alert.hostname}|${alert.title.ifBlank { "Node Alert" }}")
-            },
-            onOpenTerminal = { node ->
-                showHealthAlertsSheet = false
-                launchTerminalForNode(node)
+                snoozeIncidentForFourHours(alert.incidentId)
             }
         )
     }
@@ -555,7 +549,7 @@ fun MainScreen(
     }
     val hasCriticalAlerts = !needsUnlock && remember(activeAlerts, incidents) {
         activeAlerts.any { it.severity == AlertSeverity.CRITICAL } ||
-            incidents.any { it.severity.equals("CRITICAL", ignoreCase = true) }
+            incidents.any { it.severity == AlertSeverity.CRITICAL }
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -791,7 +785,7 @@ fun MainScreen(
                 mutedIncidentCount = consoleState.mutedIncidentCount,
                 snoozedIncidentCount = consoleState.snoozedIncidentCount,
                 onUnmuteAllIncidents = { consoleState.unmuteAllPermanent() },
-                onExecuteAlertQuickFix = { alert -> handleAlertQuickFix(alert) },
+                onExecuteAlertQuickFix = { alert, fix -> handleAlertQuickFix(alert, fix) },
                 quickFixState = quickFixState,
                 onQuickFixResultWhenClosed = { fleetViewModel.reportQuickFixResult(it) },
                 onDismissDiagnostics = {

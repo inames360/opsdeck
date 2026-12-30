@@ -6,6 +6,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.opsdeck.app.ops.AlertKind
 
 class FleetDataAndHealthTest {
     @Test
@@ -69,7 +70,7 @@ class FleetDataAndHealthTest {
 
         assertFalse(
             FleetHealthMonitor.generateAlerts(listOf(node))
-                .any { it.title == "Low Available Memory" }
+                .any { it.kind == AlertKind.MEMORY }
         )
     }
 
@@ -81,7 +82,7 @@ class FleetDataAndHealthTest {
 
         assertTrue(
             FleetHealthMonitor.generateAlerts(listOf(node))
-                .any { it.title == "Low Available Memory" }
+                .any { it.kind == AlertKind.MEMORY }
         )
     }
 

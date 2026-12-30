@@ -84,14 +84,14 @@ jobs:
         run: test -s app/build/outputs/mapping/publicRelease/mapping.txt
 
       - name: Unit tests & androidTest compile (core modules + public flavor)
-        run: ./gradlew :core:common:testDebugUnitTest :core:ssh:testDebugUnitTest :core:vpn:testDebugUnitTest :app:compilePublicDebugAndroidTestKotlin :app:testPublicDebugUnitTest --no-daemon --stacktrace
+        run: ./gradlew :core:common:testDebugUnitTest :core:ssh:testDebugUnitTest :core:ops:testDebugUnitTest :core:vpn:testDebugUnitTest :app:compilePublicDebugAndroidTestKotlin :app:testPublicDebugUnitTest --no-daemon --stacktrace
 
       - name: Quality gate (0 !!, 0 GlobalScope/runBlocking, <=900 LOC)
         run: ./gradlew :app:verifyQualityGate --no-daemon --stacktrace
 
       - name: No new unused code, no new functions that are far too long
         if: ${{ !cancelled() }}
-        run: ./gradlew :app:detektPublicDebug :core:common:detektDebug :core:ssh:detektDebug :core:vpn:detektDebug --no-daemon --continue
+        run: ./gradlew :app:detektPublicDebug :core:common:detektDebug :core:ssh:detektDebug :core:ops:detektDebug :core:vpn:detektDebug --no-daemon --continue
 
       - name: Android Lint (public flavor)
         run: ./gradlew :app:lintPublicDebug --no-daemon --stacktrace
@@ -118,6 +118,7 @@ jobs:
             app/build/reports/tests/
             core/common/build/reports/tests/
             core/ssh/build/reports/tests/
+            core/ops/build/reports/tests/
             core/vpn/build/reports/tests/
             app/build/reports/lint-results-*.html
           retention-days: 1

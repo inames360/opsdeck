@@ -54,7 +54,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
 import com.opsdeck.app.model.AiGatewayStatus
-import com.opsdeck.app.model.AlertSeverity
+import com.opsdeck.app.ops.AlertSeverity
 import com.opsdeck.app.model.FleetAlert
 import com.opsdeck.app.model.FleetNode
 import com.opsdeck.app.model.HealthStatus
@@ -453,7 +453,7 @@ fun NocConsoleDialog(
                                     Spacer(Modifier.height(4.dp))
                                     alerts.take(3).forEach { alert ->
                                         Text(
-                                            text = "• ${alert.hostname}: ${alert.title}",
+                                            text = "• ${alert.hostname}: ${alert.kind.label}",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = if (alert.severity == AlertSeverity.CRITICAL) AppColors.danger else AppColors.warning,
                                             maxLines = 1,
@@ -691,12 +691,7 @@ private fun NocNodeRowCard(
                 NocMiniMeter(
                     label = "Disk",
                     fraction = diskFrac,
-                    color = when {
-                        diskFrac == null -> AppColors.textMuted
-                        diskFrac >= 0.85f -> AppColors.danger
-                        diskFrac >= 0.70f -> AppColors.warning
-                        else -> AppColors.success
-                    },
+                    color = node.diskLevel().color(),
                     modifier = Modifier.weight(1f)
                 )
             }

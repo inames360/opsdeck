@@ -32,11 +32,11 @@ import com.opsdeck.app.model.FleetNode
 import com.opsdeck.app.model.NodeNetworkSpeed
 import com.opsdeck.app.model.NodeTelemetryGateway
 import com.opsdeck.app.model.RestartCheck
-import com.opsdeck.app.model.SshCommandCatalog
 import com.opsdeck.app.model.SshCommandResult
 import com.opsdeck.app.model.SshConnectionManager
 import com.opsdeck.app.model.SshSessionGateway
 import com.opsdeck.app.model.SshTransportGateway
+import com.opsdeck.app.ops.ServerTask
 import com.opsdeck.app.ui.components.AlertDialog
 import com.opsdeck.app.ui.components.AppMessenger
 import com.opsdeck.app.ui.components.AppSnackbarHost
@@ -228,11 +228,9 @@ class NodeActionFeedbackTest {
                 runCommand = { SshCommandResult(-1, "", "") },
                 answer = { SshCommandResult(0, status, "") }
             ))
-            model.executeMaintenanceAction(
+            model.runTask(
                 node = node,
-                label = "Restart Xray",
-                command = SshCommandCatalog.RESTART_XRAY,
-                successMessage = "Xray restarted",
+                task = ServerTask.RESTART_XRAY,
                 onClearBanner = {},
                 onSuccess = { success = it },
                 onMessage = { failure = it },
@@ -243,7 +241,7 @@ class NodeActionFeedbackTest {
             repeat(5) { ShadowLooper.runUiThreadTasksIncludingDelayedTasks() }
             return success to failure
         }
-        assertEquals("Xray restarted" to null, restartXray("Up 4 seconds"))
+        assertEquals("Xray restarted on ${node.hostname}" to null, restartXray("Up 4 seconds"))
         val (success, failure) = restartXray("Up 3 weeks")
         assertNull(success)
         assertTrue(failure.orEmpty(), failure.orEmpty().contains("connection ended before an answer came"))
@@ -253,7 +251,7 @@ class NodeActionFeedbackTest {
                 runCommand = { SshCommandResult(-1, "", "") },
                 answer = { SshCommandResult(0, status, "") }
             ))
-            model.runMaintenanceCommand(node, "Restart Xray", SshCommandCatalog.RESTART_XRAY, onClearError = {}, onError = { throw it })
+            model.runTask(node, ServerTask.RESTART_XRAY, onClearError = {}, onError = { throw it })
             repeat(5) { ShadowLooper.runUiThreadTasksIncludingDelayedTasks() }
             return model.uiState.value.lastResultFor(node.hostname)?.isSuccess
         }
@@ -278,9 +276,9 @@ class NodeActionFeedbackTest {
             gate.await()
             SshCommandResult(0, "ok", "")
         }))
-        model.executeMaintenanceAction(node, "Clear cache", SshCommandCatalog.CLEAR_KERNEL_CACHE, "done", {}, {}, {}, {}, {})
+        model.runTask(node, ServerTask.CLEAR_CACHE, {}, {}, {}, {}, {})
         ShadowLooper.idleMainLooper()
-        assertEquals("Clear cache", model.uiState.value.maintenanceTaskOn("feedback-1"))
+        assertEquals("Clear memory cache", model.uiState.value.maintenanceTaskOn("feedback-1"))
         assertNull(model.uiState.value.maintenanceTaskOn("other"))
         gate.complete(Unit)
         ShadowLooper.runUiThreadTasksIncludingDelayedTasks()

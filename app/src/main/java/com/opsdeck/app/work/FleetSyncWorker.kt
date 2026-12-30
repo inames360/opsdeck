@@ -13,7 +13,7 @@ import androidx.work.Data
 import androidx.work.ForegroundInfo
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
-import com.opsdeck.app.model.AlertSeverity
+import com.opsdeck.app.ops.AlertSeverity
 import com.opsdeck.app.model.FleetDataRepository
 import com.opsdeck.app.model.FleetHealthMonitor
 import com.opsdeck.app.model.FleetMetricsHistory

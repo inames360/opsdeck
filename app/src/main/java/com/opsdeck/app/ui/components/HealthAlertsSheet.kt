@@ -26,8 +26,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.NotificationsActive
-import androidx.compose.material.icons.filled.RestartAlt
-import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -49,12 +47,11 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import com.opsdeck.app.model.AlertSeverity
+import com.opsdeck.app.ops.AlertSeverity
 import com.opsdeck.app.model.FleetAlert
 import com.opsdeck.app.model.IncidentTriageEngine
-import com.opsdeck.app.model.TriageAction
-import com.opsdeck.app.model.TriageActionKind
 import com.opsdeck.app.model.TriageIncident
+import com.opsdeck.app.ops.QuickFix
 import com.opsdeck.app.ui.theme.AppColors
 import com.opsdeck.app.ui.theme.AppTextStyles
 import com.opsdeck.app.ui.theme.DarkAppPalette
@@ -63,16 +60,12 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
-private fun String.severityToLevel(): StatusLevel = when (uppercase()) {
-    "CRITICAL" -> StatusLevel.CRITICAL
-    "WARNING" -> StatusLevel.WARNING
-    else -> StatusLevel.UNKNOWN
-}
+private fun AlertSeverity.dotLevel(): StatusLevel = if (this == AlertSeverity.INFO) StatusLevel.UNKNOWN else level()
 
-private fun String.severityLabel(): String = when (uppercase()) {
-    "CRITICAL" -> "Critical"
-    "WARNING" -> "Warning"
-    else -> "Info"
+private fun AlertSeverity.word(): String = when (this) {
+    AlertSeverity.CRITICAL -> "Critical"
+    AlertSeverity.WARNING -> "Warning"
+    AlertSeverity.INFO -> "Info"
 }
 
 internal fun alertSummary(critical: Int, warnings: Int, info: Int, hidden: Int = 0): String = listOfNotNull(
@@ -85,17 +78,6 @@ internal fun hiddenAlertsText(snoozed: Int, muted: Int): String = listOfNotNull(
     if (snoozed > 0) "$snoozed snoozed" else null,
     if (muted > 0) "$muted muted" else null
 ).joinToString(" · ").ifEmpty { "Nothing needs your attention." }
-
-/** The button says what happens, not which tool does it. */
-internal fun TriageAction.plainLabel(): String = when (label) {
-    "Sync UFW" -> "Reload firewall"
-    "Preview renew" -> "Show certificate"
-    "SSH terminal" -> "Open terminal"
-    else -> label
-}
-
-/** Quick fixes that interrupt service or change something elsewhere get a confirmation step before running. */
-private val disruptiveQuickFixes = setOf("Reboot Node", "Sync UFW", "Sync DNS")
 
 /** Kept by the screen: a quick fix goes on when the sheet is closed, and a sheet that is opened again still shows it. */
 @Stable
@@ -117,7 +99,7 @@ fun HealthAlertsSheet(
     snoozedCount: Int = 0,
     onUnmuteAll: (() -> Unit)? = null,
     onClearAllAlerts: () -> Unit,
-    onExecuteQuickFix: (suspend (FleetAlert) -> String)? = null,
+    onExecuteQuickFix: (suspend (FleetAlert, QuickFix) -> String)? = null,
     incidents: List<TriageIncident>? = null,
     // Long-lived scope from the caller so quick fixes survive the sheet closing
     actionScope: CoroutineScope? = null,
@@ -137,7 +119,7 @@ fun HealthAlertsSheet(
     }
     val runningIncidentId = fixState.runningIncidentId
     val lastActionOutput = fixState.output
-    var pendingConfirmation by remember { mutableStateOf<Pair<FleetAlert, String?>?>(null) }
+    var pendingConfirmation by remember { mutableStateOf<StartedFix?>(null) }
 
     val rankedIncidents = remember(incidents, alerts) {
         when {
@@ -153,18 +135,18 @@ fun HealthAlertsSheet(
         }
     }
 
-    val critical = rankedIncidents.count { it.severity.equals("CRITICAL", ignoreCase = true) }
-    val warnings = rankedIncidents.count { it.severity.equals("WARNING", ignoreCase = true) }
+    val critical = rankedIncidents.count { it.severity == AlertSeverity.CRITICAL }
+    val warnings = rankedIncidents.count { it.severity == AlertSeverity.WARNING }
     val scoreLevel = when {
         healthScore >= 90 -> StatusLevel.OK
         healthScore >= 70 -> StatusLevel.WARNING
         else -> StatusLevel.CRITICAL
     }
 
-    fun runQuickFix(alert: FleetAlert, incidentId: String = alert.id) {
+    fun runQuickFix(started: StartedFix) {
         if (fixState.runningIncidentId != null) return
-        val fix = onExecuteQuickFix
-        if (fix == null) {
+        val (alert, fix, incidentId) = started
+        if (onExecuteQuickFix == null) {
             onDismissAlert(incidentId)
             return
         }
@@ -172,11 +154,11 @@ fun HealthAlertsSheet(
         scope.launch {
             try {
                 val result = try {
-                    fix(alert)
+                    onExecuteQuickFix(alert, fix)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    "${alert.quickFixAction} failed on ${alert.hostname}: ${e.localizedMessage ?: e.javaClass.simpleName}"
+                    "${fix.label} failed on ${alert.hostname}: ${e.localizedMessage ?: e.javaClass.simpleName}"
                 }
                 if (fixState.isSheetOpen) {
                     fixState.output = result
@@ -189,49 +171,11 @@ fun HealthAlertsSheet(
         }
     }
 
-    fun dispatchTriageAction(incident: TriageIncident, action: TriageAction) {
-        if (action.kind == TriageActionKind.SNOOZE) {
-            onDismissAlert(incident.id)
-            return
-        }
-        val underlyingAlert = alerts.find {
-            it.hostname.equals(incident.node, ignoreCase = true) &&
-                it.title.equals(incident.category, ignoreCase = true)
-        }
-        val categoryQuickFix = when {
-            incident.category.contains("Disconnected", ignoreCase = true) || incident.category.contains("Offline", ignoreCase = true) -> "Ping Node"
-            incident.category.contains("Memory", ignoreCase = true) || incident.category.contains("Swap", ignoreCase = true) -> "Clear Cache"
-            incident.category.contains("CPU", ignoreCase = true) || incident.category.contains("Temperature", ignoreCase = true) || incident.category.contains("Systemd", ignoreCase = true) -> "View Processes"
-            incident.category.contains("Reboot", ignoreCase = true) -> "Reboot Node"
-            incident.category.contains("Brute", ignoreCase = true) -> "Sync UFW"
-            else -> "Open Terminal"
-        }
-        val mappedQuickFix = when (action.kind) {
-            TriageActionKind.SSH_TERMINAL -> underlyingAlert?.quickFixAction?.takeIf { it.isNotBlank() && it != "Check Node" } ?: categoryQuickFix
-            TriageActionKind.PREVIEW_RENEW -> "Preview Renew"
-            TriageActionKind.DNS_CHECK -> "Sync DNS"
-            TriageActionKind.PRUNE_LOGS -> "Disk Usage"
-            TriageActionKind.OPEN_NODE_DETAIL -> "Open Node"
-            TriageActionKind.SNOOZE -> "Snooze 4h"
-        }
-        val syntheticAlert = (underlyingAlert ?: FleetAlert(
-            id = incident.id,
-            hostname = incident.node,
-            title = incident.category,
-            description = incident.why,
-            severity = when (incident.severity.uppercase()) {
-                "CRITICAL" -> AlertSeverity.CRITICAL
-                "WARNING" -> AlertSeverity.WARNING
-                else -> AlertSeverity.INFO
-            },
-            quickFixAction = mappedQuickFix
-        )).copy(quickFixAction = mappedQuickFix)
-
-        if (syntheticAlert.quickFixAction in disruptiveQuickFixes) {
-            pendingConfirmation = syntheticAlert to incident.id
-        } else {
-            runQuickFix(syntheticAlert, incident.id)
-        }
+    fun start(incident: TriageIncident, fix: QuickFix) {
+        val alert = alerts.find { it.kind == incident.kind && it.hostname.equals(incident.node, ignoreCase = true) }
+            ?: FleetAlert(incident.kind, incident.node, incident.why, incident.severity, id = incident.id)
+        val started = StartedFix(alert, fix, incident.id)
+        if (fix.task?.question != null || fix == QuickFix.CORRECT_DNS) pendingConfirmation = started else runQuickFix(started)
     }
 
     AppBottomSheet(onDismiss = onDismiss) {
@@ -318,7 +262,7 @@ fun HealthAlertsSheet(
                         actionsEnabled = runningIncidentId == null,
                         onSnooze4h = { onDismissAlert(incident.id) },
                         onMuteForever = onMuteAlert?.let { cb -> { cb(incident.id) } },
-                        onActionClick = { action -> dispatchTriageAction(incident, action) }
+                        onActionClick = { fix -> start(incident, fix) }
                     )
                 }
             }
@@ -337,27 +281,26 @@ fun HealthAlertsSheet(
         Spacer(Modifier.height(Spacing.xl))
     }
 
-    pendingConfirmation?.let { (alert, incidentId) ->
-        val isFirewall = alert.quickFixAction == "Sync UFW"
-        val isDns = alert.quickFixAction == "Sync DNS"
-        ConfirmActionDialog(
-            title = when {
-                isDns -> "Correct the DNS record of ${alert.hostname}?"
-                isFirewall -> "Reload firewall on ${alert.hostname}?"
-                else -> "Reboot ${alert.hostname}?"
-            },
-            message = when {
-                isDns -> "The record at Cloudflare is set to the public IP of ${alert.hostname}. Without a Cloudflare token in Settings it is only checked."
-                isFirewall -> "If a saved ufw rule blocks SSH, you can lose access to ${alert.hostname}."
-                else -> "All SSH and proxy sessions on ${alert.hostname} disconnect until it comes back online."
-            },
-            confirmLabel = if (isDns) "Correct" else if (isFirewall) "Reload" else "Reboot",
-            icon = if (isDns) Icons.Default.Dns else if (isFirewall) Icons.Default.Warning else Icons.Default.RestartAlt,
-            onConfirm = { runQuickFix(alert, incidentId ?: alert.id) },
-            onDismiss = { pendingConfirmation = null }
-        )
+    pendingConfirmation?.let { started ->
+        val host = started.alert.hostname
+        val task = started.fix.task
+        if (task != null) {
+            ServerTaskQuestion(task, host, onConfirm = { runQuickFix(started) }, onDismiss = { pendingConfirmation = null })
+        } else {
+            ConfirmActionDialog(
+                title = "Correct the DNS record of $host?",
+                message = "The record at Cloudflare is set to the public IP of $host. Without a Cloudflare token in Settings it is only checked.",
+                confirmLabel = "Correct",
+                icon = Icons.Default.Dns,
+                onConfirm = { runQuickFix(started) },
+                onDismiss = { pendingConfirmation = null }
+            )
+        }
     }
 }
+
+/** A button of an alert that was pressed. */
+private data class StartedFix(val alert: FleetAlert, val fix: QuickFix, val incidentId: String)
 
 @Composable
 private fun TriageIncidentCard(
@@ -366,11 +309,11 @@ private fun TriageIncidentCard(
     actionsEnabled: Boolean,
     onSnooze4h: () -> Unit,
     onMuteForever: (() -> Unit)? = null,
-    onActionClick: (TriageAction) -> Unit
+    onActionClick: (QuickFix) -> Unit
 ) {
-    val level = incident.severity.severityToLevel()
-    val openNode = remember(incident.actions) { incident.actions.find { it.kind == TriageActionKind.OPEN_NODE_DETAIL } }
-    val mainAction = remember(incident.actions) { incident.actions.firstOrNull { it.kind != TriageActionKind.SNOOZE } }
+    val level = incident.severity.dotLevel()
+    val mainAction = incident.actions.firstOrNull()
+    val openNode = QuickFix.OPEN_NODE.takeIf { it in incident.actions }
 
     AppCard(contentPadding = PaddingValues(start = Spacing.lg, end = Spacing.xs, top = Spacing.xs, bottom = Spacing.sm)) {
         Row(
@@ -386,7 +329,7 @@ private fun TriageIncidentCard(
                     color = AppColors.textPrimary
                 )
                 Text(
-                    text = listOf(incident.node, incident.region, incident.severity.severityLabel()).filter { it.isNotBlank() }.joinToString(" · "),
+                    text = listOf(incident.node, incident.region, incident.severity.word()).filter { it.isNotBlank() }.joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall,
                     color = AppColors.textSecondary
                 )
@@ -424,7 +367,7 @@ private fun TriageIncidentCard(
                         CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                         Spacer(Modifier.width(Spacing.sm))
                     }
-                    Text(mainAction.plainLabel())
+                    Text(mainAction.label)
                 }
             }
             TextButton(onClick = onSnooze4h, enabled = actionsEnabled) {

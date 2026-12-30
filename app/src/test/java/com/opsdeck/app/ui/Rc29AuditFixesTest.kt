@@ -18,6 +18,8 @@ import com.opsdeck.app.model.FleetHealthMonitor
 import com.opsdeck.app.model.FleetNode
 import com.opsdeck.app.model.HealthStatus
 import com.opsdeck.app.model.TriageIncident
+import com.opsdeck.app.ops.AlertKind
+import com.opsdeck.app.ops.AlertSeverity
 import com.opsdeck.app.ui.components.StatusLevel
 import com.opsdeck.app.ui.components.containerState
 import com.opsdeck.app.ui.components.dnsSummary
@@ -66,8 +68,8 @@ class Rc29AuditFixesTest {
         WorkManagerTestInitHelper.initializeTestWorkManager(context)
     }
 
-    private fun incident(node: String, category: String, severity: String, eta: String? = null, forecast: Boolean = false) =
-        TriageIncident("$node|$category", node, "DE", category, severity, 50, "because", eta, 0L, emptyList(), forecast)
+    private fun incident(node: String, kind: AlertKind, severity: AlertSeverity, eta: String? = null, forecast: Boolean = false) =
+        TriageIncident(kind.incidentId(node), node, "DE", kind, severity, 50, "because", eta, 0L, emptyList(), forecast)
 
     private fun node(name: String): FleetNode = nodes.first { it.hostname == name }
 
@@ -95,22 +97,22 @@ class Rc29AuditFixesTest {
     fun anOfflineNodeShowsOnlyThat() {
         val gone = node("delta").copy(status = "offline")
         assertEquals(listOf("Offline"), gone.problemLabels())
-        val home = homeProblems(listOf(incident("delta", "Node Disconnected", "CRITICAL"), incident("delta", "Low Disk Space", "WARNING")), emptyList(), listOf(gone))
+        val home = homeProblems(listOf(incident("delta", AlertKind.OFFLINE, AlertSeverity.CRITICAL), incident("delta", AlertKind.DISK, AlertSeverity.WARNING)), emptyList(), listOf(gone))
         assertEquals(listOf("Offline"), home.single().labels)
     }
 
     @Test
     fun aForecastIsNotShownAsAFactOfNow() {
-        assertEquals("Disk full in ~50h", incident("db", "Low Disk Space", "WARNING", "~50h", forecast = true).plainProblem())
-        assertEquals("Memory full in ~3 days", incident("db", "Low Available Memory", "WARNING", "~3 days", forecast = true).plainProblem())
-        assertEquals("Disk almost full", incident("db", "Low Disk Space", "WARNING", "~50h").plainProblem())
+        assertEquals("Disk full in ~50h", incident("db", AlertKind.DISK, AlertSeverity.WARNING, "~50h", forecast = true).plainProblem())
+        assertEquals("Memory full in ~3 days", incident("db", AlertKind.MEMORY, AlertSeverity.WARNING, "~3 days", forecast = true).plainProblem())
+        assertEquals("Disk almost full", incident("db", AlertKind.DISK, AlertSeverity.WARNING, "~50h").plainProblem())
     }
 
     @Test
     fun aNodeIsListedOnceWithItsOwnName() {
         val mixed = node("alpha").copy(hostname = "Web-One")
         val problems = homeProblems(
-            listOf(incident("Web-One", "Failed Systemd Services", "WARNING"), incident("web-one", "Low Disk Space", "WARNING", "~5h", true)),
+            listOf(incident("Web-One", AlertKind.FAILED_SERVICES, AlertSeverity.WARNING), incident("web-one", AlertKind.DISK, AlertSeverity.WARNING, "~5h", true)),
             emptyList(), listOf(mixed)
         )
         assertEquals("Web-One", problems.single().name)

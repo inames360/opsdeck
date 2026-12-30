@@ -1,6 +1,5 @@
 package com.opsdeck.app.ui.components
 
-import com.opsdeck.app.model.SshCommands
 import android.app.Application
 import android.content.Context
 import android.net.ConnectivityManager
@@ -11,7 +10,6 @@ import com.opsdeck.app.model.AppContainer
 import com.opsdeck.app.model.FleetMetricsHistory
 import com.opsdeck.app.model.FleetNode
 import com.opsdeck.app.model.RestartCheck
-import com.opsdeck.app.model.SshCommandCatalog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -19,6 +17,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.opsdeck.app.ops.ServerTask
 
 @Immutable
 data class NodeDetailUiState(
@@ -86,18 +85,9 @@ class NodeDetailViewModel(
     private fun hasNetwork(): Boolean =
         (appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager)?.activeNetwork != null
 
-    /** Certbot asks its servers about every certificate. Stopping it halfway looks like a failure and can leave a lock. */
-    internal fun maintenanceTimeoutMs(command: String): Long = when (command) {
-        SshCommandCatalog.RENEW_CERTS -> 180_000L
-        SshCommandCatalog.RESTART_XRAY, SshCommandCatalog.RESTART_OLLAMA, SshCommandCatalog.RESTART_LITELLM -> RestartCheck.TIMEOUT_MS
-        else -> 8_000L
-    }
-
-    fun executeMaintenanceAction(
+    fun runTask(
         node: FleetNode,
-        label: String,
-        command: String,
-        successMessage: String,
+        task: ServerTask,
         onClearBanner: () -> Unit,
         onSuccess: (String) -> Unit,
         onMessage: (String) -> Unit,
@@ -106,19 +96,19 @@ class NodeDetailViewModel(
     ) {
         val key = node.hostname.lowercase()
         if (key in _uiState.value.maintenanceTasks) return
-        _uiState.update { it.copy(maintenanceTasks = it.maintenanceTasks + (key to label)) }
+        _uiState.update { it.copy(maintenanceTasks = it.maintenanceTasks + (key to task.label)) }
         viewModelScope.launch {
             onClearBanner()
             try {
-                val cmdResult = container.sshTransportGateway.execute(node, command, maintenanceTimeoutMs(command), appContext)
+                val cmdResult = container.sshTransportGateway.execute(node, task.command, task.timeoutMs, appContext)
                 // SSH may run through this Xray, and then the restart also cuts off its own answer
-                val hasRestarted = command == SshCommandCatalog.RESTART_XRAY && RestartCheck.isAnswerLost(cmdResult) &&
+                val hasRestarted = task == ServerTask.RESTART_XRAY && RestartCheck.isAnswerLost(cmdResult) &&
                     RestartCheck.confirm(container.sshSession, node, RestartCheck.XRAY_STATUS, appContext, RestartCheck::hasJustStarted)
                 if (!hasRestarted && (!cmdResult.isSuccess || cmdResult.toLegacyString().startsWith("ERROR:"))) {
-                    onMessage("$label failed on ${node.hostname}: ${RestartCheck.failureText(cmdResult)}")
+                    onMessage("${task.label} failed on ${node.hostname}: ${RestartCheck.failureText(cmdResult)}")
                 } else {
-                    onSuccess(successMessage)
-                    if (command == SshCommands.SAFE_REBOOT_COMMAND) {
+                    onSuccess(task.doneText(node.hostname))
+                    if (task == ServerTask.REBOOT) {
                         container.nodeTelemetryGateway.disconnectNode(node, "reboot")
                         onNodeUpdated(
                             node.copy(

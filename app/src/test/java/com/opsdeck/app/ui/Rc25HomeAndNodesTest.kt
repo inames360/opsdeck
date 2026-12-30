@@ -17,10 +17,11 @@ import com.opsdeck.app.model.FleetAlert
 import com.opsdeck.app.model.FleetHealthMonitor
 import com.opsdeck.app.model.FleetNode
 import com.opsdeck.app.model.TriageIncident
+import com.opsdeck.app.ops.AlertKind
+import com.opsdeck.app.ops.AlertSeverity
 import com.opsdeck.app.ui.components.NodeCard
 import com.opsdeck.app.ui.components.StatusLevel
 import com.opsdeck.app.ui.components.nodeFacts
-import com.opsdeck.app.ui.components.problemLabel
 import com.opsdeck.app.ui.components.problemLabels
 import com.opsdeck.app.ui.screens.DashboardScreen
 import com.opsdeck.app.ui.screens.DashboardState
@@ -52,8 +53,8 @@ class Rc25HomeAndNodesTest {
     @Before
     fun resetCatalog() = AppCatalog.resetForTests()
 
-    private fun incident(node: String, category: String, severity: String) =
-        TriageIncident("$node|$category", node, "DE", category, severity, 50, "because", null, 0L, emptyList())
+    private fun incident(node: String, kind: AlertKind, severity: AlertSeverity) =
+        TriageIncident(kind.incidentId(node), node, "DE", kind, severity, 50, "because", null, 0L, emptyList())
 
     private fun state(nodes: List<FleetNode>, alerts: List<FleetAlert>, incidents: List<TriageIncident>? = null) = DashboardState(
         nodes = nodes, alerts = alerts, aiStatus = SampleFleetData.aiStatus(), sslCerts = SampleFleetData.sslCerts(),
@@ -65,10 +66,10 @@ class Rc25HomeAndNodesTest {
     fun problemsAreGroupedByNodeWorstFirst() {
         val problems = homeProblems(
             listOf(
-                incident("web", "Failed Systemd Services", "WARNING"),
-                incident("db", "Low Disk Space", "WARNING"),
-                incident("db", "Node Disconnected", "CRITICAL"),
-                incident("db", "Something new", "INFO")
+                incident("web", AlertKind.FAILED_SERVICES, AlertSeverity.WARNING),
+                incident("db", AlertKind.DISK, AlertSeverity.WARNING),
+                incident("db", AlertKind.OFFLINE, AlertSeverity.CRITICAL),
+                incident("db", AlertKind.REBOOT, AlertSeverity.INFO)
             ),
             emptyList(), emptyList()
         )
@@ -97,10 +98,8 @@ class Rc25HomeAndNodesTest {
 
     @Test
     fun everyAlertTitleHasPlainWords() {
-        val titles = alerts.map { it.title }.distinct()
-        assertTrue(titles.isNotEmpty())
-        titles.forEach { assertTrue("$it has no plain label", problemLabel(it) != it) }
-        assertEquals("TLS certificate", problemLabel("TLS certificate"))
+        assertTrue(alerts.isNotEmpty())
+        alerts.forEach { assertTrue("${it.kind} has no plain label", it.kind.label != it.kind.savedName) }
     }
 
     @Test

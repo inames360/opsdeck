@@ -1,5 +1,8 @@
 package com.opsdeck.app.model
 
+import com.opsdeck.app.ops.AlertKind
+import com.opsdeck.app.ops.AlertSeverity
+import com.opsdeck.app.ops.QuickFix
 import com.opsdeck.app.ui.FleetStateReducer
 import com.opsdeck.app.ui.config.backgroundCheckText
 import com.opsdeck.app.ui.dashboard.lacksTailscale
@@ -24,7 +27,7 @@ class HomeAlertRulesTest {
     private fun cert(domain: String, days: Long = 5L, reachable: Boolean = true, trusted: Boolean = true, maybeNoWebsite: Boolean = false) =
         SslCertificateInfo(domain, "CA", 0L, 0L, days, isReachable = reachable, isTrustedChain = trusted, maybeNoWebsite = maybeNoWebsite)
 
-    private fun offline(host: String) = FleetAlert("offline_$host", host, "Node Disconnected", "", AlertSeverity.CRITICAL)
+    private fun offline(host: String) = FleetAlert(AlertKind.OFFLINE, host, "", AlertSeverity.CRITICAL)
 
     private fun rank(
         nodes: List<FleetNode>,
@@ -68,14 +71,14 @@ class HomeAlertRulesTest {
     @Test
     fun `a certificate offers its node only when there is one`() {
         fun offersNode(nodes: List<FleetNode>) =
-            rank(nodes, certs = listOf(cert("www.example.com"))).single().actions.any { it.kind == TriageActionKind.OPEN_NODE_DETAIL }
+            rank(nodes, certs = listOf(cert("www.example.com"))).single().actions.contains(QuickFix.OPEN_NODE)
         assertFalse(offersNode(listOf(node("edge"))))
         assertTrue(offersNode(listOf(node("WWW"))))
     }
 
     @Test
     fun `the button that writes the record says so`() {
-        val wrong = FleetAlert("dns_a", "a", "Cloudflare DNS Misconfiguration", "", AlertSeverity.WARNING)
+        val wrong = FleetAlert(AlertKind.DNS, "a", "", AlertSeverity.WARNING)
         val incident = IncidentTriageEngine.rankForNodes(listOf(node("a")), listOf(wrong), emptyMap(), emptyList(), emptyMap(), now).single()
         assertEquals("Correct DNS", incident.actions.first().label)
     }
@@ -97,7 +100,7 @@ class HomeAlertRulesTest {
         assertEquals("an outage goes on", listOf(false), mark(listOf(down), known = second))
 
         assertTrue(rank(listOf(node("edge")), mapOf("edge" to listOf(sample(10f))), first).isEmpty())
-        assertEquals("CRITICAL", rank(listOf(node("edge")), mapOf("edge" to listOf(sample(10f))), second).single().severity)
+        assertEquals(AlertSeverity.CRITICAL, rank(listOf(node("edge")), mapOf("edge" to listOf(sample(10f))), second).single().severity)
     }
 
     @Test
@@ -128,7 +131,7 @@ class HomeAlertRulesTest {
 
         val again = AlertNotice.of(oneBack.toldBefore, listOf(offline("a"), offline("b")))
         assertEquals(listOf("a"), again.fresh.map { it.hostname })
-        assertEquals("a: Node Disconnected · Since before: b: Node Disconnected", again.summary)
+        assertEquals("a: Offline · Since before: b: Offline", again.summary)
 
         val allBack = AlertNotice.of(again.toldNow, emptyList())
         assertTrue(allBack.clearsOld)

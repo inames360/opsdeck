@@ -2,7 +2,8 @@ package com.opsdeck.app.ui
 
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
-import com.opsdeck.app.model.AlertSeverity
+import com.opsdeck.app.ops.AlertKind
+import com.opsdeck.app.ops.AlertSeverity
 import com.opsdeck.app.model.AppContainer
 import com.opsdeck.app.model.DefaultFleetRepositoryGateway
 import com.opsdeck.app.model.DefaultSshSessionGateway
@@ -23,6 +24,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import com.opsdeck.app.ops.QuickFix
 
 /**
  * 1.0.0-rc.5 architecture step 1: `ui/` reaches SSH and fleet data only through the [AppContainer] gateways
@@ -71,7 +73,6 @@ class Rc5UiEngineBoundaryTest {
 
     @Test
     fun pureHelpers_matchTheEngines() {
-        assertEquals(SshEngine.SAFE_REBOOT_COMMAND, SshCommands.SAFE_REBOOT_COMMAND)
         assertEquals(SshEngine.MAX_TERMINAL_TABS, SshCommands.MAX_TERMINAL_TABS)
         assertEquals("'it'\\''s'", SshCommands.shellQuote("it's"))
         assertTrue(!FleetNodeSupport.isBuiltInNode(null))
@@ -108,21 +109,18 @@ class Rc5UiEngineBoundaryTest {
         val message = runBlocking {
             IncidentQuickFixRunner.execute(
                 alert = FleetAlert(
-                    id = "a1",
+                    kind = AlertKind.OFFLINE,
                     hostname = node.hostname,
-                    title = "Offline",
                     description = "No reply",
-                    severity = AlertSeverity.WARNING,
-                    quickFixAction = "Ping Node"
+                    severity = AlertSeverity.WARNING
                 ),
+                fix = QuickFix.CHECK_AGAIN,
                 target = node,
                 context = app,
                 currentNodes = { listOf(node) },
                 onOpenNode = {},
-                onOpenSsl = {},
                 onUpdateNode = { updated += it },
-                onDismissAlert = { dismissed += it },
-                onOpenTerminal = {}
+                onDismissAlert = { dismissed += it }
             )
         }
 

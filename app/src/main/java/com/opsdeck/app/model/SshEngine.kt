@@ -53,17 +53,8 @@ object SshEngine {
 
     const val STRICT_TIMEOUT_MS = 3000
 
-    /**
-     * Reboot detached from the SSH channel: the session dies mid-reboot, so a foreground `reboot` reports
-     * failure (and could be re-run by the dead-session retry). Pre-checks root / passwordless sudo instead.
-     */
     /** Single-quotes [raw] for safe POSIX shell interpolation (`'` -> `'\''`). */
     fun shellQuote(raw: String): String = SshRoutingPolicy.shellQuote(raw)
-
-    const val SAFE_REBOOT_COMMAND =
-        "if [ \"\$(id -u)\" = \"0\" ]; then nohup sh -c 'sleep 1; reboot || shutdown -r now' >/dev/null 2>&1 & echo REBOOT_SCHEDULED; " +
-            "elif sudo -n true 2>/dev/null; then nohup sh -c 'sleep 1; sudo -n reboot || sudo -n shutdown -r now' >/dev/null 2>&1 & echo REBOOT_SCHEDULED; " +
-            "else echo 'Reboot requires root or passwordless sudo (sudo -n)' >&2; exit 1; fi"
 
     internal const val CONNECT_TIMEOUT_MS = 10_000
 

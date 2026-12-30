@@ -1,36 +1,26 @@
 package com.opsdeck.app.model
 
 import androidx.compose.runtime.Immutable
-
-/** Alias matching FleetHealthMonitor's active alert model. */
-typealias ActiveAlert = FleetAlert
-
-enum class TriageActionKind {
-    SSH_TERMINAL,
-    PREVIEW_RENEW,
-    DNS_CHECK,
-    PRUNE_LOGS,
-    SNOOZE,
-    OPEN_NODE_DETAIL
-}
-
-@Immutable
-data class TriageAction(
-    val label: String,
-    val kind: TriageActionKind
-)
+import com.opsdeck.app.ops.AlertKind
+import com.opsdeck.app.ops.AlertSeverity
+import com.opsdeck.app.ops.QuickFix
 
 @Immutable
 data class TriageIncident(
-    val id: String,                 // stable: "<hostname>|<category>"
+    /** Stays the same while the problem lasts, see [AlertKind.incidentId]. Snoozing and muting go by it. */
+    val id: String,
     val node: String,
     val region: String,
-    val category: String,           // reuse FleetHealthMonitor category names
-    val severity: String,           // "CRITICAL" | "WARNING" | "INFO"
-    val priority: Int,              // 0..100, clamped
-    val why: String,                // non-empty human sentence
-    val etaHuman: String?,          // e.g. "~14h", "6 days", null if unknown
+    val kind: AlertKind,
+    val severity: AlertSeverity,
+    /** 0 to 100, the highest is shown first. */
+    val priority: Int,
+    val why: String,
+    /** For example "~14h" or "6 days"; null when it cannot be said. */
+    val etaHuman: String?,
     val firstSeenMs: Long,
-    val actions: List<TriageAction>, // reuse existing remediation callbacks
-    val isForecast: Boolean = false // still below the limit; it only grows fast enough to reach it in [etaHuman]
+    /** The first is the main button. */
+    val actions: List<QuickFix>,
+    /** Still below the limit; it only grows fast enough to reach it in [etaHuman]. */
+    val isForecast: Boolean = false
 )

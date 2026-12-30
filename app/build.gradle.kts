@@ -175,6 +175,7 @@ tasks.withType<Test>().configureEach {
 dependencies {
     implementation(project(":core:common"))
     implementation(project(":core:ssh"))
+    implementation(project(":core:ops"))
     implementation(project(":core:vpn"))
     val composeBom = platform(libs.compose.bom)
     implementation(composeBom)
@@ -226,7 +227,7 @@ tasks.register("verifyQualityGate") {
     description = "Enforces zero !!, zero GlobalScope/runBlocking, and <= 900 LOC per main Kotlin file."
     doLast {
         val sourceRoots = (listOf(file("src/main/java")) +
-            listOf("common", "ssh", "vpn").map { rootProject.file("core/$it/src/main/kotlin") }).filter { it.exists() }
+            listOf("common", "ssh", "ops", "vpn").map { rootProject.file("core/$it/src/main/kotlin") }).filter { it.exists() }
         val violations = mutableListOf<String>()
         sourceRoots.flatMap { it.walkTopDown().toList() }.filter { it.isFile && it.extension == "kt" }.forEach { ktFile ->
             val lines = ktFile.readLines()

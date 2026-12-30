@@ -1,6 +1,7 @@
 package com.opsdeck.app.model
 
 import android.content.Context
+import com.opsdeck.app.ops.ServerTask
 import kotlinx.coroutines.delay
 
 /**
@@ -9,7 +10,7 @@ import kotlinx.coroutines.delay
  */
 internal object RestartCheck {
     /** Docker alone waits up to 10 seconds for a container to stop. */
-    const val TIMEOUT_MS = 30_000L
+    val TIMEOUT_MS: Long = ServerTask.RESTART_XRAY.timeoutMs
 
     private const val WAIT_MS = 3_000L
     private const val TRIES = 3
