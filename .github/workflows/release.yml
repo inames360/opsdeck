@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: release-opsdeck-pre
+  group: release-opsdeck-pre-${{ github.ref }}
   cancel-in-progress: false
 
 permissions:
