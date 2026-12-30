@@ -10,10 +10,15 @@ OpsDeck (`com.opsdeck.app`) is a native Android fleet control, NOC telemetry, SS
 app/src/main/java/com/opsdeck/app/
 ├── MainActivity.kt                  # Single-activity Jetpack Compose host + StrictMode debug guards
 ├── ui/
-│   ├── MainScreen.kt                # Top-level navigation shell, saveable modal host state, PIN gate
+│   ├── MainScreen.kt                # Puts the parts below together: bars, page, sheets, PIN gate
+│   ├── MainNavigation.kt            # Which page is open (tab, settings, tools segment, terminal target)
+│   ├── OpenSheets.kt                # Which sheets are open and which one is on top
+│   ├── AppLockState.kt              # Locked or not, and what the lock covers
+│   ├── MainActions.kt               # What the buttons of pages and sheets do
+│   ├── FleetOverview.kt             # Alerts, incidents, history and score of all nodes together
 │   ├── MainNavigationChrome.kt      # AppTopBar, AppBottomBar, AppNavigationRail
 │   ├── MainLockLifecycleEffect.kt   # Transport handoff, idle SSH eviction, auto-refresh & auto-lock
-│   ├── MainModalSheetsHost.kt       # Coordinated sheet/dialog hosting (Detail, Alerts, Diag, SFTP, NOC)
+│   ├── MainSheets.kt                # Draws the open sheets (Detail, Alerts, Diag, SFTP, NOC)
 │   ├── FleetViewModel.kt            # Fleet live probe, benchmark, reboot, DNS & SSL orchestration
 │   ├── FleetConsoleStateHolder.kt   # Snoozed incident & dismissed alert persistence
 │   ├── IncidentQuickFixRunner.kt    # Guided incident remediation dispatch
@@ -34,7 +39,7 @@ app/src/androidTest/                 # MainActivitySmokeTest instrumentation col
 
 - **`FleetViewModel` owns the fleet (`FleetUiState`)**: nodes, last-refresh stamp, AI gateway status, TLS certificates, benchmark results and live pings live in one `StateFlow<FleetUiState>`. `MainScreen` collects it with `collectAsStateWithLifecycle()` and only renders it; every change is an intent on the ViewModel (refresh, DNS sync, probes, benchmark, reboot, add/rename/remove host, quick-fix updates). The ViewModel rebuilds the state from the disk caches in `init`, so rotation keeps it (same instance) and process death restores it as "Cached Data" with zero SSH traffic. One-shot feedback goes through a buffered `Channel` (`FleetEvent`) collected under `repeatOnLifecycle(STARTED)`, so a result that lands while the Activity is recreated is delivered when the screen starts again. State transitions are pure functions in `FleetStateReducer` (JVM-tested). Persistence and SSH commands go through the `AppContainer` gateways (`FleetInventoryStore`, `SshTransportGateway`).
 - **`VpnViewModel`**: remote VLESS SSH syncs, installed-app queries and real-delay sweeps run in `viewModelScope`; VPN connection state itself lives in the service's `StateFlow`, so the UI re-attaches after recreation.
-- **`rememberSaveable` Navigation & Hostname Keys (`MainScreen.kt`)**: Active tab, Tools segment, region filter, open sheet flags, and modal target nodes (`selectedNodeHost`, `sshTargetHost`, `diagnosticsTargetHost`, `vpnProxyFetchHost`, `sftpNodeHost`, `systemLogsHost`, `rebootCandidateHost`) are stored as primitive/String keys via `rememberSaveable` and resolved reactively from `nodeList`, so the open sheet and its target node come back after process recreation without requiring `Parcelable` bloat on `FleetNode`. State inside sheets (e.g. the SFTP path and unsaved editor text) uses plain `remember` and is not restored.
+- **Pages and sheets that survive a restart (`MainNavigation`, `OpenSheets`)**: each is one object with its own `Saver`. A sheet is an entry of `Sheet` and is saved as a short text (`node edge-1`); its node is looked up by name in the current list, so no `FleetNode` is ever saved. The sheets form a list in the order they were opened: Back closes the last one, a renamed node keeps its sheets, a removed one closes them, and behind the lock none is drawn. A new sheet needs an entry in `Sheet` and a branch in `MainSheets`. State inside sheets (e.g. the SFTP path and unsaved editor text) uses plain `remember` and is not restored.
 - **Render Isolation, Lifecycle & Crash Guards (`VpnViewModel`, `MainLockLifecycleEffect`, `Charts`)**: High-frequency VPN traffic speed snapshots (`2–3s` ticks) stay isolated inside `VpnHeroPowerCard`, while `VpnControlPanel` subscribes to `distinctUntilChanged()` `connectionState` and `lastSwitchReason` flows. `MainLockLifecycleEffect` and `SecurityLockScreen` use `rememberUpdatedState` + `rememberSaveable` (preserving lock PIN input across rotations and scoping `ContainerLogsSheet` pause state per host/command), while `UsageBar`, `NocMiniMeter`, and `TimeSeriesChart` guard against `NaN`/`Infinity` and tiny chart heights.
 
 ---

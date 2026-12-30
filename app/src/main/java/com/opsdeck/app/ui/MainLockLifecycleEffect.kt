@@ -46,14 +46,8 @@ internal fun MainLockLifecycleEffect(
     phoneStatus: PhoneStatus,
     liveRefreshSeconds: Int,
     isWorkRunning: Boolean,
-    isLockEnabled: Boolean,
-    isAppUnlocked: Boolean,
-    lastBackgroundElapsedMs: Long,
-    onUpdateUnlocked: (Boolean) -> Unit,
-    onUpdateLastBackgroundElapsedMs: (Long) -> Unit,
-    onTriggerLiveFleetProbe: () -> Unit,
-    /** Changes when an import may have turned the background checks on. */
-    settingsVersion: Int = 0
+    lock: AppLockState,
+    onTriggerLiveFleetProbe: () -> Unit
 ) {
     // Android 13+ silently drops worker alert notifications unless POST_NOTIFICATIONS is granted at runtime
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
@@ -61,8 +55,9 @@ internal fun MainLockLifecycleEffect(
     ) { }
     var notificationPermissionAsked by rememberSaveable { mutableStateOf(false) }
 
-    LaunchedEffect(isAppUnlocked, isLockEnabled, settingsVersion) {
-        if (!isLockEnabled || isAppUnlocked) {
+    // An import, which changes the version too, may have turned the background checks on
+    LaunchedEffect(lock.needsUnlock, lock.pinVersion) {
+        if (!lock.needsUnlock) {
             if (!notificationPermissionAsked &&
                 Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                 securityPrefs.periodicSyncEnabled &&
@@ -81,11 +76,6 @@ internal fun MainLockLifecycleEffect(
     val currentIsWorkRunning by rememberUpdatedState(isWorkRunning)
     val currentIsOnline by rememberUpdatedState(phoneStatus.isOnline)
     val currentOnTriggerLiveFleetProbe by rememberUpdatedState(onTriggerLiveFleetProbe)
-    val currentIsLockEnabled by rememberUpdatedState(isLockEnabled)
-    val currentIsAppUnlocked by rememberUpdatedState(isAppUnlocked)
-    val currentLastBackgroundElapsedMs by rememberUpdatedState(lastBackgroundElapsedMs)
-    val currentOnUpdateUnlocked by rememberUpdatedState(onUpdateUnlocked)
-    val currentOnUpdateLastBackgroundElapsedMs by rememberUpdatedState(onUpdateLastBackgroundElapsedMs)
 
     LaunchedEffect(phoneStatus.networkType, phoneStatus.isOnline, phoneStatus.isVpnActive) {
         withContext(Dispatchers.IO) {
@@ -111,8 +101,8 @@ internal fun MainLockLifecycleEffect(
     }
 
     // Optional user-enabled auto-refresh (disabled by default: liveRefreshSeconds = 0); skipped while offline.
-    LaunchedEffect(liveRefreshSeconds, isAppUnlocked, isLockEnabled) {
-        if (liveRefreshSeconds <= 0 || (isLockEnabled && !isAppUnlocked)) return@LaunchedEffect
+    LaunchedEffect(liveRefreshSeconds, lock.needsUnlock) {
+        if (liveRefreshSeconds <= 0 || lock.needsUnlock) return@LaunchedEffect
         val pm = context.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
         lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
@@ -124,7 +114,7 @@ internal fun MainLockLifecycleEffect(
         }
     }
 
-    DisposableEffect(lifecycleOwner) {
+    DisposableEffect(lifecycleOwner, lock) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 // A configuration change (locale, font scale, density) recreates the activity: that is not the
@@ -134,12 +124,12 @@ internal fun MainLockLifecycleEffect(
                     scope.launch(Dispatchers.IO) {
                         FleetMetricsHistory.flush(context)
                     }
-                    if (currentIsLockEnabled && currentIsAppUnlocked) {
+                    if (lock.isEnabled && lock.isUnlocked) {
                         val graceSec = securityPrefs.autoLockTimeoutSeconds
                         if (graceSec <= 0) {
-                            currentOnUpdateUnlocked(false)
+                            lock.isUnlocked = false
                         } else {
-                            currentOnUpdateLastBackgroundElapsedMs(SystemClock.elapsedRealtime())
+                            lock.leftAtMs = SystemClock.elapsedRealtime()
                         }
                     }
                 }
@@ -148,14 +138,14 @@ internal fun MainLockLifecycleEffect(
                         sshSession.evictIdleSessions()
                     }
                     sshSession.onAppForegrounded()
-                    val bgMs = currentLastBackgroundElapsedMs
-                    if (currentIsLockEnabled && currentIsAppUnlocked && bgMs > 0L) {
+                    val bgMs = lock.leftAtMs
+                    if (lock.isEnabled && lock.isUnlocked && bgMs > 0L) {
                         val elapsedMs = SystemClock.elapsedRealtime() - bgMs
                         val graceMs = securityPrefs.autoLockTimeoutSeconds * 1000L
                         if (elapsedMs >= graceMs) {
-                            currentOnUpdateUnlocked(false)
+                            lock.isUnlocked = false
                         }
-                        currentOnUpdateLastBackgroundElapsedMs(0L)
+                        lock.leftAtMs = 0L
                     }
                 }
                 else -> Unit

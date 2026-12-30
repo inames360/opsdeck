@@ -4,19 +4,15 @@ import com.opsdeck.app.model.AppContainer
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.ui.Modifier
-import com.opsdeck.app.model.AiGatewayStatus
-import com.opsdeck.app.model.FleetAlert
-import com.opsdeck.app.model.FleetNode
-import com.opsdeck.app.model.NodeBenchmarkResult
-import com.opsdeck.app.model.SslCertificateInfo
-import com.opsdeck.app.model.TriageIncident
-import com.opsdeck.app.model.FleetPoint
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.opsdeck.app.model.SecurityPreferences
 import com.opsdeck.app.ui.components.PhoneStatus
-import com.opsdeck.app.ui.components.StatusLevel
 import com.opsdeck.app.ui.screens.ActionsScreen
-import com.opsdeck.app.ui.screens.DashboardAction
+import com.opsdeck.app.ui.screens.CONFIG_SECTION_BACKUP
 import com.opsdeck.app.ui.screens.DashboardScreen
 import com.opsdeck.app.ui.screens.DashboardState
 import com.opsdeck.app.ui.screens.FleetScreen
@@ -24,12 +20,8 @@ import com.opsdeck.app.ui.screens.MetricsScreen
 import com.opsdeck.app.ui.screens.QuickMaintenanceScreen
 import com.opsdeck.app.ui.screens.ServicesScreen
 import com.opsdeck.app.ui.screens.ToolsScreen
-import com.opsdeck.app.ui.screens.ToolsSegment
 import com.opsdeck.app.ui.screens.VpnScreen
 import kotlinx.coroutines.CoroutineScope
-import android.app.Activity
-import android.content.Context
-import android.content.ContextWrapper
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Build
@@ -51,71 +43,30 @@ import com.opsdeck.app.ui.screens.ServerToolsSettings
 import com.opsdeck.app.ui.vpn.VpnPage
 import com.opsdeck.app.ui.theme.ThemeMode
 import com.opsdeck.app.work.FleetWorkUiState
-import kotlinx.coroutines.launch
 
-/**
- * Primary tab router extracted from [MainScreen] to keep the top-level scaffold concise.
- */
+/** The page of the tab that is open. */
 @Composable
 internal fun MainScreenTabContent(
     currentTab: NavTab,
     /** The lock covers the server tabs and they were not open before, so there is nothing to draw. */
     hidesServerTabs: Boolean,
+    /** Nothing about the servers is shown, also on the pages that are open to everybody. */
+    isLocked: Boolean,
     tabStateHolder: SaveableStateHolder,
-    nodeList: List<FleetNode>,
-    /** Nodes the VPN tab may show: none while the server tools are hidden or locked. */
-    vpnNodes: List<FleetNode>,
-    /** Set when AdBlock has its own tab. */
-    onOpenAdBlockTab: (() -> Unit)?,
-    activeAlerts: List<FleetAlert>,
-    aiGatewayStatus: AiGatewayStatus,
-    sslCerts: List<SslCertificateInfo>,
-    fleetSeries: List<FleetPoint>,
-    nodeBeats: Map<String, List<StatusLevel>>,
+    fleet: FleetUiState,
+    overview: FleetOverview,
+    viewModel: FleetViewModel,
+    nav: MainNavigation,
+    sheets: OpenSheets,
+    actions: MainActions,
+    settings: MainSettings,
     phoneStatus: PhoneStatus,
-    routingMode: String,
-    isRefreshingFleet: Boolean,
-    isRefreshingAi: Boolean,
-    lastFleetRefreshMs: Long,
-    incidents: List<TriageIncident>,
-    fleetRegionFilter: String?,
-    toolsSegmentName: String,
-    terminalFullScreenActive: Boolean,
-    sshTargetNode: FleetNode?,
-    isBenchmarking: Boolean,
-    testingHostName: String,
-    benchmarkPhase: String,
-    benchmarkVersion: Int,
-    liveAppToServerMbps: () -> Float,
-    liveSpeedResults: Map<String, NodeBenchmarkResult>,
-    livePingMap: Map<String, Int>,
-    onLivePingUpdated: (String, Int) -> Unit,
-    scope: CoroutineScope,
-    onRefreshAll: () -> Unit,
-    onRefreshFleet: () -> Unit,
-    onRefreshAi: () -> Unit,
-    onOpenAlerts: () -> Unit,
-    onOpenNode: (FleetNode) -> Unit,
-    onOpenNodesWithFilter: (String?) -> Unit,
-    onSelectTab: (NavTab) -> Unit,
-    onOpenConfigImport: () -> Unit,
-    onOpenSsl: () -> Unit,
-    onOpenDns: () -> Unit,
-    onDashboardAction: (DashboardAction) -> Unit,
-    onOpenTerminal: (FleetNode) -> Unit,
-    onCopyText: (String, String) -> Unit,
-    onAddHost: (FleetNode) -> Unit,
-    onRemoveCustomHost: (FleetNode) -> Unit,
-    onRenameCustomHost: (FleetNode, FleetNode) -> Unit,
-    onNodeUpdated: (FleetNode) -> Unit,
-    onOpenVpnProxyFetch: (FleetNode) -> Unit,
-    onToolsSegmentChange: (ToolsSegment) -> Unit,
-    onOpenDiagnostics: (String?) -> Unit,
-    onRunBenchmark: (Long, Long, FleetNode?) -> Unit,
-    onCancelBenchmark: () -> Unit,
-    onToggleTerminalFullScreen: () -> Unit,
-    onTerminalTargetConsumed: () -> Unit
+    isTerminalFullScreen: Boolean,
+    scope: CoroutineScope
 ) {
+    val nodes = fleet.nodes
+    val vpnNodes = if (settings.showServerTools && !isLocked) nodes else emptyList()
+    val isRefreshingFleet by viewModel.isRefreshingFleet.collectAsStateWithLifecycle()
     Crossfade(
         targetState = currentTab,
         label = "TabTransition",
@@ -125,103 +76,115 @@ internal fun MainScreenTabContent(
             when (tab) {
                 NavTab.DASHBOARD -> DashboardScreen(
                     state = DashboardState(
-                        nodes = nodeList,
-                        alerts = activeAlerts,
-                        aiStatus = aiGatewayStatus,
-                        sslCerts = sslCerts,
-                        fleetSeries = fleetSeries,
-                        nodeBeats = nodeBeats,
+                        nodes = nodes,
+                        alerts = overview.activeAlerts,
+                        aiStatus = fleet.aiGatewayStatus,
+                        sslCerts = fleet.sslCerts,
+                        fleetSeries = overview.series,
+                        nodeBeats = overview.beats,
                         phone = phoneStatus,
-                        routingMode = routingMode,
+                        routingMode = settings.routingMode,
                         isRefreshing = isRefreshingFleet,
-                        lastRefreshMs = lastFleetRefreshMs,
-                        incidents = incidents
+                        lastRefreshMs = fleet.lastFleetRefreshMs,
+                        incidents = overview.incidents
                     ),
-                    onRefresh = onRefreshAll,
-                    onOpenAlerts = onOpenAlerts,
-                    onOpenNode = onOpenNode,
-                    onOpenNodes = { onOpenNodesWithFilter("All") },
-                    onOpenServices = { onSelectTab(NavTab.SERVICES) },
-                    onOpenSsl = onOpenSsl,
-                    onOpenDns = onOpenDns,
-                    onAction = onDashboardAction,
-                    onOpenTerminal = onOpenTerminal,
-                    onOpenVpn = { onSelectTab(NavTab.VPN) },
-                    onOpenConfigImport = onOpenConfigImport
+                    onRefresh = { actions.checkAll() },
+                    onOpenAlerts = { sheets.open(Sheet.Alerts) },
+                    onOpenNode = { actions.openNode(it) },
+                    onOpenNodes = { nav.showNodesOf("All") },
+                    onOpenServices = { nav.show(NavTab.SERVICES) },
+                    onOpenSsl = { sheets.open(Sheet.Certificates) },
+                    onOpenDns = { sheets.open(Sheet.Dns) },
+                    onAction = { actions.run(it) },
+                    onOpenTerminal = { actions.openTerminal(it) },
+                    onOpenVpn = { nav.show(NavTab.VPN) },
+                    onOpenConfigImport = { nav.openSettings(CONFIG_SECTION_BACKUP) }
                 )
                 NavTab.NODES -> FleetScreen(
-                    nodes = nodeList,
-                    onNodeSelect = onOpenNode,
-                    onCopyIp = { onCopyText(it, "IP") },
-                    onAddHost = onAddHost,
+                    nodes = nodes,
+                    onNodeSelect = { actions.openNode(it) },
+                    onCopyIp = { actions.copy(it, "IP") },
+                    onAddHost = { viewModel.addOrUpdateCustomHost(it) },
                     isRefreshing = isRefreshingFleet,
-                    onRefresh = onRefreshFleet,
-                    nodeBeats = nodeBeats,
-                    initialRegionFilter = fleetRegionFilter,
-                    onOpenTerminal = onOpenTerminal,
-                    onRemoveCustomHost = onRemoveCustomHost,
-                    onRenameCustomHost = onRenameCustomHost
+                    onRefresh = { actions.checkNodes() },
+                    nodeBeats = overview.beats,
+                    initialRegionFilter = nav.region,
+                    onOpenTerminal = { actions.openTerminal(it) },
+                    onRemoveCustomHost = { actions.removeNode(it) },
+                    onRenameCustomHost = { prior, changed -> actions.renameNode(prior, changed) }
                 )
-                NavTab.SERVICES -> ServicesScreen(
-                    nodes = nodeList,
-                    aiGatewayStatus = aiGatewayStatus,
-                    isRefreshingAi = isRefreshingAi,
-                    onRefreshAi = onRefreshAi,
-                    onRefreshFleet = onRefreshFleet,
-                    isRefreshingFleet = isRefreshingFleet,
-                    sslCerts = sslCerts,
-                    onOpenSsl = onOpenSsl,
-                    onOpenDns = onOpenDns,
-                    onNodeUpdated = onNodeUpdated,
-                    actionScope = scope
-                )
+                NavTab.SERVICES -> {
+                    val isRefreshingAi by viewModel.isRefreshingAi.collectAsStateWithLifecycle()
+                    ServicesScreen(
+                        nodes = nodes,
+                        aiGatewayStatus = fleet.aiGatewayStatus,
+                        isRefreshingAi = isRefreshingAi,
+                        onRefreshAi = { actions.checkAiGateway() },
+                        onRefreshFleet = { actions.checkNodes() },
+                        isRefreshingFleet = isRefreshingFleet,
+                        sslCerts = fleet.sslCerts,
+                        onOpenSsl = { sheets.open(Sheet.Certificates) },
+                        onOpenDns = { sheets.open(Sheet.Dns) },
+                        onNodeUpdated = { viewModel.updateNodeTelemetry(it) },
+                        actionScope = scope
+                    )
+                }
                 NavTab.VPN -> VpnScreen(
                     nodes = vpnNodes,
-                    onOpenProxyDialogForNode = onOpenVpnProxyFetch,
-                    onOpenAdBlock = onOpenAdBlockTab
+                    onOpenProxyDialogForNode = { sheets.open(Sheet.VpnLink(it.hostname)) },
+                    // Set when AdBlock has its own tab
+                    onOpenAdBlock = if (settings.showServerTools) null else ({ nav.show(NavTab.ADBLOCK) })
                 )
                 NavTab.ADBLOCK -> VpnScreen(nodes = vpnNodes, rootPage = VpnPage.ADBLOCK)
                 NavTab.SETTINGS -> Unit
                 NavTab.TOOLS -> ToolsScreen(
-                    segment = ToolsSegment.entries.find { it.name == toolsSegmentName } ?: ToolsSegment.MAINTENANCE,
-                    onSegmentChange = onToolsSegmentChange,
-                    hideSegmentBar = terminalFullScreenActive,
+                    segment = nav.tools,
+                    onSegmentChange = { nav.changeTools(it) },
+                    hideSegmentBar = isTerminalFullScreen,
                     maintenanceContent = {
                         QuickMaintenanceScreen(
-                            nodes = nodeList,
-                            onOpenDiagnostics = { onOpenDiagnostics(null) },
-                            onOpenDiagnosticsForNode = { target -> onOpenDiagnostics(target.hostname) }
+                            nodes = nodes,
+                            onOpenDiagnostics = { sheets.open(Sheet.Diagnostics(null)) },
+                            onOpenDiagnosticsForNode = { sheets.open(Sheet.Diagnostics(it.hostname)) }
                         )
                     },
-                    performanceContent = {
-                        MetricsScreen(
-                            nodes = nodeList,
-                            isBenchmarking = isBenchmarking,
-                            testingHostName = testingHostName,
-                            benchmarkPhase = benchmarkPhase,
-                            benchmarkVersion = benchmarkVersion,
-                            liveSpeedMbps = liveAppToServerMbps,
-                            liveSpeedResults = liveSpeedResults,
-                            livePingMap = livePingMap,
-                            onLivePingUpdated = onLivePingUpdated,
-                            onRunBenchmark = onRunBenchmark,
-                            onCancelBenchmark = onCancelBenchmark
-                        )
-                    },
+                    performanceContent = { SpeedPage(fleet, viewModel, actions) },
                     terminalContent = {
                         ActionsScreen(
-                            nodes = nodeList,
-                            initialTargetNode = sshTargetNode,
-                            isFullScreen = terminalFullScreenActive,
-                            onToggleFullScreen = onToggleTerminalFullScreen,
-                            onTargetNodeConsumed = onTerminalTargetConsumed,
-                            onCopyText = { onCopyText(it, "SSH Command") }
+                            nodes = nodes,
+                            initialTargetNode = fleet.nodeByHost(nav.terminalHost),
+                            isFullScreen = isTerminalFullScreen,
+                            onToggleFullScreen = { nav.toggleTerminalSize() },
+                            onTargetNodeConsumed = { nav.onTerminalHostTaken() },
+                            onCopyText = { actions.copy(it, "SSH Command") }
                         )
                     }
                 )
             }
         }
     }
+}
+
+/** The speed test goes on while another tab is open: its state is in the view model. */
+@Composable
+private fun SpeedPage(fleet: FleetUiState, viewModel: FleetViewModel, actions: MainActions) {
+    val isBenchmarking by viewModel.isBenchmarking.collectAsStateWithLifecycle()
+    val testingHostName by viewModel.testingHostName.collectAsStateWithLifecycle()
+    val benchmarkPhase by viewModel.benchmarkPhase.collectAsStateWithLifecycle()
+    val liveSpeedMbps by viewModel.liveAppToServerMbps.collectAsStateWithLifecycle()
+    MetricsScreen(
+        nodes = fleet.nodes,
+        isBenchmarking = isBenchmarking,
+        testingHostName = testingHostName,
+        benchmarkPhase = benchmarkPhase,
+        benchmarkVersion = fleet.benchmarkVersion,
+        liveSpeedMbps = { liveSpeedMbps },
+        liveSpeedResults = fleet.liveSpeedResults,
+        livePingMap = fleet.livePingMap,
+        onLivePingUpdated = { host, rtt -> viewModel.recordLivePing(host, rtt) },
+        onRunBenchmark = { targetBytes, timeoutMs, node -> actions.runBenchmark(targetBytes, timeoutMs, node) },
+        onCancelBenchmark = { viewModel.cancelBenchmark() }
+    )
 }
 
 enum class NavTab(val title: String, val icon: ImageVector, val selectedIcon: ImageVector) {
@@ -241,75 +204,59 @@ enum class NavTab(val title: String, val icon: ImageVector, val selectedIcon: Im
     }
 }
 
-private tailrec fun Context.findActivity(): Activity? = when (this) {
-    is Activity -> this
-    is ContextWrapper -> baseContext.findActivity()
-    else -> null
-}
-
-
+/** The settings above the tab that was open. What changes there goes into the state of [MainScreen] at once. */
 @Composable
-internal fun MainScreenSettingsContent(
-    context: Context,
-    isLockEnabled: Boolean,
+internal fun MainScreenSettings(
+    prefs: SecurityPreferences,
+    nav: MainNavigation,
+    sheets: OpenSheets,
+    actions: MainActions,
+    settings: MainSettings,
+    lock: AppLockState,
+    viewModel: FleetViewModel,
     themeMode: ThemeMode,
-    liveRefreshSeconds: Int,
-    workUiState: FleetWorkUiState,
-    onToggleLock: (Boolean) -> Unit,
-    onChangePinRequested: () -> Unit,
-    onCopyText: (String, String) -> Unit,
-    onRoutingModeSync: (String) -> Unit,
-    onBackupRestored: () -> Unit,
     onThemeModeChange: (ThemeMode) -> Unit,
-    onLiveRefreshChange: (Int) -> Unit,
-    serverTools: ServerToolsSettings,
-    onInnerPageChange: (Boolean) -> Unit,
-    initialSection: String
+    workUiState: FleetWorkUiState
 ) {
+    val sshSession = AppContainer.get(LocalContext.current).sshSession
     ConfigScreen(
-        initialSection = initialSection,
-        isLockEnabled = isLockEnabled,
-        onToggleLock = onToggleLock,
-        onChangePinRequested = onChangePinRequested,
-        onCopyText = onCopyText,
-        onCredentialsSaved = { onRoutingModeSync(AppContainer.get(context).sshSession.routingMode) },
-        onBackupRestored = onBackupRestored,
+        initialSection = nav.settingsSection,
+        isLockEnabled = lock.isEnabled,
+        onToggleLock = {
+            // Never guard the lock with the default PIN: with a saved custom PIN it turns on now, else after a new PIN is saved
+            actions.askForPin(AppLockSetupFlow.onToggleRequested(prefs, it))
+            lock.adoptSetting()
+        },
+        onChangePinRequested = { sheets.open(Sheet.ChangePin) },
+        onCopyText = { value, label -> actions.copy(value, label) },
+        onCredentialsSaved = { settings.routingMode = sshSession.routingMode },
+        onBackupRestored = {
+            val hadServerTools = settings.showServerTools
+            lock.onImported()
+            viewModel.onConfigImported()
+            settings.reload()
+            if (settings.showServerTools != hadServerTools) actions.onServerToolsChanged()
+            settings.routingMode = sshSession.routingMode
+        },
         themeMode = themeMode,
         onThemeModeChange = onThemeModeChange,
-        liveRefreshSeconds = liveRefreshSeconds,
-        onLiveRefreshChange = onLiveRefreshChange,
-        serverTools = serverTools,
-        onInnerPageChange = onInnerPageChange,
+        liveRefreshSeconds = settings.liveRefreshSeconds,
+        onLiveRefreshChange = { settings.liveRefreshSeconds = it },
+        serverTools = ServerToolsSettings(
+            isShown = settings.showServerTools,
+            onShow = {
+                settings.showServerTools = it
+                actions.onServerToolsChanged()
+            },
+            keepChecks = settings.keepServerChecks,
+            onKeepChecks = {
+                settings.keepServerChecks = it
+                viewModel.applyServerToolsChange()
+            },
+            lockScope = lock.scope,
+            onLockScope = { lock.changeScope(it) }
+        ),
+        onInnerPageChange = { nav.isSettingsPageOpen = it },
         sharedWorkUiState = workUiState
     )
-}
-
-internal fun dispatchDashboardAction(
-    action: DashboardAction,
-    context: Context,
-    scope: CoroutineScope,
-    messenger: com.opsdeck.app.ui.components.AppMessenger,
-    onPendingNodeAction: (String) -> Unit,
-    onOpenNoc: () -> Unit,
-    onOpenDiagnostics: () -> Unit,
-    onOpenSpeedTest: () -> Unit
-) {
-    when (action) {
-        DashboardAction.SSH, DashboardAction.FILES, DashboardAction.LOGS, DashboardAction.REBOOT -> onPendingNodeAction(action.name)
-        DashboardAction.NOC -> onOpenNoc()
-        DashboardAction.DIAGNOSE -> onOpenDiagnostics()
-        DashboardAction.SPEED_TEST -> onOpenSpeedTest()
-        DashboardAction.SCREENSHOT -> scope.launch {
-            val activity = context.findActivity()
-            val shared = activity != null && try {
-                com.opsdeck.app.ui.components.ShareUtils.shareScreenshot(activity)
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                com.opsdeck.app.model.SafeLog.d("MainScreen", "screenshot: ${e.javaClass.simpleName}")
-                false
-            }
-            if (!shared) messenger.show("Couldn't capture the screen", com.opsdeck.app.ui.components.FeedbackLevel.ERROR)
-        }
-    }
 }

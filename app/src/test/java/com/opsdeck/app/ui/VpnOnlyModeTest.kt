@@ -2,8 +2,11 @@ package com.opsdeck.app.ui
 
 import android.content.Context
 import androidx.activity.ComponentActivity
+import androidx.activity.ComponentDialog
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -46,6 +49,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowDialog
 
 /** 1.1.0-rc.3: the app is a VPN with ad blocking, and the tools for servers can be shown on top. */
 @RunWith(RobolectricTestRunner::class)
@@ -347,6 +351,74 @@ class VpnOnlyModeTest {
         lockedToolsWithRequest(MainActivity.ServerPage.SERVICES)
         composeRule.onNodeWithTag("tab_SERVICES").assertIsSelected()
         assertEquals("the alerts say nothing about it", 0, texts("Alerts"))
+    }
+
+    // ---------- two sheets above the pages ----------
+
+    private fun windows() = composeRule.onAllNodes(isRoot()).fetchSemanticsNodes().size
+
+    /** Back, in the window that opened last. */
+    private fun back() {
+        composeRule.runOnUiThread { (ShadowDialog.getLatestDialog() as ComponentDialog).onBackPressedDispatcher.onBackPressed() }
+        settle()
+    }
+
+    private fun openNodeThenAlerts() {
+        tap(NavTab.NODES)
+        composeRule.onAllNodesWithText("edge-1", substring = true)[0].performClick()
+        settle()
+        assertEquals("the page and the node", 2, windows())
+        MainActivity.requestedPage.value = MainActivity.ServerPage.ALERTS
+        settle()
+        assertEquals("the alerts above both", 3, windows())
+        assertEquals(1, texts("Alerts"))
+    }
+
+    @Test
+    fun `back closes the sheet on top, also after the phone was turned`() {
+        import(oneNode)
+        prefs.showServerTools = true
+        composeRule.mainClock.autoAdvance = false
+        val screen = StateRestorationTester(composeRule)
+        screen.setContent { OpsDeckTheme { MainScreen() } }
+        settle()
+        openNodeThenAlerts()
+
+        screen.emulateSavedInstanceStateRestore()
+        settle()
+        assertEquals(3, windows())
+        back()
+        assertEquals("the alerts are closed first", 0, texts("Alerts"))
+        assertEquals("the node is still open", 2, windows())
+        back()
+        assertEquals(1, windows())
+        composeRule.onNodeWithTag("tab_NODES").assertIsSelected()
+    }
+
+    @Test
+    fun `no open sheet is on the screen behind the lock, and it is back after the PIN`() {
+        import(oneNode)
+        LockTestSupport.useCustomPin(composeRule)
+        prefs.isLockEnabled = true
+        prefs.lockScope = LockScope.SERVER_TOOLS
+        prefs.autoLockTimeoutSeconds = 0
+        prefs.showServerTools = true
+        show()
+        tap(NavTab.NODES)
+        LockTestSupport.unlock(composeRule)
+        settle()
+        openNodeThenAlerts()
+
+        composeRule.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED)
+        composeRule.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+        settle()
+        assertEquals(1, texts("OpsDeck is locked"))
+        assertEquals(0, texts("Alerts"))
+        assertEquals("the page and the lock", 2, windows())
+        LockTestSupport.unlock(composeRule)
+        settle()
+        assertEquals(1, texts("Alerts"))
+        assertEquals(3, windows())
     }
 
     @Test
