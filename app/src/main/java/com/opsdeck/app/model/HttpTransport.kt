@@ -285,7 +285,7 @@ object HttpTransport {
         }
         reqBuilder.method(upperMethod, requestBody)
         return PreparedCall(
-            reqBuilder.build(), client, useVpnProxy, connectTimeoutMs, readTimeoutMs,
+            reqBuilder.build(), client, vpnProxy != null, connectTimeoutMs, readTimeoutMs,
             // Default (unspecified) size = an API call; only explicitly large download caps opt out
             boundedResponse = maxResponseBytes == Int.MAX_VALUE || maxResponseBytes <= BOUNDED_CALL_MAX_BYTES
         )

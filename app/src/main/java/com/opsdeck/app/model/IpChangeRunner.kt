@@ -5,6 +5,7 @@ import com.opsdeck.app.vpn.OpsDeckVpnService
 import com.opsdeck.app.vpn.VpnRuntimeSnapshot
 import com.opsdeck.app.vpn.VpnSettings
 import com.opsdeck.app.vpn.XrayConfigBuilder
+import com.opsdeck.app.vpn.isProxyTunnelConnected
 import com.opsdeck.app.vpn.usesTrafficRoutes
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -181,7 +182,7 @@ class IpChangeRunner internal constructor(
 
         /** With routes by traffic kind any saved server may carry the request, so each of them counts. */
         internal fun vpnRunsThrough(node: FleetNode, settings: VpnSettings, runtime: VpnRuntimeSnapshot): Boolean {
-            if (!HttpTransport.isProxyTunnelConnected(runtime)) return false
+            if (!isProxyTunnelConnected(runtime)) return false
             val addresses = listOf(node.publicIp, node.knownPublicIp, node.cloudflareDns.record).map { it.trim().lowercase() }.filter { it.isNotEmpty() }
             return settings.profiles.any { profile ->
                 (profile.id == runtime.activeProfileId || settings.usesTrafficRoutes) && (
