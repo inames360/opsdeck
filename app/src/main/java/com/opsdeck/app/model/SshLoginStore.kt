@@ -73,7 +73,7 @@ internal class SshLoginStore(private val secrets: SecretTexts) {
         }
         val key = to.trim().lowercase()
         store(current - from.trim().lowercase() + (key to (current[key] ?: login)))
-        SshConnectionManager.disconnectHostname(key, reason = "host_ssh_override_saved", resetAuthLockout = true)
+        SshEngine.pool.disconnectHostname(key, reason = "host_ssh_override_saved")
     }
 
     @Synchronized
