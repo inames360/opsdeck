@@ -18,6 +18,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.opsdeck.app.model.FleetNode
+import com.opsdeck.app.model.SshConnectionManager
 import com.opsdeck.app.ui.theme.AppColors
 import com.opsdeck.app.ui.theme.Spacing
 import java.util.Locale
@@ -25,7 +26,7 @@ import kotlinx.coroutines.delay
 
 /** What is wrong with the node, and how old that information is. */
 @Composable
-internal fun NodeStateLines(node: FleetNode, isRefreshing: Boolean, sshSession: Pair<String, StatusLevel>) {
+internal fun NodeStateLines(node: FleetNode, isRefreshing: Boolean, sshSession: Pair<String, StatusLevel>, checkFailure: String? = null) {
     val problems = remember(node) { node.problemLabels() }
     val level = node.healthLevel()
     // The sheet can stay open for long, so the age keeps counting
@@ -67,7 +68,34 @@ internal fun NodeStateLines(node: FleetNode, isRefreshing: Boolean, sshSession: 
             style = MaterialTheme.typography.bodySmall,
             color = AppColors.textSecondary
         )
+        if (checkFailure != null && !isRefreshing) {
+            Text(
+                text = "The last check failed: $checkFailure",
+                style = MaterialTheme.typography.bodySmall,
+                color = AppColors.textSecondary,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
+}
+
+/** The reason inside the state that a failed check leaves behind, for example "Cached (Command timed out after 6000ms)". */
+private val FAILED_CHECK_REASON = Regex("^(?:(?:TCP :\\d+ Open|Cached) \\((.+)\\)|(?:Offline /|Probe Error:) (.+))$")
+
+/** The saved state has room for this many characters of the reason. */
+private const val SAVED_REASON_CHARS = 36
+
+/** Why the last check brought no data over SSH, or null when it did or there was none. */
+internal fun FleetNode.checkFailure(ssh: SshConnectionManager.ServerStatus?): String? {
+    if (isUnprobed || sshState() == SshState.CONNECTED) return null
+    // The connection pool knows the whole reason, but only until the app restarts
+    if (ssh?.lastFailureKind == SshConnectionManager.FailureKind.AUTH) return "the SSH login was refused. Check the user, key or password"
+    ssh?.lastError?.takeIf { it.isNotBlank() }?.let { return it }
+    val saved = networkSpeed.vpnStatus.trim()
+    val match = FAILED_CHECK_REASON.find(saved) ?: return null
+    val reason = match.groupValues[1].ifEmpty { match.groupValues[2] }.trim()
+    return if (reason.length < SAVED_REASON_CHARS || saved.startsWith("Probe Error:")) reason else "$reason…"
 }
 
 @Composable

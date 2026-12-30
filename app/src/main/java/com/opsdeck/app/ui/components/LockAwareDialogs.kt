@@ -1,6 +1,11 @@
 package com.opsdeck.app.ui.components
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.material3.AlertDialogDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.SheetState
@@ -10,6 +15,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -31,7 +37,7 @@ private fun mayOpenWindow(): Boolean {
     return isOpened
 }
 
-/** Use this instead of the Material one, see [mayOpenWindow]. */
+/** Use this instead of the Material one, see [mayOpenWindow]. Messages show below the text while it is open. */
 @Composable
 fun AlertDialog(
     onDismissRequest: () -> Unit,
@@ -49,6 +55,8 @@ fun AlertDialog(
     properties: DialogProperties = DialogProperties()
 ) {
     if (!mayOpenWindow()) return
+    // Without a text there is no place for a message, so it stays where it was
+    val snackbarHost = if (text != null) rememberWindowSnackbarHost() else null
     androidx.compose.material3.AlertDialog(
         onDismissRequest = onDismissRequest,
         confirmButton = confirmButton,
@@ -56,7 +64,16 @@ fun AlertDialog(
         dismissButton = dismissButton,
         icon = icon,
         title = title,
-        text = text,
+        text = if (text == null || snackbarHost == null) {
+            text
+        } else {
+            {
+                Column {
+                    Box(Modifier.weight(1f, fill = false)) { text() }
+                    AppSnackbarHost(snackbarHost)
+                }
+            }
+        },
         shape = shape,
         containerColor = containerColor,
         iconContentColor = iconContentColor,
@@ -66,13 +83,24 @@ fun AlertDialog(
     )
 }
 
-/** Use this instead of the one of Compose UI, see [mayOpenWindow]. */
+/** Use this instead of the one of Compose UI, see [mayOpenWindow]. Messages show at its bottom while it is open. */
 @Composable
 fun Dialog(onDismissRequest: () -> Unit, properties: DialogProperties = DialogProperties(), content: @Composable () -> Unit) {
-    if (mayOpenWindow()) androidx.compose.ui.window.Dialog(onDismissRequest, properties, content)
+    if (!mayOpenWindow()) return
+    val snackbarHost = rememberWindowSnackbarHost()
+    androidx.compose.ui.window.Dialog(onDismissRequest, properties) {
+        if (snackbarHost == null) {
+            content()
+        } else {
+            Box {
+                content()
+                AppSnackbarHost(snackbarHost, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding())
+            }
+        }
+    }
 }
 
-/** Use this instead of the Material one, see [mayOpenWindow]. */
+/** Use this instead of the Material one, see [mayOpenWindow]. Messages show at its bottom while it is open. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ModalBottomSheet(
@@ -83,11 +111,21 @@ fun ModalBottomSheet(
     content: @Composable ColumnScope.() -> Unit
 ) {
     if (!mayOpenWindow()) return
+    val snackbarHost = rememberWindowSnackbarHost()
     androidx.compose.material3.ModalBottomSheet(
         onDismissRequest = onDismissRequest,
         sheetState = sheetState,
         containerColor = containerColor,
-        contentColor = contentColor,
-        content = content
-    )
+        contentColor = contentColor
+    ) {
+        if (snackbarHost == null) {
+            content()
+        } else {
+            Box(Modifier.fillMaxWidth()) {
+                Column(Modifier.fillMaxWidth(), content = content)
+                // The sheet keeps clear of the bars and the keyboard itself; this only adds what it left over
+                AppSnackbarHost(snackbarHost, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding())
+            }
+        }
+    }
 }

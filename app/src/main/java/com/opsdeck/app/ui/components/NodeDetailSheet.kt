@@ -91,6 +91,7 @@ fun NodeDetailSheet(
     val sheetScope = rememberCoroutineScope()
     val scope = actionScope ?: sheetScope
     val banner = rememberErrorBoundary()
+    val messenger = LocalAppMessenger.current
     val scrollState = rememberScrollState()
 
     var showDiagnosticsSheet by rememberSaveable(node.hostname) { mutableStateOf(false) }
@@ -107,8 +108,8 @@ fun NodeDetailSheet(
     var showRemoveHostConfirm by remember(node.hostname) { mutableStateOf(false) }
     val detailState by nodeDetailViewModel.uiState.collectAsStateWithLifecycle()
     val isCustomHost = remember(node.hostname) { nodeDetailViewModel.isCustomHost(node.hostname) }
-    val activeMaintenanceTask = detailState.activeMaintenanceTask
-    val isRefreshing = detailState.isRefreshing
+    val activeMaintenanceTask = detailState.maintenanceTaskOn(node.hostname)
+    val isRefreshing = detailState.isRefreshing(node.hostname)
 
     // Render child ModalBottomSheets exclusively to avoid stacking multiple ModalBottomSheets simultaneously
     if (showDiagnosticsSheet) {
@@ -139,9 +140,18 @@ fun NodeDetailSheet(
             command = command,
             successMessage = successMessage,
             onClearBanner = { banner.clear() },
-            onSuccess = { banner.reportSuccess(it) },
-            onMessage = { banner.reportMessage(it) },
-            onError = { banner.reportError(it) },
+            onSuccess = {
+                banner.reportSuccess(it)
+                banner.passOnIfHidden(messenger, context)
+            },
+            onMessage = {
+                banner.reportMessage(it)
+                banner.passOnIfHidden(messenger, context)
+            },
+            onError = {
+                banner.reportError(it)
+                banner.passOnIfHidden(messenger, context)
+            },
             onNodeUpdated = onNodeUpdated
         )
     }
@@ -156,8 +166,15 @@ fun NodeDetailSheet(
     val sshSession = remember(context) { AppContainer.get(context).sshSession }
     val sshRevision by sshSession.stateRevision.collectAsStateWithLifecycle()
     val (sshLiveLabel, sshLiveLevel) = remember(node, sshRevision) { node.liveSshSessionStatus(sshSession.connectionStatus(node)) }
+    val checkFailure = remember(node, sshRevision) { node.checkFailure(sshSession.connectionStatus(node)) }
 
     AppBottomSheet(onDismiss = onDismiss) {
+        // Above the scrolling part, so a result is seen wherever the page is scrolled to
+        ErrorBoundaryBanner(
+            controller = banner,
+            onRetry = { refreshNode() },
+            modifier = Modifier.padding(start = Spacing.lg, end = Spacing.lg, bottom = Spacing.md)
+        )
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -189,9 +206,7 @@ fun NodeDetailSheet(
                     Icon(imageVector = Icons.Default.Close, contentDescription = "Close node details")
                 }
             }
-            NodeStateLines(node, isRefreshing = isRefreshing, sshSession = sshLiveLabel to sshLiveLevel)
-
-            ErrorBoundaryBanner(controller = banner, onRetry = { refreshNode() })
+            NodeStateLines(node, isRefreshing = isRefreshing, sshSession = sshLiveLabel to sshLiveLevel, checkFailure = checkFailure)
 
             // Everyday actions; the rest has its own list with explanations further down
             AppCard(contentPadding = PaddingValues(horizontal = Spacing.xs, vertical = Spacing.sm)) {
@@ -564,7 +579,7 @@ fun NodeDetailSheet(
             }
 
             LocalPortForwardCard(node = node)
-            DockerComposeCard(node = node)
+            DockerComposeCard(node = node, state = remember(node.hostname) { nodeDetailViewModel.composeState(node.hostname) })
 
             AppCard {
                 SectionHeader(title = "System")
@@ -593,11 +608,12 @@ fun NodeDetailSheet(
     if (showRealitySniDialog && caps.hasRealityXray) {
         RealitySniTesterDialog(
             targetHostname = node.hostname,
-            actionLabel = "Copy SNI",
+            actionLabel = "copy its name",
             onApplyAppAndServer = { sni ->
                 RealitySniServerUpdater.updateServerAndAppSni(context, node, sni).also { res ->
                     res.onSuccess { msg -> banner.reportSuccess(msg) }
                         .onFailure { err -> banner.reportMessage(err.localizedMessage ?: "SNI update failed") }
+                    banner.passOnIfHidden(messenger, context)
                 }
             },
             onSelectDomain = { sni ->
@@ -674,18 +690,21 @@ private fun CopyRow(
     actionContentDescription: String? = null,
     onAction: (() -> Unit)? = null
 ) {
+    val isEmpty = value.isBlank() || value == "--"
     Row(verticalAlignment = Alignment.CenterVertically) {
         Column(modifier = Modifier.weight(1f)) {
             Text(text = label, style = MaterialTheme.typography.labelMedium, color = AppColors.textMuted)
-            Text(text = value, style = AppTextStyles.mono, color = AppColors.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(text = if (isEmpty) "None" else value, style = AppTextStyles.mono, color = AppColors.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (actionIcon != null && onAction != null) {
             IconButton(onClick = onAction) {
                 Icon(imageVector = actionIcon, contentDescription = actionContentDescription, tint = AppColors.accent)
             }
         }
-        IconButton(onClick = onCopy) {
-            Icon(imageVector = Icons.Default.ContentCopy, contentDescription = "Copy $label", tint = AppColors.textSecondary)
+        if (!isEmpty) {
+            IconButton(onClick = onCopy) {
+                Icon(imageVector = Icons.Default.ContentCopy, contentDescription = "Copy $label", tint = AppColors.textSecondary)
+            }
         }
     }
 }

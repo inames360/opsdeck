@@ -1,6 +1,6 @@
 package com.opsdeck.app.ui.components
 
-import com.opsdeck.app.model.AppContainer
+import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -23,10 +23,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,13 +39,105 @@ import androidx.compose.ui.unit.sp
 import com.opsdeck.app.domain.ComposeStackInfo
 import com.opsdeck.app.domain.DockerComposeCommandBuilder
 import com.opsdeck.app.model.FleetNode
+import com.opsdeck.app.model.RestartCheck
+import com.opsdeck.app.model.SshCommandResult
+import com.opsdeck.app.model.SshSessionGateway
 import com.opsdeck.app.ui.theme.AppColors
 import com.opsdeck.app.ui.theme.Spacing
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
 /** A change to a running stack that waits for the user to confirm it. */
 private class ComposeAction(val stack: ComposeStackInfo, val label: String, val command: String, val effect: String)
+
+/**
+ * The Compose stacks of one node and what runs on them. It lives longer than the card: an update can take minutes, and it
+ * goes on while another page is open. [report] tells how it ended wherever the user is then.
+ */
+@Stable
+class DockerComposeState internal constructor(
+    private val sshSession: SshSessionGateway,
+    private val scope: CoroutineScope,
+    private val appContext: Context
+) {
+    var stacks by mutableStateOf<List<ComposeStackInfo>>(emptyList())
+        private set
+    var hasScanned by mutableStateOf(false)
+        private set
+    var isScanning by mutableStateOf(false)
+        private set
+    var busyStackName by mutableStateOf<String?>(null)
+        private set
+
+    fun scanStacks(node: FleetNode, report: (String, FeedbackLevel) -> Unit) {
+        if (isScanning) return
+        isScanning = true
+        scope.launch {
+            try {
+                val out = sshSession.executeCommand(
+                    node = node,
+                    command = DockerComposeCommandBuilder.LIST_STACKS_COMMAND,
+                    timeoutMs = 10_000L,
+                    context = appContext
+                )
+                if (out.trimStart().startsWith("ERROR:", ignoreCase = true)) {
+                    // SSH/command failure: say so instead of claiming there are no projects
+                    report("Compose scan failed: ${out.trim().removePrefix("ERROR:").trim().take(160)}", FeedbackLevel.ERROR)
+                } else {
+                    stacks = DockerComposeCommandBuilder.parseStacks(out)
+                    hasScanned = true
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                report("Compose scan failed: ${e.localizedMessage ?: "SSH error"}", FeedbackLevel.ERROR)
+            } finally {
+                isScanning = false
+            }
+        }
+    }
+
+    fun runStackAction(node: FleetNode, stack: ComposeStackInfo, actionLabel: String, command: String, report: (String, FeedbackLevel) -> Unit) {
+        if (busyStackName != null) return
+        busyStackName = stack.name
+        scope.launch {
+            try {
+                val res = sshSession.executeCommandTyped(
+                    node = node,
+                    command = command,
+                    timeoutMs = 600_000L,
+                    context = appContext
+                )
+                if (res.isSuccess) {
+                    report("$actionLabel completed for ${stack.name} on ${node.hostname}", FeedbackLevel.SUCCESS)
+                    scanStacks(node, report)
+                } else {
+                    report("$actionLabel failed (${stack.name} on ${node.hostname}): ${composeFailureReason(res)}", FeedbackLevel.ERROR)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                report("$actionLabel failed (${stack.name} on ${node.hostname}): ${e.localizedMessage ?: "SSH error"}", FeedbackLevel.ERROR)
+            } finally {
+                busyStackName = null
+            }
+        }
+    }
+}
+
+private val COMPOSE_ERROR_WORDS = Regex("error|denied|failed|cannot|can't|no such|not found|no space", RegexOption.IGNORE_CASE)
+
+/** Why a Compose command failed. The output starts with the refused sudo try and the download progress; the reason comes last. */
+internal fun composeFailureReason(result: SshCommandResult): String {
+    if (result.exitCode == -1) return RestartCheck.failureText(result)
+    val lines = (result.stderr.lines() + result.stdout.lines())
+        .map { it.trim() }
+        .filter { it.isNotEmpty() && !it.startsWith("sudo:") }
+        .distinct()
+    val telling = lines.filter { COMPOSE_ERROR_WORDS.containsMatchIn(it) }.ifEmpty { lines }
+    return telling.takeLast(3).joinToString(" ").takeLast(300).ifEmpty { "exit code ${result.exitCode}" }
+}
 
 /**
  * Interactive Docker Compose stack controller mounted inside [NodeDetailSheet].
@@ -55,73 +147,19 @@ private class ComposeAction(val stack: ComposeStackInfo, val label: String, val 
 @Composable
 fun DockerComposeCard(
     node: FleetNode,
+    state: DockerComposeState,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val sshSession = remember(context) { AppContainer.get(context).sshSession }
-    val scope = rememberCoroutineScope()
     val messenger = LocalAppMessenger.current
-    var stacks by remember(node.hostname) { mutableStateOf<List<ComposeStackInfo>>(emptyList()) }
-    var hasScanned by remember(node.hostname) { mutableStateOf(false) }
-    var isScanning by remember(node.hostname) { mutableStateOf(false) }
-    var busyStackName by remember(node.hostname) { mutableStateOf<String?>(null) }
+    val stacks = state.stacks
+    val hasScanned = state.hasScanned
+    val isScanning = state.isScanning
+    val busyStackName = state.busyStackName
     var pendingAction by remember(node.hostname) { mutableStateOf<ComposeAction?>(null) }
     var logStack by remember(node.hostname) { mutableStateOf<ComposeStackInfo?>(null) }
 
-    fun scanStacks() {
-        if (isScanning) return
-        isScanning = true
-        scope.launch {
-            try {
-                val out = sshSession.executeCommand(
-                    node = node,
-                    command = DockerComposeCommandBuilder.LIST_STACKS_COMMAND,
-                    timeoutMs = 10_000L,
-                    context = context.applicationContext ?: context
-                )
-                if (out.trimStart().startsWith("ERROR:", ignoreCase = true)) {
-                    // SSH/command failure: say so instead of claiming there are no projects
-                    messenger.notify(context, "Compose scan failed: ${out.trim().removePrefix("ERROR:").trim().take(160)}", FeedbackLevel.ERROR)
-                } else {
-                    stacks = DockerComposeCommandBuilder.parseStacks(out)
-                    hasScanned = true
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                messenger.notify(context, "Compose scan failed: ${e.localizedMessage ?: "SSH error"}", FeedbackLevel.ERROR)
-            } finally {
-                isScanning = false
-            }
-        }
-    }
-
-    fun runStackAction(stack: ComposeStackInfo, actionLabel: String, command: String) {
-        if (busyStackName != null) return
-        busyStackName = stack.name
-        scope.launch {
-            try {
-                val res = sshSession.executeCommandTyped(
-                    node = node,
-                    command = command,
-                    timeoutMs = 600_000L,
-                    context = context.applicationContext ?: context
-                )
-                if (res.isSuccess) {
-                    messenger.notify(context, "$actionLabel completed for ${stack.name}", FeedbackLevel.SUCCESS)
-                    scanStacks()
-                } else {
-                    messenger.notify(
-                        context,
-                        "$actionLabel failed (${stack.name}): ${(res.error ?: res.stderr.ifBlank { res.stdout }).take(100)}",
-                        FeedbackLevel.ERROR
-                    )
-                }
-            } finally {
-                busyStackName = null
-            }
-        }
-    }
+    fun report(message: String, level: FeedbackLevel) = messenger.notify(context, message, level, waitsForUnlock = true)
 
     AppCard(modifier = modifier.fillMaxWidth()) {
         Row(
@@ -137,7 +175,7 @@ fun DockerComposeCard(
                 Text("Docker Compose Stacks", style = MaterialTheme.typography.titleMedium, color = AppColors.textPrimary)
             }
             OutlinedButton(
-                onClick = { scanStacks() },
+                onClick = { state.scanStacks(node, ::report) },
                 enabled = !isScanning,
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
             ) {
@@ -205,7 +243,7 @@ fun DockerComposeCard(
                     ) {
                         OutlinedButton(
                             onClick = {
-                                pendingAction = ComposeAction(stack, "Pull & Up", DockerComposeCommandBuilder.buildPullAndUpCommand(stack), "Downloads newer images and starts the containers again with them. Keep this page open until it is done.")
+                                pendingAction = ComposeAction(stack, "Pull & Up", DockerComposeCommandBuilder.buildPullAndUpCommand(stack), "Downloads newer images and starts the containers again with them. It goes on when you close this page, but keep the app open until it is done.")
                             },
                             enabled = busyStackName == null,
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
@@ -249,7 +287,7 @@ fun DockerComposeCard(
             confirmLabel = action.label,
             onConfirm = {
                 pendingAction = null
-                runStackAction(action.stack, action.label, action.command)
+                state.runStackAction(node, action.stack, action.label, action.command, ::report)
             },
             onDismiss = { pendingAction = null }
         )

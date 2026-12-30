@@ -22,6 +22,7 @@ import androidx.compose.material3.SnackbarVisuals
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -34,6 +35,11 @@ import com.opsdeck.app.ui.theme.AppColors
 import com.opsdeck.app.ui.theme.DarkAppPalette
 import com.opsdeck.app.ui.theme.LightAppPalette
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 enum class FeedbackLevel(val icon: ImageVector) {
@@ -53,34 +59,87 @@ private class AppSnackbarVisuals(
 
 /**
  * Screen-level feedback (replaces scattered Toasts): styled snackbars that sit above the bottom bar, can carry
- * an action, and are announced by TalkBack. Modal sheets draw above the snackbar host, so they use inline banners.
+ * an action, and are announced by TalkBack. Sheets and dialogs are windows above the page and have a snackbar host of
+ * their own (see [rememberWindowSnackbarHost]); a message shows in the one that opened last.
  */
 class AppMessenger internal constructor(
-    private val hostState: SnackbarHostState,
+    hostState: SnackbarHostState,
     private val scope: CoroutineScope
 ) {
+    private class Window(val hostState: SnackbarHostState) {
+        /** The messages that show or wait here. */
+        val messages = mutableListOf<Job>()
+    }
+
+    // The page itself, then the open sheets and dialogs. Only used on the main thread
+    private val windows = mutableListOf(Window(hostState))
+    private var lastNumber = 0
+    private val locked = MutableStateFlow(false)
+
+    /** True while a sheet or dialog lies above the page. */
+    val isPageCovered: Boolean get() = windows.size > 1
+
+    /** While [isLocked], messages that wait for the unlock are held back. */
+    fun setLocked(isLocked: Boolean) {
+        locked.value = isLocked
+    }
+
+    internal fun openWindow(hostState: SnackbarHostState) {
+        windows += Window(hostState)
+    }
+
+    /** What still shows or waits in the window moves on to the one below it. */
+    internal fun closeWindow(hostState: SnackbarHostState) {
+        val window = windows.find { it.hostState === hostState } ?: return
+        windows -= window
+        window.messages.toList().forEach { it.cancel() }
+    }
+
+    /** [waitsForUnlock] is for results that name a server and can come while the app is locked. */
     fun show(
         message: String,
         level: FeedbackLevel = FeedbackLevel.INFO,
         actionLabel: String? = null,
-        onAction: (() -> Unit)? = null
+        onAction: (() -> Unit)? = null,
+        waitsForUnlock: Boolean = false
     ) {
+        val visuals = AppSnackbarVisuals(
+            message = message,
+            level = level,
+            actionLabel = actionLabel,
+            duration = when {
+                actionLabel != null -> SnackbarDuration.Long
+                level == FeedbackLevel.ERROR -> SnackbarDuration.Long
+                else -> SnackbarDuration.Short
+            }
+        )
+        val isSentUnlocked = !locked.value
         scope.launch {
-            hostState.currentSnackbarData?.dismiss()
-            val result = hostState.showSnackbar(
-                AppSnackbarVisuals(
-                    message = message,
-                    level = level,
-                    actionLabel = actionLabel,
-                    duration = when {
-                        actionLabel != null -> SnackbarDuration.Long
-                        level == FeedbackLevel.ERROR -> SnackbarDuration.Long
-                        else -> SnackbarDuration.Short
-                    }
-                )
-            )
+            if (waitsForUnlock) locked.first { !it }
+            val number = ++lastNumber
+            var result = showIn(windows.last(), visuals)
+            while (result == null) {
+                // The lock closes the sheets. What stood in one of them is not for the page behind the lock
+                if (waitsForUnlock || isSentUnlocked) locked.first { !it }
+                // A newer message has taken its place
+                if (number != lastNumber) return@launch
+                result = showIn(windows.last(), visuals)
+            }
             if (result == SnackbarResult.ActionPerformed) onAction?.invoke()
         }
+    }
+
+    /** Null when the window closed before the message had its time. */
+    private suspend fun showIn(window: Window, visuals: AppSnackbarVisuals): SnackbarResult? = coroutineScope {
+        var result: SnackbarResult? = null
+        val job = launch(start = CoroutineStart.UNDISPATCHED) {
+            window.hostState.currentSnackbarData?.dismiss()
+            result = window.hostState.showSnackbar(visuals)
+        }
+        window.messages += job
+        job.join()
+        window.messages -= job
+        result
     }
 }
 
@@ -92,9 +151,26 @@ fun rememberAppMessenger(hostState: SnackbarHostState): AppMessenger {
     return remember(hostState, scope) { AppMessenger(hostState, scope) }
 }
 
+/** The snackbar host of an open sheet or dialog, for as long as it is open. Null where no messenger is provided. */
+@Composable
+internal fun rememberWindowSnackbarHost(): SnackbarHostState? {
+    val messenger = LocalAppMessenger.current ?: return null
+    val hostState = remember(messenger) { SnackbarHostState() }
+    DisposableEffect(messenger, hostState) {
+        messenger.openWindow(hostState)
+        onDispose { messenger.closeWindow(hostState) }
+    }
+    return hostState
+}
+
 /** Falls back to a Toast where no messenger is provided (e.g. previews). */
-fun AppMessenger?.notify(context: Context, message: String, level: FeedbackLevel = FeedbackLevel.INFO) {
-    if (this != null) show(message, level) else Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+fun AppMessenger?.notify(
+    context: Context,
+    message: String,
+    level: FeedbackLevel = FeedbackLevel.INFO,
+    waitsForUnlock: Boolean = false
+) {
+    if (this != null) show(message, level, waitsForUnlock = waitsForUnlock) else Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
 }
 
 @Composable
