@@ -49,14 +49,14 @@ jobs:
 
       # Downloads what Robolectric needs, because the render task has no network
       - run: chmod +x ./gradlew && ./gradlew :app:testPublicDebugUnitTest --tests '*VpnUseTest' --tests '*Rc4VpnBatteryLoopTest' --tests '*Rc36TrafficHoldTest' --no-daemon
-      - run: ./gradlew :app:testPublicDebugUnitTest -PrenderScreens=after --tests '*NotificationScreenRenderTest' --no-daemon --info | grep -E "PICNOTE|FAILED|BUILD|^e: |Exception|at com.opsdeck"; test ${PIPESTATUS[0]} -eq 0
+      - run: ./gradlew :app:testPublicDebugUnitTest -PrenderScreens=after --tests '*NotificationScreenRenderTest' --no-daemon --info | grep -E "PICNOTE|FAILED|BUILD|^e:|Exception|at com.opsdeck"; test ${PIPESTATUS[0]} -eq 0
       - name: The same cards with the code of rc.20
         run: |
           cp app/src/test/java/com/opsdeck/app/ui/NotificationScreenRenderTest.kt /tmp/render.kt
           git rm -rqf app/src
           git checkout 5486ac24f4491e4053ffa4496bb769b609caea63 -- app/src
           cp /tmp/render.kt app/src/test/java/com/opsdeck/app/ui/NotificationScreenRenderTest.kt
-          ./gradlew :app:testPublicDebugUnitTest -PrenderScreens=before --tests '*NotificationScreenRenderTest' --no-daemon --info | grep -E "PICNOTE|FAILED|BUILD|^e: |Exception|at com.opsdeck"; test ${PIPESTATUS[0]} -eq 0
+          ./gradlew :app:testPublicDebugUnitTest -PrenderScreens=before --tests '*NotificationScreenRenderTest' --no-daemon --info | grep -E "PICNOTE|FAILED|BUILD|^e:|Exception|at com.opsdeck"; test ${PIPESTATUS[0]} -eq 0
       - name: Pictures as text
         if: always()
         run: |
