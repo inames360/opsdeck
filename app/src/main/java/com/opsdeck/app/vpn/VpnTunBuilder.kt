@@ -44,8 +44,10 @@ internal object VpnTunBuilder {
             // 172.19.0.1/30 instead of 10.0.0.2/30: home routers often sit on 10.0.0.1, which would land in the TUN.
             .addAddress("172.19.0.1", 30)
             .addRoute("0.0.0.0", 0)
-            .addAddress("fd00:10:0:0::2", 126)
-            .addRoute("::", 0)
+        // No IPv6 address and no route: Android then refuses IPv6 at once ("unreachable") and nothing passes the VPN by.
+        // Xray answers names with IPv4 only and accepts a connection before it reaches the other side. An app that knows
+        // IPv6 addresses of its own, such as WeChat for pictures, got "connected" on a line without IPv6 and never fell
+        // back to IPv4. Never call allowFamily(AF_INET6) here: IPv6 would leave outside the VPN.
 
         // Xray answers these itself (port 53 -> dns-out): sinkhole first, then the resolver
         XrayConfigBuilder.tunDnsServers(adBlockOn, settings.useAdBlockDns).forEach { builder.addDnsServer(it) }

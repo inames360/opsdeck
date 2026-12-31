@@ -2,6 +2,9 @@ package com.opsdeck.app
 
 import android.app.ActivityManager
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.net.RouteInfo
 import android.net.VpnService
 import android.os.ParcelFileDescriptor
 import androidx.test.ext.junit.rules.ActivityScenarioRule
@@ -19,6 +22,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import java.net.Inet4Address
+import java.net.Inet6Address
 import java.net.InetAddress
 import java.net.ServerSocket
 import kotlin.concurrent.thread
@@ -59,6 +64,8 @@ class AdBlockTunnelJourneyTest {
         OpsDeckVpnService.startVpn(context, OpsDeckVpnService.PROFILE_ID_ADBLOCK_ONLY, honorSwitchRule = false)
         waitFor("tunnel connected") { state() == VpnConnectionState.CONNECTED }
 
+        appsGetIpv4Only()
+
         var answer = ""
         waitFor("blocked domain answered with 0.0.0.0", { answer }) {
             answer = shell("ping -c 1 -W 1 $blocked")
@@ -85,6 +92,22 @@ class AdBlockTunnelJourneyTest {
 
         OpsDeckVpnService.stopVpn(context)
         waitFor("tunnel stopped") { state() == VpnConnectionState.DISCONNECTED }
+    }
+
+    /**
+     * IPv6 is refused at once, so apps use IPv4 like on a line without IPv6. It must be refused and not only missing, or
+     * it would leave outside the VPN.
+     */
+    private fun appsGetIpv4Only() {
+        val connections = context.getSystemService(ConnectivityManager::class.java)
+        @Suppress("DEPRECATION")
+        val vpn = connections.allNetworks.mapNotNull { network ->
+            connections.getLinkProperties(network)
+                ?.takeIf { connections.getNetworkCapabilities(network)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true }
+        }.single()
+        assertTrue("${vpn.linkAddresses}", vpn.linkAddresses.isNotEmpty() && vpn.linkAddresses.all { it.address is Inet4Address })
+        val allIpv6 = vpn.routes.filter { it.destination.address is Inet6Address && it.destination.prefixLength == 0 }
+        assertEquals("${vpn.routes}", listOf(RouteInfo.RTN_UNREACHABLE), allIpv6.map { it.type })
     }
 
     /** The whole way with the real core: another process, a core with one outbound, and a request through it. */

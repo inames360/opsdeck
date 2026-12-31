@@ -6,7 +6,8 @@ stage*100 + N` (stage 0 = pre, 1 = rc, 2 = final). Pre-releases up to 1.0.0-pre.
 `major*1_000_000 + minor*10_000 + patch*100 + N`, which had no room after pre.99.
 
 ## 1.1.0-rc.22 (versionCode 10100122) — 2026-12-31 — RELEASE CANDIDATE
-Pictures and videos in WeChat load again while ads are blocked. Saved settings and configuration files stay as they are. Checked in tests, on an emulator and against the rules in the real Xray core, not on a physical device or with real servers.
+Two things that could keep pictures and videos in WeChat from loading with the VPN on are gone. Saved settings and configuration files stay as they are. Checked in tests, on an emulator and against the rules in the real Xray core, not on a physical device or with real servers.
+- VPN: apps get IPv4 only, like the names that the VPN looks up for them. Before, the VPN offered IPv6 also where the phone has none and accepted such connections before it knew that they fail, so an app that uses IPv6 addresses of its own waited for nothing. Android refuses IPv6 at once now, and none of it leaves outside the VPN.
 - Ad blocking: the servers for pictures and videos in WeChat Moments, official accounts and mini programs are no longer blocked. "CN Apps Ad-Free", AWAvenue, OISD and anti-AD all had some of them, and anti-AD had everything below wxs.qq.com. WeChat's hosts for ads only stay blocked, and so does every site you block yourself.
 
 ## 1.1.0-rc.21 (versionCode 10100121) — 2026-12-31 — RELEASE CANDIDATE
