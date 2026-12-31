@@ -1,5 +1,6 @@
 package com.opsdeck.app
 
+import android.os.SystemClock
 import com.opsdeck.app.model.HttpTransport
 import com.opsdeck.app.model.PrivateHttpProbe
 import com.opsdeck.app.vpn.VpnLanShareHelper
@@ -18,9 +19,19 @@ import kotlin.concurrent.thread
  * LiteLLM and Ollama has to reach a server in the home network all the same.
  */
 class AiGatewayHomeNetworkTest {
+    /** An emulator that has just started may still be waiting for its network. */
+    private fun homeAddress(): String {
+        val end = SystemClock.elapsedRealtime() + 60_000L
+        while (true) {
+            VpnLanShareHelper.discoverShareableAddresses().firstOrNull()?.let { return it.ip }
+            check(SystemClock.elapsedRealtime() < end) { "The emulator has no network" }
+            SystemClock.sleep(500L)
+        }
+    }
+
     @Test
     fun theCheckReachesAServerInTheHomeNetwork() {
-        val address = VpnLanShareHelper.discoverShareableAddresses().first().ip
+        val address = homeAddress()
         ServerSocket(0, 5, InetAddress.getByName(address)).use { server ->
             thread(isDaemon = true) {
                 runCatching {
