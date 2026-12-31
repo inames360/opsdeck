@@ -7,12 +7,14 @@ internal object AdBlockListSafety {
      * Never blocked as a whole; rules for hosts below them stay. `t.co` is in Peter Lowe's list, and without it no link
      * shared from the app opens. The others are sites people open that EasyList and EasyPrivacy only block inside other
      * sites (`$third-party`), which a VPN cannot tell apart. `urldefense.com` carries the links in company mail.
+     * `wxs.qq.com` is in anti-AD as a whole: besides ads it has the pictures and videos of WeChat Moments.
      */
     private val NEVER_BLOCK_FROM_LISTS = setOf(
         "t.co",
         "simplyhired.com", "smartasset.com", "jango.com", "ip-adress.com", "supplyframe.com", "tollfreeforwarding.com", "ziffdavis.com",
         "exchange4media.com", "whatfinger.com", "flaviar.com", "blossoms.com", "bigpulpit.com", "grabo.bg", "advcash.com",
-        "urldefense.com", "ahrefs.com", "newrelic.com", "customer.io", "sendpulse.com", "db-ip.com"
+        "urldefense.com", "ahrefs.com", "newrelic.com", "customer.io", "sendpulse.com", "db-ip.com",
+        "wxs.qq.com"
     )
 
     /** Country second-level suffixes such as `com.cn` or `co.uk`; `||com.cn^` would block every site under it. */
@@ -49,8 +51,17 @@ internal object AdBlockListSafety {
     val NUMBER_LOGIN_DOMAINS: List<String> =
         listOf("id6.me", "config.cmpassport.com", "auth.wosms.cn", "enrichgw.10010.com", "opencloud.wostore.cn")
 
-    /** Hosts for signing in and for links in e-mails that the lists would block. */
-    val KEPT_DOMAINS: List<String> = EMAIL_LINK_DOMAINS + SMS_CODE_DOMAIN + NUMBER_LOGIN_DOMAINS
+    /**
+     * Pictures and videos in WeChat: Moments (`wxsnsdy…`), official accounts and mini programs (`gvideo`), and where WeChat
+     * asks for the addresses of such servers. AWAvenue, OISD and anti-AD block them, and the pictures stay grey. WeChat's
+     * hosts for ads only, such as `wxsnsad.tc.qq.com`, stay blocked.
+     */
+    val WECHAT_MEDIA_DOMAINS: List<String> = listOf(
+        "wxsnsdy.wxs.qq.com", "wxsnsdythumb.wxs.qq.com", "wxsnsdy.tc.qq.com", "wxsnsdy.video.qq.com", "gvideo.qpic.cn", "dns.weixin.qq.com.cn"
+    )
+
+    /** Hosts that the lists would block, for signing in, for links in e-mails and for what people send each other. */
+    val KEPT_DOMAINS: List<String> = EMAIL_LINK_DOMAINS + SMS_CODE_DOMAIN + NUMBER_LOGIN_DOMAINS + WECHAT_MEDIA_DOMAINS
 
     /** A list this much smaller than its last good download is treated as broken, not as a real update. */
     private const val SHRINK_MIN_PREVIOUS_RULES = 1_000

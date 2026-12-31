@@ -119,6 +119,7 @@ internal fun sourceNameRes(source: String): Int? = when (source) {
     AdBlockDomainInspector.SOURCE_CN -> R.string.adb_cn_title
     AdBlockDomainInspector.REASON_SMS -> R.string.adb_src_sms
     AdBlockDomainInspector.REASON_NUMBER -> R.string.adb_src_number
+    AdBlockDomainInspector.REASON_WECHAT -> R.string.adb_src_wechat
     AdBlockDomainInspector.REASON_EMAIL -> R.string.adb_src_email
     AdBlockDomainInspector.REASON_EXCEPTION -> R.string.adb_src_exception
     AdBlockDomainInspector.AD_DNS_NOTE -> R.string.adb_src_dns

@@ -36,6 +36,7 @@ object AdBlockDomainInspector {
     const val SOURCE_CN = "CN Apps Ad-Free"
     const val REASON_SMS = "Sends SMS login codes"
     const val REASON_NUMBER = "Signs in with the phone number"
+    const val REASON_WECHAT = "Shows pictures and videos in WeChat"
     const val REASON_EMAIL = "Keeps links in e-mails working"
     const val REASON_EXCEPTION = "Allowlisted by filter list @@ exception"
     const val OWN_LIST_PREFIX = "Custom list ("
@@ -77,6 +78,7 @@ object AdBlockDomainInspector {
             val reason = when {
                 AdBlockListSafety.SMS_CODE_DOMAIN in suffixes -> REASON_SMS
                 AdBlockListSafety.NUMBER_LOGIN_DOMAINS.any { it in suffixes } -> REASON_NUMBER
+                AdBlockListSafety.WECHAT_MEDIA_DOMAINS.any { it in suffixes } -> REASON_WECHAT
                 else -> REASON_EMAIL
             }
             return AdBlockDomainInspection(domain, AdBlockDomainVerdict.NOT_BLOCKED, listOf(reason))

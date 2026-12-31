@@ -479,6 +479,7 @@
     <string name="adb_src_exception">過濾清單把它列為例外</string>
     <string name="adb_src_sms">用來發送短訊登入驗證碼</string>
     <string name="adb_src_number">用手機號碼登入</string>
+    <string name="adb_src_wechat">讓微信可以顯示圖片和影片</string>
     <string name="adb_src_email">讓電郵裡的連結可以打開</string>
     <string name="adb_src_dns">這裡沒有規則，但封鎖廣告的 DNS（ControlD）有自己的清單</string>
     <string name="vpn_other_server">換伺服器</string>

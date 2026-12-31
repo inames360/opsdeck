@@ -80,7 +80,13 @@
           "domain:config.cmpassport.com",
           "domain:auth.wosms.cn",
           "domain:enrichgw.10010.com",
-          "domain:opencloud.wostore.cn"
+          "domain:opencloud.wostore.cn",
+          "domain:wxsnsdy.wxs.qq.com",
+          "domain:wxsnsdythumb.wxs.qq.com",
+          "domain:wxsnsdy.tc.qq.com",
+          "domain:wxsnsdy.video.qq.com",
+          "domain:gvideo.qpic.cn",
+          "domain:dns.weixin.qq.com.cn"
         ],
         "skipFallback": true,
         "timeoutMs": 2000
@@ -270,7 +276,13 @@
           "domain:config.cmpassport.com",
           "domain:auth.wosms.cn",
           "domain:enrichgw.10010.com",
-          "domain:opencloud.wostore.cn"
+          "domain:opencloud.wostore.cn",
+          "domain:wxsnsdy.wxs.qq.com",
+          "domain:wxsnsdythumb.wxs.qq.com",
+          "domain:wxsnsdy.tc.qq.com",
+          "domain:wxsnsdy.video.qq.com",
+          "domain:gvideo.qpic.cn",
+          "domain:dns.weixin.qq.com.cn"
         ],
         "outboundTag": "proxy"
       },

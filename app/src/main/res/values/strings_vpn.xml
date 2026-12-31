@@ -480,6 +480,7 @@
     <string name="adb_src_exception">A filter list makes an exception for it</string>
     <string name="adb_src_sms">Sends SMS login codes</string>
     <string name="adb_src_number">Signs in with the phone number</string>
+    <string name="adb_src_wechat">Shows pictures and videos in WeChat</string>
     <string name="adb_src_email">Keeps links in e-mails working</string>
     <string name="adb_src_dns">No rule here, but ad-blocking DNS (ControlD) has its own list</string>
     <string name="vpn_other_server">Other server</string>

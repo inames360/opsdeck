@@ -218,6 +218,7 @@ class VpnFunctionFixesTest {
             AdBlockDomainInspector.SOURCE_OWN_SITES, AdBlockDomainInspector.SOURCE_DNS_GUARD, AdBlockDomainInspector.SOURCE_GEOSITE,
             AdBlockDomainInspector.SOURCE_GLOBAL, AdBlockDomainInspector.SOURCE_CN, AdBlockDomainInspector.REASON_SMS,
             AdBlockDomainInspector.REASON_NUMBER, AdBlockDomainInspector.REASON_EMAIL, AdBlockDomainInspector.REASON_EXCEPTION,
+            AdBlockDomainInspector.REASON_WECHAT,
             AdBlockDomainInspector.AD_DNS_NOTE
         ).forEach { assertNotNull(it, sourceNameRes(it)) }
         assertNull("a downloaded list has its own name", sourceNameRes("EasyList"))
