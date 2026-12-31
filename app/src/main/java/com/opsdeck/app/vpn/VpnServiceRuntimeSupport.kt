@@ -88,11 +88,14 @@ object VpnServiceRuntimeSupport {
 
     fun formatCompactRate(bytesPerSec: Long): String = "${formatCompactBytes(bytesPerSec)}/s"
 
+    /** 9.3 and 340: a decimal says nothing after three digits, and the notification has little room. */
+    private fun shortNumber(value: Double): String = String.format(Locale.US, if (value < 99.95) "%.1f" else "%.0f", value)
+
     fun formatCompactBytes(bytes: Long): String {
         val b = bytes.coerceAtLeast(0L)
         return when {
-            b >= 1_073_741_824L -> String.format(Locale.US, "%.1fGB", b / 1_073_741_824.0)
-            b >= 1_048_576L -> String.format(Locale.US, "%.1fMB", b / 1_048_576.0)
+            b >= 1_073_741_824L -> "${shortNumber(b / 1_073_741_824.0)}GB"
+            b >= 1_048_576L -> "${shortNumber(b / 1_048_576.0)}MB"
             b >= 1_024L -> String.format(Locale.US, "%.0fKB", b / 1_024.0)
             else -> "${b}B"
         }
@@ -355,11 +358,16 @@ object VpnServiceRuntimeSupport {
         )
     }
 
-    /** For each way the speed now and the data since the VPN was turned on. */
-    internal data class TrafficNotificationPayload(val vpn: String, val direct: String)
+    /** The speeds [down] and [up] now, and the data since the VPN was turned on. */
+    internal data class TrafficNumbers(val down: String, val up: String, val total: String) {
+        val speeds: String get() = "$down $up"
+        val all: String get() = "$speeds · $total"
+    }
+
+    internal data class TrafficNotificationPayload(val vpn: TrafficNumbers, val direct: TrafficNumbers)
 
     internal fun buildTrafficNotificationPayload(sample: VpnTrafficTracker.TrafficSample): TrafficNotificationPayload {
-        fun numbers(down: Long, up: Long, total: Long) = "↓${formatCompactRate(down)} ↑${formatCompactRate(up)} · ${formatCompactBytes(total)}"
+        fun numbers(down: Long, up: Long, total: Long) = TrafficNumbers("↓${formatCompactRate(down)}", "↑${formatCompactRate(up)}", formatCompactBytes(total))
         return TrafficNotificationPayload(
             vpn = numbers(sample.proxyRxBytesPerSec, sample.proxyTxBytesPerSec, sample.proxyTotalRxBytes + sample.proxyTotalTxBytes),
             direct = numbers(sample.directRxBytesPerSec, sample.directTxBytesPerSec, sample.directTotalRxBytes + sample.directTotalTxBytes)

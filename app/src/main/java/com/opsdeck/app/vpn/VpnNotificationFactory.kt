@@ -43,8 +43,9 @@ internal object VpnNotificationFactory {
     }
 
     /**
-     * The card of a running tunnel: a line for the VPN and a line for what goes direct. It names no server and no route;
-     * the app has those.
+     * The card of a running tunnel: opened a line for the VPN and a line for what goes direct, closed the download speed of
+     * both. It names no server and no route; the app has those. The title has no numbers, because some phones put the time
+     * beside it, also when it is turned off, and cut what does not fit.
      */
     fun buildForegroundNotification(
         context: Context,
@@ -53,23 +54,32 @@ internal object VpnNotificationFactory {
         speed: VpnServiceRuntimeSupport.TrafficNotificationPayload? = null
     ): Notification {
         val isAdsOnly = tunnel.activeProfileId == OpsDeckVpnService.PROFILE_ID_ADBLOCK_ONLY
-        val vpn = if (tunnel.isPartlyDown) context.getString(R.string.vpn_notif_partly_down) else "VPN"
+        val direct = context.getString(R.string.vpn_notif_direct)
+        val title = when {
+            isAdsOnly -> R.string.vpn_mode_adonly
+            tunnel.isPartlyDown -> R.string.vpn_notif_partly_down
+            else -> R.string.vpn_notif_on
+        }
         return build(
             context = context,
-            title = if (isAdsOnly) context.getString(R.string.vpn_title_adonly) else listOfNotNull(vpn, speed?.vpn).joinToString(" "),
+            title = context.getString(title),
             contentText = when {
-                speed != null -> "${context.getString(R.string.vpn_notif_direct)} ${speed.direct}"
-                isAdsOnly -> ""
+                isAdsOnly -> listOfNotNull(direct, speed?.direct?.speeds).joinToString(" ")
+                speed != null -> "VPN ${speed.vpn.down} · $direct ${speed.direct.down}"
+                tunnel.isPartlyDown -> context.getString(R.string.vpn_notif_partly_down_text)
                 tunnel.carriesOnly?.isEmpty() == true -> context.getString(R.string.vpn_only_none)
                 else -> context.getString(R.string.vpn_notif_connected)
-            }
+            },
+            openedText = speed?.let { listOfNotNull("VPN ${it.vpn.all}".takeUnless { isAdsOnly }, "$direct ${it.direct.all}").joinToString("\n") }
         )
     }
 
     fun build(
         context: Context,
         title: String,
-        contentText: String
+        contentText: String,
+        /** Shown instead of [contentText] when the card is open; a line that is too long goes on below. */
+        openedText: String? = null
     ): Notification {
         val openIntent = PendingIntent.getActivity(
             context,
@@ -88,6 +98,7 @@ internal object VpnNotificationFactory {
             .setColor(0xFF0A84FF.toInt())
             .setContentTitle(title)
             .setContentText(contentText)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(openedText ?: contentText))
             .setShowWhen(false)
             .setOngoing(true)
             .setSilent(true)

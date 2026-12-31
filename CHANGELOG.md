@@ -5,6 +5,10 @@ All notable changes to OpsDeck are documented here. Versions follow `MAJOR.MINOR
 stage*100 + N` (stage 0 = pre, 1 = rc, 2 = final). Pre-releases up to 1.0.0-pre.99 used
 `major*1_000_000 + minor*10_000 + patch*100 + N`, which had no room after pre.99.
 
+## 1.1.0-rc.21 (versionCode 10100121) — 2026-12-31 — RELEASE CANDIDATE
+The VPN notification fits on phones that show the time beside its title. Saved settings and configuration files stay as they are. Checked in tests and on an emulator, not on a physical device or with real servers.
+- VPN notification: open, it has a line for "VPN" and a line for "Direct", each with both speeds and the data. Closed, it has the download speed of both. The title only says "VPN is on" or "Partly down", so the time can no longer cut off numbers.
+
 ## 1.1.0-rc.20 (versionCode 10100120) — 2026-12-31 — RELEASE CANDIDATE
 The big changes inside the app: the VPN, SSH and the nodes each have one part that is in charge. Your nodes get an ID that never changes. Export files of older versions still open. Checked in tests and on an emulator, not on a physical device or with real servers.
 - Nodes: a node keeps everything under a new name, also muted alerts, open terminal tabs, unfinished IP changes and the AI gateway. A check or a speed test that ends after a rename finds its node. Export files carry the ID, so an import finds a node that has another name by now.

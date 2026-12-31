@@ -525,9 +525,11 @@
     <string name="vpn_notif_tap_connect">點這裡連接。</string>
     <string name="vpn_notif_allow">允許 VPN</string>
     <string name="vpn_notif_allow_hint">點這裡，再點「確定」，VPN 就會連接。</string>
+    <string name="vpn_notif_on">VPN 已開啟</string>
     <string name="vpn_notif_connected">已連接</string>
     <string name="vpn_notif_disconnect">中斷連接</string>
     <string name="vpn_tap_to_connect_only">點一下連接</string>
     <string name="vpn_notif_direct">直連</string>
     <string name="vpn_notif_partly_down">部分 VPN 中斷</string>
+    <string name="vpn_notif_partly_down_text">有些 VPN 伺服器沒有回應</string>
 </resources>

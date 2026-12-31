@@ -113,35 +113,60 @@ class VpnUseTest {
         VpnTrafficTracker.TrafficSample(2_097_152L, 51_200L, 307_200L, 0L, 1_073_741_824L, 0L, 52_428_800L, 0L)
     )
 
-    /** Title and text; nothing else is on the card, closed or opened. */
+    /** Title and text of the closed card, then the lines of the open one. */
     private fun card(tunnel: VpnRuntimeSnapshot, speed: VpnServiceRuntimeSupport.TrafficNotificationPayload? = null, language: Context = context) =
         VpnNotificationFactory.buildForegroundNotification(language, tunnel, speed).extras.let { shown ->
             assertNull(shown.getCharSequence("android.subText"))
-            assertNull(shown.getCharSequenceArray("android.textLines"))
-            shown.getCharSequence("android.title").toString() to shown.getCharSequence("android.text").toString()
+            assertNull(shown.getCharSequence("android.title.big"))
+            listOf("android.title", "android.text", "android.bigText").flatMap { shown.getCharSequence(it).toString().lines() }
         }
+
+    private val chinese: Context by lazy {
+        context.createConfigurationContext(Configuration(context.resources.configuration).apply { setLocale(Locale.forLanguageTag("zh-Hant-HK")) })
+    }
+    private val adsOnly = VpnRuntimeSnapshot(state = VpnConnectionState.CONNECTED, activeProfileId = OpsDeckVpnService.PROFILE_ID_ADBLOCK_ONLY, activeProfileName = "Ads only")
+    private val partlyDown = running.copy(standIns = listOf(RouteStandIn(TrafficKind.HONG_KONG, "HK", TrafficRoute.DIRECT)))
 
     @Test
     fun `the notification has the VPN and Direct and names no server and no route`() {
         val named = running.copy(activeProfileName = "ai-server", adBlockEnabled = true)
-        assertEquals("VPN ↓2.0MB/s ↑50KB/s · 1.0GB" to "Direct ↓300KB/s ↑0B/s · 50.0MB", card(named, speed))
+        assertEquals(
+            listOf("VPN is on", "VPN ↓2.0MB/s · Direct ↓300KB/s", "VPN ↓2.0MB/s ↑50KB/s · 1.0GB", "Direct ↓300KB/s ↑0B/s · 50.0MB"),
+            card(named, speed)
+        )
         assertEquals("everything uses the VPN", card(named, speed), card(named.copy(vpnOnlyFor = null), speed))
-        assertEquals("without the speed", "VPN" to "Connected", card(named))
-        assertEquals("VPN" to "Nothing uses the VPN now", card(named.copy(vpnOnlyFor = emptyList())))
-        val adsOnly = VpnRuntimeSnapshot(state = VpnConnectionState.CONNECTED, activeProfileId = OpsDeckVpnService.PROFILE_ID_ADBLOCK_ONLY, activeProfileName = "Ads only")
-        assertEquals("Ads only · No VPN" to "Direct ↓300KB/s ↑0B/s · 50.0MB", card(adsOnly, speed))
+        assertEquals("without the speed", listOf("VPN is on", "Connected", "Connected"), card(named))
+        assertEquals("Nothing uses the VPN now", card(named.copy(vpnOnlyFor = emptyList()))[1])
+        assertEquals(listOf("Ads only", "Direct ↓300KB/s ↑0B/s", "Direct ↓300KB/s ↑0B/s · 50.0MB"), card(adsOnly, speed))
+        assertEquals(listOf("Ads only", "Direct", "Direct"), card(adsOnly))
+        assertEquals(
+            listOf("VPN 已開啟", "VPN ↓2.0MB/s · 直連 ↓300KB/s", "VPN ↓2.0MB/s ↑50KB/s · 1.0GB", "直連 ↓300KB/s ↑0B/s · 50.0MB"),
+            card(named, speed, chinese)
+        )
+    }
 
-        val chinese = context.createConfigurationContext(Configuration(context.resources.configuration).apply { setLocale(Locale.forLanguageTag("zh-Hant-HK")) })
-        assertEquals("VPN ↓2.0MB/s ↑50KB/s · 1.0GB" to "直連 ↓300KB/s ↑0B/s · 50.0MB", card(named, speed, chinese))
+    @Test
+    fun `the notification fits where the phone puts the time beside the title`() {
+        // The longest numbers there are below 100 GB; the phone of the report has room for about 13 letters beside the time and 32 below
+        val most = 1_047_000L
+        val longest = VpnServiceRuntimeSupport.buildTrafficNotificationPayload(VpnTrafficTracker.TrafficSample(most, most, most, most, 107_000_000_000L, 0L, 107_000_000_000L, 0L))
+        listOf(context, chinese).forEach { language ->
+            listOf(running, partlyDown, adsOnly).forEach { tunnel ->
+                val (title, closed) = card(tunnel, longest, language)
+                assertTrue(title, title.length <= 11 && title.none { it.isDigit() })
+                assertTrue(closed, closed.length <= 32)
+            }
+        }
+        assertEquals("340MB", VpnServiceRuntimeSupport.formatCompactBytes(356_515_840L))
+        assertEquals("100MB", VpnServiceRuntimeSupport.formatCompactBytes(104_857_599L))
     }
 
     @Test
     fun `the notification says when servers are down and no other one helps`() {
         val elsewhere = running.copy(routesDown = listOf("US"), standIns = listOf(RouteStandIn(TrafficKind.AI, "US", "JP")))
-        assertEquals("another server is still the VPN", "VPN", card(elsewhere).first)
-        val direct = running.copy(standIns = elsewhere.standIns + RouteStandIn(TrafficKind.HONG_KONG, "HK", TrafficRoute.DIRECT))
-        assertEquals("VPN partly down ↓2.0MB/s ↑50KB/s · 1.0GB", card(direct, speed).first)
-        assertEquals("AI may use no other country", "VPN partly down" to "Connected", card(running.copy(routesDown = listOf("US"))))
+        assertEquals("another server is still the VPN", "VPN is on", card(elsewhere).first())
+        assertEquals(listOf("Partly down") + card(running, speed).drop(1), card(partlyDown, speed))
+        assertEquals("AI may use no other country", listOf("Partly down") + List(2) { "Some VPN servers do not answer" }, card(running.copy(routesDown = listOf("US"))))
     }
 
     @Test
