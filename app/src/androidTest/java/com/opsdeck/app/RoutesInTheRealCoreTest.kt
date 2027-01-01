@@ -24,12 +24,13 @@ import org.junit.Test
 import org.junit.rules.Timeout
 import java.net.InetAddress
 import java.net.ServerSocket
+import java.net.Socket
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
 /**
- * The real core with a route for AI, Hong Kong and China. The server is a socket of this test that answers nothing: AI
- * and everything else both use it, and the core has to count them apart.
+ * The real core with a route for AI, Hong Kong and China. The server is a socket of this test that gives every
+ * request the same answer: AI and everything else both use it, and the core has to count them apart.
  */
 class RoutesInTheRealCoreTest {
 
@@ -53,7 +54,7 @@ class RoutesInTheRealCoreTest {
             runCatching {
                 while (true) {
                     val connection = server.accept()
-                    thread(isDaemon = true) { runCatching { connection.use { while (it.getInputStream().read(ByteArray(4_096)) >= 0) Unit } } }
+                    thread(isDaemon = true) { runCatching { connection.use(::answer) } }
                 }
             }
         }
@@ -107,10 +108,17 @@ class RoutesInTheRealCoreTest {
         )
     }
 
+    /** What a VLESS server sends to any request: version 0, nothing added, and then the page. */
+    private fun answer(connection: Socket) {
+        connection.getInputStream().read(ByteArray(4_096))
+        connection.getOutputStream().write(byteArrayOf(0, 0) + "HTTP/1.1 204 No Content\r\n\r\n".toByteArray())
+        while (connection.getInputStream().read(ByteArray(4_096)) >= 0) Unit
+    }
+
     private fun routes() = OpsDeckVpnService.state.value.routeTraffic
 
     /**
-     * Another app (the shell) asks [address], and nothing answers: a web request for [name], or a line without any name. The
+     * Another app (the shell) asks [address]: a web request for [name], or a line without any name. The
      * core looks up a name that it has no route for, which takes longer here than the app waits.
      */
     private fun open(name: String?, address: String) {
