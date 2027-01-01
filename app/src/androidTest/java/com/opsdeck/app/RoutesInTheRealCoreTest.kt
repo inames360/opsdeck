@@ -85,7 +85,7 @@ class RoutesInTheRealCoreTest {
         waitFor("AI, China and everything else in the log") {
             open("chatgpt.com", "198.51.100.7")
             open("www.qq.com", "198.51.100.8")
-            open("example.com", "198.51.100.9")
+            open(null, "198.51.100.9")
             listOf(RouteLane.AI, RouteLane.CHINA, RouteLane.SERVER).all { lane -> ConnectionLog.connections().any { it.lane == lane } }
         }
         val log = ConnectionLog.connections()
@@ -96,7 +96,7 @@ class RoutesInTheRealCoreTest {
 
         waitFor("speed of AI and of everything else") {
             open("chatgpt.com", "198.51.100.7")
-            open("example.com", "198.51.100.9")
+            open(null, "198.51.100.9")
             listOf(RouteLane.AI, RouteLane.SERVER).all { lane -> routes().first { it.lane == lane }.totalBytes > 0L }
         }
         val status = OpsDeckVpnService.state.value
@@ -108,11 +108,15 @@ class RoutesInTheRealCoreTest {
 
     private fun routes() = OpsDeckVpnService.state.value.routeTraffic
 
-    /** A web request of another app (the shell) to [address], which nothing answers. */
-    private fun open(name: String, address: String) {
+    /**
+     * Another app (the shell) asks [address], and nothing answers: a web request for [name], or a line without any name. The
+     * core looks up a name that it has no route for, which takes longer here than the app waits.
+     */
+    private fun open(name: String?, address: String) {
+        val request = if (name != null) "GET / HTTP/1.1\r\nHost: $name\r\n\r\n" else "hello\r\n"
         val (output, input) = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommandRw("timeout 2 nc $address 80")
         // Android ends the output only after the input has ended
-        ParcelFileDescriptor.AutoCloseOutputStream(input).use { it.write("GET / HTTP/1.1\r\nHost: $name\r\n\r\n".toByteArray()) }
+        ParcelFileDescriptor.AutoCloseOutputStream(input).use { it.write(request.toByteArray()) }
         ParcelFileDescriptor.AutoCloseInputStream(output).use { it.readBytes() }
     }
 
@@ -123,7 +127,7 @@ class RoutesInTheRealCoreTest {
             Thread.sleep(500)
             done = condition()
         }
-        assertTrue("Timed out: $what. ${OpsDeckVpnService.state.value} ${ConnectionLog.report().takeLast(20)}", done)
+        assertTrue("Timed out: $what. ${routes()} ${ConnectionLog.report().takeLast(20)} ${OpsDeckVpnService.state.value}", done)
     }
 
     private fun shell(command: String): String {
