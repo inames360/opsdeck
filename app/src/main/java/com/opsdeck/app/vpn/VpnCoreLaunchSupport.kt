@@ -79,6 +79,7 @@ internal object VpnCoreLaunchSupport {
                     hasGeoIpData = hasGeoipDat,
                     trafficRoutes = trafficRoutes,
                     restDirect = settings.sendsRestDirect,
+                    restSites = if (isAdBlockOnly) emptyList() else settings.restSitesInUse,
                     routeProbeUrl = settings.probeTestUrl.ifBlank { XrayConfigBuilder.DEFAULT_ROUTE_PROBE_URL }
                 ),
                 standby = standby,

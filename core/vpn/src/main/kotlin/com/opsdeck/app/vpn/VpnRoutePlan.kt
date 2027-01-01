@@ -19,6 +19,7 @@ internal class VpnRoutePlan(
     private val hasGeoData = routing.hasGeoData
     private val hasGeoIpData = routing.hasGeoIpData
     private val restDirect = routing.restDirect
+    private val restSites = routing.restSites
     private val tunInbound = tunnel.tunInbound
     private val allowLanProxy = tunnel.allowLanProxy
     private val sshProxyUser = tunnel.sshUser
@@ -55,8 +56,29 @@ internal class VpnRoutePlan(
 
     private val ownBlocks: Set<String> = XrayAdBlockConfigSupport.ownBlocksBelowAllowed(adBlock.customBlockedDomains, allowedSet)
 
+    /** The user's word on the way of [sites]. No [route]: with everything else. */
+    private class OwnSites(val route: TrafficRouteRule?, val sites: List<String>) {
+        /** Asked at a Chinese resolver. */
+        val isChinaDirect: Boolean get() = route?.kind == TrafficKind.CHINA && route.exit == RouteExit.Direct
+    }
+
+    /** In the order of the rules: where one site is below another and goes another way, the exact one comes first. */
+    private val ownSites: List<OwnSites> = run {
+        val all = routes.rules.flatMap { route -> route.sites.map { it to route } } + restSites.map { it to null }
+        val isNested = all.any { (site, route) -> all.any { (above, other) -> route !== other && site.endsWith(".$above") } }
+        val levels = if (isNested) all.groupBy { (site, _) -> site.count { it == '.' } }.toSortedMap(reverseOrder()).values else listOf(all)
+        levels.flatMap { level -> level.groupBy({ it.second }, { it.first }).map { (route, sites) -> OwnSites(route, sites) } }
+    }
+
+    private fun ownSitesOf(domain: String): OwnSites? =
+        ownSites.find { own -> own.sites.any { domain == it || domain.endsWith(".$it") } }
+
+    /** Allowed sites that the user sends with everything else. */
+    private val restAllowed: Set<String> = allowedSet.filterTo(LinkedHashSet()) { domain -> ownSitesOf(domain).let { it != null && it.route == null } }
+
     // Allowing a domain must only undo the ad block, not pull a bypassed China / HK domain into the proxy.
-    private val cnAllowed: Set<String> = if (hasGeoData) allowedSet intersect adBlock.allowedByKind[TrafficKind.CHINA].orEmpty() else emptySet()
+    private val cnAllowed: Set<String> = if (!hasGeoData) emptySet() else (allowedSet intersect adBlock.allowedByKind[TrafficKind.CHINA].orEmpty())
+        .filterTo(LinkedHashSet()) { domain -> ownSitesOf(domain).let { it == null || it.route?.kind == TrafficKind.CHINA } }
     private val cnDirectAllowed: Set<String> = if (bypassCn) cnAllowed else emptySet()
     private val directAllowed: Set<String> =
         if (bypassHk) cnDirectAllowed + allowedSet.filter { it.endsWith(".hk") } else cnDirectAllowed
@@ -88,20 +110,30 @@ internal class VpnRoutePlan(
             add(XrayAdBlockConfigSupport.buildAllowlistDnsServer(allowDnsDomains))
         }
         if (bypassCn) {
-            // Names that leave through the proxy are asked there too, also where the list of Chinese sites has them
-            val proxied = proxiedNamesInChinaList()
-            if (hasGeoData && proxied.isNotEmpty()) {
+            fun askOutside(names: List<String>) {
                 val resolver = if (adBlock.enabled && adBlock.useAdBlockDns) XrayConfigBuilder.ADBLOCK_DNS_SERVERS.first() else "https://cloudflare-dns.com/dns-query"
-                add(XrayConfigSections.limitedDnsServer(resolver, proxied).apply { addProperty("timeoutMs", PROXIED_NAME_TIMEOUT_MS) })
+                add(XrayConfigSections.limitedDnsServer(resolver, names).apply { addProperty("timeoutMs", PROXIED_NAME_TIMEOUT_MS) })
             }
-            val chinaSites = (if (hasGeoData) listOf("geosite:private", "geosite:cn") else emptyList()) +
-                chinaRoute?.takeIf { it.exit == RouteExit.Direct }?.sites.orEmpty().map { "domain:$it" }
-            if (chinaSites.isNotEmpty()) add(XrayConfigSections.limitedDnsServer("https://dns.alidns.com/dns-query", chinaSites))
             // Without an answer from AliDNS the next resolver is asked. That must not be the ad-blocking one: it may refuse
             // servers for pictures and videos in Chinese apps that the lists on the phone leave alone
-            if (chinaSites.isNotEmpty() && adBlock.enabled && adBlock.useAdBlockDns) {
-                add(XrayConfigSections.limitedDnsServer("https://cloudflare-dns.com/dns-query", chinaSites))
+            fun askInChina(names: List<String>) {
+                add(XrayConfigSections.limitedDnsServer("https://dns.alidns.com/dns-query", names))
+                if (adBlock.enabled && adBlock.useAdBlockDns) add(XrayConfigSections.limitedDnsServer("https://cloudflare-dns.com/dns-query", names))
             }
+            // The user's own sites first, like in the rules: what they say counts more than any list
+            ownSites.forEach { own ->
+                val names = own.sites.map { "domain:$it" }
+                if (own.isChinaDirect) askInChina(names) else askOutside(names)
+            }
+            if (hasGeoData) {
+                // Names that leave through the proxy are asked there too, also where the list of Chinese sites has them
+                askOutside(proxiedNamesInChinaList())
+                askInChina(listOf("geosite:private", "geosite:cn"))
+            }
+        }
+        // The same where Chinese apps use a server: their names are not asked at the ad-blocking DNS
+        if (chinaRoute != null && !bypassCn && adBlock.enabled && adBlock.useAdBlockDns) {
+            add(XrayConfigSections.limitedDnsServer(XrayConfigBuilder.FALLBACK_DNS_SERVER, knownSites(TrafficKind.CHINA) + chinaRoute.sites.map { "domain:$it" }))
         }
         // Everything else, through the proxy
         when {
@@ -112,7 +144,6 @@ internal class VpnRoutePlan(
     }
 
     private fun proxiedNamesInChinaList(): List<String> = buildList {
-        routes.rules.filter { it.exit != RouteExit.Direct }.forEach { route -> route.sites.forEach { add("domain:$it") } }
         addAll(googleSites)
         TrafficKind.entries.forEach { kind ->
             val usesServer = routes.ruleFor(kind)?.let { it.exit != RouteExit.Direct } ?: (kind.goesFirst && !restDirect)
@@ -248,7 +279,8 @@ internal class VpnRoutePlan(
             if (sites.isNotEmpty()) rules.add(routes.send(XrayConfigSections.rule("", domains = sites.map { "domain:$it" }), route))
         }
         fun addApps(apps: List<Pair<TrafficRouteRule, List<Int>>>) = apps.forEach { (route, appIds) ->
-            rules.add(routes.send(XrayConfigSections.rule("", inboundTag = "tun-in", domains = allowedSet.map { "domain:$it" }, appIds = appIds), route))
+            val sites = allowedSet - restAllowed
+            if (sites.isNotEmpty()) rules.add(routes.send(XrayConfigSections.rule("", inboundTag = "tun-in", domains = sites.map { "domain:$it" }, appIds = appIds), route))
         }
         // The same order as without the ad rules, see [addTrafficRouteRules]
         byRoute.forEach { (route, domains) -> if (route != null) addSites(route, domains.filter { isOwnSiteOf(route, it) }) }
@@ -265,7 +297,8 @@ internal class VpnRoutePlan(
 
     private fun allowedRouteOf(domain: String): TrafficRouteRule? {
         fun List<String>.cover() = any { domain == it || domain.endsWith(".$it") }
-        return routes.rules.find { it.sites.cover() } ?: TrafficKind.entries
+        ownSitesOf(domain)?.let { return it.route }
+        return TrafficKind.entries
             .find { kind -> domain in (if (kind == TrafficKind.CHINA) cnAllowed else adBlock.allowedByKind[kind].orEmpty()) || kind.sites.cover() }
             ?.let { routes.ruleFor(it) }
     }
@@ -279,11 +312,12 @@ internal class VpnRoutePlan(
      * that goes first also come before the apps of the others: opened inside WeChat, AI would go direct and refuse the user.
      */
     private fun addTrafficRouteRules(rules: JsonArray) {
+        ownSites.forEach { own ->
+            val names = own.sites.map { "domain:$it" }
+            rules.add(if (own.route == null) XrayConfigSections.rule(rest, domains = names) else routes.send(XrayConfigSections.rule("", domains = names), own.route))
+        }
         if (routes.rules.isEmpty()) return
         fun add(route: TrafficRouteRule, rule: JsonObject) = rules.add(routes.send(rule, route))
-        routes.rules.filter { it.sites.isNotEmpty() }.forEach { route ->
-            add(route, XrayConfigSections.rule("", domains = route.sites.map { "domain:$it" }))
-        }
         fun addApps(apps: List<Pair<TrafficRouteRule, List<Int>>>) =
             apps.forEach { (route, appIds) -> add(route, XrayConfigSections.rule("", inboundTag = "tun-in", appIds = appIds)) }
         fun addKnown(kind: TrafficKind) {

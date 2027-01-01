@@ -279,6 +279,7 @@ internal object ConfigImportPlanner {
         "trafficRoutesEnabled" to "different routes",
         "trafficRoutes" to "routes for AI, Hong Kong and China",
         "restDirect" to "other traffic direct",
+        "restSites" to "sites with other traffic",
         "onlyChosenCountries" to "only the chosen countries",
         "place" to "where you are",
         "placeRoutes" to "routes of other places",

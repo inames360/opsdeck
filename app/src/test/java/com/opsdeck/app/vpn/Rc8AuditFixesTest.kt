@@ -112,6 +112,7 @@ class Rc8AuditFixesTest {
     @Test
     fun `the running servers include those of the routes`() {
         val settings = base.copy(profiles = base.profiles + server("de", "DE")).withPlace(VpnPlace.HONG_KONG).copy(onlyChosenCountries = true)
+            .withRoute(TrafficRoute(TrafficKind.AI, "JP"))
         assertEquals(setOf("jp"), RunningRoutes(settings, settings.trafficRouteRules(main, emptyMap(), "self")).serverIds)
     }
 

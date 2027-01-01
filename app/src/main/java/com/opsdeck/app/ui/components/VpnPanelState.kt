@@ -90,19 +90,21 @@ internal class PendingVpnStart(savedProfileId: MutableState<String?>, savedHonor
 
 /** What the VPN pages remember while they are open. */
 @Stable
-internal class VpnPanelState(val dialog: OpenVpnDialog, val pendingStart: PendingVpnStart, savedRoute: MutableState<TrafficKind>) {
+internal class VpnPanelState(val dialog: OpenVpnDialog, val pendingStart: PendingVpnStart, savedRoute: MutableState<TrafficKind?>) {
     val addServer = VpnAddServerInputs()
     val adBlock = VpnAdBlockInputs()
     val appsPage = VpnAppsPageState()
     val routeAppsPage = VpnAppsPageState()
     val connectionLog = ConnectionLogPageState()
+
+    /** Null is everything without a kind of its own. */
     var editedRoute by savedRoute
 }
 
 @Composable
 internal fun rememberVpnPanelState(): VpnPanelState {
     val dialog = rememberSaveable(saver = OpenVpnDialog.saver) { OpenVpnDialog() }
-    val editedRoute = rememberSaveable { mutableStateOf(TrafficKind.AI) }
+    val editedRoute = rememberSaveable { mutableStateOf<TrafficKind?>(TrafficKind.AI) }
     val pendingProfileId = rememberSaveable { mutableStateOf<String?>(null) }
     val pendingHonorSwitchRule = rememberSaveable { mutableStateOf(true) }
     return remember { VpnPanelState(dialog, PendingVpnStart(pendingProfileId, pendingHonorSwitchRule), editedRoute) }

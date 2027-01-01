@@ -21,7 +21,7 @@ object XrayConfigBuilder {
     val PLAIN_DNS_SERVERS: List<String> = listOf("1.1.1.1", "8.8.8.8")
 
     /** Another provider, asked over TCP: it also answers when a server drops UDP. */
-    private const val FALLBACK_DNS_SERVER = "tcp://1.1.1.1"
+    internal const val FALLBACK_DNS_SERVER = "tcp://1.1.1.1"
     private const val AD_DNS_TIMEOUT_MS = 2_000
 
     /**

@@ -4,12 +4,15 @@ import android.telephony.TelephonyManager
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
 import com.opsdeck.app.model.AppContainer
 import com.opsdeck.app.ui.screens.VpnScreen
 import com.opsdeck.app.ui.theme.OpsDeckTheme
@@ -73,9 +76,9 @@ class VpnPlaceCardTest {
         composeRule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText(text, substring = isPart))
     }
 
-    private fun tap(label: String) {
-        reach(label)
-        composeRule.onNode(hasText(label) and hasClickAction()).performClick()
+    private fun tap(label: String, isPart: Boolean = false) {
+        reach(label, isPart)
+        composeRule.onAllNodes(hasText(label, substring = isPart) and hasClickAction()).onFirst().performClick()
         composeRule.waitForIdle()
     }
 
@@ -90,8 +93,8 @@ class VpnPlaceCardTest {
         assertEquals(VpnPlace.HONG_KONG, prefs.loadVpnSettings().activePlace)
         assertTrue(prefs.loadVpnSettings().sendsRestDirect)
         composeRule.onNode(hasText("Hong Kong") and hasClickAction()).assertIsSelected()
-        reach("Only AI uses the VPN. Everything else goes without it.")
-        reach("Only what you chose in Different routes")
+        reach("Everything else goes without VPN.", isPart = true)
+        reach("Only what has a VPN route")
         assertTrue("a VPN that is off stays off", startedServices().none { it.action == OpsDeckVpnService.ACTION_START })
     }
 
@@ -109,26 +112,47 @@ class VpnPlaceCardTest {
     }
 
     @Test
-    fun abroadOneSwitchSendsAiDirect() {
+    fun everyPlaceSaysThatItIsAutomaticAndHasNothingElseToChoose() {
         network("")
-        fakeVpnSession(VpnRuntimeSnapshot(state = VpnConnectionState.CONNECTED, activeProfileId = "sg", activeProfileName = "sg"))
-        org.robolectric.shadows.ShadowVpnService.setPrepareResult(null)
-        show(base.withPlace(VpnPlace.ABROAD))
-        reach("AI and Hong Kong sites and apps use the VPN. Everything else goes without it.")
-        startedServices()
-        tap("Use the VPN for AI")
-        assertEquals("DIRECT", prefs.loadVpnSettings().routeOf(com.opsdeck.app.vpn.TrafficKind.AI).target)
-        reach("Only Hong Kong sites and apps use the VPN. Everything else goes without it.")
-        assertEquals("a running VPN uses it at once", 1, startedServices().count { it.action == OpsDeckVpnService.ACTION_START })
+        show(withAmerica.withPlace(VpnPlace.ABROAD))
+        reach("Fully automatic")
+        reach("AI uses the United States first. If that fails, it changes by itself (Japan, Singapore), never to Hong Kong.", isPart = true)
+        reach("Hong Kong and Chinese sites and apps use a Hong Kong server.", isPart = true)
+        composeRule.onNode(hasText("Use the VPN for AI")).assertDoesNotExist()
+        composeRule.onNode(hasText("Back to automatic")).assertDoesNotExist()
+        reach("Automatic now, nothing to do", isPart = true)
     }
 
     @Test
-    fun inHongKongAiAlwaysNeedsAServerSoThereIsNoSwitch() {
+    fun aRouteChosenByHandIsMarkedAndOneTapMakesItAutomaticAgain() {
         network("")
-        show(base.withPlace(VpnPlace.HONG_KONG))
-        reach("Only AI uses the VPN. Everything else goes without it.")
-        composeRule.onNode(hasText("Use the VPN for AI")).assertDoesNotExist()
+        fakeVpnSession(VpnRuntimeSnapshot(state = VpnConnectionState.CONNECTED, activeProfileId = "sg", activeProfileName = "sg"))
+        org.robolectric.shadows.ShadowVpnService.setPrepareResult(null)
+        show(withAmerica.withPlace(VpnPlace.MAINLAND))
+        tap("Choose routes manually", isPart = true)
+        reach("Fully automatic")
+        tap("AI", isPart = true)
+        composeRule.onNode(hasText("Which way for AI?")).assertExists()
+        composeRule.onNode(hasText("United States") and hasClickAction()).assertIsSelected()
+        composeRule.onNode(hasText("Hong Kong") and hasClickAction()).assertDoesNotExist()
+        startedServices()
+        tap("Japan", isPart = true)
+        assertEquals("JP", aiTarget())
+        composeRule.onNode(hasContentDescription("Back")).performClick()
+        reach("Changed by you")
+        reach("Your choice", isPart = true)
+        assertTrue("several changes need one new start", startedServices().none { it.action == OpsDeckVpnService.ACTION_START })
+        tap("Back to automatic")
+        assertEquals("US", aiTarget())
+        reach("Fully automatic")
+        assertEquals("works at once", 1, startedServices().count { it.action == OpsDeckVpnService.ACTION_START })
     }
+
+    private val withAmerica = base.copy(
+        profiles = base.profiles + VpnProfile(id = "us", name = "us", countryCode = "US", vlessUri = "vless://$u@us.example.net:443?security=tls&type=ws")
+    )
+
+    private fun aiTarget() = prefs.loadVpnSettings().routeOf(com.opsdeck.app.vpn.TrafficKind.AI).target
 
     @Test
     fun aNewPlaceIsOfferedAndNeverTakenByItself() {
@@ -163,13 +187,30 @@ class VpnPlaceCardTest {
     fun everythingElseCanBeSentDirectOnTheRoutesPage() {
         network("")
         show(base.withPlace(VpnPlace.MAINLAND))
-        tap("Different routes")
-        reach("Everything else")
-        reach("Goes through your main server.")
-        // The card for everything else is the first one with choices
-        composeRule.onAllNodes(hasText("No VPN") and hasClickAction()).onFirst().performClick()
+        tap("Choose routes manually", isPart = true)
+        tap("Everything else", isPart = true)
+        reach("Which way for Everything else?")
+        tap("No VPN", isPart = true)
         composeRule.waitForIdle()
         assertTrue(prefs.loadVpnSettings().sendsRestDirect)
         reach("because everything else goes without VPN.", isPart = true)
+    }
+
+    @Test
+    fun aSiteOnTheWrongWayIsNamedAndSentElsewhere() {
+        network("")
+        show(withAmerica.withPlace(VpnPlace.MAINLAND))
+        tap("Choose routes manually", isPart = true)
+        tap("Site goes the wrong way?", isPart = true)
+        composeRule.onNode(hasSetTextAction()).performTextInput("https://www.foreign.example.com/page?x=1")
+        tap("Everything else", isPart = true)
+        assertEquals(listOf("foreign.example.com"), prefs.loadVpnSettings().restSites)
+        reach("Now: Everything else → Main server, your choice")
+        reach("Sites you chose a way for")
+        tap("China", isPart = true)
+        assertEquals(emptyList<String>(), prefs.loadVpnSettings().restSites)
+        assertEquals(listOf("foreign.example.com"), prefs.loadVpnSettings().routeOf(com.opsdeck.app.vpn.TrafficKind.CHINA).sites)
+        composeRule.onNode(hasContentDescription("Remove foreign.example.com")).performClick()
+        composeRule.onNode(hasText("Sites you chose a way for")).assertDoesNotExist()
     }
 }
