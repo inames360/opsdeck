@@ -41,6 +41,7 @@ import com.opsdeck.app.ui.vpn.VpnServerPageState
 import com.opsdeck.app.ui.vpn.VpnServerTestsCard
 import com.opsdeck.app.ui.vpn.VpnSetupCard
 import com.opsdeck.app.ui.vpn.VpnSetupState
+import com.opsdeck.app.ui.vpn.kindTitle
 import com.opsdeck.app.ui.vpn.rememberVpnSetup
 import com.opsdeck.app.ui.vpn.routeTroubleText
 import com.opsdeck.app.ui.vpn.runLatencyTest
@@ -52,11 +53,11 @@ import com.opsdeck.app.ui.vpn.vpnFilterListsPageItems
 import com.opsdeck.app.ui.vpn.vpnRouteEditPageItems
 import com.opsdeck.app.ui.vpn.vpnRoutesPageItems
 import com.opsdeck.app.ui.vpn.vpnServerPageItems
-import com.opsdeck.app.vpn.info
+import com.opsdeck.app.ui.vpn.vpnSiteRoutePageItems
 import com.opsdeck.app.vpn.ParsedVlessConfig
 import com.opsdeck.app.vpn.XrayConfigBuilder
 import com.opsdeck.app.vpn.appsOf
-import com.opsdeck.app.vpn.withAiThroughServer
+import com.opsdeck.app.vpn.withAutomaticRoutes
 import com.opsdeck.app.vpn.withPlace
 
 /** The page that is open, with its header and the button that applies changes to the running tunnel. */
@@ -90,13 +91,14 @@ private fun LoadAppsOfPage(panel: VpnPanel) {
             panel.viewModel.ensureInstalledAppsLoaded()
         }
         // The log names them
-        if (page == VpnPage.ROUTES || page == VpnPage.CONNECTIONS) panel.viewModel.ensureInstalledAppsLoaded()
+        if (page == VpnPage.CONNECTIONS) panel.viewModel.ensureInstalledAppsLoaded()
     }
     // Chosen apps on top once the list is there; not on each tap, so a row never moves away under the finger
     LaunchedEffect(page, state.editedRoute, installedApps.isEmpty()) {
         if (page == VpnPage.ROUTE_EDIT) {
             panel.viewModel.ensureInstalledAppsLoaded()
-            state.routeAppsPage.onTop = panel.settings.appsOf(state.editedRoute, installedApps.mapTo(HashSet()) { it.packageName }, panel.messages.context.packageName)
+            val installed = installedApps.mapTo(HashSet()) { it.packageName }
+            state.routeAppsPage.onTop = state.editedRoute?.let { panel.settings.appsOf(it, installed, panel.messages.context.packageName) }.orEmpty()
         }
     }
 }
@@ -106,7 +108,7 @@ private fun VpnPanelHeader(panel: VpnPanel) {
     val page = panel.pages.current
     val settings = panel.settings
     VpnPageHeader(
-        title = stringResource(if (page == VpnPage.ROUTE_EDIT) panel.state.editedRoute.info.titleRes else page.titleRes),
+        title = if (page == VpnPage.ROUTE_EDIT) kindTitle(panel.state.editedRoute) else stringResource(page.titleRes),
         onBack = panel.pages::back
     ) {
         if (page == VpnPage.SERVER) {
@@ -157,8 +159,9 @@ private fun VpnPageList(panel: VpnPanel, vibrate: () -> Unit, onOpenAdBlock: (()
             )
             VpnPage.ROUTES -> routesItems(panel, routeTrouble)
             VpnPage.ROUTE_EDIT -> vpnRouteEditPageItems(
-                status.uiState, panel.state.editedRoute, panel.state.routeAppsPage, panel.messages.context.packageName
+                status.uiState, panel.state.editedRoute, panel.state.routeAppsPage, panel.messages.context.packageName, status.mainUse
             ) { panel.save(it) }
+            VpnPage.SITE_ROUTE -> vpnSiteRoutePageItems(settings) { panel.save(it) }
             VpnPage.MORE -> moreItems(panel)
             VpnPage.CONNECTIONS -> vpnConnectionLogPageItems(settings, panel.state.connectionLog, status.isConnected, status.uiState.installedApps)
         }
@@ -210,7 +213,7 @@ private fun LazyListScope.homeItems(panel: VpnPanel, vibrate: () -> Unit, onOpen
             onToggleAdBlock = { panel.save(settings.copy(adBlockEnabled = it)) },
             onChoosePlace = { panel.tunnel.changeNow(settings.withPlace(it)) },
             onKeepPlace = { panel.save(settings.copy(placeKept = it), needsReconnect = false) },
-            onAiThroughServer = { panel.tunnel.changeNow(settings.withAiThroughServer(it)) }
+            onAutomaticRoutes = { panel.tunnel.changeNow(settings.withAutomaticRoutes()) }
         )
     }
 }
@@ -261,17 +264,18 @@ private fun LazyListScope.adBlockItems(panel: VpnPanel) {
 
 private fun LazyListScope.routesItems(panel: VpnPanel, trouble: String?) {
     vpnRoutesPageItems(
-        uiState = panel.status.uiState,
-        adBlockOn = panel.settings.effectiveAdBlock(panel.status.server),
-        selfPackage = panel.messages.context.packageName,
+        settings = panel.settings,
         trouble = trouble,
-        mainUse = panel.status.mainUse,
+        standIns = if (panel.status.isConnected) panel.status.runtime.standIns else emptyList(),
         onChange = { panel.save(it) },
+        // Like a tap on the place, so it also works at once
+        onAutomatic = { panel.tunnel.changeNow(panel.settings.withAutomaticRoutes()) },
         onEdit = { kind ->
             panel.state.editedRoute = kind
             panel.state.routeAppsPage.query = ""
             panel.pages.open(VpnPage.ROUTE_EDIT)
-        }
+        },
+        onWrongSite = { panel.pages.open(VpnPage.SITE_ROUTE) }
     )
 }
 

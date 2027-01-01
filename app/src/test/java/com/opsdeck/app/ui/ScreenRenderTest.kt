@@ -62,6 +62,8 @@ import com.opsdeck.app.vpn.RouteLane
 import com.opsdeck.app.vpn.VpnSettings
 import com.opsdeck.app.vpn.routeTraffic
 import com.opsdeck.app.vpn.withPlace
+import com.opsdeck.app.vpn.withRoute
+import com.opsdeck.app.vpn.withRoutedSite
 import java.io.File
 import java.net.InetSocketAddress
 import java.net.Socket
@@ -512,7 +514,7 @@ class ScreenRenderTest {
     @Test @Config(qualifiers = "b+zh+Hant-w400dp-h1300dp-xhdpi") fun vpnRoutesChinese() =
         renderVpn("vpn_routes_zh", ThemeMode.LIGHT, R.string.vpn_page_routes, apps = com.opsdeck.app.vpn.PerAppProxyMode.BYPASS_SELECTED, routes = threeRoutes)
     @Test @Config(qualifiers = TALL) fun vpnRouteEdit() =
-        renderVpn("vpn_route_edit", ThemeMode.DARK, R.string.vpn_page_routes, routes = threeRoutes) { clickText("Apps and your own sites") }
+        renderVpn("vpn_route_edit", ThemeMode.DARK, R.string.vpn_page_routes, routes = threeRoutes) { clickText(composeRule.activity.getString(R.string.vpn_route_ai_hint)) }
     /** AI through the United States, everything else without VPN, and a main server in Japan that is only a backup. */
     private val onlyAi = VpnSettings(
         trafficRoutesEnabled = true, trafficRoutes = listOf(com.opsdeck.app.vpn.TrafficRoute(com.opsdeck.app.vpn.TrafficKind.AI, "US")), restDirect = true,
@@ -615,6 +617,53 @@ class ScreenRenderTest {
     @Test @Config(qualifiers = "w400dp-h1700dp-xhdpi") fun routeSpeedsWholePage() = renderMainland("route_speeds_page")
     @Test @Config(qualifiers = "w400dp-h1150dp-xhdpi") fun connectionLog() = renderMainland("connection_log", R.string.vpn_log_title)
     @Test @Config(qualifiers = "b+zh+Hant-w400dp-h1150dp-xhdpi") fun connectionLogChinese() = renderMainland("connection_log_zh", R.string.vpn_log_title)
+
+    /** Servers in four countries, the main one in Japan. Everything follows from the place. */
+    private fun automatic(place: com.opsdeck.app.vpn.VpnPlace) = VpnSettings(
+        profiles = listOf("JP Osaka" to "JP", "US Los Angeles" to "US", "KR Seoul" to "KR", "HK Kowloon" to "HK").mapIndexed { i, (label, country) ->
+            VpnProfile(
+                id = "p$i", name = label, countryCode = country, lastRealDelayMs = 60L + 40L * i, lastDelayCheckedAtMs = System.currentTimeMillis() - 300_000L,
+                vlessUri = "vless://11111111-2222-3333-4444-555555555555@node-$i.example.net:443?security=tls&type=ws&host=node-$i.example.net&path=/x"
+            )
+        },
+        activeProfileId = "p0"
+    ).withPlace(place)
+    private fun renderAutomatic(name: String, place: com.opsdeck.app.vpn.VpnPlace, page: Int? = null, mode: ThemeMode = ThemeMode.DARK, change: (VpnSettings) -> VpnSettings = { it }, interact: () -> Unit = {}) =
+        renderVpn(name, mode, page, own = change(automatic(place)), interact = interact)
+    private val aiThroughKorea = { it: VpnSettings -> it.withRoute(com.opsdeck.app.vpn.TrafficRoute(com.opsdeck.app.vpn.TrafficKind.AI, "KR")) }
+
+    @Test @Config(qualifiers = "w400dp-h1150dp-xhdpi") fun autoMainland() = renderAutomatic("auto_mainland", com.opsdeck.app.vpn.VpnPlace.MAINLAND)
+    @Test @Config(qualifiers = "b+zh+Hant-w400dp-h1150dp-xhdpi") fun autoMainlandChinese() = renderAutomatic("auto_mainland_zh", com.opsdeck.app.vpn.VpnPlace.MAINLAND)
+    @Test @Config(qualifiers = "w400dp-h1150dp-xhdpi") fun autoAbroad() = renderAutomatic("auto_abroad", com.opsdeck.app.vpn.VpnPlace.ABROAD)
+    @Test @Config(qualifiers = "b+zh+Hant-w400dp-h1150dp-xhdpi") fun autoAbroadChinese() = renderAutomatic("auto_abroad_zh", com.opsdeck.app.vpn.VpnPlace.ABROAD)
+    @Test @Config(qualifiers = "b+zh+Hant-w400dp-h1150dp-xhdpi") fun autoChangedChinese() =
+        renderAutomatic("auto_changed_zh", com.opsdeck.app.vpn.VpnPlace.MAINLAND, change = aiThroughKorea)
+    @Test @Config(qualifiers = "w400dp-h1150dp-xhdpi") fun manualPage() = renderAutomatic("manual", com.opsdeck.app.vpn.VpnPlace.MAINLAND, R.string.vpn_page_routes)
+    @Test @Config(qualifiers = "b+zh+Hant-w400dp-h1150dp-xhdpi") fun manualPageChinese() = renderAutomatic("manual_zh", com.opsdeck.app.vpn.VpnPlace.MAINLAND, R.string.vpn_page_routes)
+    @Test @Config(qualifiers = "w400dp-h1150dp-xhdpi") fun manualPageLight() =
+        renderAutomatic("manual", com.opsdeck.app.vpn.VpnPlace.MAINLAND, R.string.vpn_page_routes, ThemeMode.LIGHT)
+    @Test @Config(qualifiers = "b+zh+Hant-w400dp-h1150dp-xhdpi") fun manualChangedChinese() =
+        renderAutomatic("manual_changed_zh", com.opsdeck.app.vpn.VpnPlace.MAINLAND, R.string.vpn_page_routes, change = aiThroughKorea)
+    @Test @Config(qualifiers = "w360dp-h1400dp-xhdpi") fun manualPageLargeFont() {
+        org.robolectric.RuntimeEnvironment.setFontScale(1.3f)
+        renderAutomatic("manual_font130", com.opsdeck.app.vpn.VpnPlace.MAINLAND, R.string.vpn_page_routes, change = aiThroughKorea)
+    }
+    @Test @Config(qualifiers = "w400dp-h1150dp-xhdpi") fun manualAi() =
+        renderAutomatic("manual_ai", com.opsdeck.app.vpn.VpnPlace.MAINLAND, R.string.vpn_page_routes) { clickText(composeRule.activity.getString(R.string.vpn_route_ai_hint)) }
+    @Test @Config(qualifiers = "b+zh+Hant-w400dp-h1150dp-xhdpi") fun manualAiChinese() =
+        renderAutomatic("manual_ai_zh", com.opsdeck.app.vpn.VpnPlace.MAINLAND, R.string.vpn_page_routes) { clickText(composeRule.activity.getString(R.string.vpn_route_ai_hint)) }
+
+    private fun renderWrongSite(name: String) = renderAutomatic(
+        name, com.opsdeck.app.vpn.VpnPlace.MAINLAND, R.string.vpn_page_routes,
+        change = { it.withRoutedSite(null, "shop.example.com").withRoutedSite(com.opsdeck.app.vpn.TrafficKind.CHINA, "video.example.net") }
+    ) {
+        clickText(composeRule.activity.getString(R.string.vpn_site_title))
+        composeRule.onNode(androidx.compose.ui.test.hasSetTextAction()).performSemanticsAction(SemanticsActions.SetText) { it(androidx.compose.ui.text.AnnotatedString("shop.example.com")) }
+        Snapshot.sendApplyNotifications()
+        composeRule.mainClock.advanceTimeBy(500)
+    }
+    @Test @Config(qualifiers = "w400dp-h1150dp-xhdpi") fun wrongSite() = renderWrongSite("wrong_site")
+    @Test @Config(qualifiers = "b+zh+Hant-w400dp-h1150dp-xhdpi") fun wrongSiteChinese() = renderWrongSite("wrong_site_zh")
 
     @Test fun vpnAdsOnly() = renderVpn("vpn_home_ads_only", ThemeMode.DARK, adBlockOnly = true)
     @Test @Config(qualifiers = TALL) fun vpnServerMe() = renderVpn("vpn_server_me", ThemeMode.DARK, R.string.vpn_page_server, session(VpnConnectionState.CONNECTED, VpnHealth.OK))

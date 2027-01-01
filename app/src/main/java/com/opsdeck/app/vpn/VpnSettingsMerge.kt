@@ -34,6 +34,7 @@ internal fun VpnSettings.changedFrom(base: VpnSettings, onto: VpnSettings): VpnS
         customPerAppPresets = pick { it.customPerAppPresets },
         trafficRoutesEnabled = pick { it.trafficRoutesEnabled },
         trafficRoutes = pick { it.trafficRoutes },
+        restSites = pick { it.restSites },
         restDirect = pick { it.restDirect },
         onlyChosenCountries = pick { it.onlyChosenCountries },
         place = pick { it.place },

@@ -5,6 +5,16 @@ All notable changes to OpsDeck are documented here. Versions follow `MAJOR.MINOR
 stage*100 + N` (stage 0 = pre, 1 = rc, 2 = final). Pre-releases up to 1.0.0-pre.99 used
 `major*1_000_000 + minor*10_000 + patch*100 + N`, which had no room after pre.99.
 
+## 1.1.0-rc.25 (versionCode 10100125) — 2027-01-01 — RELEASE CANDIDATE
+"Where are you?" is fully automatic now: choose the place, and every kind of traffic takes its route. The page for choosing routes yourself is new and simpler. Routes that were still the automatic ones change with the update, and what you chose yourself stays. Checked in tests and on an emulator, not on a physical device or with real servers.
+- AI uses the United States first, in every place. Before, it was Japan. When no server there answers, the quickest one in Japan, South Korea or another country that the AI services accept takes over, and never one in Hong Kong or China. It changes back by itself.
+- Abroad, Chinese sites and apps such as WeChat use your Hong Kong server, like Hong Kong ones. Before, they went without VPN. Without a Hong Kong server, or while it does not answer, both go without VPN. Their names are not asked at the ad-blocking DNS there either.
+- The place card says that it is automatic and what happens to AI and to everything else. The switch "Use the VPN for AI" is gone from it; "No VPN" for AI is a choice on the page for routes now, and who had turned the switch off keeps that.
+- Automatic routes follow your servers: with the first server in the United States AI moves there.
+- "Different routes" is now "Choose routes manually". It first says whether everything is automatic, then has one line each for AI, Hong Kong, China and everything else. A tap on a line asks one question, which way, with the automatic one on top. What you chose is marked, and "Back to automatic" undoes all of it.
+- "Site goes the wrong way?" on that page: name a site that a list puts in the wrong place, see where it goes now, and send it with AI, Hong Kong, China or everything else. That counts more than the built-in lists and the app, in every place, and its name is looked up accordingly. Before, a site could not be sent with everything else.
+- The page says how traffic is sorted: apps first, then sites, and that apps and sites you add count in every place, also while the routes are automatic.
+
 ## 1.1.0-rc.24 (versionCode 10100124) — 2027-01-01 — RELEASE CANDIDATE
 The VPN page shows the speed of every route, and a switch logs where the apps connect, to find out why something does not load. Saved settings and configuration files stay as they are. Checked in tests and with the real core on an emulator, not on a physical device or with real servers.
 - VPN page: with "Different routes" on, AI, Hong Kong, China and everything else each have their own download, upload and data, also where two of them use the same server. A server that stands in for another one is named there. Without routes the page stays as it was, and so does the notification.

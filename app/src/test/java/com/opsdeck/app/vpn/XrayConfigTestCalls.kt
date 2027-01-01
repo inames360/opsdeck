@@ -38,6 +38,7 @@ fun XrayConfigBuilder.buildXrayConfigJson(
     aiAllowedDomains: Set<String> = emptySet(),
     trafficRoutes: List<TrafficRouteRule> = emptyList(),
     restDirect: Boolean = false,
+    restSites: List<String> = emptyList(),
     routeProbeUrl: String = XrayConfigBuilder.DEFAULT_ROUTE_PROBE_URL,
     blockedSitesLogPath: String? = null
 ): String = build(
@@ -75,6 +76,7 @@ fun XrayConfigBuilder.buildXrayConfigJson(
             hasGeoIpData = hasGeoIpData,
             trafficRoutes = trafficRoutes,
             restDirect = restDirect,
+            restSites = restSites,
             routeProbeUrl = routeProbeUrl
         ),
         lowPowerMode = lowPowerMode,

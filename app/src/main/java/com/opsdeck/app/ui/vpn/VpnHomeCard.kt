@@ -39,6 +39,8 @@ import com.opsdeck.app.vpn.VpnServerSwitchEngine
 import com.opsdeck.app.vpn.VpnSettings
 import com.opsdeck.app.vpn.VpnTunnelMode
 import com.opsdeck.app.vpn.XrayConfigBuilder
+import com.opsdeck.app.vpn.activePlace
+import com.opsdeck.app.vpn.hasUsualRoutes
 import com.opsdeck.app.vpn.info
 import com.opsdeck.app.vpn.knownMainServerUse
 import com.opsdeck.app.vpn.sendsRestDirect
@@ -61,12 +63,12 @@ internal fun VpnHomeCard(
     onToggleAdBlock: (Boolean) -> Unit,
     onChoosePlace: (VpnPlace) -> Unit,
     onKeepPlace: (VpnPlace?) -> Unit,
-    onAiThroughServer: (Boolean) -> Unit
+    onAutomaticRoutes: () -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         VpnBackgroundNotice()
         // Ads only sends everything direct, wherever the user is
-        if (!isAdsOnly) VpnPlaceCard(settings, onChoosePlace, onKeepPlace, onAiThroughServer)
+        if (!isAdsOnly) VpnPlaceCard(settings, onChoosePlace, onKeepPlace, onAutomaticRoutes)
         AppCard(contentPadding = PaddingValues(vertical = 4.dp)) {
             NavRow(
                 title = stringResource(R.string.vpn_page_server),
@@ -88,6 +90,7 @@ internal fun VpnHomeCard(
                     isConnected && routesDown.isNotEmpty() -> routesDownText(routesDown)
                     else -> routesValue(settings, if (isConnected) standIns else emptyList())
                 },
+                hint = if (isAdsOnly) "" else routesHint(settings),
                 icon = Icons.AutoMirrored.Filled.CallSplit,
                 // Each way out has its own line, and one that does not work as chosen must not look like the others
                 valueMaxLines = 4,
@@ -148,6 +151,13 @@ private fun ConnectionLogRow(onOpen: () -> Unit) {
             modifier = Modifier.padding(end = 16.dp).semantics { contentDescription = title }
         )
     }
+}
+
+/** Whether there is anything to do on the page for the routes. */
+@Composable
+private fun routesHint(settings: VpnSettings): String {
+    val place = settings.activePlace ?: return ""
+    return stringResource(if (settings.hasUsualRoutes(place)) R.string.vpn_routes_row_auto else R.string.vpn_routes_row_changed)
 }
 
 @Composable

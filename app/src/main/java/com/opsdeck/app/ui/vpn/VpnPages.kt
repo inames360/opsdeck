@@ -48,6 +48,7 @@ internal enum class VpnPage(@param:StringRes val titleRes: Int) {
     BROKEN_SITE(R.string.adb_fix_title),
     ROUTES(R.string.vpn_page_routes),
     ROUTE_EDIT(R.string.vpn_page_routes),
+    SITE_ROUTE(R.string.vpn_site_title),
     MORE(R.string.vpn_page_more),
     CONNECTIONS(R.string.vpn_log_title)
 }

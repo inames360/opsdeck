@@ -189,12 +189,25 @@ fun VpnSettings.withRoutedApp(kind: TrafficKind, packageName: String, on: Boolea
         }
     }
 
-/** Moves [site] to [kind]; a site has one way out only. */
-fun VpnSettings.withRoutedSite(kind: TrafficKind, site: String): VpnSettings =
-    TrafficKind.entries.fold(this) { settings, each ->
-        val route = settings.routeOf(each)
-        settings.withRoute(route.copy(sites = if (each == kind) (route.sites - site) + site else route.sites - site))
-    }
+/** Moves [site] to [kind], or to everything else when that is null; a site has one way out only. */
+fun VpnSettings.withRoutedSite(kind: TrafficKind?, site: String): VpnSettings {
+    val without = withoutRoutedSite(site)
+    return if (kind == null) without.copy(restSites = without.restSites + site)
+    else without.withRoute(without.routeOf(kind).let { it.copy(sites = it.sites + site) })
+}
+
+/** The lists and the address decide about [site] again. */
+fun VpnSettings.withoutRoutedSite(site: String): VpnSettings = copy(
+    trafficRoutes = trafficRoutes?.map { it.copy(sites = it.sites - site) }, restSites = restSites - site
+)
+
+/** Every site whose way the user chose, with its kind; null is everything else. */
+val VpnSettings.routedSites: List<Pair<String, TrafficKind?>>
+    get() = TrafficKind.entries.flatMap { kind -> routeOf(kind).sites.map { it to kind } } + restSites.map { it to null }
+
+/** [VpnSettings.restSites], and the sites of a kind that has no route of its own and so goes with everything else. */
+val VpnSettings.restSitesInUse: List<String>
+    get() = if (!trafficRoutesEnabled) emptyList() else TrafficKind.entries.map { routeOf(it) }.filter { it.target.isEmpty() }.flatMap { it.sites } + restSites
 
 /** True when the VPN sends some traffic another way than the rest. */
 val VpnSettings.usesTrafficRoutes: Boolean

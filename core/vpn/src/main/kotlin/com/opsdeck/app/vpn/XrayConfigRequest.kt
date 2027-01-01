@@ -63,5 +63,7 @@ data class RoutingInput(
     val trafficRoutes: List<TrafficRouteRule> = emptyList(),
     /** Traffic without a route of its own goes direct instead of to the server. */
     val restDirect: Boolean = false,
+    /** Sites the user sends with everything else, whatever list or country they belong to. */
+    val restSites: List<String> = emptyList(),
     val routeProbeUrl: String = XrayConfigBuilder.DEFAULT_ROUTE_PROBE_URL
 )

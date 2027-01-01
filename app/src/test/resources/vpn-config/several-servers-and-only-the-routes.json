@@ -52,6 +52,13 @@
         "skipFallback": true
       },
       {
+        "address": "https://dns.alidns.com/dns-query",
+        "domains": [
+          "domain:cn.example.com"
+        ],
+        "skipFallback": true
+      },
+      {
         "address": "https://cloudflare-dns.com/dns-query",
         "domains": [
           "geosite:google",
@@ -348,8 +355,7 @@
         "address": "https://dns.alidns.com/dns-query",
         "domains": [
           "geosite:private",
-          "geosite:cn",
-          "domain:cn.example.com"
+          "geosite:cn"
         ],
         "skipFallback": true
       },

@@ -113,6 +113,29 @@ object GeositeAdsReader {
         }
     }
 
+    /** What the rules say about a site by its name. */
+    sealed interface SiteList {
+        data class Of(val kind: TrafficKind) : SiteList
+
+        /** On a list that keeps it out of every kind, like Google's. */
+        data object Other : SiteList
+
+        /** On no list, so the country of its server decides. */
+        data object None : SiteList
+    }
+
+    /** The list that [domain] is on, asked in the order of the rules. Reads `geosite.dat`, so call it off the main thread. */
+    fun findList(context: Context, domain: String): SiteList {
+        val file = File(context.filesDir, "geosite.dat").takeIf { it.exists() && it.length() > 0L }
+        fun isOn(category: String?) = file != null && category != null && runCatching { matching(file, category, setOf(domain)).isNotEmpty() }.getOrDefault(false)
+        fun isOf(kind: TrafficKind) = kind.sites.any { domain == it || domain.endsWith(".$it") } || isOn(kind.geosite)
+        val (first, others) = TrafficKind.entries.partition { it.goesFirst }
+        return first.find(::isOf)?.let { SiteList.Of(it) }
+            ?: SiteList.Other.takeIf { isOn("google") }
+            ?: others.find(::isOf)?.let { SiteList.Of(it) }
+            ?: SiteList.None
+    }
+
     /** Each scan reads the whole of `geosite.dat`, and nearly every start asks for the same domains again. */
     @Synchronized
     private fun remembered(context: Context, what: String, domains: Set<String>, find: (File) -> Set<String>): Set<String> {

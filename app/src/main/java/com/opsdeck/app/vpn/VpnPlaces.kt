@@ -5,7 +5,7 @@ import android.telephony.TelephonyManager
 import androidx.compose.runtime.Immutable
 import com.google.gson.annotations.SerializedName
 
-/** Where the user is. Each place needs other routes, see [withPlace]. */
+/** Where the user is. Each place sets every route by itself, see [usualRoutes] and [withPlace]. */
 enum class VpnPlace {
     /** Behind the firewall: only China is reached directly. */
     MAINLAND,
@@ -13,7 +13,7 @@ enum class VpnPlace {
     /** Only AI needs a server, because it refuses Hong Kong. */
     HONG_KONG,
 
-    /** Hong Kong needs a server, and so does AI, because some countries refuse it. The user can send AI direct. */
+    /** Hong Kong and China need a server in Hong Kong, and AI needs one too, because some countries refuse it. */
     ABROAD
 }
 
@@ -49,10 +49,12 @@ private fun VpnSettings.usualCountry(kind: TrafficKind): String? {
     return kind.countries.firstOrNull { it in countries } ?: countries.firstOrNull { kind.needsServer && kind.accepts(it) }
 }
 
-/** The usual routes of [place], as far as there are servers for them. */
+/** The automatic routes of [place], as far as there are servers for them. */
 internal fun VpnSettings.usualRoutes(place: VpnPlace): PlaceRoutes = PlaceRoutes.of(place, restDirect = place != VpnPlace.MAINLAND) { kind ->
     when {
-        kind.countries.isEmpty() || kind.info.home == place -> TrafficRoute.DIRECT
+        kind.info.home == place -> TrafficRoute.DIRECT
+        // Abroad, Chinese apps get a Chinese address from Hong Kong. Without a server there they go direct
+        kind.countries.isEmpty() -> usualCountry(TrafficKind.HONG_KONG).takeIf { place == VpnPlace.ABROAD } ?: TrafficRoute.DIRECT
         else -> usualCountry(kind) ?: when {
             !kind.needsServer || place == VpnPlace.MAINLAND -> ""
             place == VpnPlace.HONG_KONG -> TrafficRoute.MAIN_SERVER
@@ -63,30 +65,58 @@ internal fun VpnSettings.usualRoutes(place: VpnPlace): PlaceRoutes = PlaceRoutes
 
 private fun VpnSettings.currentRoutes(place: VpnPlace): PlaceRoutes = PlaceRoutes.of(place, restDirect) { routeOf(it).target }
 
-/** False when the user changed the routes of [place], which is in use. The AI switch of [VpnPlace.ABROAD] has its own words. */
-fun VpnSettings.hasUsualRoutes(place: VpnPlace): Boolean {
-    val usual = usualRoutes(place)
-    val current = currentRoutes(place)
-    return current == usual || (place == VpnPlace.ABROAD && current.ai in listOf(TrafficRoute.DIRECT, aiServerAbroad()) && current.copy(ai = usual.ai) == usual)
+/** False when the user changed the routes of [place], which is in use. Automatic routes may always use another country for now. */
+fun VpnSettings.hasUsualRoutes(place: VpnPlace): Boolean = !onlyChosenCountries && currentRoutes(place) == usualRoutes(place)
+
+/** True when the user chose another way for [kind] than the place does; null is everything without a kind of its own. */
+fun VpnSettings.isChangedByUser(kind: TrafficKind?): Boolean {
+    val usual = usualRoutes(activePlace ?: return false)
+    return if (kind == null) restDirect != usual.restDirect else routeOf(kind).target != usual.targetOf(kind)
 }
 
-/** Where AI goes abroad when it does not go direct, or null without a server that may work for it. */
-fun VpnSettings.aiServerAbroad(): String? = usualCountry(TrafficKind.AI) ?: TrafficRoute.MAIN_SERVER.takeIf { hasServerWithoutCountry() }
+/** The way that [kind] takes automatically in the present place, or null without a place. */
+fun VpnSettings.automaticTarget(kind: TrafficKind?): String? = activePlace?.let { place ->
+    val usual = usualRoutes(place)
+    val rest = if (usual.restDirect) TrafficRoute.DIRECT else TrafficRoute.MAIN_SERVER
+    if (kind == null) rest else usual.targetOf(kind).ifEmpty { rest }
+}
 
-/** For [VpnPlace.ABROAD]: the user knows whether the country refuses AI. Kept for the next trip like every changed route. */
-fun VpnSettings.withAiThroughServer(on: Boolean): VpnSettings =
-    withRoute(routeOf(TrafficKind.AI).copy(target = aiServerAbroad()?.takeIf { on } ?: TrafficRoute.DIRECT))
+/** The way that [kind] takes now, as the user sees it: a kind without a route of its own goes with everything else. */
+fun VpnSettings.chosenTarget(kind: TrafficKind?): String {
+    val rest = if (restDirect) TrafficRoute.DIRECT else TrafficRoute.MAIN_SERVER
+    return if (kind == null) rest else routeOf(kind).target.ifEmpty { rest }
+}
 
-/** False when AI leaves without a server, also as part of all other traffic. */
-val VpnSettings.sendsAiThroughServer: Boolean
-    get() = when (routeOf(TrafficKind.AI).target) {
-        TrafficRoute.DIRECT -> false
-        "" -> !sendsRestDirect
-        else -> true
+/** The ways the user can choose for [kind], the automatic one first. Countries that the kind refuses are left out. */
+fun VpnSettings.routeChoices(kind: TrafficKind?): List<String> {
+    val ends = listOf(TrafficRoute.MAIN_SERVER, TrafficRoute.DIRECT)
+    if (kind == null) return ends
+    val countries = routeCountries().filter { it !in kind.refusedCountries }
+    val mainRefused = activeProfile?.let { VpnServerSwitchEngine.inferCountryCode(it) in kind.refusedCountries } == true
+    val all = listOfNotNull(automaticTarget(kind)) + kind.countries.filter { it in countries } + countries + ends.filterNot { it == TrafficRoute.MAIN_SERVER && mainRefused }
+    val chosen = chosenTarget(kind)
+    return (if (chosen in all) all else listOf(chosen) + all).distinct()
+}
+
+/** The user chose [target] for [kind]. Choosing the automatic way makes the kind automatic again. */
+fun VpnSettings.withChosenRoute(kind: TrafficKind?, target: String): VpnSettings {
+    if (kind == null) return copy(restDirect = target == TrafficRoute.DIRECT)
+    val usual = activePlace?.let { usualRoutes(it) }?.takeIf { target == automaticTarget(kind) }?.let { usual ->
+        // "Like everything else" is only the automatic way while everything else is automatic too
+        usual.targetOf(kind).takeIf { it.isNotEmpty() || usual.restDirect == restDirect }
     }
+    return withRoute(routeOf(kind).copy(target = usual ?: target))
+}
 
-private fun VpnSettings.hasServerWithoutCountry(): Boolean =
-    profiles.any { VpnServerSwitchEngine.isSyncedProfile(it) && VpnServerSwitchEngine.inferCountryCode(it) == VpnServerSwitchEngine.COUNTRY_UNKNOWN }
+/** Undoes every change of the user to the routes of the present place. Own apps and sites stay. */
+fun VpnSettings.withAutomaticRoutes(): VpnSettings {
+    val here = activePlace ?: return this
+    return withTargets(usualRoutes(here)).copy(onlyChosenCountries = false)
+}
+
+private fun VpnSettings.withTargets(routes: PlaceRoutes): VpnSettings = TrafficKind.entries
+    .fold(this) { settings, kind -> settings.withRoute(settings.routeOf(kind).copy(target = routes.targetOf(kind))) }
+    .copy(restDirect = routes.restDirect)
 
 /**
  * Switches to the routes of [next] and keeps the ones of the place before, if the user changed them. The user's own apps
@@ -98,35 +128,52 @@ fun VpnSettings.withPlace(next: VpnPlace): VpnSettings {
     val kept = placeRoutes.orEmpty().filter { it.place != before }.toMutableList()
     if (before != null) currentRoutes(before).takeIf { it != usualRoutes(before) }?.let { kept += it }
     val routes = if (before == next) currentRoutes(next) else kept.find { it.place == next } ?: usualRoutes(next)
-    return TrafficKind.entries.fold(this) { settings, kind -> settings.withRoute(settings.routeOf(kind).copy(target = routes.targetOf(kind))) }.copy(
+    return withTargets(routes).copy(
         place = next,
         placeRoutes = kept,
         placeKept = null,
-        restDirect = routes.restDirect,
         trafficRoutesEnabled = true,
         adBlockEnabled = true
     )
 }
 
 /**
- * Gives a kind of traffic its usual way out when the first server for it arrives after the place was chosen. A way out
- * that works, and every choice of the user, stays as it is.
+ * Routes that the user did not change follow the servers: with the first server in the United States AI moves there, and
+ * without the last one it moves on. Every choice of the user stays as it is.
  */
 fun VpnSettings.withRoutesForNewServers(before: VpnSettings): VpnSettings {
     val here = activePlace ?: return this
     if (before.activePlace != here || routeCountries() == before.routeCountries()) return this
     val usualBefore = before.usualRoutes(here)
     val usualNow = usualRoutes(here)
-    // A server that does not say its country may already carry this traffic, and an account must not change its country
-    val mainMayWork = before.hasServerWithoutCountry()
     return TrafficKind.entries.fold(this) { settings, kind ->
-        val target = routeOf(kind).target
-        val hadNoServer = target.isEmpty() || (target == TrafficRoute.MAIN_SERVER && !mainMayWork)
-        // Abroad AI goes direct only for want of a server, unless the user chose that with a server there
-        val wentDirectForNow = target == TrafficRoute.DIRECT && usualNow.targetOf(kind) != target
-        if ((hadNoServer || wentDirectForNow) && target == usualBefore.targetOf(kind)) settings.withRoute(settings.routeOf(kind).copy(target = usualNow.targetOf(kind)))
-        else settings
+        val route = settings.routeOf(kind)
+        // "Never use another country" holds for a country, not for a kind that had no server
+        val mayFollow = route.country == null || !onlyChosenCountries
+        if (mayFollow && route.target == usualBefore.targetOf(kind)) settings.withRoute(route.copy(target = usualNow.targetOf(kind))) else settings
     }
+}
+
+/** Up to 1.1.0-rc.24 AI preferred these countries in this order, and abroad China went direct. */
+private val AI_COUNTRIES_BEFORE = listOf("JP", "SG", "TW", "KR", "US", "GB", "DE")
+
+/**
+ * Once after the update: routes that are still the automatic ones of an older version become the present ones. Nobody
+ * can tell them from the same choice made by hand, but any other choice stays.
+ */
+internal fun VpnSettings.withPresentUsualRoutes(): VpnSettings {
+    if (onlyChosenCountries) return this
+    val countries = routeCountries()
+    fun renewed(routes: PlaceRoutes): PlaceRoutes {
+        val now = usualRoutes(routes.place)
+        val before = now.copy(ai = AI_COUNTRIES_BEFORE.firstOrNull { it in countries } ?: now.ai, china = TrafficRoute.DIRECT)
+        return PlaceRoutes.of(routes.place, routes.restDirect) { kind ->
+            if (routes.targetOf(kind) == before.targetOf(kind)) now.targetOf(kind) else routes.targetOf(kind)
+        }
+    }
+    val kept = placeRoutes?.map(::renewed)?.filter { it != usualRoutes(it.place) }
+    val here = place ?: return copy(placeRoutes = kept)
+    return withTargets(renewed(currentRoutes(here))).copy(placeRoutes = kept)
 }
 
 /** The place to offer, or null: nothing known, already there, or the user wants to stay with the present one. */

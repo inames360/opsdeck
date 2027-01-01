@@ -32,8 +32,8 @@ enum class TrafficKind(
 ) {
     AI(
         tag = "ai", label = "AI", sites = AiCatalog.SITES, geosite = "category-ai-!cn",
-        // Nearest to China and Hong Kong first
-        countries = listOf("JP", "SG", "TW", "KR", "US", "GB", "DE"),
+        // The United States have every service. After them the nearest to China and Hong Kong, which only stand in
+        countries = listOf("US", "JP", "KR", "SG", "TW", "GB", "DE"),
         refusedCountries = setOf(
             "HK", "HKG", "CN", "CHN", "MO", "MAC", "RU", "RUS", "BY", "BLR", "IR", "IRN", "KP", "PRK", "SY", "SYR", "CU", "CUB"
         ),

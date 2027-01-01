@@ -16,6 +16,7 @@ import com.opsdeck.app.model.TailscaleApiSettings
 import com.opsdeck.app.vpn.VpnProfile
 import com.opsdeck.app.vpn.VpnRoutingMode
 import com.opsdeck.app.vpn.VpnSettings
+import com.opsdeck.app.vpn.withPresentUsualRoutes
 import com.google.gson.JsonObject
 
 /**
@@ -258,9 +259,14 @@ object SectionMappers {
                 ).distinct(),
             adBlockLastUpdatedMs = existing.adBlockLastUpdatedMs,
             placeKept = existing.placeKept
-        )
+        ).let { if (hasRoutesOfOlderVersion(data.settings)) it.withPresentUsualRoutes() else it }
         return VpnImportResult(result, skipped, skippedNames)
     }
+
+    /** Which routes are the automatic ones depends on the servers, so that waits until the file's servers are in. */
+    private fun hasRoutesOfOlderVersion(settings: JsonObject?): Boolean =
+        settings != null && settings.has("trafficRoutes") &&
+            (runCatching { settings.get("schemaVersion")?.asInt }.getOrNull() ?: VpnSettings.CURRENT_SCHEMA_VERSION) < VpnSettings.SCHEMA_PRESENT_ROUTES
 
     data class VpnImportResult(val settings: VpnSettings, val skippedProfileIds: List<String>, val skippedProfileNames: List<String> = skippedProfileIds)
 

@@ -163,6 +163,8 @@ data class VpnSettings(
     @SerializedName("trafficRoutesEnabled") val trafficRoutesEnabled: Boolean = false,
     /** Null = never set up, so turning it on suggests the usual ones. */
     @SerializedName("trafficRoutes") val trafficRoutes: List<TrafficRoute>? = null,
+    /** Sites that the user sends with everything else although a list or their address says otherwise; the other own sites are in [trafficRoutes]. */
+    @SerializedName("restSites") val restSites: List<String> = emptyList(),
     /** With the routes on: all other traffic goes direct, and only the kinds above use a server. */
     @SerializedName("restDirect") val restDirect: Boolean = false,
     /** A kind of traffic never leaves from another country than the chosen one, even when no server there works. */
@@ -200,7 +202,9 @@ data class VpnSettings(
     @SerializedName("schemaVersion") val schemaVersion: Int = CURRENT_SCHEMA_VERSION
 ) {
     companion object {
-        const val CURRENT_SCHEMA_VERSION = 2
+        /** 3: the automatic routes of a place changed, see [withPresentUsualRoutes]. */
+        const val CURRENT_SCHEMA_VERSION = 3
+        internal const val SCHEMA_PRESENT_ROUTES = 3
     }
     /** Makes this server the active one. That always means VPN, so it leaves Ads only. */
     fun withChosenServer(profileId: String): VpnSettings = copy(activeProfileId = profileId, adBlockOnlyMode = false)

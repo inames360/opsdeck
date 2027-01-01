@@ -4,7 +4,6 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -19,12 +18,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.opsdeck.app.R
 import com.opsdeck.app.ui.components.AppCard
 import com.opsdeck.app.ui.components.SegmentedChoice
-import com.opsdeck.app.ui.components.SwitchRow
 import com.opsdeck.app.ui.theme.AppColors
 import com.opsdeck.app.ui.theme.Spacing
 import com.opsdeck.app.vpn.PlaceFinder
@@ -32,11 +29,9 @@ import com.opsdeck.app.vpn.TrafficKind
 import com.opsdeck.app.vpn.VpnPlace
 import com.opsdeck.app.vpn.VpnSettings
 import com.opsdeck.app.vpn.activePlace
-import com.opsdeck.app.vpn.aiServerAbroad
 import com.opsdeck.app.vpn.hasUsualRoutes
 import com.opsdeck.app.vpn.placeToOffer
 import com.opsdeck.app.vpn.routeOf
-import com.opsdeck.app.vpn.sendsAiThroughServer
 
 @get:StringRes
 internal val VpnPlace.titleRes: Int
@@ -60,8 +55,8 @@ private fun rememberFoundPlace(): PlaceFinder.Found? {
 
 /** One tap sets the routes for the place the user is in. After a trip it offers the new place, but never switches by itself. */
 @Composable
-internal fun VpnPlaceCard(settings: VpnSettings, onChoose: (VpnPlace) -> Unit, onKeep: (VpnPlace?) -> Unit, onAiThroughServer: (Boolean) -> Unit) {
-    PlaceCardContent(settings, rememberFoundPlace(), onChoose, onKeep, onAiThroughServer)
+internal fun VpnPlaceCard(settings: VpnSettings, onChoose: (VpnPlace) -> Unit, onKeep: (VpnPlace?) -> Unit, onAutomatic: () -> Unit) {
+    PlaceCardContent(settings, rememberFoundPlace(), onChoose, onKeep, onAutomatic)
 }
 
 @Composable
@@ -71,7 +66,8 @@ internal fun PlaceCardContent(
     onChoose: (VpnPlace) -> Unit,
     /** Stay although the phone is in this place; null = back where the routes fit, so the next trip is offered again. */
     onKeep: (VpnPlace?) -> Unit,
-    onAiThroughServer: (Boolean) -> Unit
+    /** Undoes what the user changed by hand. */
+    onAutomatic: () -> Unit
 ) {
     val place = settings.activePlace
     val isBack = place != null && found?.place == place && settings.placeKept != null
@@ -85,41 +81,39 @@ internal fun PlaceCardContent(
             onSelect = onChoose,
             modifier = Modifier.fillMaxWidth()
         )
+        val isAutomatic = place != null && settings.hasUsualRoutes(place)
+        if (isAutomatic) AutomaticLabel()
         Text(placeHint(settings, place), style = MaterialTheme.typography.bodySmall, color = AppColors.textSecondary)
-        if (place == VpnPlace.ABROAD && settings.aiServerAbroad() != null) {
-            SwitchRow(
-                title = stringResource(R.string.vpn_place_ai),
-                subtitle = stringResource(R.string.vpn_place_ai_hint),
-                checked = settings.sendsAiThroughServer,
-                onCheckedChange = onAiThroughServer,
-                modifier = Modifier.padding(vertical = 8.dp),
-                titleStyle = MaterialTheme.typography.titleSmall
-            )
-        }
+        if (place != null && !isAutomatic) TextButton(onClick = onAutomatic) { Text(stringResource(R.string.vpn_routes_back_to_auto)) }
         val offer = settings.placeToOffer(found?.place)
         if (found != null && offer != null) PlaceOffer(offer, found.isRoaming, onChoose, onKeep)
     }
 }
 
+/** What the place does for every kind of traffic, in two short lines: AI, and the rest. */
 @Composable
 internal fun placeHint(settings: VpnSettings, place: VpnPlace?): String {
     if (place == null) return stringResource(R.string.vpn_place_hint)
     if (!settings.hasUsualRoutes(place)) return stringResource(R.string.vpn_place_own, routesValue(settings, separator = " · "))
-    val lacksHongKong = settings.routeOf(TrafficKind.HONG_KONG).target.isEmpty()
-    val isAiDirect = !settings.sendsAiThroughServer
-    if (lacksHongKong && place == VpnPlace.ABROAD && isAiDirect) return stringResource(R.string.vpn_place_abroad_no_hk)
-    val hint = stringResource(
-        when (place) {
-            VpnPlace.MAINLAND -> R.string.vpn_place_mainland_hint
-            VpnPlace.HONG_KONG -> R.string.vpn_place_hong_kong_hint
-            VpnPlace.ABROAD -> when {
-                isAiDirect -> R.string.vpn_place_abroad_ai_direct_hint
-                lacksHongKong -> R.string.vpn_place_hong_kong_hint
-                else -> R.string.vpn_place_abroad_hint
-            }
-        }
-    )
-    return if (lacksHongKong) "$hint ${stringResource(R.string.vpn_place_no_hk_server)}" else hint
+    val hasHongKong = settings.routeOf(TrafficKind.HONG_KONG).country != null
+    val others = when (place) {
+        VpnPlace.MAINLAND -> if (hasHongKong) R.string.vpn_place_mainland_hint else R.string.vpn_place_mainland_no_hk
+        VpnPlace.HONG_KONG -> R.string.vpn_place_hong_kong_hint
+        VpnPlace.ABROAD -> if (hasHongKong) R.string.vpn_place_abroad_hint else R.string.vpn_place_abroad_no_hk
+    }
+    return "${aiHint(settings)}\n${stringResource(others)}"
+}
+
+@Composable
+private fun aiHint(settings: VpnSettings): String {
+    val country = settings.routeOf(TrafficKind.AI).country ?: return stringResource(R.string.vpn_place_ai_none)
+    val isPreferred = country == TrafficKind.AI.countries.first()
+    val backups = backupNames(settings, TrafficKind.AI)
+    return when {
+        isPreferred && backups.isNotEmpty() -> stringResource(R.string.vpn_place_ai, backups)
+        isPreferred -> stringResource(R.string.vpn_place_ai_alone)
+        else -> stringResource(R.string.vpn_place_ai_other, countryName(country))
+    }
 }
 
 @Composable

@@ -17,6 +17,7 @@ import com.opsdeck.app.vpn.VpnTunnelMode
 import com.opsdeck.app.vpn.XrayConfigBuilder
 import com.opsdeck.app.vpn.changedFrom
 import com.opsdeck.app.vpn.cleanPlaceRoutes
+import com.opsdeck.app.vpn.withPresentUsualRoutes
 import com.opsdeck.app.vpn.withRoutesForNewServers
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicReference
@@ -203,9 +204,12 @@ internal class VpnSettingsStore(
                     target = TrafficRoute.cleanTarget(route.target),
                     addedApps = cleanStrings(route.addedApps),
                     removedApps = cleanStrings(route.removedApps),
-                    sites = cleanStrings(route.sites).mapNotNull { AdBlockListManager.normalizeCustomDomain(it) }.distinct()
+                    sites = cleanSites(route.sites)
                 )
             }?.distinctBy { it.kind }
+
+        private fun cleanSites(sites: List<String?>?): List<String> =
+            cleanStrings(sites).mapNotNull { AdBlockListManager.normalizeCustomDomain(it) }.distinct()
 
         /** Gson fills lists without checking for nulls, and a hand-edited file may hold blanks and repeats. */
         @Suppress("USELESS_ELVIS", "SENSELESS_COMPARISON")
@@ -266,6 +270,7 @@ internal class VpnSettingsStore(
                 chooserSwitchesOff = base.chooserSwitchesOff?.let(::cleanStrings),
                 customPerAppPresets = safeCustomPresets,
                 trafficRoutes = cleanTrafficRoutes(base.trafficRoutes),
+                restSites = cleanSites(base.restSites),
                 placeRoutes = cleanPlaceRoutes(base.placeRoutes),
                 switchRule = base.switchRule ?: VpnServerSwitchRule.MANUAL_FAILOVER,
                 preferredCountryCode = VpnServerSwitchEngine.twoLetterCode((base.preferredCountryCode ?: "").trim().uppercase()),
@@ -275,7 +280,7 @@ internal class VpnSettingsStore(
                 tunnelMode = base.tunnelMode ?: VpnTunnelMode.TUN_VPN,
                 tunMtu = if (base.tunMtu in listOf(1280, 1400, 1500)) base.tunMtu else VpnSettings().tunMtu,
                 schemaVersion = VpnSettings.CURRENT_SCHEMA_VERSION
-            )
+            ).let { if (base.schemaVersion < VpnSettings.SCHEMA_PRESENT_ROUTES) it.withPresentUsualRoutes() else it }
         }
     }
 }
