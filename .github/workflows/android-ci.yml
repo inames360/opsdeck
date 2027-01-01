@@ -64,7 +64,7 @@ jobs:
             [ -z "$p" ] && continue
             if [ -z "$L" ]; then L=1; ($A -s $d logcat -v time > /tmp/logcat.txt 2>&1 &) ; $A -s $d shell 'ls -la /system/bin/curl /system/bin/nc; pm list packages opsdeck' > /tmp/bins.txt 2>&1; S=$n; fi
             if [ $((n-S)) = 15 ]; then
-              $A -s $d root; sleep 2
+              true
               $A -s $d shell 'ps -A -o PID,PPID,NAME,ARGS | tail -40; for p in $(pidof com.opsdeck.app.debug com.opsdeck.app com.opsdeck); do kill -3 $p; done; sleep 3; for f in $(ls -t /data/anr/* | head -2); do cat $f | head -700; done' > /tmp/stacks.txt 2>&1
             fi
           done
@@ -80,6 +80,6 @@ jobs:
         run: |
           echo SEEN-BINS; cat /tmp/bins.txt || true
           echo SEEN-LOOK; tail -5 /tmp/look.out || true
-          echo SEEN-LOGCAT; grep -aE 'TestRunner|AndroidRuntime|OpsDeck|GoLog|ActivityTaskManager|UiAutomation|ANR' /tmp/logcat.txt | tail -250 | cut -c1-300 || true
+          echo SEEN-LOGCAT; grep -aE 'TestRunner|AndroidRuntime:|OpsDeck|GoLog|AndroidJUnit' /tmp/logcat.txt | tail -250 | cut -c1-300 || true
           echo SEEN-STACKS; cat /tmp/stacks.txt | head -900 || true
           find app/build/outputs/androidTest-results -name 'TEST-*.xml' -print0 | xargs -0 -r cat | cut -c1-600 | head -150
