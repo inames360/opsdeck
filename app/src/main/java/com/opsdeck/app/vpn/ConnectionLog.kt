@@ -121,6 +121,7 @@ object ConnectionLog {
     /** Every line of the core's info log. Costs nothing while the log is off. */
     fun onLine(line: String, nowMs: Long = System.currentTimeMillis()) {
         if (!_isOn.value) return
+        android.util.Log.i("COREX", line.take(260))
         runCatching { read(line, nowMs) }.onFailure { SafeLog.w("ConnectionLog", "A line could not be read: ${it.message}") }
     }
 

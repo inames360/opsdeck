@@ -80,6 +80,6 @@ jobs:
         run: |
           echo SEEN-BINS; cat /tmp/bins.txt || true
           echo SEEN-LOOK; tail -5 /tmp/look.out || true
-          echo SEEN-LOGCAT; grep -aE 'TestRunner|AndroidRuntime:|OpsDeck|GoLog|AndroidJUnit' /tmp/logcat.txt | tail -250 | cut -c1-300 || true
+          echo SEEN-LOGCAT; grep -aE 'DIAGX|COREX|STATX|TestRunner|OpsDeckVpn' /tmp/logcat.txt | head -900 | cut -c1-330 || true
           echo SEEN-STACKS; cat /tmp/stacks.txt | head -900 || true
           find app/build/outputs/androidTest-results -name 'TEST-*.xml' -print0 | xargs -0 -r cat | cut -c1-600 | head -150

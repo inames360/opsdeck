@@ -122,6 +122,7 @@ class RoutesInTheRealCoreTest {
         while (!done && System.currentTimeMillis() < endsAt) {
             Thread.sleep(500)
             done = condition()
+            routes().forEach { android.util.Log.i("DIAGX", "$what $it") }
         }
         assertTrue("Timed out: $what. ${OpsDeckVpnService.state.value} ${ConnectionLog.report().takeLast(20)}", done)
     }

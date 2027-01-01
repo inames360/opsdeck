@@ -496,6 +496,7 @@ object XrayCoreBridge {
     }
 
     internal fun parseOutboundStatsRaw(raw: String): OutboundStatsDelta {
+        android.util.Log.i("STATX", raw.take(600))
         if (raw.isBlank()) return OutboundStatsDelta()
         var proxyRx = 0L
         var proxyTx = 0L
