@@ -56,7 +56,7 @@ jobs:
           cat > /tmp/look.sh <<'S'
           A=$ANDROID_HOME/platform-tools/adb
           n=0
-          while [ $n -lt 60 ]; do
+          while [ $n -lt 200 ]; do
             n=$((n+1)); sleep 5
             d=$($A devices | grep -oE '^emulator-[0-9]+' | head -1)
             [ -z "$d" ] && continue
@@ -80,6 +80,6 @@ jobs:
         run: |
           echo SEEN-BINS; cat /tmp/bins.txt || true
           echo SEEN-LOOK; tail -5 /tmp/look.out || true
-          echo SEEN-LOGCAT; grep -aE 'DIAGX|COREX|STATX|TestRunner|OpsDeckVpn' /tmp/logcat.txt | head -900 | cut -c1-330 || true
+          echo SEEN-LOGCAT; grep -aE 'DIAGX|COREX|STATX|TestRunner|OpsDeckVpn' $(find app/build/outputs/androidTest-results -name 'logcat-*RoutesIn*' | head -1) | head -900 | cut -c1-330 || true
           echo SEEN-STACKS; cat /tmp/stacks.txt | head -900 || true
           find app/build/outputs/androidTest-results -name 'TEST-*.xml' -print0 | xargs -0 -r cat | cut -c1-600 | head -150

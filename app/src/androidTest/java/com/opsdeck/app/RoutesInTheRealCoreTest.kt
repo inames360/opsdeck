@@ -86,6 +86,7 @@ class RoutesInTheRealCoreTest {
             open("chatgpt.com", "198.51.100.7")
             open("www.qq.com", "198.51.100.8")
             open(null, "198.51.100.9")
+            open("example.com", "198.51.100.10")
             listOf(RouteLane.AI, RouteLane.CHINA, RouteLane.SERVER).all { lane -> ConnectionLog.connections().any { it.lane == lane } }
         }
         val log = ConnectionLog.connections()
