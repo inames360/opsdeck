@@ -576,7 +576,7 @@
       "protocol": "dns"
     },
     {
-      "tag": "route-s-a67a1125",
+      "tag": "route-ai.route-s-a67a1125",
       "protocol": "vless",
       "settings": {
         "address": "edge.example.net",
@@ -602,7 +602,7 @@
       }
     },
     {
-      "tag": "route-s-3acd270b",
+      "tag": "route-ai.route-s-3acd270b",
       "protocol": "trojan",
       "settings": {
         "address": "198.51.100.20",
@@ -619,6 +619,54 @@
         "sockopt": {
           "tcpKeepAliveIdle": 240,
           "tcpUserTimeout": 20000
+        }
+      }
+    },
+    {
+      "tag": "route-hk.proxy",
+      "protocol": "vless",
+      "settings": {
+        "address": "198.51.100.10",
+        "port": 443,
+        "id": "11111111-2222-3333-4444-555555555555",
+        "encryption": "none",
+        "flow": "xtls-rprx-vision"
+      },
+      "streamSettings": {
+        "network": "raw",
+        "security": "reality",
+        "realitySettings": {
+          "serverName": "www.example.org",
+          "fingerprint": "chrome",
+          "publicKey": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "shortId": "0123abcd",
+          "spiderX": ""
+        },
+        "sockopt": {
+          "tcpKeepAliveIdle": 240,
+          "tcpUserTimeout": 20000
+        }
+      }
+    },
+    {
+      "tag": "route-hk.direct",
+      "protocol": "freedom",
+      "streamSettings": {
+        "sockopt": {
+          "tcpKeepAliveIdle": -1,
+          "tcpUserTimeout": 20000,
+          "domainStrategy": "UseIPv4"
+        }
+      }
+    },
+    {
+      "tag": "route-cn.direct",
+      "protocol": "freedom",
+      "streamSettings": {
+        "sockopt": {
+          "tcpKeepAliveIdle": -1,
+          "tcpUserTimeout": 20000,
+          "domainStrategy": "UseIPv4"
         }
       }
     },
@@ -665,7 +713,7 @@
         "user": [
           "route-s-a67a1125"
         ],
-        "outboundTag": "route-s-a67a1125"
+        "outboundTag": "route-ai.route-s-a67a1125"
       },
       {
         "type": "field",
@@ -675,7 +723,7 @@
         "user": [
           "route-s-3acd270b"
         ],
-        "outboundTag": "route-s-3acd270b"
+        "outboundTag": "route-ai.route-s-3acd270b"
       },
       {
         "type": "field",
@@ -947,7 +995,7 @@
         "domain": [
           "domain:cn.example.com"
         ],
-        "outboundTag": "direct"
+        "outboundTag": "route-cn.direct"
       },
       {
         "type": "field",
@@ -1432,27 +1480,27 @@
         "domain": [
           "geosite:cn"
         ],
-        "outboundTag": "direct"
+        "outboundTag": "route-cn.direct"
       },
       {
         "type": "field",
         "ip": [
           "geoip:cn"
         ],
-        "outboundTag": "direct"
+        "outboundTag": "route-cn.direct"
       }
     ],
     "balancers": [
       {
         "tag": "route-ai",
         "selector": [
-          "route-s-a67a1125"
+          "route-ai.route-s-a67a1125"
         ]
       },
       {
         "tag": "route-hk",
         "selector": [
-          "proxy"
+          "route-hk.proxy"
         ]
       }
     ]

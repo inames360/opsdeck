@@ -15,7 +15,6 @@ import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Security
-import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -24,9 +23,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -43,24 +40,20 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.opsdeck.app.R
 import com.opsdeck.app.ui.components.AppBottomSheet
 import com.opsdeck.app.ui.components.AppCard
-import com.opsdeck.app.ui.components.ShareUtils
+import com.opsdeck.app.ui.components.NavRow
 import com.opsdeck.app.ui.components.SheetHeader
 import com.opsdeck.app.ui.components.StatusChip
 import com.opsdeck.app.ui.components.StatusLevel
 import com.opsdeck.app.ui.theme.AppColors
 import com.opsdeck.app.ui.theme.Spacing
-import com.opsdeck.app.vpn.ConnectionRecorder
 import com.opsdeck.app.vpn.VpnEventKind
 import com.opsdeck.app.vpn.VpnEventTimeline
-import com.opsdeck.app.vpn.BackgroundLimits
-import com.opsdeck.app.vpn.VpnReport
 import com.opsdeck.app.vpn.VpnSettings
 import com.opsdeck.app.vpn.XrayCoreBridge
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -77,7 +70,8 @@ fun VpnRecoverySheet(
     onOpenSniTester: () -> Unit,
     onEditActiveProfile: () -> Unit,
     onDismiss: () -> Unit,
-    settings: VpnSettings = VpnSettings()
+    settings: VpnSettings = VpnSettings(),
+    onOpenConnectionLog: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val resources = LocalResources.current
@@ -86,8 +80,6 @@ fun VpnRecoverySheet(
     var isProbing by remember { mutableStateOf(false) }
     var probeResult by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
     var isSpeedTesting by remember { mutableStateOf(false) }
-    var isSharing by remember { mutableStateOf(false) }
-    var shareFailed by remember { mutableStateOf(false) }
     var speedResult by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
     val timeFmt = remember { SimpleDateFormat("MM-dd HH:mm:ss", Locale.US) }
 
@@ -286,34 +278,15 @@ fun VpnRecoverySheet(
                 AppCard {
                     Text(stringResource(R.string.vpn_report_hint), style = MaterialTheme.typography.bodySmall, color = AppColors.textSecondary)
                     Spacer(Modifier.height(8.dp))
-                    OutlinedButton(
-                        onClick = {
-                            scope.launch {
-                                isSharing = true
-                                shareFailed = false
-                                try {
-                                    val now = System.currentTimeMillis()
-                                    val text = withContext(Dispatchers.IO) { VpnReport.build(context, settings, BackgroundLimits.read(context), now) }
-                                    shareFailed = !ShareUtils.shareTextFile(context, VpnReport.fileName(now), text)
-                                } finally {
-                                    isSharing = false
-                                }
-                            }
-                        },
-                        enabled = !isSharing,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(stringResource(R.string.vpn_report_share), fontSize = 12.sp)
-                    }
-                    if (shareFailed) {
-                        Text(stringResource(R.string.vpn_report_failed), style = MaterialTheme.typography.bodySmall, color = AppColors.warning)
-                    }
+                    ShareReportButton(settings, R.string.vpn_report_share, Modifier.fillMaxWidth())
                 }
             }
 
-            item(key = "record", contentType = "report") { ConnectionRecordCard() }
+            item(key = "connection_log", contentType = "report") {
+                AppCard(contentPadding = PaddingValues(0.dp)) {
+                    NavRow(title = stringResource(R.string.vpn_log_title), hint = stringResource(R.string.vpn_log_row_hint), onClick = onOpenConnectionLog)
+                }
+            }
 
             if (events.isEmpty()) {
                 item(key = "timeline_empty", contentType = "empty") {
@@ -374,37 +347,4 @@ private fun VpnEventKind.labelRes(): Int = when (this) {
     VpnEventKind.ERROR -> R.string.vpn_event_error
     VpnEventKind.CHECK -> R.string.vpn_event_check
     VpnEventKind.APP_ENDED -> R.string.vpn_event_app_ended
-}
-
-/** Where the connections of Chinese apps go, for the report: an app that loads nothing does not say why. */
-@Composable
-private fun ConnectionRecordCard() {
-    val context = LocalContext.current
-    val recording by ConnectionRecorder.state.collectAsStateWithLifecycle()
-    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    var isVpnOff by remember { mutableStateOf(false) }
-    val isRunning = recording.isRunning(nowMs)
-    LaunchedEffect(recording.startedAtMs, recording.endsAtMs) {
-        nowMs = System.currentTimeMillis()
-        // The button goes back by itself when the time is over
-        delay((recording.endsAtMs - nowMs).coerceAtLeast(0L))
-        nowMs = System.currentTimeMillis()
-    }
-    AppCard {
-        Text(stringResource(R.string.vpn_record_hint), style = MaterialTheme.typography.bodySmall, color = AppColors.textSecondary)
-        Spacer(Modifier.height(8.dp))
-        OutlinedButton(
-            onClick = { if (isRunning) ConnectionRecorder.stop() else isVpnOff = !ConnectionRecorder.start(context) },
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            val text = if (isRunning) stringResource(R.string.vpn_record_stop, recording.connections.size)
-            else stringResource(R.string.vpn_record_start, ConnectionRecorder.MINUTES)
-            Text(text, fontSize = 12.sp)
-        }
-        when {
-            isVpnOff -> Text(stringResource(R.string.vpn_record_off), style = MaterialTheme.typography.bodySmall, color = AppColors.warning)
-            !isRunning && recording.startedAtMs > 0L ->
-                Text(stringResource(R.string.vpn_record_done, recording.connections.size), style = MaterialTheme.typography.bodySmall, color = AppColors.textSecondary)
-        }
-    }
 }

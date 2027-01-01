@@ -55,6 +55,18 @@ object TrafficRouteTags {
     /** The switch between the servers of [kind]. */
     fun balancerTag(kind: TrafficKind): String = PREFIX + kind.tag
 
+    /**
+     * The outbound [tag] as [kind] uses it. The core counts bytes only per outbound, so each kind has outbounds of its own,
+     * also where two kinds share a server. The kind comes first, because a switch picks outbounds by how their names begin.
+     */
+    fun ofKind(kind: TrafficKind, tag: String): String = "${balancerTag(kind)}.$tag"
+
+    /** The kind that an outbound of the core belongs to, null for all other traffic, and its name without that. */
+    fun split(coreTag: String): Pair<TrafficKind?, String> {
+        val kind = TrafficKind.entries.find { coreTag.startsWith("${balancerTag(it)}.") } ?: return null to coreTag
+        return kind to coreTag.substringAfter('.')
+    }
+
     /** Login of the local HTTP proxy whose traffic takes the outbound [tag]; the app tests each server with it. */
     fun loginFor(tag: String): String = if (tag.startsWith(PREFIX)) tag else PREFIX + tag
 }
@@ -69,19 +81,20 @@ internal class TrafficRouteSections(
     /** All other traffic goes direct, so the app tests that way too. */
     private val restDirect: Boolean = false,
     /** Servers that can take over from the main one, see [XrayConfigRequest.standby]. */
-    standby: List<RouteServer> = emptyList()
+    standby: List<RouteServer> = emptyList(),
+    private val mainServer: ParsedVlessConfig? = null
 ) {
-    private class ExitServer(val tag: String, val config: ParsedVlessConfig?)
+    private class ExitServer(val tag: String, val config: ParsedVlessConfig, val isMain: Boolean)
 
     private val serversOf: Map<TrafficKind, List<ExitServer>> = rules.mapNotNull { rule ->
         (rule.exit as? RouteExit.Servers)?.let { exit ->
             rule.kind to exit.servers.mapNotNull { usableConfig(it) }.distinctBy { it.first.tag }
-                .map { (server, config) -> ExitServer(server.tag, config.takeUnless { server.isMain }) }
+                .map { (server, config) -> ExitServer(server.tag, config, server.isMain) }
         }
     }.toMap()
 
     private val standbyServers: List<ExitServer> = if (!isControlled) emptyList() else standby.filterNot { it.isMain }
-        .mapNotNull { usableConfig(it) }.map { (server, config) -> ExitServer(server.tag, config) }.distinctBy { it.tag }
+        .mapNotNull { usableConfig(it) }.map { (server, config) -> ExitServer(server.tag, config, isMain = false) }.distinctBy { it.tag }
 
     /** The app can send the traffic of the main server to another one. */
     private val canMoveMain = standbyServers.isNotEmpty()
@@ -96,7 +109,7 @@ internal class TrafficRouteSections(
     }
 
     /** Names of the route servers, which have to be resolved outside the tunnel. */
-    val serverAddresses: List<String> = allServers.flatMap { server -> server.config?.let(XrayOutboundBuilder::serverAddresses).orEmpty() }
+    val serverAddresses: List<String> = allServers.filterNot { it.isMain }.flatMap { XrayOutboundBuilder.serverAddresses(it.config) }
 
     private val hasControl = isControlled && (switched.isNotEmpty() || canMoveMain)
 
@@ -113,10 +126,21 @@ internal class TrafficRouteSections(
     val checkLogins: List<String> =
         checkedTags.map { TrafficRouteTags.loginFor(it) } + listOf(TrafficRouteTags.CONTROL_LOGIN).filter { hasControl }
 
+    /**
+     * The name of an outbound in the core. While the main server can change, a route may lead to any server that is
+     * loaded, so then they share one set of outbounds.
+     */
+    private fun coreTag(kind: TrafficKind, tag: String): String = if (canMoveMain) tag else TrafficRouteTags.ofKind(kind, tag)
+
+    /** Every outbound of a server is the same, so one test is enough for all kinds that use it. */
+    private fun testedOutbound(tag: String): String =
+        if (tag == TrafficRouteTags.MAIN || tag == TrafficRouteTags.DIRECT) tag
+        else serversOf.entries.firstOrNull { (_, servers) -> servers.any { it.tag == tag } }?.let { coreTag(it.key, tag) } ?: tag
+
     /** They come first, so nothing else can catch the app's tests. */
     fun checkRules(): List<JsonObject> = buildList {
         if (hasControl) add(XrayConfigSections.rule(TrafficRouteTags.CONTROL, inboundTag = "http-in", user = TrafficRouteTags.CONTROL_LOGIN))
-        checkedTags.forEach { add(XrayConfigSections.rule(it, inboundTag = "http-in", user = TrafficRouteTags.loginFor(it))) }
+        checkedTags.forEach { add(XrayConfigSections.rule(testedOutbound(it), inboundTag = "http-in", user = TrafficRouteTags.loginFor(it))) }
     }
 
     fun ruleFor(kind: TrafficKind): TrafficRouteRule? = rules.find { it.kind == kind }
@@ -125,13 +149,13 @@ internal class TrafficRouteSections(
     fun send(rule: JsonObject, route: TrafficRouteRule): JsonObject = rule.apply {
         remove("outboundTag")
         when (val exit = route.exit) {
-            RouteExit.Direct -> addProperty("outboundTag", TrafficRouteTags.DIRECT)
-            RouteExit.MainServer -> addProperty("outboundTag", TrafficRouteTags.MAIN)
+            RouteExit.Direct -> addProperty("outboundTag", coreTag(route.kind, TrafficRouteTags.DIRECT))
+            RouteExit.MainServer -> addProperty("outboundTag", coreTag(route.kind, TrafficRouteTags.MAIN))
             is RouteExit.Servers -> {
                 if (route in switched) addProperty("balancerTag", TrafficRouteTags.balancerTag(route.kind))
                 else {
                     val tag = serversOf[route.kind]?.firstOrNull()?.tag ?: TrafficRouteTags.DIRECT.takeIf { exit.mayGoDirect }
-                    addProperty("outboundTag", tag ?: "block")
+                    addProperty("outboundTag", tag?.let { coreTag(route.kind, it) } ?: "block")
                     if (tag == null) addProperty("ruleTag", XrayConfigSections.REFUSED)
                 }
             }
@@ -168,8 +192,17 @@ internal class TrafficRouteSections(
         if (canMoveMain) outbounds.add(XrayConfigSections.loopback(UNNAMED, UNNAMED_INBOUND))
     }
 
-    fun addOutbounds(outbounds: JsonArray) = allServers.forEach { server ->
-        if (server.config != null) outbounds.add(XrayOutboundBuilder.buildProxyOutbound(server.config).apply { addProperty("tag", server.tag) })
+    fun addOutbounds(outbounds: JsonArray, direct: (tag: String) -> JsonObject) {
+        fun add(config: ParsedVlessConfig, tag: String) = outbounds.add(XrayOutboundBuilder.buildProxyOutbound(config).apply { addProperty("tag", tag) })
+        if (canMoveMain) return allServers.filterNot { it.isMain }.forEach { add(it.config, it.tag) }
+        rules.forEach { route ->
+            val exit = route.exit
+            serversOf[route.kind].orEmpty().forEach { add(it.config, coreTag(route.kind, it.tag)) }
+            if (exit == RouteExit.MainServer && mainServer != null) add(mainServer, coreTag(route.kind, TrafficRouteTags.MAIN))
+            if (exit == RouteExit.Direct || (exit as? RouteExit.Servers)?.mayGoDirect == true) {
+                outbounds.add(direct(coreTag(route.kind, TrafficRouteTags.DIRECT)))
+            }
+        }
     }
 
     /** A switch stays on its first server until the app sets another one, so the address does not keep changing. */
@@ -184,10 +217,10 @@ internal class TrafficRouteSections(
                 val servers = serversOf.getValue(route.kind)
                 add(JsonObject().apply {
                     addProperty("tag", TrafficRouteTags.balancerTag(route.kind))
-                    add("selector", XrayConfigSections.strings(listOf(servers[0].tag)))
+                    add("selector", XrayConfigSections.strings(listOf(coreTag(route.kind, servers[0].tag))))
                     if (!isControlled) {
                         add("strategy", JsonObject().apply { addProperty("type", "roundRobin") })
-                        addProperty("fallbackTag", servers[1].tag)
+                        addProperty("fallbackTag", coreTag(route.kind, servers[1].tag))
                     }
                 })
             }
@@ -199,7 +232,7 @@ internal class TrafficRouteSections(
             })
         } else {
             root.add("observatory", JsonObject().apply {
-                add("subjectSelector", XrayConfigSections.strings(switched.map { serversOf.getValue(it.kind)[0].tag }.distinct()))
+                add("subjectSelector", XrayConfigSections.strings(switched.map { coreTag(it.kind, serversOf.getValue(it.kind)[0].tag) }.distinct()))
                 addProperty("probeURL", probeUrl)
                 addProperty("probeInterval", if (lowPowerMode) "5m" else "2m")
                 addProperty("enableConcurrency", true)

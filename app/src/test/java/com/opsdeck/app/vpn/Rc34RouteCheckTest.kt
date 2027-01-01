@@ -222,7 +222,7 @@ class Rc34RouteCheckTest {
         listOf("jp1", "jp2", "sg1", "hk1").map(TrafficRouteTags::serverTag).plus(listOf("proxy", "direct")).forEach { tag ->
             val login = rules.indexOfFirst { it.has("user") && it.getAsJsonArray("user")[0].asString == TrafficRouteTags.loginFor(tag) }
             assertTrue("$tag before the ad rules", login >= 0 && login < rules.indexOfFirst { it.has("domain") })
-            assertEquals(tag, rules[login].get("outboundTag").asString)
+            assertEquals(tag, TrafficRouteTags.split(rules[login].get("outboundTag").asString).second)
         }
     }
 

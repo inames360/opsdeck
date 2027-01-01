@@ -48,7 +48,8 @@ internal enum class VpnPage(@param:StringRes val titleRes: Int) {
     BROKEN_SITE(R.string.adb_fix_title),
     ROUTES(R.string.vpn_page_routes),
     ROUTE_EDIT(R.string.vpn_page_routes),
-    MORE(R.string.vpn_page_more)
+    MORE(R.string.vpn_page_more),
+    CONNECTIONS(R.string.vpn_log_title)
 }
 
 /** Back stack of a tab that starts at [root]; it survives rotation and a switch to another tab. */

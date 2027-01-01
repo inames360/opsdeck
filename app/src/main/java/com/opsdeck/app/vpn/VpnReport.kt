@@ -55,16 +55,17 @@ internal object VpnReport {
         val app = com.opsdeck.app.model.AppContainer.get(context)
         val hosts = app.fleetRepository.loadSavedNodes(context).map { it.hostname } +
             SshAdHocBookmarkStore.decode(app.securityPreferences.adHocSshBookmarksJson).map { it.host }
-        return hideAddresses(body, settings, hosts) + recordedConnections()
+        return hideAddresses(body, settings, hosts) + loggedConnections { hideAddresses(it, settings, hosts) }
     }
 
-    /** Addresses of the apps' own servers, which the masks would hide. Empty unless the user recorded them. */
-    private fun recordedConnections(recording: ConnectionRecording = ConnectionRecorder.state.value): String {
-        if (recording.startedAtMs == 0L) return ""
+    /** Addresses that the apps connect to, which the masks would hide. Empty unless the user logged them. */
+    private fun loggedConnections(cleanName: (String) -> String): String {
+        val lines = ConnectionLog.report(cleanName = cleanName)
+        if (lines.isEmpty()) return ""
         return buildString {
             appendLine()
-            appendLine("== Connections of Chinese apps, recorded from ${SafeLog.formatTimestamp(recording.startedAtMs)} (${recording.connections.size}, other apps: ${recording.others}) ==")
-            ConnectionRecorder.report(recording).forEach { appendLine(it) }
+            appendLine("== Connection log, oldest first (${lines.size}, on now: ${ConnectionLog.isOn.value}) ==")
+            lines.forEach { appendLine(it) }
         }
     }
 

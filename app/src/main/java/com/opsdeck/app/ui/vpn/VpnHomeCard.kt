@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.CallSplit
+import androidx.compose.material.icons.automirrored.filled.ListAlt
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Public
@@ -16,6 +17,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -25,6 +27,7 @@ import com.opsdeck.app.ui.components.AppCard
 import com.opsdeck.app.ui.components.NavRow
 import com.opsdeck.app.ui.theme.AppColors
 import com.opsdeck.app.vpn.AdBlockDomainInspector
+import com.opsdeck.app.vpn.ConnectionLog
 import com.opsdeck.app.vpn.MainServerUse
 import com.opsdeck.app.vpn.PerAppProxyMode
 import com.opsdeck.app.vpn.RouteStandIn
@@ -117,7 +120,8 @@ internal fun VpnHomeCard(
                 }
             }
         }
-        AppCard(contentPadding = PaddingValues(0.dp)) {
+        AppCard(contentPadding = PaddingValues(vertical = 4.dp)) {
+            ConnectionLogRow(onOpen = { onOpen(VpnPage.CONNECTIONS) })
             NavRow(
                 title = stringResource(R.string.vpn_page_more),
                 hint = stringResource(R.string.vpn_home_more_hint),
@@ -125,6 +129,24 @@ internal fun VpnHomeCard(
                 onClick = { onOpen(VpnPage.MORE) }
             )
         }
+    }
+}
+
+@Composable
+private fun ConnectionLogRow(onOpen: () -> Unit) {
+    val context = LocalContext.current
+    val isOn = rememberConnectionLogOn()
+    val title = stringResource(R.string.vpn_log_title)
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        NavRow(
+            title = title, hint = stringResource(R.string.vpn_log_row_hint), icon = Icons.AutoMirrored.Filled.ListAlt,
+            showChevron = false, onClick = onOpen, modifier = Modifier.weight(1f)
+        )
+        Switch(
+            checked = isOn,
+            onCheckedChange = { ConnectionLog.setOn(context, it) },
+            modifier = Modifier.padding(end = 16.dp).semantics { contentDescription = title }
+        )
     }
 }
 

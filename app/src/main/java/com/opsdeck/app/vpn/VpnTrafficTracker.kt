@@ -13,7 +13,9 @@ class VpnTrafficTracker(
     initialTotRx: Long,
     initialTotTx: Long,
     initialTimeMs: Long,
-    private val hasTunInterface: Boolean = true
+    private val hasTunInterface: Boolean = true,
+    /** The routes to count apart, see [VpnSettings.routeTraffic]. */
+    private var routes: List<RouteTraffic> = emptyList()
 ) {
     data class TrafficSample(
         val proxyRxBytesPerSec: Long,
@@ -23,7 +25,8 @@ class VpnTrafficTracker(
         val proxyTotalRxBytes: Long,
         val proxyTotalTxBytes: Long,
         val directTotalRxBytes: Long,
-        val directTotalTxBytes: Long
+        val directTotalTxBytes: Long,
+        val routes: List<RouteTraffic> = emptyList()
     )
 
     private var prevUidRx: Long = initialUidRx.coerceAtLeast(0L)
@@ -64,12 +67,14 @@ class VpnTrafficTracker(
         proxyRxDelta: Long,
         proxyTxDelta: Long,
         directRxDelta: Long,
-        directTxDelta: Long
+        directTxDelta: Long,
+        lanes: Map<RouteLane, OutboundBytes> = emptyMap()
     ) {
         accProxyRx += proxyRxDelta.coerceAtLeast(0L)
         accProxyTx += proxyTxDelta.coerceAtLeast(0L)
         accDirectRx += directRxDelta.coerceAtLeast(0L)
         accDirectTx += directTxDelta.coerceAtLeast(0L)
+        routes = routes.withBytes(lanes, seconds = null)
     }
 
     /** Records a new sample and returns computed per-second rates and cumulative totals. */
@@ -82,7 +87,8 @@ class VpnTrafficTracker(
         xrayProxyTxDelta: Long,
         xrayDirectRxDelta: Long,
         xrayDirectTxDelta: Long,
-        nowMs: Long
+        nowMs: Long,
+        xrayLanes: Map<RouteLane, OutboundBytes> = emptyMap()
     ): TrafficSample {
         val dtSec = ((nowMs - prevTimeMs).coerceAtLeast(500L)) / 1000.0
         val cleanUidRx = nowUidRx.coerceAtLeast(0L)
@@ -118,6 +124,11 @@ class VpnTrafficTracker(
         accDirectRx += dRxDelta
         accDirectTx += dTxDelta
 
+        // What went past the core has no route there
+        val inCore = xrayLanes[RouteLane.DIRECT] ?: OutboundBytes()
+        val direct = OutboundBytes(received = inCore.received + bypassedDirectRx, sent = inCore.sent + bypassedDirectTx)
+        routes = routes.withBytes(xrayLanes + (RouteLane.DIRECT to direct), dtSec)
+
         return TrafficSample(
             proxyRxBytesPerSec = (pRxDelta / dtSec).toLong(),
             proxyTxBytesPerSec = (pTxDelta / dtSec).toLong(),
@@ -126,7 +137,8 @@ class VpnTrafficTracker(
             proxyTotalRxBytes = accProxyRx,
             proxyTotalTxBytes = accProxyTx,
             directTotalRxBytes = accDirectRx,
-            directTotalTxBytes = accDirectTx
+            directTotalTxBytes = accDirectTx,
+            routes = routes
         )
     }
 }

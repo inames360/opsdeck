@@ -57,7 +57,10 @@ import com.opsdeck.app.vpn.VpnHealth
 import com.opsdeck.app.vpn.VpnConnectionState
 import com.opsdeck.app.vpn.OpsDeckVpnService
 import com.opsdeck.app.vpn.VpnProfile
+import com.opsdeck.app.vpn.ConnectionLog
+import com.opsdeck.app.vpn.RouteLane
 import com.opsdeck.app.vpn.VpnSettings
+import com.opsdeck.app.vpn.routeTraffic
 import com.opsdeck.app.vpn.withPlace
 import java.io.File
 import java.net.InetSocketAddress
@@ -538,6 +541,76 @@ class ScreenRenderTest {
     @Test @Config(qualifiers = "b+zh+Hant-w400dp-h1100dp-xhdpi") fun onlyAiHomeChinese() = renderOnlyAi("only_ai_home_zh")
     @Test @Config(qualifiers = "b+zh+Hant-w400dp-h1700dp-xhdpi") fun onlyAiRoutesChinese() = renderOnlyAi("only_ai_routes_zh", R.string.vpn_page_routes)
     @Test @Config(qualifiers = "b+zh+Hant-w400dp-h1100dp-xhdpi") fun onlyAiServerChinese() = renderOnlyAi("only_ai_server_zh", R.string.vpn_page_server)
+
+    /** In the mainland: AI and everything else both use Osaka, and each has its own speed. */
+    private val mainland = VpnSettings(
+        profiles = listOf("\uD83C\uDDEF\uD83C\uDDF5 JP Osaka" to "JP", "\uD83C\uDDED\uD83C\uDDF0 HK Kowloon" to "HK").mapIndexed { i, (label, country) ->
+            VpnProfile(
+                id = "p$i", name = label, countryCode = country, lastRealDelayMs = 320L - 200L * i, lastDelayCheckedAtMs = System.currentTimeMillis() - 300_000L,
+                vlessUri = "vless://11111111-2222-3333-4444-555555555555@node-$i.example.net:443?security=tls&type=ws&host=node-$i.example.net&path=/x"
+            )
+        },
+        activeProfileId = "p0", adBlockLastUpdatedMs = System.currentTimeMillis() - 3_600_000L
+    ).withPlace(com.opsdeck.app.vpn.VpnPlace.MAINLAND)
+    private val mainlandSession get() = session(VpnConnectionState.CONNECTED, VpnHealth.OK).copy(
+        activeProfileName = mainland.profiles[0].name, lastDelayMs = 320L, connectedSinceMs = System.currentTimeMillis() - 1_500_000L,
+        proxyRxBytesPerSec = 25_600L, proxyTxBytesPerSec = 1_140L, proxyTotalRxBytes = 41_000_000L, proxyTotalTxBytes = 2_100_000L,
+        directRxBytesPerSec = 310_000L, directTxBytesPerSec = 9_030L, directTotalRxBytes = 96_000_000L, directTotalTxBytes = 4_000_000L
+    ).withRouteSpeeds()
+
+    private fun VpnRuntimeSnapshot.withRouteSpeeds() = copy(routeTraffic = mainland.routeTraffic().map { route ->
+        fun speed(rx: Long, tx: Long, total: Long) = route.copy(rxBytesPerSec = rx, txBytesPerSec = tx, totalBytes = total)
+        when (route.lane) {
+            RouteLane.AI -> speed(18_400L, 640L, 12_400_000L)
+            RouteLane.HONG_KONG -> speed(0L, 0L, 2_300_000L)
+            RouteLane.CHINA -> speed(305_000L, 8_200L, 95_000_000L)
+            RouteLane.SERVER -> speed(7_200L, 500L, 28_400_000L)
+            RouteLane.DIRECT -> speed(5_000L, 830L, 5_000_000L)
+        }
+    })
+
+    private fun renderMainland(name: String, page: Int? = null, mode: ThemeMode = ThemeMode.DARK, interact: () -> Unit = {}) {
+        com.opsdeck.app.vpn.XrayCoreBridge.coreAvailableOverride = { true }
+        fillConnectionLog()
+        try {
+            renderVpn(name, mode, page, mainlandSession, own = mainland, interact = interact)
+        } finally {
+            com.opsdeck.app.vpn.XrayCoreBridge.coreAvailableOverride = null
+            ConnectionLog.resetForTests()
+        }
+    }
+
+    private fun fillConnectionLog() {
+        val apps = listOf("com.tencent.mm", "com.openai.chatgpt", "com.android.chrome", "org.telegram.messenger")
+        ConnectionLog.setOn(composeRule.activity.applicationContext, true)
+        ConnectionLog.beginForTests(app = { _, _, port, _, _ -> apps[port - 1] }, server = { mainland.profiles[if (it == "proxy") 0 else 1].name })
+        val now = System.currentTimeMillis()
+        fun line(id: Int, text: String, agoMs: Long) = ConnectionLog.onLine("2027/01/01 22:03:11.443089 [Info] [$id] $text", now - agoMs)
+        fun connection(id: Int, app: Int, target: String, name: String, outbound: String, agoMs: Long, network: String = "tcp") {
+            line(id, "proxy/tun: processing from $network:172.19.0.1:$app to $network:$target", agoMs)
+            line(id, "app/dispatcher: sniffed domain: $name", agoMs)
+            line(id, "app/dispatcher: taking detour [$outbound] for [$network:$name:443]", agoMs)
+        }
+        connection(1, 3, "192.0.2.44:443", "news.example.com", "proxy", 52_000L)
+        connection(2, 1, "198.51.100.20:80", "video.example.cn", "route-cn.direct", 41_000L)
+        line(2, "proxy/freedom: failed to open connection to tcp:video.example.cn:80 > dial tcp 198.51.100.20:80: i/o timeout", 25_000L)
+        connection(3, 2, "192.0.2.10:443", "chat.example.ai", "route-ai.proxy", 21_000L)
+        connection(4, 3, "192.0.2.81:443", "shop.example.hk", "route-hk.${com.opsdeck.app.vpn.TrafficRouteTags.serverTag("p1")}", 9_000L)
+        connection(5, 1, "198.51.100.8:443", "chat.example.cn", "route-cn.direct", 4_000L)
+        line(5, "proxy/freedom: connection opened to tcp:chat.example.cn:443, local endpoint 10.0.0.2:1, remote endpoint 198.51.100.8:443", 3_962L)
+        connection(6, 4, "192.0.2.90:443", "telegram.example.org", "proxy", 2_000L)
+    }
+
+    @Test @Config(qualifiers = "w400dp-h1000dp-xhdpi") fun routeSpeeds() = renderMainland("route_speeds")
+    @Test @Config(qualifiers = "b+zh+Hant-w400dp-h1000dp-xhdpi") fun routeSpeedsChinese() = renderMainland("route_speeds_zh")
+    @Test @Config(qualifiers = "w400dp-h1000dp-xhdpi") fun routeSpeedsLight() = renderMainland("route_speeds", mode = ThemeMode.LIGHT)
+    @Test @Config(qualifiers = "w360dp-h1100dp-xhdpi") fun routeSpeedsLargeFont() {
+        org.robolectric.RuntimeEnvironment.setFontScale(1.3f)
+        renderMainland("route_speeds_font130")
+    }
+    @Test @Config(qualifiers = "w400dp-h1700dp-xhdpi") fun routeSpeedsWholePage() = renderMainland("route_speeds_page")
+    @Test @Config(qualifiers = "w400dp-h1150dp-xhdpi") fun connectionLog() = renderMainland("connection_log", R.string.vpn_log_title)
+    @Test @Config(qualifiers = "b+zh+Hant-w400dp-h1150dp-xhdpi") fun connectionLogChinese() = renderMainland("connection_log_zh", R.string.vpn_log_title)
 
     @Test fun vpnAdsOnly() = renderVpn("vpn_home_ads_only", ThemeMode.DARK, adBlockOnly = true)
     @Test @Config(qualifiers = TALL) fun vpnServerMe() = renderVpn("vpn_server_me", ThemeMode.DARK, R.string.vpn_page_server, session(VpnConnectionState.CONNECTED, VpnHealth.OK))

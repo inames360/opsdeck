@@ -71,7 +71,8 @@ internal class VpnTrafficMonitor(
         profileName: String,
         lowPower: Boolean,
         updateNotification: Boolean = true,
-        hasTunInterface: Boolean = true
+        hasTunInterface: Boolean = true,
+        routes: List<RouteTraffic> = emptyList()
     ): Job = scope.launch {
         val uid = Process.myUid()
         val pm = appContext.getSystemService(Context.POWER_SERVICE) as? PowerManager
@@ -82,7 +83,8 @@ internal class VpnTrafficMonitor(
             initialTotRx = TrafficStats.getTotalRxBytes(),
             initialTotTx = TrafficStats.getTotalTxBytes(),
             initialTimeMs = monotonicNowMs(),
-            hasTunInterface = hasTunInterface
+            hasTunInterface = hasTunInterface,
+            routes = routes
         )
         var lastSpeed: VpnServiceRuntimeSupport.TrafficNotificationPayload? = null
         var lastNotifPushMs = 0L
@@ -120,7 +122,8 @@ internal class VpnTrafficMonitor(
                     proxyRxDelta = pending.proxyRxBytes,
                     proxyTxDelta = pending.proxyTxBytes,
                     directRxDelta = pending.directRxBytes,
-                    directTxDelta = pending.directTxBytes
+                    directTxDelta = pending.directTxBytes,
+                    lanes = pending.lanes
                 )
                 tracker.resetBaseline(
                     uidRx = TrafficStats.getUidRxBytes(uid),
@@ -159,7 +162,8 @@ internal class VpnTrafficMonitor(
                 xrayProxyTxDelta = xrayStats.proxyTxBytes,
                 xrayDirectRxDelta = xrayStats.directRxBytes,
                 xrayDirectTxDelta = xrayStats.directTxBytes,
-                nowMs = monotonicNowMs()
+                nowMs = monotonicNowMs(),
+                xrayLanes = xrayStats.lanes
             )
 
             val hasTraffic = sample.proxyRxBytesPerSec > 0L || sample.proxyTxBytesPerSec > 0L ||
@@ -189,7 +193,8 @@ internal class VpnTrafficMonitor(
                     proxyTotalRxBytes = sample.proxyTotalRxBytes,
                     proxyTotalTxBytes = sample.proxyTotalTxBytes,
                     directTotalRxBytes = sample.directTotalRxBytes,
-                    directTotalTxBytes = sample.directTotalTxBytes
+                    directTotalTxBytes = sample.directTotalTxBytes,
+                    routeTraffic = sample.routes
                 )
             }
             if (!applied) break

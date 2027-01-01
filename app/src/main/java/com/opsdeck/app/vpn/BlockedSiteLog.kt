@@ -92,6 +92,7 @@ object BlockedSiteLog {
         File(context.cacheDir, "blocked_sites.log").delete()
         load(context)
         save()
+        ConnectionLog.load(context)
         countsBlocks = blocksAds
         seesServers = usesServers
         sessionPath = if (blocksAds || usesServers) openPipe(File(context.noBackupFilesDir, "blocked_sites.pipe")) else null
@@ -163,7 +164,7 @@ object BlockedSiteLog {
     internal fun read(input: InputStream) {
         runCatching {
             input.bufferedReader().forEachLine { line ->
-                ConnectionRecorder.onLine(line)
+                ConnectionLog.onLine(line)
                 if (countsBlocks) blockedDomain(line)?.let { add(it) }
                 if (seesServers) serverOfConnection(line)?.let { OutboundActivity.onConnection(it, target = line.substringAfterLast(" for ")) }
             }
@@ -188,9 +189,8 @@ object BlockedSiteLog {
         val at = line.indexOf(DETOUR)
         if (at < 0) return if (line.contains("app/dispatcher: default route for ")) TrafficRouteTags.MAIN else null
         val start = at + DETOUR.length
-        return if (line.startsWith("${TrafficRouteTags.MAIN}]", start) || line.startsWith("${TrafficRouteTags.PREFIX}s-", start)) {
-            line.substring(start, line.indexOf(']', start).coerceAtLeast(start)).ifEmpty { null }?.let(MainServerSwitch::tagInApp)
-        } else null
+        val (_, tag) = TrafficRouteTags.split(line.substring(start, line.indexOf(']', start).coerceAtLeast(start)))
+        return if (tag == TrafficRouteTags.MAIN || tag.startsWith("${TrafficRouteTags.PREFIX}s-")) MainServerSwitch.tagInApp(tag) else null
     }
 
     /** Domain that this Xray log line reports as blocked, or null. */

@@ -49,8 +49,8 @@ internal object XrayAdBlockConfigSupport {
      * Sends traffic straight to the internet, over IPv4 only. [guardsThisPhone]: other devices use this proxy, and a
      * name that a rule sends direct is looked up only here, too late for [buildLanLoopbackGuardRules] to see its address.
      */
-    fun buildDirectOutbound(guardsThisPhone: Boolean = false): JsonObject =
-        directOutbound("direct", if (guardsThisPhone) THIS_PHONE_RANGES else emptyList())
+    fun buildDirectOutbound(guardsThisPhone: Boolean = false, tag: String = TrafficRouteTags.DIRECT): JsonObject =
+        directOutbound(tag, if (guardsThisPhone) THIS_PHONE_RANGES else emptyList())
 
     /** The direct way for other devices. A name can lead to a private address, which is only known when it is dialed. */
     fun buildLanDirectOutbound(): JsonObject = directOutbound(TrafficRouteTags.LAN_DIRECT, CLOSED_TO_LAN)
@@ -132,7 +132,8 @@ internal object XrayAdBlockConfigSupport {
      */
     fun sendLanDirectApart(rules: JsonArray, lanInbounds: List<String>): JsonArray = JsonArray().apply {
         rules.map { it.asJsonObject }.forEach { rule ->
-            if (rule.get("outboundTag")?.asString == "direct" && !rule.has("user")) {
+            val exit = rule.get("outboundTag")?.asString?.let { TrafficRouteTags.split(it).second }
+            if (exit == TrafficRouteTags.DIRECT && !rule.has("user")) {
                 val from = rule.getAsJsonArray("inboundTag")?.map { it.asString }?.filter { it in lanInbounds } ?: lanInbounds
                 if (from.isNotEmpty()) add(rule.deepCopy().apply {
                     add("inboundTag", XrayConfigSections.strings(from))

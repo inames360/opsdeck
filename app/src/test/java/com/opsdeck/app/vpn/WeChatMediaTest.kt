@@ -68,7 +68,7 @@ class WeChatMediaTest {
     /** The way out of the first rule that names [host], for an app that no route knows. */
     private fun JsonObject.exitOf(host: String): String? = getAsJsonObject("routing").getAsJsonArray("rules").map { it.asJsonObject }
         .filterNot { it.has("process") }
-        .firstOrNull { rule -> rule.getAsJsonArray("domain")?.any { covers(it.asString, host) } == true }?.get("outboundTag")?.asString
+        .firstOrNull { rule -> rule.getAsJsonArray("domain")?.any { covers(it.asString, host) } == true }?.get("outboundTag")?.asString?.let { TrafficRouteTags.split(it).second }
 
     private fun resolversOf(s: VpnSettings) = config(s).getAsJsonObject("dns").getAsJsonArray("servers").map { server ->
         if (server.isJsonObject) server.asJsonObject.let { it.get("address").asString to it.getAsJsonArray("domains")?.map { d -> d.asString } } else server.asString to null

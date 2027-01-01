@@ -57,7 +57,7 @@ import com.opsdeck.app.vpn.withRoutedSite
 import com.opsdeck.app.vpn.withTrafficRoutes
 
 @Composable
-private fun targetName(target: String): String = when (target) {
+internal fun targetName(target: String): String = when (target) {
     "" -> stringResource(R.string.vpn_route_same)
     TrafficRoute.DIRECT -> stringResource(R.string.vpn_route_direct)
     TrafficRoute.MAIN_SERVER -> stringResource(R.string.vpn_route_main_server)

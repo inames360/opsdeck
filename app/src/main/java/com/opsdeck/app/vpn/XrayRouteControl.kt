@@ -32,10 +32,17 @@ internal object XrayRouteControl {
     @Volatile
     internal var useOverride: ((balancerTag: String, outboundTag: String) -> Boolean)? = null
 
+    /** The name of [outboundTag] in the core for the switch [balancerTag]: each kind of traffic has outbounds of its own. */
+    internal fun tagInCore(balancerTag: String, outboundTag: String): String {
+        if (MainServerSwitch.loaded != null) return MainServerSwitch.tagInCore(outboundTag)
+        val kind = TrafficKind.entries.find { TrafficRouteTags.balancerTag(it) == balancerTag } ?: return outboundTag
+        return TrafficRouteTags.ofKind(kind, outboundTag)
+    }
+
     /** Sends the traffic of the switch [balancerTag] to [outboundTag]. False when the core did not take it. */
     suspend fun use(balancerTag: String, outboundTag: String): Boolean = withContext(Dispatchers.IO) {
         val proxy = OpsDeckVpnService.activeLocalHttpProxy
-        val target = MainServerSwitch.tagInCore(outboundTag)
+        val target = tagInCore(balancerTag, outboundTag)
         useOverride?.invoke(balancerTag, target) ?: (proxy.username.isNotEmpty() && use(proxy, balancerTag, target))
     }
 

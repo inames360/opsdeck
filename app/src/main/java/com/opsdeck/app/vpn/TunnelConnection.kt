@@ -80,7 +80,8 @@ internal class TunnelConnection(
             profileName = running.server.name,
             lowPower = running.settings.lowPowerBatteryMode,
             updateNotification = running.settings.showLiveMetricsNotification,
-            hasTunInterface = running.hasTun
+            hasTunInterface = running.hasTun,
+            routes = if (running.isAdBlockOnly) emptyList() else running.settings.routeTraffic()
         )
     }
 

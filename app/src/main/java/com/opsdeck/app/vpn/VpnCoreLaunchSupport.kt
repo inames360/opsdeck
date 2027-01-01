@@ -88,7 +88,7 @@ internal object VpnCoreLaunchSupport {
         )
     }
 
-    private val REFUSED_ROUTE_SERVER = Regex("outbound config with tag (${TrafficRouteTags.PREFIX}s-[0-9a-f]{8})")
+    private val REFUSED_ROUTE_SERVER = Regex("outbound config with tag (?:${TrafficRouteTags.PREFIX}[a-z]+\\.)?(${TrafficRouteTags.PREFIX}s-[0-9a-f]{8})")
 
     /**
      * The outbound of the server that [error] of the core names, or null when it is about something else. The core refuses

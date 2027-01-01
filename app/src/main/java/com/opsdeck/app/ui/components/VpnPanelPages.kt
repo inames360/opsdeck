@@ -63,6 +63,7 @@ internal fun VpnPanelPages(panel: VpnPanel, onOpenAdBlock: (() -> Unit)?) {
     val haptics = LocalHapticFeedback.current
     val vibrate = { haptics.performHapticFeedback(HapticFeedbackType.LongPress) }
     LoadAppsOfPage(panel)
+    if (panel.pages.current == VpnPage.CONNECTIONS) FollowConnectionLog(panel.state.connectionLog)
     Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
         if (panel.pages.current != panel.pages.root) VpnPanelHeader(panel)
         if (panel.status.isConnected && panel.status.uiState.hasPendingConfigChanges) {
@@ -86,7 +87,8 @@ private fun LoadAppsOfPage(panel: VpnPanel) {
             state.appsPage.onTop = panel.settings.selectedAppPackages.toSet()
             panel.viewModel.ensureInstalledAppsLoaded()
         }
-        if (page == VpnPage.ROUTES) panel.viewModel.ensureInstalledAppsLoaded()
+        // The log names them
+        if (page == VpnPage.ROUTES || page == VpnPage.CONNECTIONS) panel.viewModel.ensureInstalledAppsLoaded()
     }
     // Chosen apps on top once the list is there; not on each tap, so a row never moves away under the finger
     LaunchedEffect(page, state.editedRoute, installedApps.isEmpty()) {
@@ -133,7 +135,7 @@ private fun VpnPageList(panel: VpnPanel, vibrate: () -> Unit, onOpenAdBlock: (()
     val routeTrouble = if (status.isConnected) routeTroubleText(status.runtime) else null
     // Each page keeps its own scroll position
     val listStates = VpnPage.entries.associateWith { rememberLazyListState() }
-    val hasRowsOfOneCard = page == VpnPage.SERVER || page == VpnPage.APPS || page == VpnPage.ROUTE_EDIT
+    val hasRowsOfOneCard = page == VpnPage.SERVER || page == VpnPage.APPS || page == VpnPage.ROUTE_EDIT || page == VpnPage.CONNECTIONS
     LazyColumn(
         state = listStates.getValue(page),
         modifier = modifier,
@@ -156,6 +158,7 @@ private fun VpnPageList(panel: VpnPanel, vibrate: () -> Unit, onOpenAdBlock: (()
                 status.uiState, panel.state.editedRoute, panel.state.routeAppsPage, panel.messages.context.packageName
             ) { panel.save(it) }
             VpnPage.MORE -> moreItems(panel)
+            VpnPage.CONNECTIONS -> vpnConnectionLogPageItems(settings, panel.state.connectionLog, status.isConnected, status.uiState.installedApps)
         }
     }
 }

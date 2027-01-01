@@ -40,7 +40,7 @@ class VpnPlacesTest {
         ).asJsonObject
 
     private fun JsonObject.rules() = getAsJsonObject("routing").getAsJsonArray("rules").map { it.asJsonObject }
-    private fun JsonObject.exit() = (get("balancerTag") ?: get("outboundTag")).asString
+    private fun JsonObject.exit() = TrafficRouteTags.split((get("balancerTag") ?: get("outboundTag")).asString).second
     private fun JsonObject.has(field: String, value: String) = getAsJsonArray(field)?.any { it.asString == value } == true
     private fun JsonObject.exitOf(field: String, value: String) = rules().first { it.has(field, value) }.exit()
 

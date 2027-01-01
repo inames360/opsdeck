@@ -103,7 +103,7 @@ object XrayConfigBuilder {
         val server = request.server?.let { usableConfig(it) }
         val routes = if (server == null) TrafficRouteSections(emptyList()) else TrafficRouteSections(
             request.routing.trafficRoutes, isControlled = tunnel.localUser.isNotEmpty(), restDirect = request.routing.restDirect,
-            standby = request.standby
+            standby = request.standby, mainServer = server
         )
         val plan: RoutePlan = if (server == null) AdsOnlyRoutePlan(adBlock, tunnel.allowLanProxy)
         else VpnRoutePlan(XrayOutboundBuilder.serverAddresses(server), adBlock, tunnel, request.routing, routes)
@@ -130,7 +130,7 @@ object XrayConfigBuilder {
             add(XrayAdBlockConfigSupport.buildDirectOutbound(guardsThisPhone = tunnel.allowLanProxy))
             add(XrayAdBlockConfigSupport.buildBlockOutbound())
             if (tunnel.tunInbound) add(XrayConfigSections.dnsOutbound())
-            routes.addOutbounds(this)
+            routes.addOutbounds(this) { tag -> XrayAdBlockConfigSupport.buildDirectOutbound(guardsThisPhone = tunnel.allowLanProxy, tag = tag) }
             plan.addOutbounds(this)
         })
 

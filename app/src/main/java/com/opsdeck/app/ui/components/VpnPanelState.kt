@@ -12,6 +12,7 @@ import androidx.compose.runtime.setValue
 import com.opsdeck.app.R
 import com.opsdeck.app.model.FleetNode
 import com.opsdeck.app.ui.vpn.AdBlockStart
+import com.opsdeck.app.ui.vpn.ConnectionLogPageState
 import com.opsdeck.app.ui.vpn.VpnAdBlockActions
 import com.opsdeck.app.ui.vpn.VpnAdBlockInputs
 import com.opsdeck.app.ui.vpn.VpnAddNotice
@@ -94,6 +95,7 @@ internal class VpnPanelState(val dialog: OpenVpnDialog, val pendingStart: Pendin
     val adBlock = VpnAdBlockInputs()
     val appsPage = VpnAppsPageState()
     val routeAppsPage = VpnAppsPageState()
+    val connectionLog = ConnectionLogPageState()
     var editedRoute by savedRoute
 }
 

@@ -319,7 +319,7 @@ private fun heroSubtitle(runtime: VpnRuntimeSnapshot, settings: VpnSettings, isA
     }
 }
 
-/** Speed and total of this session. Traffic that skips the VPN gets a line of its own once there is any. */
+/** Speed and total of this session through the VPN, then each route, or one line for what skips the VPN. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun VpnTrafficNumbers(runtime: VpnRuntimeSnapshot, isAdBlockOnly: Boolean) {
@@ -337,7 +337,9 @@ private fun VpnTrafficNumbers(runtime: VpnRuntimeSnapshot, isAdBlockOnly: Boolea
                 color = AppColors.textSecondary
             )
         }
-        if (!isAdBlockOnly && directTotal > 0L) {
+        if (!isAdBlockOnly && runtime.routeTraffic.isNotEmpty()) {
+            VpnRouteSpeeds(runtime, Modifier.padding(top = Spacing.sm))
+        } else if (!isAdBlockOnly && directTotal > 0L) {
             Text(
                 text = stringResource(
                     R.string.vpn_direct_line,

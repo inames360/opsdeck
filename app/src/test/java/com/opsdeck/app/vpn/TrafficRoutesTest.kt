@@ -40,7 +40,7 @@ class TrafficRoutesTest {
     ).asJsonObject
 
     private fun JsonObject.rules() = getAsJsonObject("routing").getAsJsonArray("rules").map { it.asJsonObject }
-    private fun JsonObject.exit() = (get("balancerTag") ?: get("outboundTag")).asString
+    private fun JsonObject.exit() = TrafficRouteTags.split((get("balancerTag") ?: get("outboundTag")).asString).second
     private fun JsonObject.has(field: String, value: String) = getAsJsonArray(field)?.any { it.asString == value } == true
     private fun JsonObject.exitOf(field: String, value: String) = rules().first { it.has(field, value) }.exit()
 
@@ -82,11 +82,11 @@ class TrafficRoutesTest {
     fun `every server that can stand in is ready, and the app switches between them`() {
         val config = config()
         val outbounds = config.getAsJsonArray("outbounds").map { it.asJsonObject }.associateBy { it.get("tag").asString }
-        fun address(tag: String) = outbounds.getValue(tag).getAsJsonObject("settings").get("address").asString
+        fun address(server: String, kind: TrafficKind) = outbounds.getValue(TrafficRouteTags.ofKind(kind, TrafficRouteTags.serverTag(server))).getAsJsonObject("settings").get("address").asString
         assertEquals("proxy", config.getAsJsonArray("outbounds")[0].asJsonObject.get("tag").asString)
-        val fast = TrafficRouteTags.serverTag("jp-fast")
-        assertEquals("jp-fast.example.net", address(fast))
-        listOf("jp-slow", "jp-dead", "hk").forEach { assertEquals("$it.example.net", address(TrafficRouteTags.serverTag(it))) }
+        listOf("jp-fast", "jp-slow", "jp-dead").forEach { assertEquals("$it.example.net", address(it, TrafficKind.AI)) }
+        assertEquals("hk.example.net", address("hk", TrafficKind.HONG_KONG))
+        val fast = TrafficRouteTags.ofKind(TrafficKind.AI, TrafficRouteTags.serverTag("jp-fast"))
         val balancers = config.getAsJsonObject("routing").getAsJsonArray("balancers").map { it.asJsonObject }.associateBy { it.get("tag").asString }
         assertEquals(setOf("route-ai", "route-hk"), balancers.keys)
         assertEquals(fast, balancers.getValue("route-ai").getAsJsonArray("selector").single().asString)
@@ -103,7 +103,7 @@ class TrafficRoutesTest {
     }
 
     @Test
-    fun `the server in use is not connected to twice`() {
+    fun `a route over the server in use has nothing to switch`() {
         val strict = settings.copy(onlyChosenCountries = true)
         val config = config(strict.withRoute(TrafficRoute(TrafficKind.AI, "SG")).withRoute(TrafficRoute(TrafficKind.HONG_KONG, "")))
         assertEquals("proxy", config.exitOf("domain", "geosite:category-ai-!cn"))
@@ -159,7 +159,7 @@ class TrafficRoutesTest {
         assertFalse(root.has("api"))
         assertTrue(root.has("observatory"))
         val ai = root.getAsJsonObject("routing").getAsJsonArray("balancers")[0].asJsonObject
-        assertEquals(TrafficRouteTags.serverTag("jp-slow"), ai.get("fallbackTag").asString)
+        assertEquals(TrafficRouteTags.ofKind(TrafficKind.AI, TrafficRouteTags.serverTag("jp-slow")), ai.get("fallbackTag").asString)
         assertFalse("no open proxy gets logins", root.getAsJsonArray("inbounds").toString().contains("route-"))
     }
 

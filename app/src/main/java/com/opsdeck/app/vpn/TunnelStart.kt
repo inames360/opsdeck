@@ -304,7 +304,8 @@ internal class TunnelStart(private val tools: TunnelTools, private val turn: Lon
             switchReason = choice.reason,
             isAdBlockOnly = choice.isAdBlockOnly,
             sessionId = sessionId
-        ).copy(vpnOnlyFor = vpnOnlyFor, isMainServerIdle = localProxy.restDirect && !settings.usesMainServer)
+        ).copy(vpnOnlyFor = vpnOnlyFor, isMainServerIdle = localProxy.restDirect && !settings.usesMainServer,
+            routeTraffic = if (choice.isAdBlockOnly) emptyList() else settings.routeTraffic())
         showConnected(choice, shown, detail = choice.reason.ifBlank { plan.routing.routingMode.label })
         connection.startChecks(
             ConnectionInfo(sessionId, choice.server, settings, hasTun = !isProxyOnly, isAdBlockOnly = choice.isAdBlockOnly, shown = shown)

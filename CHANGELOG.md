@@ -5,6 +5,11 @@ All notable changes to OpsDeck are documented here. Versions follow `MAJOR.MINOR
 stage*100 + N` (stage 0 = pre, 1 = rc, 2 = final). Pre-releases up to 1.0.0-pre.99 used
 `major*1_000_000 + minor*10_000 + patch*100 + N`, which had no room after pre.99.
 
+## 1.1.0-rc.24 (versionCode 10100124) — 2027-01-01 — RELEASE CANDIDATE
+The VPN page shows the speed of every route, and a switch logs where the apps connect, to find out why something does not load. Saved settings and configuration files stay as they are. Checked in tests and with the real core on an emulator, not on a physical device or with real servers.
+- VPN page: with "Different routes" on, AI, Hong Kong, China and everything else each have their own download, upload and data, also where two of them use the same server. A server that stands in for another one is named there. Without routes the page stays as it was, and so does the notification.
+- Connection log: a switch on the VPN page notes for every app and every route where it connects, by which server, whether that worked, and the error. It stays on until you turn it off. Its page can show one route or only the problems, and shares the log with the VPN report. The latest 2,000 connections are kept in memory on this phone, until you clear them or OpsDeck restarts. This takes the place of "Record for 5 minutes", which had Chinese apps only.
+
 ## 1.1.0-rc.23 (versionCode 10100123) — 2027-01-01 — RELEASE CANDIDATE
 With "Ad-blocking DNS" on, that DNS could decide about the servers of WeChat and other Chinese apps. It no longer does, which may be why pictures and videos in WeChat did not load. In case they still do not, the VPN report can record why. Saved settings and configuration files stay as they are. Checked in tests and on an emulator, not on a physical device or with real servers.
 - Ad-blocking DNS: names of Chinese apps and sites that the Chinese DNS does not answer are asked at an ordinary DNS through the VPN. Before, they went to the ad-blocking one, which can refuse servers that the lists on the phone leave alone, or answer late. The lists on the phone block ads in Chinese apps as before.

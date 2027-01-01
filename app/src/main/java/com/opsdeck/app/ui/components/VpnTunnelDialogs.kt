@@ -224,7 +224,11 @@ private fun RecoveryOfPanel(panel: VpnPanel, close: () -> Unit) {
             val shown = panel.status.server
             if (shown != null) panel.open(VpnDialog.EditServer(shown)) else panel.pages.open(VpnPage.SERVER)
         },
-        onDismiss = close
+        onDismiss = close,
+        onOpenConnectionLog = {
+            close()
+            panel.pages.open(VpnPage.CONNECTIONS)
+        }
     )
 }
 

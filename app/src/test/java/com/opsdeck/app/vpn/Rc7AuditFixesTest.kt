@@ -180,12 +180,13 @@ class Rc7AuditFixesTest {
     ).asJsonObject
     private fun JsonObject.rules() = getAsJsonObject("routing").getAsJsonArray("rules").map { it.asJsonObject }
     private fun JsonObject.has(field: String, value: String) = getAsJsonArray(field)?.any { it.asString == value } == true
-    private fun JsonObject.exit() = (get("balancerTag") ?: get("outboundTag")).asString
+    private fun JsonObject.exit() = TrafficRouteTags.split((get("balancerTag") ?: get("outboundTag")).asString).second
 
     @Test
     fun `devices on the network cannot reach this phone through direct traffic`() {
         fun firewall(lan: Boolean) = config(started.withPlace(VpnPlace.HONG_KONG), lan = lan).getAsJsonArray("outbounds").map { it.asJsonObject }
-            .first { it.get("tag").asString == "direct" }.toString()
+            .filter { TrafficRouteTags.split(it.get("tag").asString).second == "direct" }.also { assertEquals("one for Hong Kong and one for China too", 3, it.size) }
+            .map { it.apply { remove("tag") }.toString() }.distinct().single()
         assertTrue("a name that leads to this phone is only known when it was looked up", listOf("127.0.0.0/8", "::1/128", "0.0.0.0/8").all { it in firewall(lan = true) })
         assertFalse("127.0.0.0/8" in firewall(lan = false))
         val guard = config(started, lan = true).rules().first { it.has("domain", "domain:localhost") }

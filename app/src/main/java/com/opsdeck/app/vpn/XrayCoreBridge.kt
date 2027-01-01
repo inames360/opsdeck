@@ -466,7 +466,9 @@ object XrayCoreBridge {
         /** Part of [proxyRxBytes] that came through the server of a route, not the main one. */
         val routedRxBytes: Long = 0L,
         /** The bytes of each server by its outbound. */
-        val servers: Map<String, OutboundBytes> = emptyMap()
+        val servers: Map<String, OutboundBytes> = emptyMap(),
+        /** All bytes, by what they are counted for. */
+        val lanes: Map<RouteLane, OutboundBytes> = emptyMap()
     )
 
     /**
@@ -501,18 +503,26 @@ object XrayCoreBridge {
         var directTx = 0L
         var routedRx = 0L
         val servers = HashMap<String, OutboundBytes>()
+        val lanes = HashMap<RouteLane, OutboundBytes>()
+        fun OutboundBytes?.plus(direction: String, bytes: Long): OutboundBytes = (this ?: OutboundBytes()).let {
+            when (direction) {
+                "downlink" -> it.copy(received = it.received + bytes)
+                "uplink" -> it.copy(sent = it.sent + bytes)
+                else -> it
+            }
+        }
         raw.split(';').forEach { entry ->
             val parts = entry.trim().split(',')
             if (parts.size == 3) {
-                val tag = MainServerSwitch.tagInApp(parts[0].trim().lowercase())
+                val coreTag = parts[0].trim().lowercase()
+                // The checks of a server do not ask which kind of traffic used it
+                val tag = MainServerSwitch.tagInApp(TrafficRouteTags.split(coreTag).second)
                 val dir = parts[1].trim().lowercase()
                 val value = parts[2].trim().toLongOrNull()?.coerceAtLeast(0L) ?: 0L
                 val isRouted = tag.startsWith(TrafficRouteTags.PREFIX)
                 if (isRouted && dir == "downlink") routedRx += value
-                if (isRouted || tag == TrafficRouteTags.MAIN) {
-                    val before = servers[tag] ?: OutboundBytes()
-                    servers[tag] = if (dir == "downlink") before.copy(received = before.received + value) else before.copy(sent = before.sent + value)
-                }
+                if (isRouted || tag == TrafficRouteTags.MAIN) servers[tag] = servers[tag].plus(dir, value)
+                RouteLane.ofOutbound(coreTag)?.let { lanes[it] = lanes[it].plus(dir, value) }
                 when (if (isRouted) "proxy" else tag) {
                     "proxy" -> if (dir == "downlink") proxyRx += value else if (dir == "uplink") proxyTx += value
                     "direct", TrafficRouteTags.LAN_DIRECT -> if (dir == "downlink") directRx += value else if (dir == "uplink") directTx += value
@@ -525,7 +535,8 @@ object XrayCoreBridge {
             directRxBytes = directRx,
             directTxBytes = directTx,
             routedRxBytes = routedRx,
-            servers = servers
+            servers = servers,
+            lanes = lanes
         )
     }
 }
