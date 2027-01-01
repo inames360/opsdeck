@@ -29,6 +29,7 @@ import com.opsdeck.app.model.FleetNode
 import com.opsdeck.app.ui.theme.AppColors
 import com.opsdeck.app.ui.theme.Spacing
 import com.opsdeck.app.ui.vpn.VpnApplyButton
+import com.opsdeck.app.ui.vpn.FollowConnectionLog
 import com.opsdeck.app.ui.vpn.VpnEverydaySettingsCard
 import com.opsdeck.app.ui.vpn.VpnExpertCard
 import com.opsdeck.app.ui.vpn.VpnHeroPowerCard
@@ -46,6 +47,7 @@ import com.opsdeck.app.ui.vpn.runLatencyTest
 import com.opsdeck.app.ui.vpn.vpnAdBlockPageItems
 import com.opsdeck.app.ui.vpn.vpnAppsPageItems
 import com.opsdeck.app.ui.vpn.vpnBrokenSitePageItems
+import com.opsdeck.app.ui.vpn.vpnConnectionLogPageItems
 import com.opsdeck.app.ui.vpn.vpnFilterListsPageItems
 import com.opsdeck.app.ui.vpn.vpnRouteEditPageItems
 import com.opsdeck.app.ui.vpn.vpnRoutesPageItems

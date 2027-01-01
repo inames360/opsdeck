@@ -1,5 +1,6 @@
 package com.opsdeck.app.vpn
 
+import com.opsdeck.app.ui.vpn.MIN_OTHER_BYTES
 import com.opsdeck.app.ui.vpn.shown
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -32,6 +33,8 @@ class RouteTrafficTest {
         val atHome = base.withPlace(VpnPlace.HONG_KONG)
         assertEquals(listOf(false, false, false, false, true), atHome.routeTraffic().map { it.isRest })
         assertEquals("what belongs to no route is hidden while there is none", listOf(RouteLane.AI, RouteLane.HONG_KONG, RouteLane.CHINA, RouteLane.DIRECT), atHome.routeTraffic().shown().map { it.lane })
+        fun withOther(bytes: Long) = atHome.routeTraffic().map { if (it.lane == RouteLane.SERVER) it.copy(totalBytes = bytes) else it }.shown().size
+        assertEquals("the tests of the servers are not worth a line", listOf(4, 5), listOf(withOther(MIN_OTHER_BYTES - 1L), withOther(MIN_OTHER_BYTES)))
         assertEquals("a kind that goes like everything else has no line", listOf(RouteLane.HONG_KONG, RouteLane.CHINA, RouteLane.SERVER),
             base.withPlace(VpnPlace.MAINLAND).withRoute(TrafficRoute(TrafficKind.AI)).routeTraffic().shown().map { it.lane })
         assertTrue(base.routeTraffic().isEmpty())
