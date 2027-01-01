@@ -421,6 +421,11 @@
     <string name="vpn_report_row_hint">What happened to the VPN in the last 7 days</string>
     <string name="vpn_report_hint">If the VPN stopped, share this report before you reconnect. It holds the events below, the VPN settings and the app log. Server addresses and passwords are left out.</string>
     <string name="vpn_report_share">Share report</string>
+    <string name="vpn_record_hint">A Chinese app such as WeChat does not load something? Start recording, try it in the app, then share the report. It then also says which servers these apps connected to.</string>
+    <string name="vpn_record_start">Record for %1$d minutes</string>
+    <string name="vpn_record_stop">Stop recording (%1$d)</string>
+    <string name="vpn_record_done">%1$d connections recorded. The report has them until the app restarts.</string>
+    <string name="vpn_record_off">Turn on the VPN first.</string>
     <string name="vpn_report_failed">Could not share the report.</string>
     <string name="vpn_background_blocked_title">The phone blocks background use</string>
     <string name="vpn_background_blocked_body">The VPN can stop as soon as you leave the app. Allow background use for OpsDeck in the battery settings.</string>

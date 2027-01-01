@@ -261,19 +261,28 @@ object ConnectionApps {
     /** Null when no route has apps, so connections are not looked up for nothing. */
     fun finderFor(routes: List<TrafficRouteRule>, context: Context): ProcessFinder? {
         if (!isSupported || routes.none { it.appIds.isNotEmpty() }) return null
-        val manager = context.getSystemService(ConnectivityManager::class.java) ?: return null
+        val lookUp = ownerLookup(context) ?: return null
+        // Called from Go for each new connection. Unknown means that the rules for sites decide.
         return ProcessFinder { network, sourceIp, sourcePort, targetIp, targetPort ->
-            // Called from Go for each new connection. Unknown means that the rules for sites decide.
-            runCatching { ownerOf(manager, network, sourceIp, sourcePort, targetIp, targetPort) }.getOrDefault(Process.INVALID_UID).toLong()
+            lookUp(network, sourceIp, sourcePort.toInt(), targetIp, targetPort.toInt()).toLong()
+        }
+    }
+
+    /** The app ID behind a connection, or [Process.INVALID_UID]. Null where Android cannot tell apps apart. */
+    internal fun ownerLookup(context: Context): ((network: String, sourceIp: String, sourcePort: Int, targetIp: String, targetPort: Int) -> Int)? {
+        if (!isSupported) return null
+        val manager = context.getSystemService(ConnectivityManager::class.java) ?: return null
+        return { network, sourceIp, sourcePort, targetIp, targetPort ->
+            runCatching { ownerOf(manager, network, sourceIp, sourcePort, targetIp, targetPort) }.getOrDefault(Process.INVALID_UID)
         }
     }
 
     @RequiresApi(Build.VERSION_CODES.Q)
-    private fun ownerOf(manager: ConnectivityManager, network: String, sourceIp: String, sourcePort: Long, targetIp: String, targetPort: Long): Int {
+    private fun ownerOf(manager: ConnectivityManager, network: String, sourceIp: String, sourcePort: Int, targetIp: String, targetPort: Int): Int {
         val uid = manager.getConnectionOwnerUid(
             if (network == "udp") OsConstants.IPPROTO_UDP else OsConstants.IPPROTO_TCP,
-            InetSocketAddress(InetAddress.getByName(sourceIp), sourcePort.toInt()),
-            InetSocketAddress(InetAddress.getByName(targetIp), targetPort.toInt())
+            InetSocketAddress(InetAddress.getByName(sourceIp), sourcePort),
+            InetSocketAddress(InetAddress.getByName(targetIp), targetPort)
         )
         return if (uid == Process.INVALID_UID) uid else uid % IDS_PER_USER
     }

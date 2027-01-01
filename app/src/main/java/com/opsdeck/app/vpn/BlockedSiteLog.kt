@@ -76,7 +76,8 @@ object BlockedSiteLog {
 
     /** Off while only ads are blocked: "default route" is then the phone's own connection, not a server. */
     @Volatile
-    private var seesServers = false
+    internal var seesServers = false
+        private set
 
     /** Whether new connections are seen now. */
     internal val seesConnections: Boolean get() = sessionPath != null && _counting.value != Counting.UNTIL_RECONNECT
@@ -162,6 +163,7 @@ object BlockedSiteLog {
     internal fun read(input: InputStream) {
         runCatching {
             input.bufferedReader().forEachLine { line ->
+                ConnectionRecorder.onLine(line)
                 if (countsBlocks) blockedDomain(line)?.let { add(it) }
                 if (seesServers) serverOfConnection(line)?.let { OutboundActivity.onConnection(it, target = line.substringAfterLast(" for ")) }
             }

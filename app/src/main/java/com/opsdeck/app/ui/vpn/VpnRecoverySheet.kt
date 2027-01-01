@@ -24,13 +24,16 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -46,6 +49,7 @@ import com.opsdeck.app.ui.components.StatusChip
 import com.opsdeck.app.ui.components.StatusLevel
 import com.opsdeck.app.ui.theme.AppColors
 import com.opsdeck.app.ui.theme.Spacing
+import com.opsdeck.app.vpn.ConnectionRecorder
 import com.opsdeck.app.vpn.VpnEventKind
 import com.opsdeck.app.vpn.VpnEventTimeline
 import com.opsdeck.app.vpn.BackgroundLimits
@@ -56,6 +60,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -74,7 +79,7 @@ fun VpnRecoverySheet(
     onDismiss: () -> Unit,
     settings: VpnSettings = VpnSettings()
 ) {
-    val context = androidx.compose.ui.platform.LocalContext.current
+    val context = LocalContext.current
     val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     val events by VpnEventTimeline.events.collectAsStateWithLifecycle()
@@ -308,6 +313,8 @@ fun VpnRecoverySheet(
                 }
             }
 
+            item(key = "record", contentType = "report") { ConnectionRecordCard() }
+
             if (events.isEmpty()) {
                 item(key = "timeline_empty", contentType = "empty") {
                     AppCard {
@@ -367,4 +374,37 @@ private fun VpnEventKind.labelRes(): Int = when (this) {
     VpnEventKind.ERROR -> R.string.vpn_event_error
     VpnEventKind.CHECK -> R.string.vpn_event_check
     VpnEventKind.APP_ENDED -> R.string.vpn_event_app_ended
+}
+
+/** Where the connections of Chinese apps go, for the report: an app that loads nothing does not say why. */
+@Composable
+private fun ConnectionRecordCard() {
+    val context = LocalContext.current
+    val recording by ConnectionRecorder.state.collectAsStateWithLifecycle()
+    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var isVpnOff by remember { mutableStateOf(false) }
+    val isRunning = recording.isRunning(nowMs)
+    LaunchedEffect(recording.startedAtMs, recording.endsAtMs) {
+        nowMs = System.currentTimeMillis()
+        // The button goes back by itself when the time is over
+        delay((recording.endsAtMs - nowMs).coerceAtLeast(0L))
+        nowMs = System.currentTimeMillis()
+    }
+    AppCard {
+        Text(stringResource(R.string.vpn_record_hint), style = MaterialTheme.typography.bodySmall, color = AppColors.textSecondary)
+        Spacer(Modifier.height(8.dp))
+        OutlinedButton(
+            onClick = { if (isRunning) ConnectionRecorder.stop() else isVpnOff = !ConnectionRecorder.start(context) },
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            val text = if (isRunning) stringResource(R.string.vpn_record_stop, recording.connections.size)
+            else stringResource(R.string.vpn_record_start, ConnectionRecorder.MINUTES)
+            Text(text, fontSize = 12.sp)
+        }
+        when {
+            isVpnOff -> Text(stringResource(R.string.vpn_record_off), style = MaterialTheme.typography.bodySmall, color = AppColors.warning)
+            !isRunning && recording.startedAtMs > 0L ->
+                Text(stringResource(R.string.vpn_record_done, recording.connections.size), style = MaterialTheme.typography.bodySmall, color = AppColors.textSecondary)
+        }
+    }
 }

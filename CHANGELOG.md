@@ -5,6 +5,10 @@ All notable changes to OpsDeck are documented here. Versions follow `MAJOR.MINOR
 stage*100 + N` (stage 0 = pre, 1 = rc, 2 = final). Pre-releases up to 1.0.0-pre.99 used
 `major*1_000_000 + minor*10_000 + patch*100 + N`, which had no room after pre.99.
 
+## 1.1.0-rc.23 (versionCode 10100123) — 2027-01-01 — RELEASE CANDIDATE
+Pictures and videos in WeChat still do not load with the VPN on. This version does not fix that: it can record why. Saved settings and configuration files stay as they are. Checked in tests and on an emulator, not on a physical device or with real servers.
+- VPN report: "Record for 5 minutes" on the page "Events and report" notes where WeChat and other Chinese apps connect to, whether that goes through the VPN server, and what fails. It stays on the phone unless you share the report, and is gone when the app restarts.
+
 ## 1.1.0-rc.22 (versionCode 10100122) — 2026-12-31 — RELEASE CANDIDATE
 Two things that could keep pictures and videos in WeChat from loading with the VPN on are gone. Saved settings and configuration files stay as they are. Checked in tests, on an emulator and against the rules in the real Xray core, not on a physical device or with real servers.
 - VPN: apps get IPv4 only, like the names that the VPN looks up for them. Before, the VPN offered IPv6 also where the phone has none and accepted such connections before it knew that they fail, so an app that uses IPv6 addresses of its own waited for nothing. Android refuses IPv6 at once now, and none of it leaves outside the VPN.

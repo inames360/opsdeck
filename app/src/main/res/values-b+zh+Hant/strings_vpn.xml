@@ -420,6 +420,11 @@
     <string name="vpn_report_row_hint">最近 7 天 VPN 發生過的事</string>
     <string name="vpn_report_hint">如果 VPN 中斷了，請先分享這份報告，再重新連接。報告包含以下事件、VPN 設定和 App 記錄，不包含伺服器位址和密碼。</string>
     <string name="vpn_report_share">分享報告</string>
+    <string name="vpn_record_hint">微信等中國 App 有內容載入不到？請開始記錄，在 App 內再試一次，然後分享報告。報告會加上這些 App 連接過的伺服器。</string>
+    <string name="vpn_record_start">記錄 %1$d 分鐘</string>
+    <string name="vpn_record_stop">停止記錄（%1$d）</string>
+    <string name="vpn_record_done">已記錄 %1$d 個連接。App 重新啟動前，報告都會包含這些記錄。</string>
+    <string name="vpn_record_off">請先開啟 VPN。</string>
     <string name="vpn_report_failed">無法分享報告。</string>
     <string name="vpn_background_blocked_title">手機禁止了背景執行</string>
     <string name="vpn_background_blocked_body">離開 App 後 VPN 可能會中斷。請在電池設定中允許 OpsDeck 在背景執行。</string>
