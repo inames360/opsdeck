@@ -111,12 +111,9 @@ class RoutesInTheRealCoreTest {
     /** A web request of another app (the shell) to [address], which nothing answers. */
     private fun open(name: String, address: String) {
         val (output, input) = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommandRw("timeout 2 nc $address 80")
-        ParcelFileDescriptor.AutoCloseInputStream(output).use { answer ->
-            ParcelFileDescriptor.AutoCloseOutputStream(input).use { request ->
-                runCatching { request.write("GET / HTTP/1.1\r\nHost: $name\r\n\r\n".toByteArray()) }
-                answer.readBytes()
-            }
-        }
+        // Android ends the output only after the input has ended
+        ParcelFileDescriptor.AutoCloseOutputStream(input).use { it.write("GET / HTTP/1.1\r\nHost: $name\r\n\r\n".toByteArray()) }
+        ParcelFileDescriptor.AutoCloseInputStream(output).use { it.readBytes() }
     }
 
     private fun waitFor(what: String, condition: () -> Boolean) {
