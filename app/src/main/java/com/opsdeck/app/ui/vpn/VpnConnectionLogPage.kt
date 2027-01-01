@@ -128,7 +128,7 @@ internal fun LazyListScope.vpnConnectionLogPageItems(settings: VpnSettings, stat
     itemsIndexed(shown, key = { _, connection -> connection.id }, contentType = { _, _ -> "connection" }) { index, connection ->
         ConnectionRow(
             connection, appName = connection.app?.let { labels[it] ?: it }, isUnanswered = connection.isUnanswered(state.nowMs),
-            modifier = Modifier.background(AppColors.surface, groupedRowShape(index, shown.size))
+            hasRoutes = settings.usesTrafficRoutes, modifier = Modifier.background(AppColors.surface, groupedRowShape(index, shown.size))
         )
     }
 }
@@ -202,7 +202,7 @@ private fun EmptyLog(isEmptyByFilter: Boolean) {
 }
 
 @Composable
-private fun ConnectionRow(connection: LoggedConnection, appName: String?, isUnanswered: Boolean, modifier: Modifier) {
+private fun ConnectionRow(connection: LoggedConnection, appName: String?, isUnanswered: Boolean, hasRoutes: Boolean, modifier: Modifier) {
     val small = MaterialTheme.typography.bodySmall
     val time = remember(connection.atMs) { SimpleDateFormat("HH:mm:ss", Locale.US).format(Date(connection.atMs)) }
     SelectionContainer {
@@ -217,15 +217,21 @@ private fun ConnectionRow(connection: LoggedConnection, appName: String?, isUnan
             val address = if (connection.name == null) connection.target else "${connection.name} (${connection.target})"
             Text(if (connection.network == "udp") "$address UDP" else address, style = small, color = AppColors.textSecondary)
             val isBad = connection.error != null || isUnanswered || (connection.way == LoggedConnection.Way.REFUSED && !connection.isQuicRefusal)
-            Text(connectionResult(connection, isUnanswered), style = small, color = if (isBad) AppColors.warning else AppColors.success)
+            val color = when {
+                isBad -> AppColors.warning
+                connection.openedAfterMs != null -> AppColors.success
+                // Whether a VPN server reached the site is not in the log of the core
+                else -> AppColors.textSecondary
+            }
+            Text(connectionResult(connection, isUnanswered, hasRoutes), style = small, color = color)
         }
     }
 }
 
 /** "China · No VPN · open after 40 ms". */
 @Composable
-private fun connectionResult(connection: LoggedConnection, isUnanswered: Boolean): String = listOfNotNull(
-    connection.lane?.kind?.let { stringResource(it.info.titleRes) },
+private fun connectionResult(connection: LoggedConnection, isUnanswered: Boolean, hasRoutes: Boolean): String = listOfNotNull(
+    connection.lane?.takeIf { hasRoutes }?.let { stringResource(it.kind?.info?.titleRes ?: R.string.vpn_route_rest) },
     when (connection.way) {
         LoggedConnection.Way.DIRECT -> stringResource(R.string.vpn_route_direct)
         LoggedConnection.Way.SERVER -> connection.server ?: stringResource(R.string.vpn_route_main_server)

@@ -100,7 +100,7 @@ class RouteSpeedsAndLogPageTest {
             "AI, Japan, ↓ 2 KB/s, ↑ 512 B/s, 3.0 MB total", "Hong Kong, Hong Kong, ↓ 0 B/s, ↑ 0 B/s, 0 B total",
             "China, No VPN, ↓ 0 B/s, ↑ 0 B/s, 0 B total", "Everything else, Main server, ↓ 10 KB/s, ↑ 0 B/s, 1.0 MB total"
         ).forEach { composeRule.onNodeWithContentDescription(it).assertExists() }
-        assertEquals("nothing went past the routes yet", 0, count("Home network, other"))
+        assertEquals("nothing went past the routes yet", 0, count("Outside routes"))
         assertEquals("the routes say it", 0, count("Without VPN:"))
     }
 

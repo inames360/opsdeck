@@ -572,11 +572,15 @@ class ScreenRenderTest {
     private fun renderMainland(name: String, page: Int? = null, mode: ThemeMode = ThemeMode.DARK, interact: () -> Unit = {}) {
         com.opsdeck.app.vpn.XrayCoreBridge.coreAvailableOverride = { true }
         fillConnectionLog()
+        // As with a running core
+        val logPath = com.opsdeck.app.vpn.BlockedSiteLog::class.java.getDeclaredField("sessionPath").apply { isAccessible = true }
+        logPath.set(null, "x")
         try {
             renderVpn(name, mode, page, mainlandSession, own = mainland, interact = interact)
         } finally {
             com.opsdeck.app.vpn.XrayCoreBridge.coreAvailableOverride = null
             ConnectionLog.resetForTests()
+            logPath.set(null, null)
         }
     }
 

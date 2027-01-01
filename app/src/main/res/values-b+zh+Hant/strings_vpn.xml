@@ -535,7 +535,7 @@
     <string name="vpn_notif_partly_down_text">有些 VPN 伺服器沒有回應</string>
     <string name="vpn_speed_route">線路</string>
     <string name="vpn_speed_data">用量</string>
-    <string name="vpn_speed_local">家中網絡及其他</string>
+    <string name="vpn_speed_local">線路以外</string>
     <string name="vpn_log_title">連線記錄</string>
     <string name="vpn_log_row_hint">哪個 App 連到哪裡、走哪條線路、哪裡失敗</string>
     <string name="vpn_log_switch">記錄連線</string>
