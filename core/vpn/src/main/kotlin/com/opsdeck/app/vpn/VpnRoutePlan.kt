@@ -97,6 +97,11 @@ internal class VpnRoutePlan(
             val chinaSites = (if (hasGeoData) listOf("geosite:private", "geosite:cn") else emptyList()) +
                 chinaRoute?.takeIf { it.exit == RouteExit.Direct }?.sites.orEmpty().map { "domain:$it" }
             if (chinaSites.isNotEmpty()) add(XrayConfigSections.limitedDnsServer("https://dns.alidns.com/dns-query", chinaSites))
+            // Without an answer from AliDNS the next resolver is asked. That must not be the ad-blocking one: it may refuse
+            // servers for pictures and videos in Chinese apps that the lists on the phone leave alone
+            if (chinaSites.isNotEmpty() && adBlock.enabled && adBlock.useAdBlockDns) {
+                add(XrayConfigSections.limitedDnsServer("https://cloudflare-dns.com/dns-query", chinaSites))
+            }
         }
         // Everything else, through the proxy
         when {

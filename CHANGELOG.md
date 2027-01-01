@@ -6,7 +6,8 @@ stage*100 + N` (stage 0 = pre, 1 = rc, 2 = final). Pre-releases up to 1.0.0-pre.
 `major*1_000_000 + minor*10_000 + patch*100 + N`, which had no room after pre.99.
 
 ## 1.1.0-rc.23 (versionCode 10100123) — 2027-01-01 — RELEASE CANDIDATE
-Pictures and videos in WeChat still do not load with the VPN on. This version does not fix that: it can record why. Saved settings and configuration files stay as they are. Checked in tests and on an emulator, not on a physical device or with real servers.
+With "Ad-blocking DNS" on, that DNS could decide about the servers of WeChat and other Chinese apps. It no longer does, which may be why pictures and videos in WeChat did not load. In case they still do not, the VPN report can record why. Saved settings and configuration files stay as they are. Checked in tests and on an emulator, not on a physical device or with real servers.
+- Ad-blocking DNS: names of Chinese apps and sites that the Chinese DNS does not answer are asked at an ordinary DNS through the VPN. Before, they went to the ad-blocking one, which can refuse servers that the lists on the phone leave alone, or answer late. The lists on the phone block ads in Chinese apps as before.
 - VPN report: "Record for 5 minutes" on the page "Events and report" notes where WeChat and other Chinese apps connect to, whether that goes through the VPN server, and what fails. It stays on the phone unless you share the report, and is gone when the app restarts.
 
 ## 1.1.0-rc.22 (versionCode 10100122) — 2026-12-31 — RELEASE CANDIDATE

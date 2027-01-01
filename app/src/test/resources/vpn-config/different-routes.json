@@ -421,6 +421,15 @@
         "skipFallback": true
       },
       {
+        "address": "https://cloudflare-dns.com/dns-query",
+        "domains": [
+          "geosite:private",
+          "geosite:cn",
+          "domain:cn.example.com"
+        ],
+        "skipFallback": true
+      },
+      {
         "address": "76.76.2.2",
         "timeoutMs": 2000
       },

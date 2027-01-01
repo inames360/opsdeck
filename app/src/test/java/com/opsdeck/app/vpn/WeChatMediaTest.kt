@@ -70,6 +70,23 @@ class WeChatMediaTest {
         .filterNot { it.has("process") }
         .firstOrNull { rule -> rule.getAsJsonArray("domain")?.any { covers(it.asString, host) } == true }?.get("outboundTag")?.asString
 
+    private fun resolversOf(s: VpnSettings) = config(s).getAsJsonObject("dns").getAsJsonArray("servers").map { server ->
+        if (server.isJsonObject) server.asJsonObject.let { it.get("address").asString to it.getAsJsonArray("domains")?.map { d -> d.asString } } else server.asString to null
+    }
+
+    /** rc.23: one missing answer of AliDNS, and the ad-blocking resolver decided about WeChat's servers. */
+    @Test
+    fun `without an answer from AliDNS a Chinese name does not go to the ad-blocking resolver`() {
+        val china = resolversOf(settings).filter { (_, domains) -> domains != null && "geosite:cn" in domains }.map { it.first }
+        assertEquals(listOf("https://dns.alidns.com/dns-query", "https://cloudflare-dns.com/dns-query"), china)
+        val rest = resolversOf(settings).filter { it.second == null }.map { it.first }
+        assertEquals("other names still go there", XrayConfigBuilder.ADBLOCK_DNS_SERVERS, rest.take(2))
+        // Without it the next resolver is an ordinary one anyway
+        val plain = resolversOf(settings.copy(useAdBlockDns = false))
+        assertEquals(1, plain.count { (_, domains) -> domains != null && "geosite:cn" in domains })
+        assertEquals("https://cloudflare-dns.com/dns-query", plain.first { it.second == null }.first)
+    }
+
     @Test
     fun `pictures and videos go direct and ads stay blocked`() {
         val config = config(settings)
