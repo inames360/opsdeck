@@ -21,8 +21,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.Timeout
 import java.net.InetAddress
 import java.net.ServerSocket
+import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
 /**
@@ -31,7 +33,11 @@ import kotlin.concurrent.thread
  */
 class RoutesInTheRealCoreTest {
 
-    @get:Rule
+    /** Nothing here may keep the other device tests waiting, not even a screen that never gets idle. */
+    @get:Rule(order = 0)
+    val limit: Timeout = Timeout.builder().withTimeout(4, TimeUnit.MINUTES).withLookingForStuckThread(true).build()
+
+    @get:Rule(order = 1)
     val activity = ActivityScenarioRule(MainActivity::class.java)
 
     private val context: Context = InstrumentationRegistry.getInstrumentation().targetContext
@@ -79,7 +85,7 @@ class RoutesInTheRealCoreTest {
         waitFor("AI, China and everything else in the log") {
             open("chatgpt.com", "198.51.100.7")
             open("www.qq.com", "198.51.100.8")
-            shell("curl -s -m 2 http://198.51.100.9/")
+            open("example.com", "198.51.100.9")
             listOf(RouteLane.AI, RouteLane.CHINA, RouteLane.SERVER).all { lane -> ConnectionLog.connections().any { it.lane == lane } }
         }
         val log = ConnectionLog.connections()
@@ -90,7 +96,7 @@ class RoutesInTheRealCoreTest {
 
         waitFor("speed of AI and of everything else") {
             open("chatgpt.com", "198.51.100.7")
-            shell("curl -s -m 2 http://198.51.100.9/")
+            open("example.com", "198.51.100.9")
             listOf(RouteLane.AI, RouteLane.SERVER).all { lane -> routes().first { it.lane == lane }.totalBytes > 0L }
         }
         val status = OpsDeckVpnService.state.value
@@ -102,7 +108,16 @@ class RoutesInTheRealCoreTest {
 
     private fun routes() = OpsDeckVpnService.state.value.routeTraffic
 
-    private fun open(name: String, address: String) = shell("curl -s -m 2 --resolve $name:80:$address http://$name/")
+    /** A web request of another app (the shell) to [address], which nothing answers. */
+    private fun open(name: String, address: String) {
+        val (output, input) = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommandRw("timeout 2 nc $address 80")
+        ParcelFileDescriptor.AutoCloseInputStream(output).use { answer ->
+            ParcelFileDescriptor.AutoCloseOutputStream(input).use { request ->
+                runCatching { request.write("GET / HTTP/1.1\r\nHost: $name\r\n\r\n".toByteArray()) }
+                answer.readBytes()
+            }
+        }
+    }
 
     private fun waitFor(what: String, condition: () -> Boolean) {
         val endsAt = System.currentTimeMillis() + TIMEOUT_MS
