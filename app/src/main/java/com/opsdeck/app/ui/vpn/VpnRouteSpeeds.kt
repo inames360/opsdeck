@@ -84,7 +84,8 @@ private fun SpeedRow(name: @Composable () -> Unit, numbers: List<String>, color:
     Row(modifier = modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1.45f)) { name() }
         numbers.forEach { number ->
-            Text(number, style = style, color = color, textAlign = TextAlign.End, modifier = Modifier.weight(1f).padding(vertical = 1.dp))
+            // A large font breaks the line before the unit, not inside it
+            Text(number.replace("/s", "/\u2060s"), style = style, color = color, textAlign = TextAlign.End, modifier = Modifier.weight(1f).padding(vertical = 1.dp))
         }
     }
 }

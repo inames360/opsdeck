@@ -536,7 +536,7 @@
     <string name="vpn_notif_partly_down_text">Some VPN servers do not answer</string>
     <string name="vpn_speed_route">Route</string>
     <string name="vpn_speed_data">Data</string>
-    <string name="vpn_speed_local">Home network, other</string>
+    <string name="vpn_speed_local">Outside routes</string>
     <string name="vpn_log_title">Connection log</string>
     <string name="vpn_log_row_hint">Which app connects where, by which route, and what fails</string>
     <string name="vpn_log_switch">Log connections</string>
