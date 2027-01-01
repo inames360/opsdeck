@@ -26,8 +26,11 @@ import com.opsdeck.app.vpn.RouteTraffic
 import com.opsdeck.app.vpn.VpnRuntimeSnapshot
 import com.opsdeck.app.vpn.info
 
-/** The routes to show: what belongs to none of them only once there is some. */
-internal fun List<RouteTraffic>.shown(): List<RouteTraffic> = filter { it.lane.kind != null || it.isRest || it.totalBytes > 0L }
+/** Name lookups and the app's own tests go outside the routes too. Less than this is not worth a line. */
+internal const val MIN_OTHER_BYTES = 1_048_576L
+
+/** The routes to show, and what belongs to none of them only once it is more than a little. */
+internal fun List<RouteTraffic>.shown(): List<RouteTraffic> = filter { it.lane.kind != null || it.isRest || it.totalBytes >= MIN_OTHER_BYTES }
 
 /** Speed and data of every route, one line each. */
 @Composable
