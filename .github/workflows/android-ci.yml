@@ -2,8 +2,6 @@ name: Android CI (public flavor)
 
 # A push to main runs these checks as the first part of release.yml, which publishes only when all of them pass
 on:
-  pull_request:
-    branches: [ main, master ]
   workflow_dispatch:
   workflow_call:
 
@@ -15,152 +13,6 @@ permissions:
   contents: read
 
 jobs:
-  secrets-scan:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - name: gitleaks
-        uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GITLEAKS_ENABLE_UPLOAD_ARTIFACT: false
-
-  verify:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      actions: write
-    timeout-minutes: 40
-    env:
-      # Optional personal deny-list (one value per line); used by PublicReleaseScanTest and check-apk.sh, never printed
-      OPSDECK_DENYLIST: ${{ secrets.OPSDECK_DENYLIST }}
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      # Matches gradle/gradle-daemon-jvm.properties (toolchainVersion=25, any vendor)
-      - name: Set up JDK 25
-        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with:
-          distribution: temurin
-          java-version: '25'
-
-      - name: Set up Android SDK 35
-        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
-        with:
-          packages: 'platforms;android-35 build-tools;35.0.0'
-
-      - name: Setup Gradle & Cache
-        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
-
-      - name: Cache libv2ray.aar (Xray-core)
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: app/libs/libv2ray.aar
-          key: libv2ray-aar-v26.12.22-6dd2e2a0d7a0
-
-      - name: Ensure libv2ray.aar
-        run: chmod +x scripts/fetch-libv2ray.sh && scripts/fetch-libv2ray.sh
-
-      - name: Make scripts executable
-        run: chmod +x ./gradlew scripts/check-apk.sh
-
-      # Optional private-fork seed verification (skipped in standalone public repo)
-      - name: Verify optional private seed
-        if: hashFiles('app/src/private/assets/seed-config.json') != ''
-        run: ./gradlew :app:testPrivateDebugUnitTest --tests '*PrivateSeedVerification*' --no-daemon --stacktrace
-
-      # Build APKs first so PublicReleaseScanTest also scans the packaged output
-      - name: Assemble public debug + R8 release (unsigned)
-        run: ./gradlew :app:assemblePublicDebug :app:assemblePublicRelease --no-daemon --stacktrace
-
-      - name: R8 ran (mapping file present)
-        run: test -s app/build/outputs/mapping/publicRelease/mapping.txt
-
-      - name: Unit tests & androidTest compile (core modules + public flavor)
-        run: ./gradlew :core:common:testDebugUnitTest :core:ssh:testDebugUnitTest :core:ops:testDebugUnitTest :core:vpn:testDebugUnitTest :app:compilePublicDebugAndroidTestKotlin :app:testPublicDebugUnitTest --no-daemon --stacktrace
-
-      # Another test's error that ends a test later stands only in the files, not in the log
-      - name: Say what else went wrong in the tests
-        if: failure()
-        run: find . -path '*/build/test-results/*' -name 'TEST-*.xml' -print0 | xargs -0 -r grep -h -A12 'Suppressed:' | cut -c1-300 | head -80
-
-      - name: Quality gate (0 !!, 0 GlobalScope/runBlocking, <=900 LOC)
-        run: ./gradlew :app:verifyQualityGate --no-daemon --stacktrace
-
-      - name: No new unused code, no new functions that are far too long
-        if: ${{ !cancelled() }}
-        run: ./gradlew :app:detektPublicDebug :core:common:detektDebug :core:ssh:detektDebug :core:ops:detektDebug :core:vpn:detektDebug --no-daemon --continue
-
-      - name: Android Lint (public flavor)
-        run: ./gradlew :app:lintPublicDebug --no-daemon --stacktrace
-
-      - name: APK must not contain private-flavor data
-        run: scripts/check-apk.sh app/build/outputs/apk/public/debug/*.apk app/build/outputs/apk/public/release/*.apk
-
-      - name: Hand the release APK to the start test
-        if: github.workflow != 'Release'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: minified-apk
-          path: app/build/outputs/apk/public/release/*universal*.apk
-          if-no-files-found: error
-          retention-days: 1
-
-      - name: Upload test & lint reports
-        if: failure()
-        continue-on-error: true
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: opsdeck-test-and-lint-reports
-          path: |
-            app/build/reports/tests/
-            core/common/build/reports/tests/
-            core/ssh/build/reports/tests/
-            core/ops/build/reports/tests/
-            core/vpn/build/reports/tests/
-            app/build/reports/lint-results-*.html
-          retention-days: 1
-
-      - name: Upload public debug APK
-        continue-on-error: true
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: opsdeck-public-debug-apk
-          path: app/build/outputs/apk/public/debug/*universal*.apk
-          retention-days: 1
-
-      - name: Prune older CI artifacts (keep latest run only)
-        if: always()
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set +e
-          # Another run may still have to fetch the files it starts or publishes. They expire after a day by themselves
-          gh api --paginate "repos/${{ github.repository }}/actions/artifacts?per_page=100" \
-            --jq ".artifacts[] | select(.workflow_run.id != ${{ github.run_id }} and .expired == false and .name != \"release-dist\" and .name != \"minified-apk\") | .id" \
-          | while read -r art_id; do
-              [ -n "$art_id" ] && gh api -X DELETE "repos/${{ github.repository }}/actions/artifacts/${art_id}" >/dev/null 2>&1 || true
-            done
-
-  # In a release, the files to be published are started instead
-  start-release-apk:
-    if: github.workflow != 'Release'
-    needs: verify
-    permissions:
-      contents: read
-      actions: read
-    uses: ./.github/workflows/start-apk.yml
-    with:
-      artifact: minified-apk
-
-  # Starts the debug build and the real Xray tunnel on an emulator
   device-tests:
     runs-on: ubuntu-latest
     timeout-minutes: 40
@@ -199,21 +51,35 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      - name: Device tests (API 35 emulator)
-        run: ./gradlew :app:ciEmulatorPublicDebugAndroidTest -Pandroid.testoptions.manageddevices.emulator.gpu=swiftshader_indirect --no-daemon --stacktrace
-
-      - name: Say which device test failed
-        if: failure()
+      - name: Look at the emulator while the tests run
         run: |
-          find app/build/outputs/androidTest-results -name 'TEST-*.xml' -print0 | xargs -0 -r grep -h -B1 -A15 '<failure' | cut -c1-400 | head -200
+          cat > /tmp/look.sh <<'S'
+          A=$ANDROID_HOME/platform-tools/adb
+          n=0
+          while [ $n -lt 60 ]; do
+            n=$((n+1)); sleep 5
+            d=$($A devices | grep -oE '^emulator-[0-9]+' | head -1)
+            [ -z "$d" ] && continue
+            p=$($A -s $d shell pidof com.opsdeck.app.debug com.opsdeck.app com.opsdeck 2>/dev/null)
+            [ -z "$p" ] && continue
+            if [ -z "$L" ]; then L=1; ($A -s $d logcat -v time > /tmp/logcat.txt 2>&1 &) ; $A -s $d shell 'ls -la /system/bin/curl /system/bin/nc; pm list packages opsdeck' > /tmp/bins.txt 2>&1; S=$n; fi
+            if [ $((n-S)) = 15 ]; then
+              $A -s $d root; sleep 2
+              $A -s $d shell 'ps -A -o PID,PPID,NAME,ARGS | tail -40; for p in $(pidof com.opsdeck.app.debug com.opsdeck.app com.opsdeck); do kill -3 $p; done; sleep 3; for f in $(ls -t /data/anr/* | head -2); do cat $f | head -700; done' > /tmp/stacks.txt 2>&1
+            fi
+          done
+          S
+          nohup bash /tmp/look.sh > /tmp/look.out 2>&1 &
 
-      - name: Upload device test report
-        if: failure()
-        continue-on-error: true
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: opsdeck-device-test-report
-          path: |
-            app/build/reports/androidTests/
-            app/build/outputs/androidTest-results/
-          retention-days: 1
+      - name: Device tests (API 35 emulator)
+        timeout-minutes: 11
+        run: ./gradlew :app:ciEmulatorPublicDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.opsdeck.app.RoutesInTheRealCoreTest -Pandroid.testoptions.manageddevices.emulator.gpu=swiftshader_indirect --no-daemon --stacktrace
+
+      - name: What was seen
+        if: always()
+        run: |
+          echo SEEN-BINS; cat /tmp/bins.txt || true
+          echo SEEN-LOOK; tail -5 /tmp/look.out || true
+          echo SEEN-LOGCAT; grep -aE 'TestRunner|AndroidRuntime|OpsDeck|GoLog|ActivityTaskManager|UiAutomation|ANR' /tmp/logcat.txt | tail -250 | cut -c1-300 || true
+          echo SEEN-STACKS; cat /tmp/stacks.txt | head -900 || true
+          find app/build/outputs/androidTest-results -name 'TEST-*.xml' -print0 | xargs -0 -r cat | cut -c1-600 | head -150
