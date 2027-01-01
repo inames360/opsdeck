@@ -57,6 +57,7 @@ jobs:
           cp app/src/test/java/com/opsdeck/app/ui/ScreenRenderTest.kt /tmp/render.kt
           git rm -rqf app/src core/vpn/src
           git checkout 01d2f08 -- app/src core/vpn/src
+          sed -i '/fun renderWrongSite(name/,/^    }$/d' /tmp/render.kt
           grep -v "fun manualAi\|renderWrongSite\|fun wrongSite\|fun vpnRouteEdit\|vpn_route_ai_hint" /tmp/render.kt > app/src/test/java/com/opsdeck/app/ui/ScreenRenderTest.kt
       # Downloads what Robolectric needs, because the render task has no network
       - run: chmod +x ./gradlew && ./gradlew :app:testPublicDebugUnitTest --tests '*VpnUseTest' --tests '*Rc4VpnBatteryLoopTest' --tests '*Rc23VpnPagesTest' --no-daemon
