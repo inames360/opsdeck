@@ -172,10 +172,13 @@ class Rc33UnattendedStartTest {
             val servers = config(adBlock, china = true).getAsJsonObject("dns").getAsJsonArray("servers").filter { it.isJsonObject }.map { it.asJsonObject }
             fun indexOf(domain: String) = servers.indexOfFirst { s -> s.has("domains") && s.getAsJsonArray("domains").any { it.asString == domain } }
             val china = indexOf("geosite:cn")
-            assertEquals(china, indexOf("domain:corp.example.com"))
+            fun resolverOf(domain: String) = servers[indexOf(domain)].get("address").asString
             assertTrue(indexOf("geosite:google") in 0 until china)
+            // The user's own sites come before the lists
+            assertTrue(indexOf("domain:corp.example.com") in 0 until indexOf("geosite:google"))
+            assertEquals(resolverOf("geosite:cn"), resolverOf("domain:corp.example.com"))
             assertEquals(indexOf("geosite:google"), indexOf("domain:openrice.com"))
-            assertFalse(servers[indexOf("geosite:google")].get("address").asString.contains("alidns"))
+            assertFalse(resolverOf("geosite:google").contains("alidns"))
         }
     }
 

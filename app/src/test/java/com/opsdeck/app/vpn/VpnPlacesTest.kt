@@ -413,7 +413,8 @@ class VpnPlacesTest {
             assertEquals("$place", expected, listOf("foreign", "chinese", "bank", "model").map { config.wayOf("$it.example.com") })
             val rules = config.rules()
             val own = rules.indexOfLast { rule -> rule.getAsJsonArray("domain")?.any { it.asString.endsWith("chinese.example.com") || it.asString.endsWith("foreign.example.com") } == true }
-            val lists = rules.indexOfFirst { it.has("process", "10101") || it.has("domain", "geosite:cn") || it.has("ip", "geoip:cn") }
+            // A rule for a user is about the SSH connections of this app
+            val lists = rules.indexOfFirst { !it.has("user") && (it.has("process", "10101") || it.has("domain", "geosite:cn") || it.has("ip", "geoip:cn")) }
             assertTrue("$place: before the apps and the lists", own < lists)
         }
     }
